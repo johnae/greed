@@ -125,14 +125,18 @@ local function clicks(view: greed.View, pos: number): number
 	return count
 end
 
--- A left press with the cursor at `pos`: shift extends the selection to
--- it, alt adds a cursor there, and a double or triple click selects the
--- word or the line.
+-- A left press with the cursor at `pos`: ctrl (cmd in the window on a
+-- Mac) goes to where what's there is defined, shift extends the selection
+-- to it, alt adds a cursor there, and a double or triple click selects
+-- the word or the line.
 local function press(view: greed.View, event: greed.MouseEvent, pos: number)
 	local buffer = view:buffer()
 	local selection = view:selection()
 	local count = clicks(view, pos)
-	if event.shift then
+	if event.ctrl then
+		point(view, pos)
+		greed.run("goto-definition")
+	elseif event.shift then
 		local anchor = selection.ranges[selection.primary].anchor
 		point(view, pos, anchor)
 		pressed[greed.client.id()] = { view = view:id(), pos = anchor }

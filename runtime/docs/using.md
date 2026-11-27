@@ -2643,6 +2643,7 @@ way puts the text on Greed's clipboard, so `p` pastes it.
 | Double click, triple click | Select the word, the line |
 | `shift`-click | Extend the selection to there |
 | `alt`-click | Add a cursor there |
+| `ctrl`-click (`cmd`-click in the window on a Mac) | Go to where what's there is defined, as `g d` does; in a terminal, open the link or file there |
 | Click a tab in the tab line | Show it |
 | Drag a floating view's top border (the title) | Move it |
 | Drag a floating view's other edge or a corner | Resize it |

@@ -5,6 +5,10 @@ the repository's history.
 
 ## Unreleased
 
+### New
+
+- mouse: `ctrl`-click goes to where the thing clicked is defined; in the window on a Mac `cmd`-click does, in terminals too
+
 ### Fixed
 
 - languages: a server that keeps dying as it starts says `failed` on the status line, one that hasn't answered in 30 seconds `not answering`, and `:health` shows the last lines each printed; before, both said `starting` forever

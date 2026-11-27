@@ -596,7 +596,7 @@ impl App {
             kind,
             col: self.mouse.0,
             row: self.mouse.1,
-            ctrl: self.mods.control_key(),
+            ctrl: mouse_ctrl(self.mods),
             alt: self.mods.alt_key(),
             shift: self.mods.shift_key(),
         }));
@@ -894,6 +894,12 @@ fn present_mode(available: &[wgpu::PresentMode]) -> wgpu::PresentMode {
     }
 }
 
+/// Whether a click counts as a ctrl-click: on a Mac cmd-click, as ctrl-click
+/// is the right button there.
+fn mouse_ctrl(mods: ModifiersState) -> bool {
+    mods.control_key() || (cfg!(target_os = "macos") && mods.super_key())
+}
+
 /// The format to draw in. Colors are given already sRGB-encoded, as the
 /// theme has them, so the surface must take them as they are: an 8-bit
 /// format that doesn't encode again (not `*Srgb`), else another one that
@@ -1048,6 +1054,13 @@ fn key_from(logical: &WinitKey, text: Option<&str>, mods: ModifiersState) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cmd_click_is_a_ctrl_click_on_a_mac_only() {
+        assert!(mouse_ctrl(ModifiersState::CONTROL));
+        assert!(!mouse_ctrl(ModifiersState::SHIFT));
+        assert_eq!(mouse_ctrl(ModifiersState::SUPER), cfg!(target_os = "macos"));
+    }
 
     #[test]
     fn the_surface_takes_theme_colors_as_they_are() {

@@ -143,3 +143,25 @@ test("the wheel sideways scrolls lines that don't wrap, the cursor coming along"
 	t:draw(40, 10)
 	assert(greed.view():side_scroll() < scrolled, "back")
 end)
+
+test("ctrl-click goes to where the thing clicked is defined", function(t)
+	drawn(t, "hello world")
+	local core = require("@core")
+	local asked: number? = nil
+	-- It stays added after the test, so it answers only during it.
+	local armed = true
+	core.lookup.add("definition", function(ctx)
+		if armed then
+			asked = ctx.view:cursor()
+		end
+		return armed
+	end)
+	t:mouse("press", 6, 0, nil, { ctrl = true })
+	t:mouse("release", 6, 0)
+	assert(asked == 6, tostring(asked))
+	-- A plain click only moves the cursor.
+	asked = nil
+	t:mouse("press", 2, 0)
+	assert(asked == nil and head() == 2, tostring(asked))
+	armed = false
+end)
