@@ -7,6 +7,7 @@ the repository's history.
 
 ### Fixed
 
+- languages: a server that keeps dying as it starts says `failed` on the status line, one that hasn't answered in 30 seconds `not answering`, and `:health` shows the last lines each printed; before, both said `starting` forever
 - agents: `greed mcp` and `greed ctl` with several sessions open use the one whose project holds the folder they run in, so an agent started in a project reaches its editor; before, they gave up unless `GREED_SESSION` was set
 
 ## 0.4.3 - 2026-11-25

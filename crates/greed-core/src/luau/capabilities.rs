@@ -1081,6 +1081,7 @@ mod tests {
         // run a command on one checks `proc`.
         "lsp.capabilities",
         "lsp.diagnostics",
+        "lsp.failures",
         "lsp.offset",
         "lsp.on_notification",
         "lsp.on_request",

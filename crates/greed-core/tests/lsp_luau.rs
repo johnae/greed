@@ -1370,3 +1370,82 @@ fn project_symbols_of_a_kind_ask_for_every_kind_and_keep_those() {
     );
     assert!(!functions.contains("Parser"), "{functions}");
 }
+
+/// A host with the status line's plugins and a Rust file in a project of
+/// its own, whose server runs `script` in sh.
+fn status_host(name: &str, script: &str) -> (Host, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("greed-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Cargo.toml"), "").unwrap();
+    let mut editor = Editor::new(ClientId(1));
+    editor.open("file", "fn main() {}\n", Some(dir.join("main.rs")));
+    let h = Host::new(editor).unwrap();
+    h.load_dirs(&[
+        plugin("core"),
+        plugin("helix"),
+        plugin("picker"),
+        plugin("multibuffer"),
+        plugin("statusline"),
+        plugin("markdown"),
+        plugin("lsp"),
+        plugin("cmdline"),
+        plugin("languages"),
+    ])
+    .unwrap();
+    h.eval(&format!(
+        "local greed = require('@greed')\ngreed.option.set('project-trust', 'off')\ngreed.lsp.server({{ language = 'rust', command = {{ 'sh', '-c', {script:?} }} }})"
+    ))
+    .unwrap();
+    (h, dir)
+}
+
+const STATUS: &str = "return require('@lsp').status.text(require('@greed').buffers()[1])";
+
+#[test]
+fn a_server_that_keeps_dying_as_it_starts_says_it_failed_and_what_it_said() {
+    let (h, dir) = status_host("lsp-dies", "echo 'needs a runtime' >&2; exit 1");
+    let events = h.lsp_events();
+    let mut gave_up = Vec::new();
+    for _ in 0..10 {
+        gave_up.extend(h.sync_lsp());
+        if !gave_up.is_empty() {
+            break;
+        }
+        if let Ok(event) = events.recv_timeout(Duration::from_secs(5)) {
+            h.handle_lsp(event).unwrap();
+        }
+    }
+    assert!(gave_up[0].starts_with("sh keeps stopping"), "{gave_up:?}");
+    assert_eq!(h.eval(STATUS).unwrap(), "sh failed, see :health");
+    let said = h
+        .eval("local f = require('@greed').lsp.failures()[1]\nreturn `{f.language} {f.name} {f.said[#f.said]}`")
+        .unwrap();
+    assert_eq!(said, "rust rust needs a runtime");
+    // :health shows what it said.
+    let health = h
+        .eval("return table.concat(require('@languages').running_report({}, require('@greed').lsp.failures()), '\\n')")
+        .unwrap();
+    assert!(health.contains("needs a runtime"), "{health}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_server_that_doesnt_answer_for_a_while_says_so() {
+    let (h, dir) = status_host("lsp-hangs", "echo 'loading the world' >&2; exec sleep 5");
+    assert!(h.sync_lsp().is_empty());
+    h.eval("require('@lsp').status.patience = 20").unwrap();
+    assert_eq!(h.eval(STATUS).unwrap(), "sh starting");
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(h.eval(STATUS).unwrap(), "sh not answering, see :health");
+    // :health shows what it said so far, once it has come in.
+    let report = "return table.concat(require('@languages').running_report(require('@greed').lsp.running(), {}), '\\n')";
+    let started = std::time::Instant::now();
+    let mut health = h.eval(report).unwrap();
+    while !health.contains("loading the world") && started.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(20));
+        health = h.eval(report).unwrap();
+    }
+    assert!(health.contains("loading the world"), "{health}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

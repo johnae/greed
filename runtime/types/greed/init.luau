@@ -1592,6 +1592,8 @@ export type Lsp = {
 	servers: () -> { [string]: { { string } } },
 	--- The servers running now, by language, name and root.
 	running: () -> { LspServer },
+	--- The servers given up on, as they couldn't start or kept stopping, by language, name and root; not tried again until their language is set up again or `:lsp-restart`. Not those that aren't installed.
+	failures: () -> { LspFailure },
 	--- The buffer's running servers, its language's main one first and then the others in the order they were set up.
 	servers_of: (buffer: Buffer) -> { LspBufferServer },
 	--- The folder the buffer's first server runs in, or would: nil without a file or a server set for its language.
@@ -1636,6 +1638,17 @@ export type LspBufferServer = {
 	--- The features it's used for when there are any, and those it isn't, as it was set up.
 	only: { string },
 	except: { string },
+}
+
+--- A language server given up on (`failures`).
+export type LspFailure = {
+	language: string,
+	--- Its name: its language's for the main one.
+	name: string,
+	--- The folder it ran in.
+	root: string,
+	--- Why: the last lines it wrote to stderr, or why it couldn't start.
+	said: { string },
 }
 
 --- A language server that's running.

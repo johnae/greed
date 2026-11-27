@@ -1037,7 +1037,15 @@ project that has one of the language's root files (`Cargo.toml` for Rust,
 `package.json` for TypeScript), so one server covers a whole Cargo or npm
 workspace; without one, it runs in the project's root. A crashed server
 starts again, up to three times in a row; `:lsp-restart` restarts this
-file's server (`:lsp-restart all` every one). Servers that support it get
+file's server (`:lsp-restart all` every one).
+
+When a server won't come up, the status line says so: `marksman failed`
+when it kept dying, `marksman not answering` when it's been starting for
+30 seconds. `:health` shows the last lines it printed, which usually say
+why, like a missing runtime. `:debug rpc` and `:debug-log` show what goes
+back and forth with it.
+
+Servers that support it get
 only what changed with each edit, and those that ask hear when a file is
 saved: that's when rust-analyzer runs `cargo check` and its compiler
 warnings come in.

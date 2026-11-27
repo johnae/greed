@@ -68,7 +68,7 @@ end)
 
 test(":health ends with the servers running, one per project", function(t)
 	assert(
-		table.concat(languages.running_report({}), "\n") == "\nNo language servers running",
+		table.concat(languages.running_report({}, {}), "\n") == "\nNo language servers running",
 		"none"
 	)
 	local lines = languages.running_report({
@@ -88,14 +88,25 @@ test(":health ends with the servers running, one per project", function(t)
 			root = "/b",
 			command = { "rust-analyzer" },
 			ready = false,
-			stderr = {},
+			stderr = { "one", "two", "three", "four" },
 		},
+	}, {
+		{ language = "markdown", name = "markdown", root = "/c", said = { "needs a runtime" } },
+		{ language = "python", name = "ruff", root = "/d", said = {} },
 	})
 	local expected = {
 		"",
 		"Running language servers:",
 		"rust        rust-analyzer in /a",
 		"rust        rust-analyzer in /b (starting)",
+		"              two",
+		"              three",
+		"              four",
+		"",
+		"Given up on, until :lsp-restart:",
+		"markdown    in /c",
+		"              needs a runtime",
+		"python      ruff in /d",
 	}
 	assert(table.concat(lines, "\n") == table.concat(expected, "\n"), table.concat(lines, "\n"))
 	t:buffer("|x")

@@ -1,9 +1,9 @@
 -- The language server in the status line: its name while it runs, what
 -- it's working on as it reports progress (`rust-analyzer: indexing 40%`),
--- and whether it's starting, stopped, waiting for you to `:trust` the
--- project or not installed; then the servers running beside it, by name
--- (`· eslint`). Each project has its own servers, so each buffer shows its
--- own.
+-- and whether it's starting, not answering, failed, stopped, waiting for
+-- you to `:trust` the project or not installed; then the servers running
+-- beside it, by name (`· eslint`). Each project has its own servers, so
+-- each buffer shows its own.
 
 local greed = require("@greed")
 local core = require("@core")
@@ -20,6 +20,29 @@ local working: { [string]: { Work } } = {}
 local programs: { [string]: string | false } = {}
 -- Servers that have answered, so one not answering now means it stopped.
 local seen: { [string]: boolean } = {}
+
+--- How long, in ms, a server may take to answer as it starts before the
+--- status line says it isn't answering.
+M.patience = 30000
+
+-- When each server not answering yet was first seen starting, by key.
+local since: { [string]: number } = {}
+
+-- Whether the server `key` names has been starting longer than
+-- `M.patience`; the first time, it wakes then to draw the status again.
+local function waited(key: string): boolean
+	local now = greed.now()
+	local first = since[key]
+	if first == nil then
+		since[key] = now
+		local patience = M.patience
+		greed.spawn(function()
+			greed.sleep(patience + 1)
+		end)
+		return false
+	end
+	return now - first > M.patience
+end
 
 local function program(language: string): string | false
 	local known: (string | false)? = programs[language]
@@ -91,13 +114,23 @@ function M.text(buffer: greed.Buffer): string?
 	if greed.lsp.waits(buffer) then
 		return `{name} waits for :trust`
 	end
-	local key = M.key(language, greed.lsp.root(buffer))
+	local root = greed.lsp.root(buffer)
+	local key = M.key(language, root)
 	if greed.lsp.capabilities(buffer) == nil then
 		-- A server that stopped took its work with it.
 		working[key] = nil
-		return if seen[key] then `{name} stopped` else `{name} starting`
+		for _, failed in greed.lsp.failures() do
+			if failed.language == language and failed.name == language and failed.root == root then
+				return `{name} failed, see :health`
+			end
+		end
+		if seen[key] then
+			return `{name} stopped`
+		end
+		return if waited(key) then `{name} not answering, see :health` else `{name} starting`
 	end
 	seen[key] = true
+	since[key] = nil
 	local work = M.work(key)
 	local text = if work then `{name}: {work}` else name
 	-- The servers running beside it, by name, with their work.

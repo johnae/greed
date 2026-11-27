@@ -389,9 +389,19 @@ fn a_server_that_stops_starts_again_with_its_documents_until_it_keeps_stopping()
             .request(s.editor.buffer(buffer), "x", &Value::Null)
             .is_err()
     );
+    // It's listed as given up on, for the status line and :health.
+    let failures = s.lsp.failures();
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert_eq!(failures[0].language, "rust");
+    assert_eq!(failures[0].name, "rust");
+    assert_eq!(
+        Some(failures[0].root.as_path()),
+        s.lsp.root(s.editor.buffer(buffer), &s.editor).as_deref()
+    );
 
     // Setting the language up again tries again.
     s.lsp.configure(support::rust_server());
+    assert!(s.lsp.failures().is_empty());
     assert!(s.lsp.sync(&s.editor).is_empty());
     assert_eq!(s.starts(), 5);
 }
@@ -426,6 +436,13 @@ fn a_server_that_cant_start_says_so_once_and_one_not_installed_says_nothing() {
         }
         assert!(s.lsp.sync(&s.editor).is_empty());
         assert_eq!(tries.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // Listed with why only when it is there and failed.
+        let why: Vec<Vec<String>> = s.lsp.failures().into_iter().map(|f| f.said).collect();
+        if installed {
+            assert_eq!(why, [["can't run sh: broken"]]);
+        } else {
+            assert!(why.is_empty(), "{why:?}");
+        }
     }
 }
 

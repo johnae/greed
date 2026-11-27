@@ -392,6 +392,21 @@ fn add_listings(lua: &Lua, lsp: &Table) -> LuaResult<()> {
             Ok(list)
         })?,
     )?;
+    lsp.set(
+        "failures",
+        lua.create_function(|lua, NoArgs| {
+            let list = lua.create_table()?;
+            for failed in state(lua).lsp.failures() {
+                let entry = lua.create_table()?;
+                entry.set("language", failed.language)?;
+                entry.set("name", failed.name)?;
+                entry.set("root", failed.root.to_string_lossy())?;
+                entry.set("said", failed.said)?;
+                list.push(entry)?;
+            }
+            Ok(list)
+        })?,
+    )?;
 
     lsp.set(
         "root",

@@ -286,14 +286,24 @@ greed.command({
 
 -- `:health` --------------------------------------------------------------
 
+-- How many lines of what a server printed `:health` shows.
+local SAID = 3
+
+-- Adds the last `SAID` of `said` to `lines`, set in under their server.
+local function add_said(lines: { string }, said: { string })
+	for i = math.max(1, #said - SAID + 1), #said do
+		table.insert(lines, `              {said[i]}`)
+	end
+end
+
 --- The lines `:health` ends with: each running server, its program (and
 --- name, for one beside a language's main one) and the folder it runs in,
---- one per project.
-function M.running_report(servers: { greed.LspServer }): { string }
-	if #servers == 0 then
-		return { "", "No language servers running" }
-	end
-	local lines = { "", "Running language servers:" }
+--- one per project, with what one still starting printed last; then the
+--- `failed` servers given up on, with what they said.
+function M.running_report(servers: { greed.LspServer }, failed: { greed.LspFailure }): { string }
+	local lines = if #servers == 0
+		then { "", "No language servers running" }
+		else { "", "Running language servers:" }
 	for _, server in servers do
 		local program = server.command[1] or "?"
 		if server.name ~= server.language then
@@ -304,6 +314,18 @@ function M.running_report(servers: { greed.LspServer }): { string }
 			lines,
 			string.format("%-12s%s in %s%s", server.language, program, server.root, state)
 		)
+		if not server.ready then
+			add_said(lines, server.stderr)
+		end
+	end
+	if #failed > 0 then
+		table.insert(lines, "")
+		table.insert(lines, "Given up on, until :lsp-restart:")
+	end
+	for _, server in failed do
+		local name = if server.name ~= server.language then `{server.name} ` else ""
+		table.insert(lines, string.format("%-12s%sin %s", server.language, name, server.root))
+		add_said(lines, server.said)
 	end
 	return lines
 end
@@ -369,7 +391,7 @@ local function health_report(): (string, { greed.Mark })
 		table.insert(lines, line)
 		pos += 1
 	end
-	for _, line in M.running_report(greed.lsp.running()) do
+	for _, line in M.running_report(greed.lsp.running(), greed.lsp.failures()) do
 		table.insert(lines, add(line))
 		pos += 1
 	end

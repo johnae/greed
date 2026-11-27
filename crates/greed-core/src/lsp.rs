@@ -403,6 +403,17 @@ impl Placed {
     }
 }
 
+/// A server given up on, as [`Lsp::failures`] lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failed {
+    pub language: String,
+    /// Its name: the language's for its main server.
+    pub name: String,
+    pub root: PathBuf,
+    /// Why: the last lines it wrote to stderr, or why it couldn't start.
+    pub said: Vec<String>,
+}
+
 /// A server that's running, as [`Lsp::running`] lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Running {
@@ -426,9 +437,10 @@ pub struct Lsp {
     /// The running server for each language and root.
     running: HashMap<Key, ServerId>,
     placed: HashMap<BufferId, Placed>,
-    /// Servers that couldn't be started or kept stopping; not tried again
-    /// until their language is set up again.
-    failed: HashSet<Key>,
+    /// Servers that aren't installed (`None`), or couldn't be started or
+    /// kept stopping, with what they said; not tried again until their
+    /// language is set up again.
+    failed: HashMap<Key, Option<Vec<String>>>,
     /// How many times in a row each server stopped soon after starting.
     stops: HashMap<Key, usize>,
     /// Servers given up on since the last sync, to say so.
@@ -456,7 +468,7 @@ impl Default for Lsp {
             next_server: 0,
             running: HashMap::new(),
             placed: HashMap::new(),
-            failed: HashSet::new(),
+            failed: HashMap::new(),
             stops: HashMap::new(),
             given_up: Vec::new(),
             problems: HashMap::new(),
@@ -487,7 +499,8 @@ impl Lsp {
             Some(i) => self.configs[i] = config,
             None => self.configs.push(config),
         }
-        self.failed.retain(|(l, n, _)| (l, n) != (&language, &name));
+        self.failed
+            .retain(|(l, n, _), _| (l, n) != (&language, &name));
         self.stops
             .retain(|(l, n, _), _| (l, n) != (&language, &name));
     }
@@ -516,7 +529,7 @@ impl Lsp {
                 self.running.remove(&server.key());
             }
         }
-        self.failed.retain(|(l, _, _)| !of(l));
+        self.failed.retain(|(l, _, _), _| !of(l));
         self.stops.retain(|(l, _, _), _| !of(l));
         self.placed.retain(|_, p| !of(&p.language));
         ids.len()
@@ -766,7 +779,7 @@ impl Lsp {
         if let Some(&id) = self.running.get(&key) {
             return Ok(Some(id));
         }
-        if self.failed.contains(&key) {
+        if self.failed.contains_key(&key) {
             return Ok(None);
         }
         let Some(config) = self.configs.iter().find(|c| c.is(language, name)).cloned() else {
@@ -785,11 +798,11 @@ impl Lsp {
             Ok(Some(transport)) => transport,
             // Not having a server installed is normal, so it's not an error.
             Ok(None) => {
-                self.failed.insert(key);
+                self.failed.insert(key, None);
                 return Ok(None);
             }
             Err(err) => {
-                self.failed.insert(key);
+                self.failed.insert(key, Some(vec![err.to_string()]));
                 return Err(LspError::NoServer(format!("{}: {err}", config.name())));
             }
         };
@@ -938,6 +951,25 @@ impl Lsp {
         })
     }
 
+    /// The servers given up on, as they couldn't start or kept stopping,
+    /// by language, name and root; not those that aren't installed.
+    pub fn failures(&self) -> Vec<Failed> {
+        let mut list: Vec<Failed> = self
+            .failed
+            .iter()
+            .filter_map(|((language, name, root), said)| {
+                Some(Failed {
+                    language: language.clone(),
+                    name: shown_name(language, name).to_owned(),
+                    root: root.clone(),
+                    said: said.clone()?,
+                })
+            })
+            .collect();
+        list.sort_by(|a, b| (&a.language, &a.name, &a.root).cmp(&(&b.language, &b.name, &b.root)));
+        list
+    }
+
     /// The servers running now, by language, name and root.
     pub fn running(&self) -> Vec<Running> {
         let mut list: Vec<Running> = self
@@ -1078,9 +1110,8 @@ impl Lsp {
                 .command
                 .first()
                 .map_or("the language server", String::as_str);
-            let why = server
-                .connection
-                .stderr()
+            let said = server.connection.stderr();
+            let why = said
                 .last()
                 .map(|line| format!(": {line}"))
                 .unwrap_or_default();
@@ -1088,7 +1119,7 @@ impl Lsp {
                 "{program} keeps stopping in {}, not starting it again{why}",
                 server.root.display()
             )));
-            self.failed.insert(key);
+            self.failed.insert(key, Some(said));
         }
     }
 
