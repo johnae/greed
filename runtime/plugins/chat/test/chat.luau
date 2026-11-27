@@ -629,6 +629,45 @@ test("a browser sign-in finishes with the link :chat-link hands over", function(
 	assert(answered and answered.values.link == link, greed.json.encode(answered))
 	assert(backend.accounts["mattermost u1@mm.example.com"], "signed in")
 	t:keys("esc") -- the paste prompt, not needed now
+
+	-- With no browser here, the link is copied to open in yours, and the
+	-- link it ends on pasted back.
+	backend.reset()
+	answered = nil
+	backend.use("mattermost", {
+		["login.methods"] = function(): any
+			return { { kind = "browser", id = "openid", name = "Keycloak" } }
+		end,
+		["login.start"] = function(): any
+			return {
+				login = "l3",
+				step = { step = "open", url = "https://mm.example.com/oauth/openid/login?t=3" },
+			}
+		end,
+		["login.answer"] = function(params: any): any
+			answered = params
+			return { step = "failed", why = "done here" }
+		end,
+	})
+	greed.option.set("link-opener", "false")
+	t:run("chat-login")
+	t:type("mattermost")
+	t:keys("enter")
+	t:type("mm.example.com")
+	t:keys("enter")
+	t:keys("enter") -- in the browser
+	t:wait(50)
+	local copied = greed.clipboard.get()
+	assert(
+		copied and copied[1] == "https://mm.example.com/oauth/openid/login?t=3",
+		copied and copied[1]
+	)
+	assert(#t:floats() == 1, "only the prompt, not the link's float too")
+	t:type(link)
+	t:keys("enter")
+	t:wait(50)
+	assert(answered and answered.values.link == link, greed.json.encode(answered))
+	greed.option.set("link-opener", "")
 end)
 
 -- A Matrix service that encrypts, with one account whose device isn't

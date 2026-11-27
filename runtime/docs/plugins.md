@@ -709,7 +709,9 @@ says beforehand how one would open ("viewer", "text", "outside", "binary"
 or "refused") and in words, as mail does under each attachment, and
 `core.file.open_outside(path)` hands one out (never a program).
 `core.file.open_link(uri)` opens a web address with the `link-opener`
-option or the system's opener, and `core.file.open_page(path)` a page a
+option or the system's opener, showing it to copy when it can't;
+`core.file.open_web(uri)` tries the same quietly and says whether it
+went, for a plugin that shows the link its own way. `core.file.open_page(path)` a page a
 plugin wrote in the browser. A plugin that shows some kind
 of file its own way registers an opener; it goes when the plugin does:
 

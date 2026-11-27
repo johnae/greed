@@ -605,10 +605,16 @@ local function follow(service: string, login: string, first: any)
 			end
 			answer = values
 		elseif kind == "open" then
-			core.file.open_link(step.url)
-			local link = core.prompt.ask(
-				`Signing in in the browser. If it doesn't come back by itself, paste {step.paste or "the link it ends on"}`
-			)
+			-- Where no browser opens, as in a session on another machine, the
+			-- link goes to your clipboard to open in yours.
+			local opened = core.file.open_web(step.url)
+			if not opened then
+				greed.clipboard.set(step.url)
+			end
+			local where = if opened
+				then "Signing in in the browser. If it doesn't come back by itself,"
+				else "No browser here, so the sign-in link is copied: open it in yours, then"
+			local link = core.prompt.ask(`{where} paste {step.paste or "the link it ends on"}`)
 			if link == nil or link == "" then
 				-- It may come back by itself (`login.step`) or through
 				-- `greed link`.

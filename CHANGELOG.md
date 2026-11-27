@@ -11,6 +11,8 @@ the repository's history.
 
 ### Fixed
 
+- links: a link Greed can't open, as on a server with no browser, shows in a float where `y` copies it; before, it was only in a status message cut off at the edge
+- chat: signing in through the browser where no browser opens copies the link for you to open in yours, and Mattermost's prompt says to cancel its "open Mattermost" dialog and copy the address
 - languages: a buffer that isn't a file, like an agent's transcript, shows no language server; it said `marksman starting` forever, as servers only start for files
 - languages: a server that keeps dying as it starts says `failed` on the status line, one that hasn't answered in 30 seconds `not answering`, and `:health` shows the last lines each printed; before, both said `starting` forever
 - vscode: `greed ls` and other commands plugins add no longer print the style's hint about where commands are when your config sets the style

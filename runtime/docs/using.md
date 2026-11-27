@@ -2365,7 +2365,9 @@ turns that off.
 
 Links programs print (as `ls --hyperlink` and `gcc` do) are underlined, and
 URLs written in the output open too. They open with `xdg-open` (`open` on
-macOS), or whatever `:set link-opener firefox` names.
+macOS), or whatever `:set link-opener firefox` names. A link that can't
+open there, as on a server with no browser, shows in a float instead, and
+`y` copies it to open in yours.
 
 A program can tell you something, as long builds and agents do with the
 notification escapes (`OSC 9`, or `OSC 777;notify` with a title). Greed

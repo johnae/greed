@@ -89,7 +89,8 @@ fn password_fields(code: bool, why: Option<String>) -> Step {
 
 /// What the browser sign-in says to paste where the browser can't hand its
 /// link to Greed by itself.
-const PASTE: &str = "the link the browser ends on: mattermost://… (or …/login/desktop?…)";
+const PASTE: &str = "the link the browser ends on: mattermost://…, or when it offers to open \
+Mattermost, cancel and copy the address (…/login/desktop?…)";
 
 /// Where `api`'s server sends the browser for `service`, and on to its
 /// sign-in page, with `client_token` to know the answer by.

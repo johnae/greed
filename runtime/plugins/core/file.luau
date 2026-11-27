@@ -1,6 +1,7 @@
 -- Opening, saving and quitting.
 
 local greed = require("@greed")
+local floats = require("./floats")
 local project = require("./project")
 local prompt = require("./prompt")
 local recent = require("./recent")
@@ -578,8 +579,8 @@ end
 local as_text = false
 
 -- Hands `uri` to `command` (the uri last), or else the link-opener option
--- or the system's opener. Says why when it can't.
-local function outside(uri: string, command: { string }?)
+-- or the system's opener. Gives back whether it went, and why not.
+local function hand_over(uri: string, command: { string }?): (boolean, string?)
 	local given = greed.option.get("link-opener") :: string
 	local done, err
 	if command or given ~= "" then
@@ -593,11 +594,50 @@ local function outside(uri: string, command: { string }?)
 		end
 	end
 	if done == nil then
-		greed.echo(`can't open {uri}: {err}`)
+		return false, err
 	elseif done.code ~= 0 then
-		greed.echo(`can't open {uri}: {done.stderr}`)
+		return false, text.trim(done.stderr)
+	end
+	return true, nil
+end
+
+-- Hands `uri` over as `hand_over` does, saying why when it can't.
+local function outside(uri: string, command: { string }?)
+	local went, why = hand_over(uri, command)
+	if not went then
+		greed.echo(`can't open {uri}: {why}`)
 	end
 end
+
+--- Opens the web or mail address `uri` in your browser or mail program:
+--- the link-opener option's or the system's. Gives back whether it did,
+--- and why not, saying nothing itself.
+function M.open_web(uri: string): (boolean, string?)
+	return hand_over(uri)
+end
+
+--- Shows `uri`, which couldn't be opened for `why`, in a float to copy
+--- (`y`) and open where you are.
+function M.show_link(uri: string, why: string?)
+	local said = if why then `\n\nCouldn't open it here: {why}` else ""
+	floats.show_text("Open this link in your browser (y copies it)", uri .. said, {
+		kind = "link",
+		width = math.min(math.max(text.width(uri) + 4, 50), 100),
+		height = if why then 5 else 3,
+	})
+end
+
+greed.command({
+	name = "link-copy",
+	doc = "Copy the link in this float",
+	run = function(ctx)
+		local uri = ctx.buffer:slice(0, ctx.buffer:line_end(0))
+		greed.clipboard.set(uri)
+		greed.echo("copied the link")
+	end,
+})
+
+greed.keymap.bind({ kind = "link" }, { y = "link-copy" })
 
 --- How a file opens, by its extension: as Greed shows it ("greed": its
 --- viewer, or as text), with the system's opener ("outside"), or with a
@@ -869,7 +909,7 @@ end
 --- Opens `uri`: a link of a scheme a plugin opens (`link_scheme`) with
 --- that plugin, a web or mail address with the link-opener option or the
 --- system's opener, and a file:// link as the file here. Says why when it
---- can't.
+--- can't; a web or mail address that didn't open shows to copy.
 function M.open_link(uri: string)
 	local scheme = string.lower(string.match(uri, "^(%a[%w+.-]*):") or "")
 	local path = if scheme == "file" then string.match(uri, "^%a+://(/.*)$") else nil
@@ -884,7 +924,10 @@ function M.open_link(uri: string)
 		greed.echo(`not opening {uri}: only http, https and mailto links open from Greed`)
 		return
 	end
-	outside(uri)
+	local opened, why = M.open_web(uri)
+	if not opened then
+		M.show_link(uri, why)
+	end
 end
 
 greed.command({
