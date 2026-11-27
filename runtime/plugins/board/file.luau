@@ -44,10 +44,6 @@ export type Card = {
 --- when that's set (`columns: 2` in its front matter), and its cards.
 export type Parsed = { title: string?, columns: number?, cards: { Card } }
 
--- The languages a card's command may be written as.
-local SHELLS: { [string]: boolean } =
-	{ sh = true, shell = true, bash = true, zsh = true, fish = true, nu = true, console = true }
-
 local HEIGHT = 10
 
 -- A card's title when it has none: its command's first line, cut short.
@@ -65,8 +61,8 @@ end
 -- `section`; nil for one that isn't a shell's.
 local function card_of(info: string, code: string, section: string?): Card?
 	local lang, opts = blocks.parse.info(info)
-	local command = string.match(code, "^%s*(.-)%s*$") or ""
-	if not SHELLS[lang] or command == "" then
+	local command = string.match(shell.commands(lang, code) or "", "^%s*(.-)%s*$") or ""
+	if command == "" then
 		return nil
 	end
 	local every = tonumber(opts.every)

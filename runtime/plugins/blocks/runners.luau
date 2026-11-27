@@ -153,6 +153,21 @@ do
 	M.add(name, M.program(command))
 end
 
+-- How a file of code in each interpreted language runs, and the
+-- extension such a file has.
+local SCRIPTS: { [string]: { program: string, ext: string } } = {
+	python = { program = "python3", ext = "py" },
+	node = { program = "node", ext = "js" },
+	ruby = { program = "ruby", ext = "rb" },
+}
+
+--- How a file of code in language `lang` runs in a shell: the program
+--- that takes it, and the file's extension; nil when there's no such
+--- program.
+function M.script(lang: string): { program: string, ext: string }?
+	return SCRIPTS[lang]
+end
+
 -- Statements Luau code starts with, so it isn't taken as an expression.
 local STATEMENTS = { "local", "return", "if", "for", "while", "repeat", "function", "do" }
 

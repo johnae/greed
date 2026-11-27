@@ -15,54 +15,29 @@ local agent = require("@agent")
 
 local M = {}
 
--- The languages whose blocks are commands for a shell.
-local SHELLS: { [string]: boolean } = {
-	sh = true,
-	bash = true,
-	zsh = true,
-	fish = true,
-	shell = true,
-	console = true,
-	["shell-session"] = true,
-}
-
 --- A shell block in a transcript: the line its opening fence is on, the
 --- line its closing one is, and its commands.
 export type Code = { open: number, close: number, text: string }
 
--- The commands in a block of `lang`: its text, or of a console session
--- (`$ make`, then what make printed), the lines after its prompts.
-local function commands(lang: string, text: string): string
-	if lang ~= "console" and lang ~= "shell-session" then
-		return text
-	end
-	local lines: { string } = {}
-	for line in string.gmatch(text, "[^\n]+") do
-		local command = string.match(line, "^%s*[%$#]%s(.*)$")
-		if command then
-			table.insert(lines, command)
-		end
-	end
-	return if #lines > 0 then table.concat(lines, "\n") else text
-end
-
 --- The shell blocks in `buffer` before byte `stop` (the box you write in),
 --- in order, leaving out those opening on a `plain` line (a tool's output,
---- which nobody wrote to run).
+--- which nobody wrote to run). None without the shell plugin, which runs
+--- them.
 function M.blocks(buffer: greed.Buffer, stop: number?, plain: { [number]: boolean }?): { Code }
 	local out: { Code } = {}
+	if not table.find(greed.plugin.list(), "shell") then
+		return out
+	end
+	local shell = require("@shell")
 	for _, code in markdown.structure(buffer).code do
 		local wanted = code.closed
-			and SHELLS[string.lower(code.lang)]
 			and (stop == nil or code.to <= stop)
 			and not (plain and plain[code.open])
-		if wanted then
-			local text = buffer:slice(code.code_from, code.code_to)
-			table.insert(out, {
-				open = code.open,
-				close = code.close,
-				text = commands(string.lower(code.lang), text),
-			})
+		local text = if wanted
+			then shell.commands(code.lang, buffer:slice(code.code_from, code.code_to))
+			else nil
+		if text then
+			table.insert(out, { open = code.open, close = code.close, text = text })
 		end
 	end
 	return out
@@ -121,16 +96,13 @@ function M.risky(text: string): string?
 	return core.risk.of(text)
 end
 
--- This project's shell, opened without showing it when there's none, or
--- nil having said the shell plugin isn't loaded.
-local function project_shell(): any?
+-- The shell plugin's API, or nil having said it isn't loaded.
+local function shell_api(): any?
 	if not table.find(greed.plugin.list(), "shell") then
 		greed.echo("running code needs the shell plugin")
 		return nil
 	end
-	local api = require("@shell")
-	local here = api.list(greed.project.current().id)
-	return here[#here] or api.open({ show = false })
+	return require("@shell")
 end
 
 -- The most lines, and bytes, of what a block printed that the agent is
@@ -165,71 +137,24 @@ local function report(block: any): string
 	})
 end
 
--- Who to tell when a block finishes: by its uid for one run from a
--- button, and by shell for the command put at its prompt, until a block
--- of it finishes.
-local by_block: { [number]: (report: string) -> () } = {}
-local by_prompt: { [any]: { command: string, tell: (report: string) -> () } } = {}
-local listening = false
-
--- Starts telling about finished blocks, the first time.
-local function listen()
-	if listening then
-		return
-	end
-	listening = true
-	require("@shell").on_finish(function(shell: any, block: any)
-		local tell = by_block[block.uid]
-		by_block[block.uid] = nil
-		local waiting = by_prompt[shell]
-		if tell == nil and waiting and core.text.trim(block.command) == waiting.command then
-			by_prompt[shell] = nil
-			tell = waiting.tell
-		end
-		if tell then
-			tell(report(block))
-		end
-	end)
-	greed.plugin.cleanup(function()
-		listening = false
-		table.clear(by_block)
-		table.clear(by_prompt)
-	end)
-end
-
 --- Runs `code` in this project's shell, in the folder `cwd` (where the
 --- agent works), asking first when it looks risky, and shows it running
 --- in a float; `tell` gets what came of it once it's done. Its block
 --- there, or nil when it didn't run.
 function M.run(code: Code, cwd: string, tell: (report: string) -> ()): any?
-	local shell = project_shell()
-	if shell == nil then
+	local api = shell_api()
+	if api == nil then
 		return nil
 	end
-	local why = M.risky(code.text)
-	if why then
-		local first = string.match(code.text, "^[^\n]*") or code.text
-		local more = if string.find(code.text, "\n") then " …" else ""
-		greed.echo(`run {first}{more} in the shell? It {why}. y/n`)
-		local yes = greed.next_key() == "y"
-		greed.echo("")
-		if not yes then
-			return nil
-		end
+	local block = api.run_code(code.text, {
+		cwd = cwd,
+		done = function(block: any)
+			tell(report(block))
+		end,
+	})
+	if block then
+		greed.echo("what comes of it goes with your next message")
 	end
-	listen()
-	local api = require("@shell")
-	local block = api.run(shell, code.text, { cwd = cwd })
-	if block == nil then
-		return nil
-	end
-	if block.status == "running" then
-		by_block[block.uid] = tell
-		api.peek(shell, block, { tail = true })
-	else
-		tell(report(block))
-	end
-	greed.echo("what comes of it goes with your next message")
 	return block
 end
 
@@ -237,22 +162,16 @@ end
 --- over the transcript, typing; once it's run from there, `tell` gets
 --- what came of it.
 function M.to_prompt(code: Code, tell: (report: string) -> ())
-	local shell = project_shell()
-	if shell == nil then
+	local api = shell_api()
+	if api == nil then
 		return
 	end
-	listen()
-	local api = require("@shell")
-	api.set_prompt(shell, code.text)
-	by_prompt[shell] = { command = core.text.trim(code.text), tell = tell }
-	local view = greed.float(shell.buffer, {
-		title = shell.name :: string,
-		width = "80%",
-		height = "60%",
-		tab = true,
+	api.prompt_code(code.text, {
 		footer = "enter runs it · what comes of it goes with your next message",
+		done = function(block: any)
+			tell(report(block))
+		end,
 	})
-	api.show(shell, view)
 end
 
 --- What to send the agent to have it run `code` itself.

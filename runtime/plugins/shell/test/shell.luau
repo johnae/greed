@@ -592,3 +592,40 @@ test("new shell here on a folder opens a shell starting in it", function(t)
 	local sh = assert(shell.of(greed.view():buffer()), "a shell")
 	assert(sh.cwd == dir .. "/sub", sh.cwd)
 end)
+
+test("a code block's commands, as handed to the shell, by its language", function()
+	assert(shell.commands("bash", "ls\npwd") == "ls\npwd")
+	assert(shell.commands("Sh", "ls") == "ls", "any case")
+	assert(shell.commands("console", "$ make\nbuilt\n# make install\n") == "make\nmake install")
+	assert(shell.commands("console", "no prompts") == "no prompts")
+	assert(shell.commands("python", "print(1)") == nil, "not a shell's")
+end)
+
+test("code run in the shell says how it went once it's done", function(t)
+	local sh = shell.project()
+	sh.cwd = t:tempdir()
+	local done: Block? = nil
+	local block = assert(shell.run_code("sleep 0.1; echo handed", {
+		done = function(b: Block)
+			done = b
+		end,
+	}))
+	t:wait_for(function()
+		return done ~= nil
+	end)
+	assert(done == block and block.output == "handed\n", block.output)
+	-- At the prompt, it waits for enter, and says how it went once run.
+	local ran: Block? = nil
+	shell.prompt_code("echo typed", {
+		done = function(b: Block)
+			ran = b
+		end,
+	})
+	assert(greed.view():buffer() == sh.buffer, "the shell, shown")
+	assert(log.prompt_text(sh) == "echo typed" and ran == nil, log.prompt_text(sh))
+	t:keys("enter")
+	t:wait_for(function()
+		return ran ~= nil
+	end)
+	assert(ran and ran.output == "typed\n", ran and ran.output)
+end)

@@ -43,6 +43,7 @@ local runners = require("@self/runners")
 local links = require("@self/links")
 local markdown = require("@markdown")
 local scene = require("@scene")
+local shell = require("@shell")
 
 type Block = parse.Block
 export type Run = runners.Run
@@ -986,6 +987,46 @@ greed.command({
 	end,
 })
 
+-- Whether `block` can go to the shell's prompt: a shell's or an
+-- interpreter's code, and not one that runs in a terminal anyway.
+local function to_shell(block: Block): boolean
+	return block.opts.run ~= "terminal"
+		and (shell.commands(block.lang, "") ~= nil or runners.script(block.lang) ~= nil)
+end
+
+-- What to put at the shell's prompt for `block` of `buffer`: a shell's
+-- commands as they are, or an interpreter's code written to a temporary
+-- file and the line that runs it.
+local function shell_line(buffer: greed.Buffer, block: Block): string?
+	local code = string.gsub(buffer:slice(block.code_from, block.code_to), "\r?\n$", "")
+	local commands = shell.commands(block.lang, code)
+	if commands then
+		return commands
+	end
+	local script = runners.script(block.lang)
+	local temp = greed.fs.dirs().temp
+	if script == nil or temp == nil then
+		return nil
+	end
+	local path = `{temp}/greed-blocks/{buffer:id()}-{block.open}.{script.ext}`
+	greed.fs.write(path, code)
+	return `{script.program} {shell.quote(path)}`
+end
+
+greed.command({
+	name = "block-shell",
+	doc = "Put the code block under the cursor at the project shell's prompt, in a float, to run from there; python, node and ruby blocks go as a file the line runs",
+	run = function(ctx)
+		local block = block_at(ctx.buffer, ctx.view:cursor())
+		local line = if block and to_shell(block) then shell_line(ctx.buffer, block) else nil
+		if line == nil then
+			greed.echo("there's no shell or script block here")
+		elseif allow(ctx.buffer) then
+			shell.prompt_code(line :: string)
+		end
+	end,
+})
+
 greed.command({
 	name = "blocks-run-all",
 	doc = "Run every code block in the file, in order, saving each one's result; asks before those not marked safe=true",
@@ -1457,6 +1498,16 @@ function draw(buffer: greed.Buffer)
 					eol = true,
 					action = "block-run",
 				})
+				if to_shell(block) then
+					table.insert(marks, {
+						from = fence_end,
+						to = fence_end,
+						style = "blocks.run",
+						text = "↳ shell",
+						eol = true,
+						action = "block-shell",
+					})
+				end
 			end
 		end
 	end

@@ -689,9 +689,50 @@ test("run=terminal types the block into a terminal and runs it there", function(
 		end
 	end
 	assert(table.find(shown, "▶ run in terminal"), table.concat(shown, "|"))
+	assert(not table.find(shown, "↳ shell"), "it goes to a terminal already")
 	t:run("block-run")
 	t:wait_for(function()
 		return string.find(terminal:text(), "ready\necho live\n", 1, true) ~= nil
 	end)
 	assert(not string.find(text(), "```result", 1, true), "no result here: " .. text())
+end)
+
+test("↳ shell puts a block at the shell's prompt, and a script's as a file it runs", function(t)
+	t:buffer(
+		"---\ngreed: run\n---\n\n```sh\necho at the prompt\n```\n\n```python\nprint(6 * 7)\n```\n\n```luau\n1\n```|"
+	)
+	local buffer = greed.view():buffer()
+	buffer:set_language("markdown")
+	t:keys("i space backspace esc")
+	local buttons = 0
+	for _, mark in buffer:decorations("blocks") do
+		if mark.action == "block-shell" then
+			buttons += 1
+		end
+	end
+	assert(buttons == 2, `sh and python, not luau: {buttons}`)
+	local shell = require("@shell")
+	local page = greed.view()
+	page:set_cursor(assert((string.find(text(), "echo at", 1, true))))
+	t:run("block-shell")
+	local sh = shell.project()
+	assert(greed.view():buffer() == sh.buffer, "the shell, in a float")
+	local function prompt(): string
+		return string.match(sh.buffer:text(), "[^\n]*$") or ""
+	end
+	assert(string.find(prompt(), "echo at the prompt$"), prompt())
+	local count = #sh.blocks
+	t:keys("enter")
+	t:wait_for(function()
+		local last = sh.blocks[#sh.blocks]
+		return #sh.blocks > count and last.status ~= "running"
+	end)
+	assert(sh.blocks[#sh.blocks].output == "at the prompt\n", sh.blocks[#sh.blocks].output)
+	greed.view():close()
+	page:focus()
+	page:set_cursor(assert((string.find(page:buffer():text(), "print", 1, true))))
+	t:run("block-shell")
+	local line = prompt()
+	local path = assert(string.match(line, "python3 '?([^']+%.py)'?$"), line)
+	assert(greed.fs.read(path) == "print(6 * 7)", "the code, in the file")
 end)

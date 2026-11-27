@@ -1937,6 +1937,11 @@ using.md
 | `space m c` | Clear the block's result (`:blocks-results-clear` clears them all) |
 | `space m s` | Stop the block running under the cursor |
 | `space m k` | Run the blocks marked `safe=true` again, to see what changed |
+| `↳ shell` on the fence (`:block-shell`) | Put the block at the project shell's prompt, in a float, to look over and run from there |
+
+Shell blocks go to the prompt as they are. A `python`, `node` or `ruby`
+block is written to a temporary file, and the prompt gets the line that
+runs it, like `python3 /tmp/greed-blocks/3-12.py`.
 
 Blocks run as `shell`, `sh`, `bash`, `zsh`, `fish`, `python`, `node`,
 `ruby`, `luau` and `http`:

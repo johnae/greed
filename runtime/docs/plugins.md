@@ -1819,6 +1819,16 @@ if block then
 end
 ```
 
+For code someone hands over, like a block in a page or an agent's
+message, `shell.run_code(text, opts)` runs it in the project's shell and
+shows it in a float as it comes, asking first when it looks like it
+destroys something. `shell.prompt_code(text, opts)` puts it at the prompt
+in a float instead, for `enter` to run. Both take `done`, called with the
+block once it's finished; `run_code` takes `cwd` and `prompt_code` a
+`footer`. `shell.commands(lang, text)` is a code block's commands, nil
+when `lang` isn't a shell's (a `console` block's are its lines after a
+`$ `).
+
 The programs a line runs are your plugin's, so it needs `proc`; the
 builtins `cd` and `open` also need `fs.read`. What the shell does around
 them, like its wrapper's files in the cache folder, its history, the

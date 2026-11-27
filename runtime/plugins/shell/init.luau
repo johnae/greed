@@ -1535,6 +1535,13 @@ greed.keymap.bind({ layer = "leader", kind = KIND }, {
 	S = "shell-show-all",
 })
 
+--- Code handed over from elsewhere, an agent's message or a Markdown block:
+--- run in the project's shell, showing in a float, or put at its prompt.
+local handed = require("@self/handed")(M)
+M.run_code = handed.run_code
+M.prompt_code = handed.prompt_code
+M.commands = handed.commands
+
 -- Agents' tools come from the agent plugin, which can be unloaded: they're
 -- offered while it's loaded.
 local function offer_tools()

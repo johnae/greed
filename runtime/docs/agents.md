@@ -432,7 +432,7 @@ project, on that first message, picking nothing. From a shell, or a script:
 greed ctl run_command name=agent-new 'args=["greed", "add tests for the parser"]'
 ```
 
-Shell code an agent writes (a `sh`, `bash` or `console` block; in
+Shell code an agent writes (a `sh`, `bash`, `nu` or `console` block; in
 `console`, the lines after a `$ ` prompt) has buttons on its opening fence.
 Click one, press `enter` on the fence, or `space .` on it:
 
