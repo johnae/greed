@@ -3,6 +3,12 @@
 What changed in each release of Greed. The commits behind each line are in
 the repository's history.
 
+## Unreleased
+
+### Fixed
+
+- agents: `greed mcp` and `greed ctl` with several sessions open use the one whose project holds the folder they run in, so an agent started in a project reaches its editor; before, they gave up unless `GREED_SESSION` was set
+
 ## 0.4.3 - 2026-11-25
 
 ### Highlights

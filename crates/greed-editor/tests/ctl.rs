@@ -252,6 +252,16 @@ fn several_sessions_need_a_name_and_ls_lists_them_with_their_projects() {
         "{:?}",
         text(&out)
     );
+    // In a project's folder, or one inside it, its session is the one meant.
+    let current = "code=return require('@greed').session.current()";
+    let inside = second.join("src");
+    std::fs::create_dir_all(&inside).unwrap();
+    for dir in [&second, &inside] {
+        let (said, err) = text(&world.greed_in(dir, &["ctl", "eval", current]));
+        assert_eq!(said.trim(), "second", "{err}");
+    }
+    let (said, _) = text(&world.greed_in(&first, &["ctl", "eval", current]));
+    assert_eq!(said.trim(), "first");
     assert_eq!(
         world.eval("second", "return require('@greed').session.current()"),
         "second"

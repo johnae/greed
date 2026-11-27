@@ -3,7 +3,7 @@
 
 use std::io;
 use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use greed_core::control::{self, Client};
@@ -442,25 +442,41 @@ fn session_name(name: Option<&str>) -> Result<String, Box<dyn std::error::Error>
         return Ok(name);
     }
     only_session(
-        "set GREED_SESSION to pick one (greed ls lists them, with how their agents are doing)",
+        "run this in one's project folder, or set GREED_SESSION to pick one (greed ls lists them, with how their agents are doing)",
     )
 }
 
 /// The session to use when none is named: the only one running, leaving
 /// out services' sessions, which run beside the ones you use. With several,
-/// the error names them and says `pick`, how to choose.
+/// the one whose project holds the folder this runs in (the innermost, for
+/// projects inside others), as an agent starts `greed mcp` in its project;
+/// else the error names them and says `pick`, how to choose.
 pub fn only_session(pick: &str) -> Result<String, Box<dyn std::error::Error>> {
-    let mut names = live_sessions()?;
-    names.retain(|name| control::service_of(name).is_none());
-    match names.as_slice() {
-        [only] => Ok(only.clone()),
+    let mut sessions = control::sessions()?;
+    sessions.retain(|session| control::service_of(&session.name).is_none());
+    match sessions.as_slice() {
+        [only] => Ok(only.name.clone()),
         [] => Err("no editor is running".into()),
-        several => Err(format!(
-            "several editors are running ({}); {pick}",
-            several.join(", ")
-        )
-        .into()),
+        several => {
+            let here = std::env::current_dir().ok().map(canonical);
+            let holding = several
+                .iter()
+                .filter_map(|session| Some((session, canonical(session.root.clone()?))))
+                .filter(|(_, root)| here.as_ref().is_some_and(|here| here.starts_with(root)))
+                .max_by_key(|(_, root)| root.components().count());
+            if let Some((session, _)) = holding {
+                return Ok(session.name.clone());
+            }
+            let names: Vec<&str> = several.iter().map(|s| s.name.as_str()).collect();
+            Err(format!("several editors are running ({}); {pick}", names.join(", ")).into())
+        }
     }
+}
+
+/// `path` with symlinks resolved where it exists, as on macOS, where the
+/// temporary folder is a link.
+fn canonical(path: PathBuf) -> PathBuf {
+    path.canonicalize().unwrap_or(path)
 }
 
 /// `greed ctl agent-socket`: the socket the session `name` (or

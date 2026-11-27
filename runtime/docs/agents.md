@@ -33,7 +33,8 @@ or missing argument is an error naming the ones the tool takes. Relative
 paths are from the project's root; `~` is your home folder.
 
 `greed ctl` talks to the session named by `$GREED_SESSION`, or the only one
-running. Each session's socket is readable only by you and needs a token
+running; with several, the one whose project holds the folder you run it in.
+Greed's terminals and shells set `$GREED_SESSION`. Each session's socket is readable only by you and needs a token
 from a file only you can read.
 
 `greed ctl watch [SESSION]` prints the whole status as a JSON line at once,
@@ -57,6 +58,11 @@ opencode takes it in its config (`~/.config/opencode/opencode.json`):
 ```json
 { "mcp": { "greed": { "type": "local", "command": ["greed", "mcp"] } } }
 ```
+
+An agent you run from Greed's agent pane gets these tools already, as
+`greed`, so it needs none of this. `greed mcp` finds its editor the way
+`greed ctl` does: an agent started in a project's folder, or from a
+terminal in Greed, reaches that project's session even with several open.
 
 `greed mcp` connects an MCP client to the running editor. On connecting,
 the client is told where your config is, how to extend Greed with a plugin,

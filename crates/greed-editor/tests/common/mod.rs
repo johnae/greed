@@ -79,6 +79,14 @@ impl World {
         command.output().unwrap()
     }
 
+    /// `greed ARGS` run in the folder `dir`.
+    pub fn greed_in(&self, dir: &Path, args: &[&str]) -> Output {
+        let mut command = Command::new(GREED);
+        command.args(args).current_dir(dir).stdin(Stdio::null());
+        self.env(&mut command);
+        command.output().unwrap()
+    }
+
     pub fn sessions(&self) -> String {
         String::from_utf8(self.greed(&["ls"]).stdout).unwrap()
     }
