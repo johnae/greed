@@ -7,6 +7,7 @@ the repository's history.
 
 ### New
 
+- blocks: `run=terminal` types a block into a terminal and runs it there, live, opening a floating terminal when there's none; `space T` in a Markdown code block sends the whole block
 - blocks: a block's output shows under it as it comes, not only once it's done; `stream=false` or `:set blocks-stream false` turns that off, and a progress bar shows as it ended up
 - ssh: links open on the machine you're at when you're attached over `greed ssh`, so a chat sign-in or a link in a terminal opens in your own browser
 - mouse: `ctrl`-click goes to where the thing clicked is defined; in the window on a Mac `cmd`-click does, in terminals too

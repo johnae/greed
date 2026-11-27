@@ -1974,6 +1974,10 @@ Options go after the language:
 - `dir=PATH` runs a program in another folder than the file's.
 - `timeout=SECONDS` stops it after that long.
 - `every=SECONDS`, on a `shell` block, keeps it live (above).
+- `run=terminal` types the block into a terminal and runs it there
+  (`▶ run in terminal`), opening a floating one when there's none, and
+  keeps no result: for showing commands to people, as in a talk.
+- `stream=false` shows its output only once it's done (below).
 
 A block runs when you run it. When it would run without you pressing it,
 as the input of the block you ran or in `space m R`, it runs right away
@@ -2339,7 +2343,7 @@ goes to the program, including ones the editor would otherwise take, like
 | Keys | |
 |---|---|
 | `space t` | Switch to a terminal, or open a new one |
-| `space T` (in a file) | Send the selection, or the cursor's line, to the terminal you used last and run it: for a REPL or a shell beside your code |
+| `space T` (in a file) | Send the selection, the Markdown code block the cursor is in, or the cursor's line, to the terminal you used last and run it: for a REPL or a shell beside your code. For a code block with no terminal open, a floating one opens for it |
 | `ctrl-\`, `esc esc` | Stop typing into the program, to move around its output; one `esc` still goes to the program. For a program on the normal screen, like Claude Code, the first `esc` waits a moment, so `esc esc` reaches it not at all; full screen programs like editors get it at once (`:set terminal-esc-wait false` sends it at once everywhere) |
 | `ctrl-space` | The same, then open the leader: `ctrl-space f` finds a file from inside a terminal |
 | `alt-p` and the other `alt` pane keys | Work as in any pane: `alt-p x` (or `:q`) closes the terminal's pane or float, ending its program unless another view shows it |

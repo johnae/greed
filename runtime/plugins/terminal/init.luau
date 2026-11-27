@@ -1631,11 +1631,17 @@ greed.command({
 })
 
 --- Sends `text` to the terminal last typed into, as if pasted, then enter,
---- so a shell or a REPL runs it. False when there's no terminal to send it
---- to.
-function M.send(text: string): boolean
-	local term = last_used
-	if term == nil or term.terminal:exit_code() ~= nil then
+--- so a shell or a REPL runs it. With `open`, a floating terminal opens
+--- for it when there's none; otherwise false when there's no terminal to
+--- send it to.
+function M.send(text: string, options: { open: boolean? }?): boolean
+	local term: Term
+	if last_used and last_used.terminal:exit_code() == nil then
+		term = last_used
+	elseif options and options.open then
+		term = M.open(nil, { float = true })
+		last_used = term
+	else
 		return false
 	end
 	term.terminal:paste(text)
@@ -1643,17 +1649,44 @@ function M.send(text: string): boolean
 	return true
 end
 
+-- The code of the Markdown code block the line at `pos` is in, if it's in
+-- one.
+local function block_code(buffer: greed.Buffer, pos: number): string?
+	if buffer:language() ~= "markdown" or not table.find(greed.plugin.list(), "markdown") then
+		return nil
+	end
+	local line = buffer:line_of(pos)
+	for _, code in require("@markdown").structure(buffer).code do
+		if code.closed and line >= code.open and line <= code.close then
+			return buffer:slice(code.code_from, code.code_to)
+		end
+	end
+	return nil
+end
+
 greed.command({
 	name = "terminal-send",
-	doc = "Send the selection, or the cursor's line, to the terminal you used last, and run it",
+	doc = "Send the selection, the code block the cursor is in, or the cursor's line, to the terminal you used last, and run it",
 	run = function(ctx)
 		local buffer = ctx.buffer
 		if term_of(buffer) then
 			greed.echo("this is a terminal; send from a file")
 			return
 		end
+		-- A cursor in a code block sends the whole block, opening a terminal
+		-- for it when there's none.
+		local selection = ctx.view:selection()
+		local only = selection.ranges[1]
+		local block = if #selection.ranges == 1 and math.abs(only.head - only.anchor) <= 1
+			then block_code(buffer, only.head)
+			else nil
+		if block then
+			M.send((string.gsub(block, "\r?\n$", "")), { open = true })
+			greed.echo(`sent to {(last_used :: Term).command}`)
+			return
+		end
 		local parts = {}
-		for _, range in ctx.view:selection().ranges do
+		for _, range in selection.ranges do
 			local from, to = core.text.span(range)
 			-- A cursor sends its line.
 			if to - from <= 1 then

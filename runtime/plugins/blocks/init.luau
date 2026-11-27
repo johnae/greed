@@ -747,6 +747,17 @@ function run_block(
 	check: Check?,
 	how: How?
 ): boolean
+	-- run=terminal: typed into a terminal and run there, live, as you'd
+	-- show a command to people; not for checks and agents, which read the
+	-- result.
+	if block.opts.run == "terminal" and check == nil then
+		if not table.find(greed.plugin.list(), "terminal") then
+			greed.echo("run=terminal needs the terminal plugin")
+			return false
+		end
+		local code = string.gsub(buffer:slice(block.code_from, block.code_to), "\r?\n$", "")
+		return require("@terminal").send(code, { open = true })
+	end
 	local runner = runners.get(block.lang)
 	if runner == nil then
 		greed.echo(
@@ -1021,10 +1032,14 @@ greed.command({
 })
 
 -- Whether `block` keeps its output in a result: not one making choices,
--- a button, one a pick runs or a live one.
+-- a button, one a pick runs, a live one or one run in a terminal.
 local function keeps_result(block: Block): boolean
 	local o = block.opts
-	return o.output ~= "choices" and not o.button and not o.when and not o.every
+	return o.output ~= "choices"
+		and not o.button
+		and not o.when
+		and not o.every
+		and o.run ~= "terminal"
 end
 
 -- Whether `block` would need an input run that isn't marked safe and has
@@ -1436,7 +1451,9 @@ function draw(buffer: greed.Buffer)
 					from = fence_end,
 					to = fence_end,
 					style = "blocks.run",
-					text = "▶ run",
+					text = if block.opts.run == "terminal"
+						then "▶ run in terminal"
+						else "▶ run",
 					eol = true,
 					action = "block-run",
 				})

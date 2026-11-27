@@ -669,3 +669,29 @@ test("a line a program draws again over itself shows as it ended up", function(t
 	t:wait_for(has("```result"))
 	assert(string.find(text(), "```result\n100%\ndone\n```", 1, true), text())
 end)
+
+test("run=terminal types the block into a terminal and runs it there", function(t)
+	t:run("terminal", { "sh", "-c", "stty -echo; echo ready; cat" })
+	local terminal = greed.view():buffer()
+	t:wait_for(function()
+		return string.find(terminal:text(), "ready", 1, true) ~= nil
+	end)
+	t:keys("ctrl-\\")
+	t:buffer("---\ngreed: run\n---\n\n```bash run=terminal\necho live\n```|")
+	local buffer = greed.view():buffer()
+	buffer:set_language("markdown")
+	-- An edit draws the buttons.
+	t:keys("i space backspace esc")
+	local shown = {}
+	for _, mark in buffer:decorations("blocks") do
+		if mark.text then
+			table.insert(shown, mark.text)
+		end
+	end
+	assert(table.find(shown, "▶ run in terminal"), table.concat(shown, "|"))
+	t:run("block-run")
+	t:wait_for(function()
+		return string.find(terminal:text(), "ready\necho live\n", 1, true) ~= nil
+	end)
+	assert(not string.find(text(), "```result", 1, true), "no result here: " .. text())
+end)
