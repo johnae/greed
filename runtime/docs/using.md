@@ -2037,6 +2037,13 @@ While a block runs, its fence shows `■ running`; click that or press
 `space m s` to stop it, along with anything it started, like a server. A
 result keeps at most `blocks-max-lines` lines of output (1000).
 
+Output shows under the block as it comes, in a ` ```result running `
+block with the latest lines, and becomes the result once the block is
+done: one change for `u` to take back, and auto-save waits for it. A line
+a program draws again over itself, like a progress bar, shows as it ended
+up. `stream=false` on a block, or `:set blocks-stream false`, shows the
+result only once it's done.
+
 Nothing runs when a file opens. The first time you run a block in a file,
 Greed asks whether to:
 

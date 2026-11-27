@@ -38,8 +38,15 @@ export type Run = {
 export type Drawing = { lines: { scene.Line }, scene: number, cols: number }
 
 --- What a run gave: its output, how a program exited (nil for a runner
---- without exit codes), or what went wrong, and what it drew.
-export type Outcome = { output: string, exit: number?, error: string?, drawing: Drawing? }
+--- without exit codes), or what went wrong, and what it drew. `running`
+--- marks output shown while more is still coming.
+export type Outcome = {
+	output: string,
+	exit: number?,
+	error: string?,
+	drawing: Drawing?,
+	running: boolean?,
+}
 
 export type Runner = (run: Run) -> Outcome
 

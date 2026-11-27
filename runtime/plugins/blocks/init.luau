@@ -64,6 +64,12 @@ greed.option.define({
 	default = 1000,
 })
 
+greed.option.define({
+	name = "blocks-stream",
+	doc = "Show a block's output under it as it comes, not only once it's done; a block's stream=false turns it off for that one",
+	default = true,
+})
+
 -- Trust: the files whose blocks may run, kept one path a line in the data
 -- folder, and those allowed until the editor quits.
 local data = greed.fs.dirs().data
@@ -352,6 +358,9 @@ end
 local function result_body(outcome: runners.Outcome): string
 	local body = if outcome.error then `error: {outcome.error}` else outcome.output
 	body = string.gsub(string.gsub(body, "\r\n", "\n"), "\n+$", "")
+	-- A line a program drew again over itself, like a progress bar, as
+	-- it ended up.
+	body = string.gsub(body, "[^\n]*\r", "")
 	local max = greed.option.get("blocks-max-lines") :: number
 	local lines = string.split(body, "\n")
 	if #lines > max then
@@ -370,7 +379,9 @@ local function result_text(outcome: runners.Outcome): string
 	end
 	local fence = string.rep("`", math.max(3, longest + 1))
 	local info = "result"
-	if outcome.exit and outcome.exit ~= 0 then
+	if outcome.running then
+		info ..= " running"
+	elseif outcome.exit and outcome.exit ~= 0 then
 		info ..= ` exit={outcome.exit}`
 	elseif outcome.error then
 		info ..= " error"
@@ -510,6 +521,57 @@ local function save(
 			e:insert(from, text)
 		end
 	end, opts)
+end
+
+-- A run's output shown under its block as it comes: what was there
+-- before, to put back so the result goes in as one change from it, and
+-- the hold keeping the file from being auto-saved meanwhile.
+type Stream = { before: string, release: () -> () }
+
+-- Whether `block`'s output shows under it as it comes: one that keeps a
+-- result, unless the option or its own stream=false says not.
+local function streams(block: Block): boolean
+	local o = block.opts
+	return greed.option.get("blocks-stream") == true
+		and o.stream ~= "false"
+		and o.output ~= "choices"
+		and not o.button
+		and not o.when
+		and not o.every
+end
+
+-- The end of `output`, as much as a result keeps, so a long one shows
+-- where it has got to.
+local function tail(output: string): string
+	-- One line goes to saying how many came before.
+	local keep = math.max(1, (greed.option.get("blocks-max-lines") :: number) - 1)
+	local lines = string.split(string.gsub(output, "\n+$", ""), "\n")
+	if #lines <= keep + 1 then
+		return output
+	end
+	return `… {#lines - keep} lines before\n` .. table.concat(lines, "\n", #lines - keep + 1)
+end
+
+-- Writes `output` so far under `block`, out of undo, noting the first
+-- time what was there.
+local function stream(buffer: greed.Buffer, block: Block, output: string, streamed: Stream?): Stream
+	local s: Stream = streamed
+		or {
+			before = if block.result then buffer:slice(block.result.from, block.result.to) else "",
+			release = core.autosave.hold(buffer),
+		}
+	save(buffer, block, { output = tail(output), running = true }, OUT_OF_UNDO)
+	return s
+end
+
+-- Puts back what was under `block` before `streamed` wrote there, out of
+-- undo, and lets the file be auto-saved again.
+local function unstream(buffer: greed.Buffer, block: Block, streamed: Stream)
+	streamed.release()
+	local to = if block.result then block.result.to else block.to
+	buffer:edit(function(e)
+		e:replace(block.to, to, streamed.before)
+	end, OUT_OF_UNDO)
 end
 
 -- The choices an `output=choices` block's output makes: a JSON list of
@@ -731,6 +793,7 @@ function run_block(
 	local answers = markdown.questions.answers(buffer)
 	local answer = (how and how.answer) or (now.opts.when and answers[now.opts.when])
 	local last = 0
+	local streamed: Stream? = nil
 	local ok, outcome = pcall(
 		runner,
 		{
@@ -739,8 +802,13 @@ function run_block(
 			opts = now.opts,
 			dir = dir_for(buffer, now),
 			progress = function(output: string)
-				if where(run) and greed.now() - last > 150 then
+				local at = where(run)
+				if at and greed.now() - last > 150 then
 					last = greed.now()
+					local live = if streams(now) then block_at(buffer, at) else nil
+					if live then
+						streamed = stream(buffer, live, output, streamed)
+					end
 					local _, lines = string.gsub(output, "\n", "")
 					show(run, `■ running, {lines} line{if lines == 1 then "" else "s"} so far`)
 				end
@@ -784,6 +852,16 @@ function run_block(
 		result.output ..= "\n(stopped)"
 	end
 	local done = at and block_at(buffer, at)
+	-- What it showed as it ran goes, so its result is one change from
+	-- what was there before.
+	if streamed then
+		if done then
+			unstream(buffer, done, streamed)
+			done = block_at(buffer, at :: number)
+		else
+			streamed.release()
+		end
+	end
 	if done == nil then
 		greed.echo("the block went away before it finished; its result is dropped")
 		draw(buffer)

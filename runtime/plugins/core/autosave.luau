@@ -54,10 +54,34 @@ function M.on_quiet(
 	end)
 end
 
+-- How many hold each buffer back from being kept, by id.
+local held: { [number]: number } = {}
+
+--- Keeps `buffer` from being kept (auto-saved) while it changes over and
+--- over, like a block's output coming in, until the function returned is
+--- called; the change after that is kept as usual.
+function M.hold(buffer: greed.Buffer): () -> ()
+	local id = buffer:id()
+	held[id] = (held[id] or 0) + 1
+	local released = false
+	return function()
+		if released then
+			return
+		end
+		released = true
+		local count = held[id] or 0
+		if count > 1 then
+			held[id] = count - 1
+		else
+			held[id] = nil
+		end
+	end
+end
+
 greed.on("buffer.changed", function(event: greed.BufferChanged)
 	local buffer = event.buffer
 	local keeper = keepers[buffer:kind()]
-	if keeper == nil or (keeper.wanted and not keeper.wanted(buffer)) then
+	if keeper == nil or held[buffer:id()] or (keeper.wanted and not keeper.wanted(buffer)) then
 		return
 	end
 	local id = buffer:id()
@@ -77,6 +101,7 @@ end)
 
 greed.on("buffer.closed", function(event: greed.BufferClosed)
 	edits[event.id] = nil
+	held[event.id] = nil
 end)
 
 M.on_quiet("file", function(buffer: greed.Buffer)

@@ -8,7 +8,13 @@ end
 
 local function has(wanted: string): () -> boolean
 	return function()
-		return string.find(text(), wanted, 1, true) ~= nil
+		local now = text()
+		-- A result still coming in isn't the one waited for, unless asked.
+		local coming = string.find(now, "```result running", 1, true)
+		if coming and not string.find(wanted, "running", 1, true) then
+			return false
+		end
+		return string.find(now, wanted, 1, true) ~= nil
 	end
 end
 
@@ -621,4 +627,45 @@ test("blocks get the page's values: fields, lets and tables", function(t)
 	-- Luau gets them as `values`, tables as lists of their rows.
 	run("return values")
 	t:wait_for(has("```result\n2020\n```"))
+end)
+
+test(
+	"a block's output shows under it as it comes, and its result is one change to undo",
+	function(t)
+		t:buffer("```sh\necho first; sleep 0.6; echo second\n```|")
+		t:run("block-run")
+		t:wait_for(has("```result running\nfirst\n```"))
+		assert(not string.find(text(), "first\nsecond", 1, true), "not done yet: " .. text())
+		t:wait_for(has("first\nsecond"))
+		assert(
+			text()
+				== "```sh\necho first; sleep 0.6; echo second\n```\n\n```result\nfirst\nsecond\n```",
+			text()
+		)
+		t:keys("u")
+		assert(
+			text() == "```sh\necho first; sleep 0.6; echo second\n```",
+			"one undo takes it all: " .. text()
+		)
+	end
+)
+
+test("stream=false, or the blocks-stream option, shows the output only once it's done", function(t)
+	for _, how in { "block", "option" } do
+		local info = if how == "block" then "sh stream=false" else "sh"
+		greed.option.set("blocks-stream", how ~= "option")
+		t:buffer(`\`\`\`{info}\necho first; sleep 0.4; echo second\n\`\`\`|`)
+		t:run("block-run")
+		t:wait(250)
+		assert(not string.find(text(), "```result", 1, true), `{how}: {text()}`)
+		t:wait_for(has("first\nsecond"))
+	end
+	greed.option.set("blocks-stream", true)
+end)
+
+test("a line a program draws again over itself shows as it ended up", function(t)
+	t:buffer("```sh\nprintf '10%%\\r50%%\\r100%%\\ndone\\n'\n```|")
+	t:run("block-run")
+	t:wait_for(has("```result"))
+	assert(string.find(text(), "```result\n100%\ndone\n```", 1, true), text())
 end)
