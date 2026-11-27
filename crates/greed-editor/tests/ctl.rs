@@ -683,3 +683,21 @@ fn hubs_on_two_machines_follow_each_other_and_tell_you_once() {
         let _ = server.wait();
     }
 }
+
+#[test]
+fn greed_ls_says_nothing_a_style_from_your_config_tells_a_person() {
+    let Some(world) = World::new("ctl-ls-style") else {
+        return;
+    };
+    let config = world.root.join("config/greed/init.luau");
+    let mut init = std::fs::read_to_string(&config).unwrap();
+    init.push_str("require(\"@greed\").option.set(\"editing-style\", \"vscode\")\n");
+    std::fs::write(&config, init).unwrap();
+    let out = world.greed(&["ls"]);
+    let (said, err) = text(&out);
+    assert!(out.status.success(), "{said:?} {err:?}");
+    assert!(
+        !said.contains("ctrl-P") && !err.contains("ctrl-P"),
+        "{said:?} {err:?}"
+    );
+}

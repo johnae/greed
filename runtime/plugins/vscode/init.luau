@@ -101,9 +101,18 @@ greed.keymap.bind("vscode", {
 })
 
 -- Without modes there's no ":" to find, so switching here says where
--- commands are.
+-- commands are: to someone looking, not to `greed ls` running your config.
+local function looked_at(): boolean
+	for _, client in greed.client.list() do
+		if client.kind ~= "headless" then
+			return true
+		end
+	end
+	return false
+end
+
 greed.on("option.changed", function(event: greed.OptionChanged)
-	if event.name == "editing-style" and event.value == "vscode" then
+	if event.name == "editing-style" and event.value == "vscode" and looked_at() then
 		greed.echo("ctrl-P runs any command, alt-x opens the command line, ctrl-space the leader")
 	end
 end)
