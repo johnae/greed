@@ -1527,6 +1527,8 @@ export type Client = {
 	notify: (title: string, body: string?, client: number?) -> (),
 	--- What the hub on the machine `client` (an id from `list`) runs on says, as its status gives it (with `machine` and `machines`), for a session on another machine to show what you have where you are; the client, attached over `greed ssh`, asks it as an ordinary client, so nothing there can be done through it. Or nil and why: the client has no hub to ask (a client here, an older greed) or didn't answer in time. It waits, so it works in a command, an event handler or `greed.spawn`.
 	home: (client: number) -> ({ [string]: any }?, string?),
+	--- Opens the web or mail link `link` on the machine of `client` (the acting one by default), where you are, with its opener: true, or nil and why, like a client that can't (only one attached over `greed ssh` can). It waits, so it works in a command, an event handler or `greed.spawn`.
+	open: (link: string, client: number?) -> (boolean?, string?),
 	--- Lays a client (the acting one by default) out on its own, "independent", starting from a copy of the tabs, panes and panels it had, with views of its own; or has it "follow" the others again, closing those views (their buffers stay). Returns whether it changed.
 	set_layout: (layout: "follow" | "independent", client: number?) -> boolean,
 	--- Shows or hides the status line of a client (the acting one by default), its row going to the text while hidden, as slides do while a talk is shown: only on that client's screen. Errors without such a client.

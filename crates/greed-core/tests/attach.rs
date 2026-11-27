@@ -51,7 +51,11 @@ fn start(
                      local png = greed.clipboard.image()
                      ctx.buffer:edit(function(e) e:replace(0, ctx.buffer:len(), if png then 'got ' .. #png else 'none') end)
                  end })
-                 greed.keymap.bind('helix', { ['ctrl-d'] = 'detach', ['ctrl-o'] = 'go', ['ctrl-n'] = 'ping', ['ctrl-s'] = 'slow', ['ctrl-t'] = 'tab', ['ctrl-b'] = 'clip', ['ctrl-y'] = 'window' })",
+                 greed.command({ name = 'link', run = function(ctx)
+                     local opened, why = greed.client.open('https://example.com/sign-in')
+                     ctx.buffer:edit(function(e) e:replace(0, ctx.buffer:len(), if opened then 'opened' else tostring(why)) end)
+                 end })
+                 greed.keymap.bind('helix', { ['ctrl-d'] = 'detach', ['ctrl-o'] = 'go', ['ctrl-n'] = 'ping', ['ctrl-s'] = 'slow', ['ctrl-t'] = 'tab', ['ctrl-b'] = 'clip', ['ctrl-y'] = 'window', ['ctrl-l'] = 'link' })",
             )?;
             // ctrl-p shows a 2 by 1 pixel image over the first two cells.
             host.load_str(
@@ -422,6 +426,7 @@ fn detaching_lets_the_client_go_and_the_editor_keeps_running() {
             | Output::ReadClipboardImage(_)
             | Output::SshAgentRequest(..)
             | Output::HomeStatus(_)
+            | Output::OpenLink(..)
             | Output::Notify(_)
             | Output::Ping => {}
             other @ (Output::Exit | Output::Switch(_) | Output::Lost) => {
@@ -580,6 +585,7 @@ fn a_session_can_send_its_client_to_another_session() {
             | Output::ReadClipboardImage(_)
             | Output::SshAgentRequest(..)
             | Output::HomeStatus(_)
+            | Output::OpenLink(..)
             | Output::Notify(_)
             | Output::Ping => {}
             other => panic!("expected a switch, got {other:?}"),
@@ -785,6 +791,42 @@ fn the_clipboards_image_is_read_by_the_client_that_asked() {
     };
     client.send(&Input::ClipboardImage(ask, None));
     client.until_row("1 none");
+    conn.input.send(Input::Quit).unwrap();
+}
+
+#[test]
+fn a_link_opens_on_the_machine_of_a_client_that_said_it_opens_links() {
+    let (conn, attach, _) = start("links");
+    let session = format!("attach-links-{}", std::process::id());
+    let (socket, token) = control::session_files(&session);
+    let token = std::fs::read_to_string(token).unwrap();
+    let mut params = control::attach_params("tui");
+    params["links"] = serde_json::Value::Bool(true);
+    let mut remote = Attached(
+        Client::connect(&socket, &token)
+            .unwrap()
+            .attach_with(&params)
+            .unwrap(),
+        None,
+    );
+    remote.send(&Input::Resize(SIZE));
+    remote.first_row();
+    for (answer, shown) in [(None, "1 opened"), (Some("no browser"), "1 no browser")] {
+        remote.keys("ctrl-l");
+        let Output::OpenLink(ask, link) = remote.until(|o| matches!(o, Output::OpenLink(..)))
+        else {
+            unreachable!()
+        };
+        assert_eq!(link, "https://example.com/sign-in");
+        remote.send(&Input::LinkOpened(ask, answer.map(str::to_owned)));
+        remote.until_row(shown);
+    }
+    // One that didn't say so isn't asked.
+    let mut here = attach();
+    here.send(&Input::Resize(SIZE));
+    here.first_row();
+    here.keys("ctrl-l");
+    here.until_row_is(|row| row.starts_with("1 the client can't"));
     conn.input.send(Input::Quit).unwrap();
 }
 

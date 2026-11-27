@@ -1213,6 +1213,32 @@ fn client_to_lua(lua: &Lua, client: &crate::ClientState) -> LuaResult<Table> {
     Ok(t)
 }
 
+/// `greed.client.open(link, client)`: the client opens `link` on its own
+/// machine, where you are, as one attached over `greed ssh` can.
+fn open_on_client(lua: &Lua) -> LuaResult<Function> {
+    let ask_open = lua.create_function(|lua, (link, to): (String, Option<u32>)| {
+        // Opening can wait on a browser starting.
+        const WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+        let answer = {
+            let editor = &mut state_mut(lua).editor;
+            let to = to.map_or_else(|| editor.client(), ClientId);
+            editor.ask_client(to, crate::Ask::OpenLink(link))
+        };
+        Ok(super::jobs::start(lua, "greed.client.open", move || {
+            let opened = match answer.recv_timeout(WAIT) {
+                Ok(Some(crate::Answer::Json(serde_json::Value::Null))) => Ok(()),
+                Ok(Some(crate::Answer::Json(why))) => {
+                    Err(why.as_str().unwrap_or("it didn't open").to_owned())
+                }
+                Ok(_) => Err("the client can't open links".to_owned()),
+                Err(_) => Err("the client didn't answer in time".to_owned()),
+            };
+            super::jobs::Output::Wrote(opened)
+        }))
+    })?;
+    super::jobs::waiting(lua, "greed.client.open", ask_open)
+}
+
 /// `greed.client`: the clients you see the editor through, and the acting
 /// one as your desktop.
 fn client_module(lua: &Lua) -> LuaResult<Table> {
@@ -1271,6 +1297,7 @@ fn client_module(lua: &Lua) -> LuaResult<Table> {
         "home",
         super::jobs::waiting(lua, "greed.client.home", ask_home)?,
     )?;
+    client.set("open", open_on_client(lua)?)?;
     client.set(
         "id",
         lua.create_function(|lua, NoArgs| Ok(state(lua).editor.client().0))?,

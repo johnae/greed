@@ -111,9 +111,9 @@ other floats, and `:chat` brings it back showing the rooms. In a room,
   a server that hands the sign-in back to a link of Greed's own), paste
   the link the browser ended on into the prompt, or let your system hand
   it over (below). When Mattermost's page offers to open the Mattermost
-  app, cancel that and copy the address it's on. With no browser where
-  the session runs, Greed copies the sign-in link for you to open in
-  yours.
+  app, cancel that and copy the address it's on. Over `greed ssh` the
+  page opens in your own browser; with no browser anywhere, Greed copies
+  the sign-in link for you to open in yours.
 
 Your sign-in is kept in the system keyring (or Greed's secrets file
 where there's none), never in a file of its own. `:chat-logout` signs out

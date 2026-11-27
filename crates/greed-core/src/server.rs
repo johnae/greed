@@ -59,6 +59,8 @@ pub enum Input {
     /// The answer to `Output::HomeStatus`: the status of the hub on the
     /// client's machine, or none when it couldn't be asked.
     HomeStatus(u64, Option<serde_json::Value>),
+    /// The answer to `Output::OpenLink`: none when it opened, or why not.
+    LinkOpened(u64, Option<String>),
     /// A debug line from the client's side, sent while the frames it gets
     /// say the `client` topic is on (see [`crate::debug`]).
     Log(String),
@@ -105,6 +107,10 @@ pub enum Output {
     /// ordinary client, so nothing there can be done through it; it answers
     /// with `Input::HomeStatus` and this id.
     HomeStatus(u64),
+    /// Asks a client that said it would as it attached (over `greed ssh`)
+    /// to open a web or mail link on its own machine, with its opener; it
+    /// answers with `Input::LinkOpened` and this id.
+    OpenLink(u64, String),
     /// An image frames will place, sent once before the first frame that
     /// does.
     Image(ImageData),
@@ -427,6 +433,7 @@ fn turn_of(input: &Input) -> Turn {
         | Input::Clipboard(_)
         | Input::ClipboardImage(..)
         | Input::HomeStatus(..)
+        | Input::LinkOpened(..)
         | Input::SshAgentReply(..)
         | Input::Log(_)
         | Input::Refresh
@@ -952,18 +959,8 @@ impl Server<'_> {
                 self.host
                     .with_editor_mut(|ed| ed.take_system_clipboard(text));
             }
-            Input::ClipboardImage(ask, ref png) => {
-                use base64::Engine;
-                let png = png
-                    .as_ref()
-                    .and_then(|png| base64::engine::general_purpose::STANDARD.decode(png).ok());
-                let png = png.map(crate::Answer::Png);
-                self.host.with_editor_mut(|ed| ed.answer_ask(id, ask, png));
-            }
-            Input::HomeStatus(ask, ref status) => {
-                let status = status.clone().map(crate::Answer::Json);
-                self.host
-                    .with_editor_mut(|ed| ed.answer_ask(id, ask, status));
+            Input::ClipboardImage(..) | Input::HomeStatus(..) | Input::LinkOpened(..) => {
+                self.answered(id, input);
             }
             Input::Dropped(ref path, ref data) => {
                 let remote = self
@@ -1047,6 +1044,26 @@ impl Server<'_> {
         }
     }
 
+    /// Takes client `id`'s answer to something it was asked (`Self::ask`).
+    fn answered(&mut self, id: ClientId, input: &Input) {
+        let (ask, said) = match input {
+            Input::ClipboardImage(ask, png) => {
+                use base64::Engine;
+                let png = png
+                    .as_ref()
+                    .and_then(|png| base64::engine::general_purpose::STANDARD.decode(png).ok());
+                (*ask, png.map(crate::Answer::Png))
+            }
+            Input::HomeStatus(ask, status) => (*ask, status.clone().map(crate::Answer::Json)),
+            Input::LinkOpened(ask, why) => {
+                let why = why.clone().map_or(serde_json::Value::Null, Into::into);
+                (*ask, Some(crate::Answer::Json(why)))
+            }
+            _ => return,
+        };
+        self.host.with_editor_mut(|ed| ed.answer_ask(id, ask, said));
+    }
+
     /// Asks client `id` what `what` says, as ask `ask`; one that said as it
     /// attached that it can't answer that has nothing to say.
     fn ask(&mut self, id: ClientId, ask: u64, what: crate::Ask) {
@@ -1055,7 +1072,14 @@ impl Server<'_> {
             crate::Ask::HomeStatus if self.clients.get(&id).is_some_and(|c| c.answers.home) => {
                 self.send_to(id, Output::HomeStatus(ask));
             }
-            crate::Ask::HomeStatus => self.host.with_editor_mut(|ed| ed.answer_ask(id, ask, None)),
+            crate::Ask::OpenLink(link)
+                if self.clients.get(&id).is_some_and(|c| c.answers.links) =>
+            {
+                self.send_to(id, Output::OpenLink(ask, link));
+            }
+            crate::Ask::HomeStatus | crate::Ask::OpenLink(_) => {
+                self.host.with_editor_mut(|ed| ed.answer_ask(id, ask, None));
+            }
         }
     }
 

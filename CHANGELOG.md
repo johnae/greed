@@ -7,6 +7,7 @@ the repository's history.
 
 ### New
 
+- ssh: links open on the machine you're at when you're attached over `greed ssh`, so a chat sign-in or a link in a terminal opens in your own browser
 - mouse: `ctrl`-click goes to where the thing clicked is defined; in the window on a Mac `cmd`-click does, in terminals too
 
 ### Fixed

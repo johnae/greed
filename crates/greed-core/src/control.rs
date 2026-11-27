@@ -880,6 +880,8 @@ pub struct Answers {
     pub ssh_agent: bool,
     /// It asks the hub there (`Output::HomeStatus`).
     pub home: bool,
+    /// It opens links there (`Output::OpenLink`).
+    pub links: bool,
 }
 
 /// A connection that asked to attach, for the server to send frames to and
@@ -945,6 +947,7 @@ impl Attachment {
             answers: Answers {
                 ssh_agent: params["ssh_agent"].as_bool() == Some(true),
                 home: params["home"].as_bool() == Some(true),
+                links: params["links"].as_bool() == Some(true),
             },
             heartbeat: heartbeat_of(&params["heartbeat"]),
         }

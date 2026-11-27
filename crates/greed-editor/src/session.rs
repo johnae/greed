@@ -310,6 +310,7 @@ fn travel(mut next: Next, mut opening: Opening) -> Result<(), Error> {
             | Output::ReadClipboardImage(_)
             | Output::SshAgentRequest(..)
             | Output::HomeStatus(_)
+            | Output::OpenLink(..)
             | Output::Notify(_)
             | Output::Ping
             | Output::Lost => return Ok(()),
@@ -726,6 +727,33 @@ fn show(
     })
 }
 
+/// Opens the web or mail link `link` with this machine's opener, for a
+/// session elsewhere; anything else (a file, a program's own scheme) it
+/// won't, whoever asks.
+fn open_here(link: &str) -> Result<(), String> {
+    let scheme = link.split_once(':').map(|(s, _)| s.to_ascii_lowercase());
+    if !matches!(scheme.as_deref(), Some("http" | "https" | "mailto")) {
+        return Err(format!("only web and mail links open here, not {link}"));
+    }
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let done = std::process::Command::new(opener)
+        .arg(link)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .map_err(|err| format!("can't run {opener}: {err}"))?;
+    if done.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&done.stderr).trim().to_owned())
+    }
+}
+
 /// Answers what the session asks this client to find out on its own
 /// machine, off the reading thread, sending the answer on `replies`: a
 /// request for your ssh agent (to `agent`; `failure_said` keeps a burst of
@@ -745,6 +773,13 @@ fn answer_here(
                     .ok()
                     .and_then(|hub| control::status_of(&hub, control::STATUS_WAIT).ok());
                 let _ = replies.send(Input::HomeStatus(id, status));
+            });
+            None
+        }
+        Output::OpenLink(id, link) => {
+            let replies = replies.clone();
+            std::thread::spawn(move || {
+                let _ = replies.send(Input::LinkOpened(id, open_here(&link).err()));
             });
             None
         }
@@ -1110,6 +1145,7 @@ fn handshake(
     opening.ask(&mut params);
     params["heartbeat"] = Value::Bool(true);
     params["home"] = Value::Bool(true);
+    params["links"] = Value::Bool(true);
     if agent {
         params["ssh_agent"] = Value::Bool(true);
     }

@@ -609,10 +609,20 @@ local function outside(uri: string, command: { string }?)
 	end
 end
 
---- Opens the web or mail address `uri` in your browser or mail program:
---- the link-opener option's or the system's. Gives back whether it did,
---- and why not, saying nothing itself.
+--- Opens the web or mail address `uri` in your browser or mail program,
+--- where you are: on your own machine when you're attached over `greed
+--- ssh`, else with the link-opener option or the system's opener here.
+--- Gives back whether it did, and why not, saying nothing itself.
 function M.open_web(uri: string): (boolean, string?)
+	if greed.client.current().remote then
+		local opened, why = greed.client.open(uri)
+		if opened then
+			return true, nil
+		end
+		-- Your machine had no way to open it; this one might.
+		local here = hand_over(uri)
+		return here, if here then nil else why
+	end
 	return hand_over(uri)
 end
 

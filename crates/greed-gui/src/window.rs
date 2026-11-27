@@ -147,7 +147,7 @@ fn forward(
                 recv(outputs) -> message => {
                     let message = message.unwrap_or(Output::Exit);
                     let elsewhere = matches!(&message, Output::Switch(to) if opens_in_new_window(to));
-                    let last = !elsewhere && !matches!(message, Output::Frame(_) | Output::Delta(_) | Output::Image(_) | Output::Scene(_) | Output::Clipboard(_) | Output::ReadClipboardImage(_) | Output::SshAgentRequest(..) | Output::HomeStatus(_) | Output::Notify(_));
+                    let last = !elsewhere && !matches!(message, Output::Frame(_) | Output::Delta(_) | Output::Image(_) | Output::Scene(_) | Output::Clipboard(_) | Output::ReadClipboardImage(_) | Output::SshAgentRequest(..) | Output::HomeStatus(_) | Output::OpenLink(..) | Output::Notify(_));
                     if proxy.send_event(Event::Output(id, Box::new(message))).is_err() || last {
                         return;
                     }
@@ -515,7 +515,12 @@ impl App {
             }
             // `session::show` answers ssh agent requests and home asks before output gets here.
             Ok(Taken::Kept)
-            | Err(Output::Notify(_) | Output::SshAgentRequest(..) | Output::HomeStatus(_)) => {
+            | Err(
+                Output::Notify(_)
+                | Output::SshAgentRequest(..)
+                | Output::HomeStatus(_)
+                | Output::OpenLink(..),
+            ) => {
                 return;
             }
             Err(Output::Clipboard(text)) => {

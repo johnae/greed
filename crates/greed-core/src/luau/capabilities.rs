@@ -727,7 +727,7 @@ const SANDBOXED: &[(&str, &str, &[&str])] = &[
     ("clipboard", "use the clipboard", &[]),
     (
         "client",
-        "send you desktop notifications or change how a client lays out views",
+        "send you desktop notifications, open links where you are, or change how a client lays out views",
         &["current", "list", "id"],
     ),
     ("mode", "change the mode", &["get", "cursor_of"]),

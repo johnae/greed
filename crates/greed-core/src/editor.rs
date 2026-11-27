@@ -38,13 +38,16 @@ type HistoryStep = fn(&mut Buffer, TxId, Author, &Selection) -> Result<Option<Se
 
 /// What the editor asks a client, which it finds out on its own machine
 /// (`Editor::ask_client`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
     /// The image on its system clipboard.
     ClipboardImage,
     /// The status of the hub of its machine, with the sessions and machines
     /// that hub knows of, for a session on another machine to show them.
     HomeStatus,
+    /// To open a web or mail link with its machine's opener, where you
+    /// are: it answers `Json(null)` when it did, or why not as a string.
+    OpenLink(String),
 }
 
 /// A client's answer to an [`Ask`].
