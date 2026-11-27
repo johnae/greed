@@ -11,6 +11,7 @@ the repository's history.
 
 ### Fixed
 
+- languages: a buffer that isn't a file, like an agent's transcript, shows no language server; it said `marksman starting` forever, as servers only start for files
 - languages: a server that keeps dying as it starts says `failed` on the status line, one that hasn't answered in 30 seconds `not answering`, and `:health` shows the last lines each printed; before, both said `starting` forever
 - vscode: `greed ls` and other commands plugins add no longer print the style's hint about where commands are when your config sets the style
 - agents: `greed mcp` and `greed ctl` with several sessions open use the one whose project holds the folder they run in, so an agent started in a project reaches its editor; before, they gave up unless `GREED_SESSION` was set

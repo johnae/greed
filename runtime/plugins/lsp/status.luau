@@ -97,7 +97,9 @@ end
 --- What the status line shows for `buffer`'s server, or nil without one.
 function M.text(buffer: greed.Buffer): string?
 	local language = buffer:language()
-	if language == nil then
+	-- Servers start only for files, so a buffer without a path, like an
+	-- agent's transcript, has none to show.
+	if language == nil or buffer:path() == nil then
 		return nil
 	end
 	local commands = greed.lsp.servers()[language]
