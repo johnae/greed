@@ -41,6 +41,7 @@ local core = require("@core")
 local parse = require("@self/parse")
 local runners = require("@self/runners")
 local links = require("@self/links")
+local terminals = require("@self/terminals")
 local markdown = require("@markdown")
 local scene = require("@scene")
 local shell = require("@shell")
@@ -748,6 +749,11 @@ function run_block(
 	check: Check?,
 	how: How?
 ): boolean
+	-- A terminal block is a terminal under it, typed into a line at a time
+	-- (terminals.luau), and `terminal=NAME` types into the one with that id.
+	if terminals.is(block) and check == nil then
+		return terminals.press(greed.view(), block)
+	end
 	-- run=terminal: typed into a terminal and run there, live, as you'd
 	-- show a command to people; not for checks and agents, which read the
 	-- result.
@@ -757,6 +763,9 @@ function run_block(
 			return false
 		end
 		local code = string.gsub(buffer:slice(block.code_from, block.code_to), "\r?\n$", "")
+		if block.opts.terminal then
+			return terminals.send(buffer, block.opts.terminal, code)
+		end
 		return require("@terminal").send(code, { open = true })
 	end
 	local runner = runners.get(block.lang)
@@ -973,6 +982,15 @@ local function allow(buffer: greed.Buffer): boolean
 	return true
 end
 
+terminals.setup({
+	on = M.on,
+	allow = allow,
+	dir = dir_for,
+	keep = function(buffer: greed.Buffer, block: Block, text: string)
+		save(buffer, block, { output = text })
+	end,
+})
+
 greed.command({
 	name = "block-run",
 	doc = "Run the code block under the cursor and save its output in a result block under it",
@@ -1165,6 +1183,9 @@ greed.command({
 	doc = "Stop the code block running under the cursor",
 	run = function(ctx)
 		local block = block_at(ctx.buffer, ctx.view:cursor())
+		if block and terminals.is(block) and terminals.stop(ctx.buffer, block) then
+			return
+		end
 		for _, run in running do
 			local at = where(run)
 			if run.buffer == ctx.buffer and block and at == block.from then
@@ -1512,6 +1533,7 @@ function draw(buffer: greed.Buffer)
 		end
 	end
 	buffer:decorate("blocks", marks)
+	terminals.draw(buffer)
 end
 
 local function on_buffer(event: greed.BufferChanged)

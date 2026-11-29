@@ -7,6 +7,7 @@
 local greed = require("@greed")
 local modeless = require("./modeless")
 local motions = require("./motions")
+local registry = require("./registry")
 local span = require("./text").span
 local writable = require("./writable")
 
@@ -28,7 +29,21 @@ function M.paste(view: greed.View, text: string)
 	end)
 end
 
+-- Modes whose pastes go elsewhere, like a program's, by mode name.
+local diverted: { [string]: (text: string) -> () } = {}
+
+--- Sends what's pasted while in `mode` to `take` instead of the buffer,
+--- as for a mode typing into a program. It goes with the plugin that asked.
+function M.divert(mode: string, take: (text: string) -> ())
+	greed.plugin.cleanup(registry.set(diverted, mode, take))
+end
+
 greed.on("client.paste", function(event: greed.ClientPaste)
+	local take = diverted[greed.mode.get()]
+	if take then
+		take(event.text)
+		return
+	end
 	local view = greed.view()
 	if view:buffer():kind() ~= "terminal" then
 		M.paste(view, event.text)

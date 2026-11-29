@@ -812,6 +812,53 @@ local function track(
 	return term
 end
 
+--- How to start a terminal's program: the folder (the project's root by
+--- default), variables on top of every terminal's, its size, and the id
+--- of the buffer showing it, for an agent's hooks to name it by.
+export type SpawnOptions = {
+	cwd: string?,
+	env: { [string]: string | false }?,
+	rows: number,
+	cols: number,
+	id: number?,
+}
+
+--- Starts `command` (the user's shell without) in a terminal, as every
+--- terminal starts: with the session's variables, so `greed FILE` and
+--- `greed ctl` in it reach this editor, and the shell marks Greed reads.
+--- For a plugin showing a terminal its own way, as a Markdown block does.
+function M.spawn(command: { string }?, options: SpawnOptions): greed.Terminal
+	local given = if command and #command > 0 then command else shell()
+	local env: { [string]: string | false } = {}
+	for name, value in M.env do
+		env[name] = value
+	end
+	if options.env then
+		for name, value in options.env do
+			env[name] = value :: string | false
+		end
+	end
+	local session = greed.session.current()
+	if session then
+		env.GREED_TERMINAL = session
+		env.GREED_SESSION = session
+		-- Which terminal, and the greed to reach it with, for an agent's
+		-- hooks saying how it's doing (`greed ctl agent_hook`), on a machine
+		-- where greed isn't on the PATH too.
+		env.GREED_TERMINAL_ID = if options.id then tostring(options.id) else false
+		env.GREED_BIN = greed.session.program() or false
+	end
+	return greed.terminal.spawn({
+		-- Your shell gets the marks Greed reads, with nothing to set up.
+		command = integration.wrap(given, env),
+		cwd = options.cwd or greed.project.current().root,
+		env = env,
+		rows = options.rows,
+		cols = options.cols,
+		scrollback = greed.option.get("terminal-scrollback") :: number,
+	})
+end
+
 --- Opens a terminal running `command` (the user's shell without) and
 --- types into it: in the focused view, a new pane or a float.
 function M.open(command: { string }?, options: OpenOptions?): Term
@@ -838,38 +885,13 @@ function M.open(command: { string }?, options: OpenOptions?): Term
 	-- A new view hasn't been drawn yet; it says its size once it is.
 	local rows, cols = view:size()
 	local given = if command and #command > 0 then command else shell()
-	-- Programs in it can tell which session they're in: `greed FILE` opens
-	-- the file here instead of starting another editor inside this one,
-	-- and `greed ctl` talks to this session.
-	local env: { [string]: string | false } = {}
-	for name, value in M.env do
-		env[name] = value
-	end
-	if opts.env then
-		for name, value in opts.env do
-			env[name] = value :: string | false
-		end
-	end
-	local session = greed.session.current()
-	if session then
-		env.GREED_TERMINAL = session
-		env.GREED_SESSION = session
-		-- Which terminal, and the greed to reach it with, for an agent's
-		-- hooks saying how it's doing (`greed ctl agent_hook`), on a machine
-		-- where greed isn't on the PATH too.
-		env.GREED_TERMINAL_ID = tostring(buffer:id())
-		env.GREED_BIN = greed.session.program() or false
-	end
-	-- Your shell gets the marks Greed reads, with nothing to set up.
-	local run = integration.wrap(given, env)
 	local spawned, started = pcall(function()
-		return greed.terminal.spawn({
-			command = run,
-			cwd = opts.cwd or here or greed.project.current().root,
-			env = env,
+		return M.spawn(command, {
+			cwd = opts.cwd or here,
+			env = opts.env,
 			rows = rows or 24,
 			cols = cols or 80,
-			scrollback = greed.option.get("terminal-scrollback") :: number,
+			id = buffer:id(),
 		})
 	end)
 	if not spawned then

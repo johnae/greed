@@ -1981,8 +1981,34 @@ Options go after the language:
 - `every=SECONDS`, on a `shell` block, keeps it live (above).
 - `run=terminal` types the block into a terminal and runs it there
   (`▶ run in terminal`), opening a floating one when there's none, and
-  keeps no result: for showing commands to people, as in a talk.
+  keeps no result: for showing commands to people, as in a talk. With
+  `terminal=NAME` it goes to the terminal block with `id=NAME` instead
+  (below).
 - `stream=false` shows its output only once it's done (below).
+
+A `terminal` block is a terminal of its own, right under the block, with
+your shell in it. Its lines are commands to type, one each time you press
+it, so a talk can go through them a step at a time:
+
+````markdown
+```terminal rows=8
+ls
+cargo test
+```
+````
+
+`enter` on the fence starts it, then types the next line and runs it; the
+button says which. Once they're all typed, or for an empty block, `enter`
+types into it yourself, and `ctrl-\` stops. `⤓ keep` saves what it shows
+as the block's result, which the file keeps; nothing else of it is saved,
+and it stops when the file closes. `■ stop` (`space m s`) ends it, leaving
+its last screen; `✕ close` (`space m s` again) takes that away.
+It runs the shell terminals do (`terminal-shell`, or your `$SHELL`);
+`shell=fish` or `shell="zsh -l"` picks another for that block.
+`rows=N` sets its height, 12 by default. It's as wide as the pane and
+follows it as that changes; `cols=N` gives it a width of its own, as far
+as the pane has room. In a narrower pane it fits the pane and says how
+many of its columns do.
 
 A block runs when you run it. When it would run without you pressing it,
 as the input of the block you ran or in `space m R`, it runs right away
