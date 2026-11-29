@@ -3,7 +3,16 @@
 What changed in each release of Greed. The commits behind each line are in
 the repository's history.
 
-## Unreleased
+## 0.4.4 - 2026-11-29
+
+### Highlights
+
+- A ```` ```terminal ```` block in a Markdown page is a live terminal under it: `enter` types its lines one at a time, then you type into it, and `⤓ keep` saves what it shows with the file.
+- A block's output shows under it as it runs, and `run=terminal` or `space T` runs a block in a terminal instead.
+- `↳ shell` on a block puts it at the project shell's prompt, to run from there.
+- Over `greed ssh`, links open in the browser of the machine you're at, chat sign-ins too.
+- `ctrl`-click (`cmd`-click in the window on a Mac) goes to a definition.
+- A language server that dies or hangs while starting says so, and `:health` shows what it printed.
 
 ### New
 
