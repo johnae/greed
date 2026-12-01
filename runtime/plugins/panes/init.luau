@@ -1011,6 +1011,7 @@ for _, name in
 		"tab-terminal",
 		"tab-close",
 		"tab-rename",
+		"floats-toggle",
 	}
 do
 	greed.command({
@@ -1103,7 +1104,7 @@ M.keys = {
 		x = "pane-close-done",
 		f = "pane-zoom",
 		g = "pane-pick",
-		w = "floats-toggle",
+		w = "floats-toggle-done",
 		e = "float-flip",
 		E = "float-file",
 		space = "layout-next",
@@ -1116,7 +1117,7 @@ M.keys = {
 		R = "resize-mode",
 		W = "float-terminal-new",
 		F = "float-flip",
-		z = "floats-toggle",
+		z = "floats-toggle-done",
 		T = "floats-tile",
 		b = "pane-to-new-tab-done",
 		t = "pane-to-tab-done",

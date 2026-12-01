@@ -435,3 +435,13 @@ test("a float put back as a pane is drawn where it went", function(t)
 		t:draw(80, 24)
 	end
 end)
+
+test("w in the pane mode hides or shows the floats and leaves the mode", function(t)
+	three(t)
+	for _ = 1, 2 do
+		t:keys("alt-p w")
+		assert(greed.mode.get() == "helix", greed.mode.get())
+	end
+	t:keys("alt-p z")
+	assert(greed.mode.get() == "helix", greed.mode.get())
+end)
