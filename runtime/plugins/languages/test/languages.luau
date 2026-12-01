@@ -62,6 +62,8 @@ test(":health lists each language with its highlighting and servers", function(t
 	assert(string.find(report, "rust%s+highlighting%s+rust%-analyzer"), report)
 	assert(string.find(report, "ruby%s+downloads%s+ruby%-lsp, solargraph"), report)
 	assert(string.find(report, "zig%s+no grammar%s+zls"), report)
+	-- A long name keeps its distance from what follows.
+	assert(string.find(report, "markdown%-rustdoc%s%s+highlighting"), report)
 	t:keys("q")
 	assert(#t:floats() == 0, "q closes it")
 end)

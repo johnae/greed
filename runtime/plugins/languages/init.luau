@@ -346,9 +346,14 @@ local function health_report(): (string, { greed.Mark })
 		pos += #text
 		return text
 	end
-	for _, name in M.list() do
+	local names = M.list()
+	local width = 0
+	for _, name in names do
+		width = math.max(width, #name)
+	end
+	for _, name in names do
 		local language = languages[name]
-		local line = add(string.format("%-12s", name))
+		local line = add(name .. string.rep(" ", width + 2 - #name))
 		if have[name] then
 			line ..= add("highlighting  ")
 		elseif grammars.sources[grammar_of(name)] then
