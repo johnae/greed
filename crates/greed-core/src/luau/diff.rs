@@ -1,5 +1,6 @@
 //! `greed.diff`: line changes between two texts, e.g. to show a new version
-//! of a file as changes to review.
+//! of a file as changes to review, and `greed.unified`: the same as the
+//! unified format diff and patch use, to show or to apply.
 
 use mlua::Lua;
 
@@ -19,5 +20,14 @@ pub(super) fn diff_function(lua: &Lua) -> LuaResult<mlua::Function> {
             list.push(change)?;
         }
         Ok(list)
+    })
+}
+
+/// `greed.unified(old, new)`: `old` against `new` in the unified format,
+/// without the `---`/`+++` header; "" when they are the same.
+pub(super) fn unified_function(lua: &Lua) -> LuaResult<mlua::Function> {
+    lua.create_function(|_, (old, new): (mlua::LuaString, mlua::LuaString)| {
+        let (old, new) = (old.to_str()?, new.to_str()?);
+        Ok(crate::diff::unified(&old, &new))
     })
 }

@@ -25,6 +25,7 @@
 		"operations": "./plugins/operations",
 		"approvals": "./plugins/approvals",
 		"cli": "./plugins/cli",
+		"git": "./plugins/git",
 		"vcs": "./plugins/vcs",
 		"describe": "./plugins/describe",
 		"acp": "./plugins/acp",

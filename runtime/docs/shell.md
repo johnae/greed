@@ -952,11 +952,11 @@ Some tables' rows are things, and the status says so (`table · 5 pods`):
 | `ps` on any system, or any table with a `PID` (`lsof`, `docker top`) | Processes |
 | `kubectl get` | Pods, deployments and other kubernetes objects (the `kubernetes` plugin) |
 | `docker ps` | Containers (the `docker` plugin) |
-| `git status` (short or long), `jj st` | Changed files: `diff`, `open`, `restore`, and with git `stage` and `unstage` (the `vcs` plugin) |
-| `git log` | Commits: `show`, `checkout`, `cherry-pick`, `revert` (the `vcs` plugin) |
+| `git status` (short or long), `jj st` | Changed files: `diff`, `open`, `restore`, and with git `stage` and `unstage` (the `vcs` and `git` plugins) |
+| `git log` | Commits: `show`, `checkout`, `cherry-pick`, `revert` (the `vcs` and `git` plugins) |
 | `jj log` | Revisions: `show`, `diff`, `new`, `edit`, `squash`, `abandon` (the `vcs` plugin) |
 
-The `vcs` plugin's commands name the repository the block ran in.
+The `git` and `vcs` plugins' commands name the repository the block ran in.
 
 On such a row, `space .` lists what you can do with it, the same actions
 that kind of thing has anywhere in Greed, and `enter` does the usual one:

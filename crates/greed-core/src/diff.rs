@@ -1,5 +1,5 @@
-//! Line diffs, for showing a whole new version of a file as reviewable
-//! changes.
+//! Line diffs: as changes to apply, and as the unified format diff and
+//! patch show.
 
 use std::ops::Range;
 
@@ -44,3 +44,19 @@ fn starts(lines: &[&str]) -> Vec<usize> {
     }
     at
 }
+
+/// `old` against `new` in the unified format that `diff -u` writes and
+/// `patch` reads: `@@ -o,n +m,k @@` hunks of changed lines with `-` and
+/// `+`, each showing three unchanged lines around the change, so a reader
+/// sees where it sits. Two changes more than six unchanged lines apart
+/// are two hunks. Nothing when the texts are the same.
+pub fn unified(old: &str, new: &str) -> String {
+    let diff = similar::TextDiff::from_lines(old, new);
+    let mut out = diff.unified_diff();
+    out.context_radius(CONTEXT);
+    out.to_string()
+}
+
+/// How many unchanged lines a hunk shows around each change, as diff,
+/// patch and git write them.
+const CONTEXT: usize = 3;

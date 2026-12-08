@@ -697,6 +697,7 @@ fn submodules(lua: &Lua, greed: &Table, owner: &PluginId) -> LuaResult<()> {
     greed.set("pdf", super::pdf::module(lua)?)?;
     greed.set("html", super::html::module(lua)?)?;
     greed.set("diff", super::diff::diff_function(lua)?)?;
+    greed.set("unified", super::diff::unified_function(lua)?)?;
     greed.set("signal", tasks::signal_function(lua)?)?;
     greed.set(
         "detach",

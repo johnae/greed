@@ -670,6 +670,50 @@ fn marks_can_style_the_line_numbers_of_their_lines() {
 }
 
 #[test]
+fn a_sign_with_an_action_is_a_button_in_the_gutter() {
+    use greed_core::Mark;
+    let mut ed = editor("|one\ntwo");
+    let buffer = ed.view(ed.focus()).buffer;
+    ed.decorate(
+        buffer,
+        "git",
+        vec![Mark {
+            range: 0..0,
+            style: "diff.plus".into(),
+            sign: Some("+".into()),
+            action: Some("git-diff-file".into()),
+            ..Mark::default()
+        }],
+    );
+    let renderer = Renderer::new(CellWidth);
+    let size = Size {
+        width: 20,
+        height: 2,
+    };
+    renderer.frame(&mut ed, size, &Status::Default { message: None }, &Plain);
+    let hit = renderer.hit(&ed, 0, 0);
+    assert_eq!(hit.action.as_deref(), Some("git-diff-file"));
+    assert_eq!(hit.pos, Some(0), "the cursor lands on the line");
+    assert_eq!(
+        renderer.hit(&ed, 1, 0).action.as_deref(),
+        Some("git-diff-file"),
+        "the whole sign column is"
+    );
+    assert_eq!(
+        renderer.hit(&ed, 0, 1).action,
+        None,
+        "the second line has no sign"
+    );
+    assert_eq!(renderer.hit(&ed, 2, 0).action, None, "the number isn't");
+    assert_eq!(
+        renderer.hit(&ed, 3, 0).action,
+        None,
+        "the number's padding isn't"
+    );
+    assert_eq!(renderer.hit(&ed, 4, 0).action, None, "the text isn't");
+}
+
+#[test]
 fn decorations_tag_their_text_and_lines_style_whole_rows() {
     use greed_core::Mark;
     let mut ed = editor("|one\ntwo");

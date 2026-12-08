@@ -1251,6 +1251,26 @@ against what's staged, so a change loses its sign once you stage it.
 
 `:set vcs-signs false` hides the signs.
 
+The `git` plugin has the same things for git alone, on `space G`: `space G
+n`, `space G p`, `space G N` and `space G P` go between changes, and
+`space G r`, `space G a`, `space G b`, `space G w`, `space G g`, `space G
+S` (`:git-staged`) and `space G s` (`:git-changes`) do what their lower
+case counterparts do, as `space G c` (`:git-operation-commit`) commits the
+latest operation's files. `space G u` (`:git-untracked`) lists the
+repository's untracked files. `space G d` (`:git-diff-file`) shows the
+file's unstaged changes in the panel, scrolled to the change under the
+cursor. In a helix-style editor, `m i G` and `m a G` select the change
+under the cursor and its lines. `:set git-signs false`
+hides its signs.
+
+Lines changed since what's staged show in the file itself: the sign and a
+tint across the whole line, all of it following in real time as you edit,
+stage and commit. A line removed shows only its sign, on the line it was
+removed from. Clicking a sign shows the file's unstaged changes
+as a diff in the panel, scrolled to that change — `space G d` does the
+same from the keyboard, wherever the cursor is —; the diff is of the file
+as the editor has it, and follows along as you type.
+
 `space g s` shows each change in every file under the file's name, with a
 couple of lines around it: added lines in green, removed ones in red where
 they were. With git it shows what's not staged yet. It's a multibuffer like
@@ -1258,6 +1278,14 @@ the project search's results: edit the changes and `:w` saves the files,
 `space g r` on a change puts it back, `space g a` stages that change, and
 `enter` goes to it in its file. New files show whole; deleted ones are left
 out.
+
+`space G s` (`:git-changes`) starts the same way with a list of the files
+git tracks whose changes aren't staged; `enter` on one opens the file
+itself at its first change, the changes showing in it, so a repository
+with many new files lists at once instead of reading them all. `space G
+u` (`:git-untracked`) lists the untracked files instead, one by one
+rather than as their folders; picking one opens it, to read and edit.
+Files with nothing to show, like images, open like any file.
 
 `space g S` shows what's staged as a diff: `u` on a hunk unstages it, `c`
 commits with a message you type, `r` reads it again and `q` closes it.

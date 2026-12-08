@@ -367,9 +367,10 @@ among their actions;
 The kinds Greed itself uses are `file`, `folder`, `link`, `symbol`,
 `problem`, `change` (a changed part of a file), `button`, `text` (the
 selection) and `command`; the shell adds `shell-block`, `row`, `cell` and
-`process`, the vcs plugin `changed-file`, `commit` and `revision`, the
-kubernetes plugin `pod`, `deployment` and `kubernetes`, and the docker
-plugin `container` and `image`, so a plugin can add actions to those too.
+`process`, the git plugin `changed-file` and `commit`, the vcs plugin
+`changed-file`, `commit` and `revision`, the kubernetes plugin `pod`,
+`deployment` and `kubernetes`, and the docker plugin `container` and
+`image`, so a plugin can add actions to those too.
 A plugin's finders and actions go when it's unloaded.
 
 ### Objects
@@ -1976,7 +1977,9 @@ is the one in use, to start the segment's text with.
 in, as the status line shows it, and the vcs plugin has the prompt show it
 too. `shell.branch_finder(find)` does that: the git segment shows what
 `find(dir)` returns for the shell's folder instead of the branch
-`.git/HEAD` names.
+`.git/HEAD` names. The git plugin's
+`require("@git").branch(dir)` is the same for git alone; the latest finder
+added is the one asked.
 
 `shell.environment(name, provider)` adds a kind of [project
 environment](shell.md#project-environments), like devenv's, for

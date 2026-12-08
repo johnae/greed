@@ -2190,6 +2190,8 @@ export type Greed = {
 	--- The changes that turn `old` into `new`, whole lines at a time: each
 	--- replaces `from`..`to` (byte offsets into `old`) with `text`. Sorted.
 	diff: (old: string, new: string) -> { { from: number, to: number, text: string } },
+	--- `old` against `new` in the unified format `diff -u` writes and `patch` reads, without the `---`/`+++` file header; "" when they are the same.
+	unified: (old: string, new: string) -> string,
 	--- Every command, sorted by name.
 	commands: () -> { CommandInfo },
 	--- Every event handler, by event and then the order they were added.

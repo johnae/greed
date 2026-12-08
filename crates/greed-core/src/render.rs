@@ -1123,6 +1123,10 @@ impl<M: Measure> Renderer<M> {
     /// buffer with a screen size of its own, like a terminal's, is laid out
     /// at that size from `room`'s top left, whatever room the view has, for
     /// the client to crop or scale to fit.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the line's gutter, cells, eol text and virtual lines are drawn in one pass"
+    )]
     fn text_rows(
         &self,
         editor: &mut Editor,
@@ -1181,7 +1185,12 @@ impl<M: Measure> Renderer<M> {
                     ..Row::default()
                 };
                 if line_numbers {
-                    line_gutter.push(&mut row, (i == 0).then(|| number(line)));
+                    self.push_gutter(
+                        &mut row,
+                        &line_gutter,
+                        (i == 0).then(|| number(line)),
+                        (view_id, area, rows.len()),
+                    );
                 }
                 // Whether the line's end cell is drawn: the cursor is on it.
                 let (mut x, mut drawn) = (gutter, false);
@@ -1324,6 +1333,28 @@ impl<M: Measure> Renderer<M> {
                 };
                 self.record_action(view, place, cell.width, action, *at);
             }
+        }
+    }
+
+    /// Draws the line's gutter at the start of `row`: the sign and the
+    /// line number on the line's first screen row (`number`), blanks on
+    /// the rows the line wraps onto. A sign with an action is clickable
+    /// on that first row, over the sign column alone (`at` is the
+    /// view, its area and the row's index in it).
+    fn push_gutter(
+        &self,
+        row: &mut Row,
+        gutter: &Gutter,
+        number: Option<usize>,
+        at: (ViewId, Rect, usize),
+    ) {
+        let (view, area, index) = at;
+        gutter.push(row, number);
+        if let (Some(_), Some(mark)) = (number, gutter.sign)
+            && let Some(action) = &mark.action
+        {
+            let place = screen_position(area, 0, index);
+            self.record_action(view, place, SIGN_WIDTH, action, mark.range.start);
         }
     }
 

@@ -1058,6 +1058,7 @@ mod tests {
         "spawn",
         "stalls",
         "statusline",
+        "unified",
         "view",
         "vouch",
         "which",

@@ -230,6 +230,11 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		["diff.delta"] = { fg = p.yellow },
 		["diff.plus.change"] = { fg = p.green, bold = true },
 		["diff.minus.change"] = { fg = p.red, bold = true },
+		-- The whole lines each kind of change touches, and the removed
+		-- text shown where it was.
+		["diff.plus.line"] = { bg = tint(p.green, 0.12) },
+		["diff.delta.line"] = { bg = tint(p.yellow, 0.12) },
+		["diff.minus.line"] = { fg = p.comment },
 
 		["notes.todo"] = { fg = p.yellow, gui = empty_box },
 		["notes.done"] = { fg = p.comment, strikethrough = true },

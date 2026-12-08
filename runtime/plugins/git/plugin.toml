@@ -1,0 +1,3 @@
+name = "git"
+requires = ["core", "agent", "multibuffer", "operations", "picker", "statusline", "shell"]
+capabilities = ["proc", "fs.read", "fs.write"]
