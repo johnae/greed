@@ -88,6 +88,9 @@ $env.config.table.index_mode = "always"
 def --env __greed_run [] {
 LINE
 }
+# nu takes LAST_EXIT_CODE from its environment, so a nu that started
+# Greed may hand down its own; only this line's code counts.
+$env.LAST_EXIT_CODE = 0
 let __greed_code = try {
 	__greed_run | tee { try { first 10000 | __greed_keep } } | print
 	$env.LAST_EXIT_CODE? | default 0 | into int
