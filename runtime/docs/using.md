@@ -1244,7 +1244,7 @@ within a few seconds.
 | `] g` `[ g` | Next and previous change; `] G` `[ G` the last and first |
 | `space g d` | Open the change under the cursor in place, or close it; clicking its sign does too |
 | `space g r` | Put the change under the cursor back the way it was |
-| `space g a` | Stage the change under the cursor (git) |
+| `space g a` | Stage the change under the cursor; with jj, squash it into the working copy's parent |
 | `space g b` | Who last changed this line, and when |
 | `space g w` | Why the selected lines are as they are: each change that made them, with its description and diff |
 | `space g g` | Pick a file changed since the last commit |
@@ -1256,9 +1256,22 @@ within a few seconds.
 
 A change opened in place gets a tint across its lines, the text it removed
 right under them (in red, never in the file), and buttons on its first line:
-`↺ revert` puts it back, `+ stage` stages it (git) and `✕` closes it. It
-stays open while you edit the file, and closes once it's put back or
-staged.
+`↺ revert` puts it back, `+ stage` stages it and `✕` closes it. It stays
+open while you edit the file, and closes once it's put back or staged.
+
+With jj there's no staging area, so `space g a` and the button (`⤵ squash`
+there) move the change into the working copy's parent, `@-`. That's what the
+signs compare with, so the change loses its sign, as a staged one does with
+git. It's the squash workflow: describe `@-`, work in `@`, squash in what's
+ready. The file is saved first, and `@` keeps its description even if that
+empties it.
+
+Changes are objects, like a pod or a shell block. Select across several and
+`space .` stages or reverts them all at once (reverting asks first).
+`pin to context` gives one to the agent with what it removed and added, for
+"explain this" or "write the commit message for these". Agents see the
+changes of the files you have open with their `objects` tool, and can stage
+them too.
 
 `space g s` shows each change in every file under the file's name, with a
 couple of lines around it: added lines in green, removed ones in red where

@@ -41,6 +41,29 @@ function M.stage(repo: Repo, relative: string, text: string): (boolean, string?)
 	return why == nil, why
 end
 
+--- jj's staging: moves one change of the file at `relative` in `repo`
+--- into the working copy's parent (@-), which is what the signs compare
+--- with, so it loses its sign as a staged change does with git. `text` is
+--- the parent's file with that change made, `now` what the file holds.
+--- The file holds `text` while jj squashes it, so only that change goes,
+--- then `now` again. Returns false and why when jj refuses.
+function M.squash(repo: Repo, relative: string, text: string, now: string): (boolean, string?)
+	local path = `{repo.root}/{relative}`
+	local wrote, err = greed.fs.write(path, text)
+	if not wrote then
+		return false, err
+	end
+	-- Keeping @ when it empties keeps its description, and the
+	-- destination's message is kept as it is.
+	local _, why = repos.run(
+		repo,
+		{ "squash", "--keep-emptied", "--use-destination-message", "--", `root-file:"{relative}"` },
+		true
+	)
+	greed.fs.write(path, now)
+	return why == nil, why
+end
+
 type Staged = { repo: Repo, buffer: greed.Buffer }
 
 -- Staged views by their buffer's id.

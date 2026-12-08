@@ -9,7 +9,8 @@
 --   space g b   who last changed this line, and when
 --   space g s   every change since the last commit, in one multibuffer
 --   space u c   commit just the latest operation's files, named after it
---   space g a   stage the change under the cursor (git)
+--   space g a   stage the change under the cursor (git), or squash it into
+--               @- (jj)
 --   space g S   what's staged (git), to unstage hunks and commit
 --
 -- With jj the comparison is with the working copy's parent (@-), so the
@@ -50,8 +51,16 @@ greed.option.define({
 })
 
 -- A change since the last commit, in the buffer as it is now: where it is,
--- and what was there before.
-type Change = { from: number, to: number, old: string, at: number, kind: "+" | "~" | "-" }
+-- what was there before and what is now, and the buffer's id.
+type Change = {
+	from: number,
+	to: number,
+	old: string,
+	new: string,
+	at: number,
+	kind: "+" | "~" | "-",
+	buffer: number,
+}
 
 -- What each buffer's file was at the last commit, by buffer id; false for
 -- files outside a repository and files that aren't text.
@@ -117,10 +126,15 @@ local function changes(buffer: greed.Buffer): { Change }
 		local from = hunk.from + shift
 		local old = string.sub(base, hunk.from + 1, hunk.to)
 		local kind: "+" | "~" | "-" = if old == "" then "+" elseif hunk.text == "" then "-" else "~"
-		table.insert(
-			out,
-			{ from = from, to = from + #hunk.text, old = old, at = hunk.from, kind = kind }
-		)
+		table.insert(out, {
+			from = from,
+			to = from + #hunk.text,
+			old = old,
+			new = hunk.text,
+			at = hunk.from,
+			kind = kind,
+			buffer = buffer:id(),
+		})
 		shift += #hunk.text - #old
 	end
 	return out
@@ -167,11 +181,14 @@ local function opened_marks(buffer: greed.Buffer, change: Change, marks: { greed
 		table.insert(marks, { from = start, to = start, style = "", lines = removed })
 	end
 	local anchor = buffer:line_start(if change.kind == "-" then under else first)
-	local buttons = { { "↺ revert", "revert-change" }, { "✕", "toggle-change" } }
+	-- With jj, staging squashes the change into the working copy's parent.
 	local repo = located[buffer:id()]
-	if repo and repo.kind == "git" then
-		table.insert(buttons, 2, { "+ stage", "stage-change" })
-	end
+	local stage = if repo and repo.kind == "jj" then "⤵ squash" else "+ stage"
+	local buttons = {
+		{ "↺ revert", "revert-change" },
+		{ stage, "stage-change" },
+		{ "✕", "toggle-change" },
+	}
 	for _, button in buttons do
 		table.insert(marks, {
 			from = anchor,
@@ -574,6 +591,81 @@ greed.command({
 	end,
 })
 
+-- `change` as it is now in its buffer, found again by where it starts in
+-- the last commit's text, or else by what it changed: putting back or
+-- staging others moves it. Nil once it's gone.
+local function current(change: Change): (greed.Buffer?, Change?)
+	local buffer = greed.buffer(change.buffer)
+	if buffer == nil then
+		return nil, nil
+	end
+	local found = changes(buffer)
+	for _, now in found do
+		if now.at == change.at and now.old == change.old and now.new == change.new then
+			return buffer, now
+		end
+	end
+	for _, now in found do
+		if now.old == change.old and now.new == change.new then
+			return buffer, now
+		end
+	end
+	return buffer, nil
+end
+
+local function revert(buffer: greed.Buffer, change: Change)
+	buffer:edit(function(e)
+		e:replace(change.from, change.to, change.old)
+	end)
+end
+
+-- Stages the file at `path` as `text`: with git in what's staged, with jj
+-- by squashing it into the working copy's parent. False and why when it
+-- can't.
+local function stage_as(path: string, text: string): (boolean, string?)
+	local absolute = core.project.resolve(path)
+	local repo = repo_of(absolute)
+	if repo == nil then
+		return false, "it isn't in a repository"
+	end
+	local relative = string.sub(absolute, #repo.root + 2)
+	local ok, why
+	if repo.kind == "jj" then
+		-- jj reads the file, so it must hold what the change was found in.
+		local file = greed.load(path)
+		if file:modified() then
+			file:save()
+		end
+		ok, why = staging.squash(repo, relative, text, file:text())
+	else
+		ok, why = staging.stage(repo, relative, text)
+	end
+	if ok then
+		refresh(greed.load(path))
+	end
+	return ok, why
+end
+
+-- Stages `change` of `buffer` alone: its file as it was with that change
+-- made.
+local function stage(buffer: greed.Buffer, change: Change): (boolean, string?)
+	local base: (string | false)? = bases[buffer:id()]
+	local path = buffer:path()
+	if not base or path == nil then
+		return false, "it isn't in a repository"
+	end
+	local text = string.sub(base, 1, change.at)
+		.. change.new
+		.. string.sub(base, change.at + #change.old + 1)
+	return stage_as(path, text)
+end
+
+-- What staging is called where `buffer`'s file is.
+local function staging_word(buffer: greed.Buffer): string
+	local repo = located[buffer:id()]
+	return if repo and repo.kind == "jj" then "squash" else "stage"
+end
+
 greed.command({
 	name = "revert-change",
 	doc = "Put the change under the cursor back the way it was at the last commit",
@@ -591,88 +683,173 @@ greed.command({
 			greed.echo("no change here")
 			return
 		end
-		buffer:edit(function(e)
-			e:replace(change.from, change.to, change.old)
-		end)
+		revert(buffer, change)
 	end,
 })
 
 greed.command({
 	name = "stage-change",
-	doc = "Stage the change under the cursor for the next git commit, leaving the rest",
+	doc = "Stage the change under the cursor for the next git commit, leaving the rest; with jj, squash it into the working copy's parent",
 	run = function(ctx)
 		local buffer = ctx.buffer
 		local pos = ctx.view:cursor()
-		local path, text
 		if buffer:kind() == "multibuffer" then
-			path, text = multibuffer.change_at(buffer, pos)
-		else
-			local change = change_shown_at(buffer, buffer:line_of(pos))
-			local base: (string | false)? = bases[buffer:id()]
-			if change and base then
-				path = buffer:path()
-				local new = string.sub(buffer:text(), change.from + 1, change.to)
-				text = string.sub(base, 1, change.at)
-					.. new
-					.. string.sub(base, change.at + #change.old + 1)
+			local path, text = multibuffer.change_at(buffer, pos)
+			if path == nil or text == nil then
+				greed.echo("no change here")
+				return
 			end
-		end
-		local repo = if path then repo_of(core.project.resolve(path)) else nil
-		if repo and repo.kind == "jj" then
-			greed.echo(
-				"jj has no staging; split the change in the change stack (space g l) instead"
-			)
+			local ok, why = stage_as(path, text)
+			if not ok then
+				greed.echo(`can't stage: {why}`)
+			end
+			M.show_changes(true)
 			return
-		elseif repo == nil or path == nil or text == nil then
+		end
+		local change = change_shown_at(buffer, buffer:line_of(pos))
+		if change == nil then
 			greed.echo("no change here")
 			return
 		end
-		path, text = path :: string, text :: string
-		local ok, why =
-			staging.stage(repo, string.sub(core.project.resolve(path), #repo.root + 2), text)
+		local ok, why = stage(buffer, change)
 		if not ok then
-			greed.echo(`can't stage: {why}`)
-			return
-		end
-		refresh(greed.load(path))
-		if buffer:kind() == "multibuffer" then
-			M.show_changes(true)
+			greed.echo(`can't {staging_word(buffer)}: {why}`)
 		end
 	end,
 })
 
--- The change under the cursor, as a thing to act on.
+local function what_it_did(change: Change): string
+	return if change.kind == "+" then "added" elseif change.kind == "-" then "removed" else "changed"
+end
+
+-- What a change is called: what it did, and to which lines.
+local function label(buffer: greed.Buffer, change: Change): string
+	local first, last = lines_of(buffer, change)
+	local what = what_it_did(change)
+	local path = buffer:path()
+	local file = if path then `{core.project.relative(path)}:` else ""
+	return `{what} line{if last > first then "s" else ""} {file}{first + 1}`
+end
+
+local function object(buffer: greed.Buffer, change: Change): core.Object
+	return {
+		kind = "change",
+		id = `change:{buffer:id()}:{change.at}`,
+		label = label(buffer, change),
+		value = change,
+		buffer = buffer,
+		from = change.from,
+		to = change.to,
+	}
+end
+
+-- Changes are objects: listed, inspected and pinned like any other, so an
+-- agent can see them and act on them.
+core.objects.kind({
+	name = "change",
+	doc = "A change since the last commit, in a file that's open: with git since what's staged, with jj since the working copy's parent",
+	key = function(change: Change)
+		return `{change.buffer}:{change.at}`
+	end,
+	list = function()
+		local out = {}
+		for id in located do
+			local buffer = greed.buffer(id)
+			if buffer then
+				for _, change in changes(buffer) do
+					table.insert(out, object(buffer, change))
+				end
+			end
+		end
+		return out
+	end,
+	get = function(key)
+		local id, at = string.match(key, "^(%d+):(%d+)$")
+		local buffer = if id then greed.buffer(tonumber(id) :: number) else nil
+		if buffer == nil then
+			return nil
+		end
+		for _, change in changes(buffer) do
+			if change.at == tonumber(at) then
+				return object(buffer, change)
+			end
+		end
+		return nil
+	end,
+	inspect = function(change: Change)
+		local buffer = greed.buffer(change.buffer)
+		local repo, relative = nil, nil
+		if buffer then
+			repo, relative = locate(buffer)
+		end
+		local first = if buffer then lines_of(buffer, change) + 1 else nil
+		return {
+			-- From the repository's root.
+			file = relative,
+			repository = if repo then repo.root else nil,
+			line = first,
+			kind = what_it_did(change),
+			removed = change.old,
+			added = change.new,
+		}
+	end,
+})
+
+-- The changes the selection touches, as things to act on together: the
+-- last first, so putting back or staging one doesn't move those before.
 core.actions.finder({
 	name = "change",
 	find = function(view, range)
 		local buffer = view:buffer()
-		local change, first, last = change_shown_at(buffer, buffer:line_of(range.head))
-		if change == nil then
-			return nil
+		local top = buffer:line_of(math.min(range.anchor, range.head))
+		local bottom = buffer:line_of(math.max(range.anchor, range.head))
+		local found: { core.Target } = {}
+		for _, change in changes(buffer) do
+			local first, last = lines_of(buffer, change)
+			if change.kind == "-" then
+				first = math.max(first - 1, 0)
+			end
+			if first <= bottom and last >= top then
+				local target = core.objects.target(object(buffer, change))
+				target.group = "changes"
+				table.insert(found, 1, target)
+			end
 		end
-		local what = if change.kind == "+"
-			then "added"
-			elseif change.kind == "-" then "removed"
-			else "changed"
-		return {
-			{
-				kind = "change",
-				label = `{what} line{if last > first then "s" else ""} {first + 1}`,
-				value = change,
-				from = change.from,
-				to = change.to,
-			},
-		}
+		return found
 	end,
 })
-core.actions.command(
-	"change",
-	"revert",
-	"revert-change",
-	"Put it back the way it was at the last commit"
-)
+core.actions.action({
+	kind = "change",
+	name = "revert",
+	doc = "Put it back the way it was at the last commit",
+	danger = true,
+	says = function(target)
+		return `put back {target.label}`
+	end,
+	run = function(target)
+		local buffer, change = current(target.value)
+		if buffer and change then
+			revert(buffer, change)
+		end
+	end,
+})
+core.actions.action({
+	kind = "change",
+	name = "stage",
+	doc = "Stage it for the next commit; with jj, squash it into the working copy's parent",
+	run = function(target)
+		local buffer, change = current(target.value)
+		if buffer == nil or change == nil then
+			greed.echo(`{target.label} is gone`)
+			return
+		end
+		local ok, why = stage(buffer, change)
+		if not ok then
+			greed.echo(`can't {staging_word(buffer)}: {why}`)
+		end
+	end,
+})
 core.actions.command("change", "blame", "blame-line", "Who last changed the line, and when")
-core.actions.command("change", "stage", "stage-change", "Stage it for the next git commit")
 
 core.actions.action({
 	kind = "file",
