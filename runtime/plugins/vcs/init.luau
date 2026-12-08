@@ -3,6 +3,8 @@
 --
 --   ] g / [ g   next / previous change; ] G / [ G the last and first
 --   m i g       the change under the cursor; m a g its lines
+--   space g d   open the change under the cursor in place (or click its
+--               sign): what it removed, and buttons to revert or stage it
 --   space g r   put the change under the cursor back the way it was
 --   space g b   who last changed this line, and when
 --   space g s   every change since the last commit, in one multibuffer
@@ -135,10 +137,58 @@ end
 local STYLE: { [string]: string } =
 	{ ["+"] = "diff.plus", ["~"] = "diff.delta", ["-"] = "diff.minus" }
 
+-- The changes opened in place in each buffer, by buffer id and then where
+-- they start in the last commit's text, which edits don't move.
+local opened: { [number]: { [number]: boolean } } = {}
+
+-- The marks of `change`, opened in place: its lines tinted, the text it
+-- removed under them (removed lines alone under the line before), and
+-- buttons to put it back, stage it (git) or close it.
+local function opened_marks(buffer: greed.Buffer, change: Change, marks: { greed.Mark })
+	local first, last = lines_of(buffer, change)
+	if change.kind ~= "-" then
+		table.insert(marks, {
+			from = buffer:line_start(first),
+			to = buffer:line_start(last),
+			style = `{STYLE[change.kind]}.line`,
+			line = true,
+		})
+	end
+	local under = if change.kind == "-" then math.max(first - 1, 0) else last
+	local removed: { greed.MarkLine } = {}
+	for line in string.gmatch(change.old, "[^\n]*\n?") do
+		if line ~= "" then
+			local text = string.gsub(string.gsub(line, "\n$", ""), "\t", "    ")
+			table.insert(removed, { { text = `- {text}`, style = "diff.minus.line" } })
+		end
+	end
+	if #removed > 0 then
+		local start = buffer:line_start(under)
+		table.insert(marks, { from = start, to = start, style = "", lines = removed })
+	end
+	local anchor = buffer:line_start(if change.kind == "-" then under else first)
+	local buttons = { { "↺ revert", "revert-change" }, { "✕", "toggle-change" } }
+	local repo = located[buffer:id()]
+	if repo and repo.kind == "git" then
+		table.insert(buttons, 2, { "+ stage", "stage-change" })
+	end
+	for _, button in buttons do
+		table.insert(marks, {
+			from = anchor,
+			to = anchor,
+			style = "ui.button",
+			text = button[1],
+			eol = true,
+			action = button[2],
+		})
+	end
+end
+
 local function mark(buffer: greed.Buffer)
 	local marks: { greed.Mark } = {}
 	local signs = greed.option.get("vcs-signs") == true
 	local count = { ["+"] = 0, ["~"] = 0, ["-"] = 0 }
+	local was, open = opened[buffer:id()] or {}, {}
 	for _, change in changes(buffer) do
 		local first, last = lines_of(buffer, change)
 		count[change.kind] += if change.kind == "-"
@@ -147,15 +197,25 @@ local function mark(buffer: greed.Buffer)
 		if signs then
 			for line = first, last do
 				-- Only the sign is styled; the text keeps its own colours.
+				-- Clicking it opens the change in place, or closes it.
 				local start = buffer:line_start(line)
 				local sign: string = change.kind
-				table.insert(
-					marks,
-					{ from = start, to = start, style = STYLE[change.kind], sign = sign }
-				)
+				table.insert(marks, {
+					from = start,
+					to = start,
+					style = STYLE[change.kind],
+					sign = sign,
+					action = "toggle-change",
+				})
 			end
 		end
+		if was[change.at] then
+			open[change.at] = true
+			opened_marks(buffer, change, marks)
+		end
 	end
+	-- Changes put back or staged are gone, and so is their being open.
+	opened[buffer:id()] = open
 	counts[buffer:id()] = count
 	buffer:decorate("vcs", marks)
 end
@@ -178,18 +238,43 @@ end
 
 greed.on("buffer.closed", function(event: greed.BufferClosed)
 	bases[event.id], located[event.id], counts[event.id] = nil, nil, nil
+	opened[event.id] = nil
 end)
 
--- Commits and checkouts made elsewhere show within a few seconds.
+-- What a buffer's changes are counted from may have changed elsewhere, by
+-- a commit or `git add` in a terminal: reads it again, and marks the
+-- buffer again if it did.
+local function recheck(buffer: greed.Buffer)
+	local repo, relative = locate(buffer)
+	if repo == nil or relative == nil then
+		return
+	end
+	local base: string | false = base_text(repo, relative) or false
+	if base ~= bases[buffer:id()] then
+		bases[buffer:id()] = base
+		mark(buffer)
+	end
+end
+
+--- How often, in ms, branches and what shown files are compared with are
+--- read again, so commits, checkouts and staging done elsewhere show.
+M.every = 5000
+
 greed.spawn(function()
 	while true do
-		greed.sleep(5000)
+		greed.sleep(M.every)
 		local roots: { [string]: Repo } = {}
 		for _, repo in located do
 			roots[repo.root] = repo
 		end
 		for _, repo in roots do
 			pcall(read_branch, repo)
+		end
+		for id in located do
+			local buffer = greed.buffer(id)
+			if buffer and next(buffer:views()) then
+				pcall(recheck, buffer)
+			end
 		end
 	end
 end)
@@ -469,6 +554,23 @@ greed.command({
 	doc = "Show every change since the last commit in one buffer, to read, edit or put back",
 	run = function()
 		M.show_changes()
+	end,
+})
+
+greed.command({
+	name = "toggle-change",
+	doc = "Open the change under the cursor in place, to see what it removed and put it back or stage it; again closes it",
+	run = function(ctx)
+		local buffer = ctx.buffer
+		local change = change_shown_at(buffer, buffer:line_of(ctx.view:cursor()))
+		if change == nil then
+			greed.echo("no change here")
+			return
+		end
+		local open = opened[buffer:id()] or {}
+		open[change.at] = if open[change.at] then nil else true
+		opened[buffer:id()] = open
+		mark(buffer)
 	end,
 })
 
@@ -769,6 +871,7 @@ greed.keymap.bind({ layer = "leader" }, {
 	["g l"] = "change-stack",
 	["g g"] = "pick-changed-file",
 	["g r"] = "revert-change",
+	["g d"] = "toggle-change",
 	["g a"] = "stage-change",
 	["g S"] = "staged",
 	["g b"] = "blame-line",

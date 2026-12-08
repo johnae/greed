@@ -230,6 +230,10 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		["diff.delta"] = { fg = p.yellow },
 		["diff.plus.change"] = { fg = p.green, bold = true },
 		["diff.minus.change"] = { fg = p.red, bold = true },
+		-- The lines of a change opened in place, and the text it removed.
+		["diff.plus.line"] = { bg = tint(p.green, 0.12) },
+		["diff.delta.line"] = { bg = tint(p.yellow, 0.12) },
+		["diff.minus.line"] = { fg = p.red, bg = tint(p.red, 0.12) },
 
 		["notes.todo"] = { fg = p.yellow, gui = empty_box },
 		["notes.done"] = { fg = p.comment, strikethrough = true },

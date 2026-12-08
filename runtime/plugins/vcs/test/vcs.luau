@@ -388,3 +388,109 @@ test("diff on a file shows what changed in it since the last commit", function(t
 	local said = table.concat(t:messages(), "|")
 	assert(string.find(said, "hasn't changed", 1, true), said)
 end)
+
+-- What the changes opened in place show: the buttons, and the removed
+-- lines under the line they belong to, by 0-based line.
+local function opened(): ({ string }, { [number]: { string } })
+	local buffer = greed.view():buffer()
+	local buttons, removed = {}, {}
+	for _, mark in buffer:decorations("vcs") do
+		if mark.action and mark.text then
+			table.insert(buttons, mark.text)
+		end
+		local lines = mark.lines
+		if lines then
+			local shown = {}
+			for _, line in lines do
+				if type(line) ~= "string" then
+					table.insert(shown, line[1].text)
+				end
+			end
+			local line = buffer:line_of(mark.from)
+			removed[line] = removed[line] or {}
+			table.move(shown, 1, #shown, #removed[line] + 1, removed[line])
+		end
+	end
+	return buttons, removed
+end
+
+test("space g d opens a change in place, with what it removed, and closes it", function(t)
+	local dir = t:repo("git", { ["a.txt"] = "a\nb\nc\nd\n" })
+	greed.open(dir .. "/a.txt")
+	t:keys("j c B esc j j x d")
+	t:wait(500)
+	assert(greed.view():buffer():text() == "a\nB\nc\n", greed.view():buffer():text())
+	-- "b" became "B": its old text shows under it.
+	t:keys("g g j space g d")
+	local buttons, removed = opened()
+	assert(table.concat(buttons, " ") == "↺ revert + stage ✕", table.concat(buttons, " "))
+	assert(table.concat(removed[1] or {}, "|") == "- b", table.concat(removed[1] or {}, "|"))
+	t:keys("space g d")
+	buttons = opened()
+	assert(#buttons == 0, "again closes it")
+	-- "d" went: it shows under the line before where it was.
+	t:keys("j space g d")
+	removed = select(2, opened())
+	assert(table.concat(removed[2] or {}, "|") == "- d", table.concat(removed[2] or {}, "|"))
+	t:run("revert-change")
+	t:wait(300)
+	assert(greed.view():buffer():text() == "a\nB\nc\nd\n", greed.view():buffer():text())
+	assert(#opened() == 0, "put back, it's gone")
+end)
+
+test("a change's sign is a button that opens it in place", function(t)
+	local dir = t:repo("git", { ["a.txt"] = "a\nb\n" })
+	greed.open(dir .. "/a.txt")
+	t:keys("c A esc")
+	t:wait(500)
+	for _, mark in greed.view():buffer():decorations("vcs") do
+		if mark.sign then
+			assert(mark.action == "toggle-change", tostring(mark.action))
+		end
+	end
+	t:run("toggle-change")
+	t:run("stage-change")
+	t:wait(500)
+	local buttons = opened()
+	assert(#buttons == 0, "staged, it has no sign and isn't open")
+	assert(string.find(staged_diff(dir), "+A", 1, true), staged_diff(dir))
+end)
+
+test("with jj, a change opens in place without a stage button", function(t)
+	if greed.which("jj") == nil then
+		return
+	end
+	local dir = t:repo("jj", { ["a.txt"] = "one\ntwo\n" })
+	greed.open(dir .. "/a.txt")
+	t:keys("j e c T W O esc")
+	t:wait(500)
+	t:run("toggle-change")
+	local buttons, removed = opened()
+	assert(table.concat(buttons, " ") == "↺ revert ✕", table.concat(buttons, " "))
+	assert((removed[1] or {})[1] == "- two", table.concat(removed[1] or {}, "|"))
+	t:keys("space g d")
+end)
+
+for _, kind in { "git", "jj" } do
+	test(`signs follow a commit made in a terminal ({kind})`, function(t)
+		if greed.which(kind) == nil then
+			return
+		end
+		vcs.every = 100
+		local dir = t:repo(kind :: "git" | "jj", { ["a.txt"] = "a\nb\n" })
+		greed.open(dir .. "/a.txt")
+		t:keys("c A esc")
+		greed.view():buffer():save()
+		t:wait_for(function()
+			return signs()[0] == "~"
+		end)
+		local commit = if kind == "git"
+			then { "git", "commit", "-qam", "A" }
+			else { "jj", "commit", "-m", "A" }
+		assert(greed.process.run(commit, { cwd = dir }))
+		t:wait_for(function()
+			return signs()[0] == nil
+		end)
+		vcs.every = 5000
+	end)
+end
