@@ -297,18 +297,29 @@ test("space g S shows what's staged; u unstages a hunk and c commits", function(
 	assert(string.find(after, "nothing staged", 1, true), after)
 end)
 
-test("with jj, space g a says to split instead", function(t)
+test("with jj, space g a squashes just that change into the working copy's parent", function(t)
 	if greed.which("jj") == nil then
 		return
 	end
-	local dir = t:repo("jj")
-	greed.fs.write(dir .. "/a.txt", "one\n")
+	local dir = t:repo("jj", { ["a.txt"] = "a\nb\nc\nd\ne\n" })
+	local function jj(args: { string }): string
+		local command = { "jj", "--ignore-working-copy", table.unpack(args) }
+		local done = greed.process.run(command, { cwd = dir })
+		return if done then done.stdout else ""
+	end
+	jj({ "describe", "-m", "work" })
 	greed.open(dir .. "/a.txt")
-	t:keys("c O N E esc")
+	t:keys("c A esc g g 4 j c E esc")
 	t:wait(500)
-	t:keys("space g a")
-	local messages = t:messages()
-	assert(string.find(messages[#messages], "jj has no staging", 1, true), messages[#messages])
+	t:keys("g g space g a")
+	t:wait(500)
+	local parent = jj({ "file", "show", "-r", "@-", "a.txt" })
+	assert(parent == "A\nb\nc\nd\ne\n", "only that change went: " .. parent)
+	local s = signs()
+	assert(s[0] == nil and s[4] == "~", "signs count from the parent")
+	assert(greed.view():buffer():text() == "A\nb\nc\nd\nE\n", "the file keeps both")
+	local description = jj({ "log", "-r", "@", "--no-graph", "-T", "description" })
+	assert(string.find(description, "work", 1, true), "@ keeps its description: " .. description)
 end)
 
 test("space g w shows the commits that made the selected lines", function(t)
@@ -456,7 +467,7 @@ test("a change's sign is a button that opens it in place", function(t)
 	assert(string.find(staged_diff(dir), "+A", 1, true), staged_diff(dir))
 end)
 
-test("with jj, a change opens in place without a stage button", function(t)
+test("with jj, a change opens in place with a squash button", function(t)
 	if greed.which("jj") == nil then
 		return
 	end
@@ -466,7 +477,7 @@ test("with jj, a change opens in place without a stage button", function(t)
 	t:wait(500)
 	t:run("toggle-change")
 	local buttons, removed = opened()
-	assert(table.concat(buttons, " ") == "↺ revert ✕", table.concat(buttons, " "))
+	assert(table.concat(buttons, " ") == "↺ revert ⤵ squash ✕", table.concat(buttons, " "))
 	assert((removed[1] or {})[1] == "- two", table.concat(removed[1] or {}, "|"))
 	t:keys("space g d")
 end)

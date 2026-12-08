@@ -9,7 +9,8 @@
 --   space g b   who last changed this line, and when
 --   space g s   every change since the last commit, in one multibuffer
 --   space u c   commit just the latest operation's files, named after it
---   space g a   stage the change under the cursor (git)
+--   space g a   stage the change under the cursor (git), or squash it into
+--               @- (jj)
 --   space g S   what's staged (git), to unstage hunks and commit
 --
 -- With jj the comparison is with the working copy's parent (@-), so the
@@ -167,11 +168,14 @@ local function opened_marks(buffer: greed.Buffer, change: Change, marks: { greed
 		table.insert(marks, { from = start, to = start, style = "", lines = removed })
 	end
 	local anchor = buffer:line_start(if change.kind == "-" then under else first)
-	local buttons = { { "↺ revert", "revert-change" }, { "✕", "toggle-change" } }
+	-- With jj, staging squashes the change into the working copy's parent.
 	local repo = located[buffer:id()]
-	if repo and repo.kind == "git" then
-		table.insert(buttons, 2, { "+ stage", "stage-change" })
-	end
+	local stage = if repo and repo.kind == "jj" then "⤵ squash" else "+ stage"
+	local buttons = {
+		{ "↺ revert", "revert-change" },
+		{ stage, "stage-change" },
+		{ "✕", "toggle-change" },
+	}
 	for _, button in buttons do
 		table.insert(marks, {
 			from = anchor,
@@ -599,7 +603,7 @@ greed.command({
 
 greed.command({
 	name = "stage-change",
-	doc = "Stage the change under the cursor for the next git commit, leaving the rest",
+	doc = "Stage the change under the cursor for the next git commit, leaving the rest; with jj, squash it into the working copy's parent",
 	run = function(ctx)
 		local buffer = ctx.buffer
 		local pos = ctx.view:cursor()
@@ -618,20 +622,25 @@ greed.command({
 			end
 		end
 		local repo = if path then repo_of(core.project.resolve(path)) else nil
-		if repo and repo.kind == "jj" then
-			greed.echo(
-				"jj has no staging; split the change in the change stack (space g l) instead"
-			)
-			return
-		elseif repo == nil or path == nil or text == nil then
+		if repo == nil or path == nil or text == nil then
 			greed.echo("no change here")
 			return
 		end
 		path, text = path :: string, text :: string
-		local ok, why =
-			staging.stage(repo, string.sub(core.project.resolve(path), #repo.root + 2), text)
+		local relative = string.sub(core.project.resolve(path), #repo.root + 2)
+		local ok, why
+		if repo.kind == "jj" then
+			-- jj reads the file, so it must hold what the change was found in.
+			local file = greed.load(path)
+			if file:modified() then
+				file:save()
+			end
+			ok, why = staging.squash(repo, relative, text, file:text())
+		else
+			ok, why = staging.stage(repo, relative, text)
+		end
 		if not ok then
-			greed.echo(`can't stage: {why}`)
+			greed.echo(`can't {if repo.kind == "jj" then "squash" else "stage"}: {why}`)
 			return
 		end
 		refresh(greed.load(path))
