@@ -1266,10 +1266,10 @@ hides its signs.
 Lines changed since what's staged show in the file itself: the sign and a
 tint across the whole line, all of it following in real time as you edit,
 stage and commit. A line removed shows only its sign, on the line it was
-removed from. Clicking a sign shows the file's unstaged changes
-as a diff in the panel, scrolled to that change — `space G d` does the
-same from the keyboard, wherever the cursor is —; the diff is of the file
-as the editor has it, and follows along as you type.
+removed from. Clicking a sign shows the file's unstaged changes in the
+panel, scrolled to that change; `space G d` does the same from the
+keyboard, wherever the cursor is. The diff is taken against the buffer,
+so it follows along as you type.
 
 `space g s` shows each change in every file under the file's name, with a
 couple of lines around it: added lines in green, removed ones in red where
