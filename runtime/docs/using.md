@@ -1236,10 +1236,13 @@ In a jj or git repository, lines added (`+`), changed (`~`) and removed
 (`-`) get a sign beside them. With jj that's against the working copy's
 parent, so the signs show what your current change does. With git it's
 against what's staged, so a change loses its sign once you stage it.
+Commits, checkouts and `git add` done elsewhere, say in a terminal, show
+within a few seconds.
 
 | Keys | |
 |---|---|
 | `] g` `[ g` | Next and previous change; `] G` `[ G` the last and first |
+| `space g d` | Open the change under the cursor in place, or close it; clicking its sign does too |
 | `space g r` | Put the change under the cursor back the way it was |
 | `space g a` | Stage the change under the cursor (git) |
 | `space g b` | Who last changed this line, and when |
@@ -1250,6 +1253,12 @@ against what's staged, so a change loses its sign once you stage it.
 | `space g l` (`:change-stack`) | The change stack: describe, split, squash, move and abandon changes |
 
 `:set vcs-signs false` hides the signs.
+
+A change opened in place gets a tint across its lines, the text it removed
+right under them (in red, never in the file), and buttons on its first line:
+`↺ revert` puts it back, `+ stage` stages it (git) and `✕` closes it. It
+stays open while you edit the file, and closes once it's put back or
+staged.
 
 `space g s` shows each change in every file under the file's name, with a
 couple of lines around it: added lines in green, removed ones in red where

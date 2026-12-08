@@ -620,12 +620,10 @@ test("due dates are colored by how close they are, and reminders show their time
 	local rows = shown(
 		t,
 		`- [ ] a due:{day(-1)}\n- [ ] b due:{day(0)}\n- [ ] c due:{day(2)}\n`
-			.. `- [ ] d due:{day(30)} remind:2027-01-02 18:00 remind:2027-01-03\n- [ ] here`
+			.. `- [ ] d due:{day(30)}\n- [ ] e remind:2020-01-02 18:00 remind:2020-01-03\n- [ ] here`
 	)
-	assert(
-		string.match(rows[4], "^☐ d 📅 %d+ %a+ ?%d* ⏰ 2 Jan 2027 18:00 ⏰ 3 Jan 2027$"),
-		rows[4]
-	)
+	assert(string.match(rows[4], "^☐ d 📅 %d+ %a+ ?%d*$"), rows[4])
+	assert(rows[5] == "☐ e ⏰ 2 Jan 2020 18:00 ⏰ 3 Jan 2020", rows[5])
 	local styles: { [string]: boolean } = {}
 	for _, mark in greed.view():buffer():decorations("notes-look") do
 		styles[mark.style] = true
