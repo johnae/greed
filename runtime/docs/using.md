@@ -1266,6 +1266,13 @@ git. It's the squash workflow: describe `@-`, work in `@`, squash in what's
 ready. The file is saved first, and `@` keeps its description even if that
 empties it.
 
+Changes are objects, like a pod or a shell block. Select across several and
+`space .` stages or reverts them all at once (reverting asks first).
+`pin to context` gives one to the agent with what it removed and added, for
+"explain this" or "write the commit message for these". Agents see the
+changes of the files you have open with their `objects` tool, and can stage
+them too.
+
 `space g s` shows each change in every file under the file's name, with a
 couple of lines around it: added lines in green, removed ones in red where
 they were. With git it shows what's not staged yet. It's a multibuffer like

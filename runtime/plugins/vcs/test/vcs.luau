@@ -505,3 +505,48 @@ for _, kind in { "git", "jj" } do
 		vcs.every = 5000
 	end)
 end
+
+test("changes are objects: listed, inspected, and staged several at once", function(t)
+	local core = require("@core")
+	local dir = t:repo("git", { ["a.txt"] = "a\nb\nc\nd\ne\nf\n" })
+	greed.open(dir .. "/a.txt")
+	t:keys("c A esc g g 2 j c C esc g g 5 j c F esc")
+	t:wait(500)
+	local listed = core.objects.list("change")
+	assert(#listed == 3, `{#listed} changes`)
+	local state = core.objects.inspect(listed[1])
+	assert(
+		state.kind == "changed" and state.removed == "a\n" and state.added == "A\n",
+		greed.json.encode(state)
+	)
+	assert(state.file == "a.txt" and state.line == 1, greed.json.encode(state))
+	-- A selection over the first two finds both, to act on together.
+	t:keys("g g x x x")
+	local found = {}
+	for _, target in core.actions.at(greed.view()) do
+		if target.kind == "change" then
+			table.insert(found, target)
+		end
+	end
+	assert(#found == 2, `{#found} found`)
+	assert(found[1].group == "changes" and found[1].group == found[2].group)
+	local action = assert(core.actions.for_kind("change", found[1])[2])
+	assert(action.name == "stage", action.name)
+	core.actions.run_all(action, found)
+	local staged = staged_diff(dir)
+	assert(string.find(staged, "+A", 1, true) and string.find(staged, "+C", 1, true), staged)
+	assert(not string.find(staged, "+F", 1, true), "only those two: " .. staged)
+	t:wait(300)
+	assert(#core.objects.list("change") == 1, "one left")
+end)
+
+test("putting back changes through their actions asks first", function(t)
+	local core = require("@core")
+	local dir = t:repo("git", { ["a.txt"] = "a\nb\n" })
+	greed.open(dir .. "/a.txt")
+	t:keys("c A esc")
+	t:wait(500)
+	local change = core.objects.list("change")[1]
+	local revert = assert(core.actions.for_kind("change", core.objects.target(change))[1])
+	assert(revert.name == "revert" and revert.danger, revert.name)
+end)
