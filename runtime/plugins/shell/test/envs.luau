@@ -244,3 +244,16 @@ test("direnv's variables are read with the ones it takes away", function()
 	assert(vars.GREED_C == "x: null", "a value that says null stays")
 	assert(next(envs.direnv_vars("")) == nil, "nothing to load")
 end)
+
+test("wrath's export is read as the whole environment, without its bookkeeping", function()
+	local export = envs.wrath_export(
+		'{"project":"/p","state":"ready","watch":["/p/wrath.toml"],"message":null,'
+			.. '"vars":{"PATH":"/p/bin:/usr/bin","GONE":null,"WRATH_ENV_BEFORE":"{}"}}'
+	)
+	assert(export.state == "ready", export.state)
+	assert(export.vars.PATH == "/p/bin:/usr/bin" and export.vars.GONE == false)
+	assert(export.vars.WRATH_ENV_BEFORE == nil, "wrath's own bookkeeping stays out")
+	assert(export.watch[1] == "/p/wrath.toml" and export.message == nil)
+	local nothing = envs.wrath_export("")
+	assert(nothing.state == "" and next(nothing.vars) == nil, "nothing to load")
+end)

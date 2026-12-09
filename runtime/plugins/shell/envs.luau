@@ -43,8 +43,8 @@ export type Provider = {
 greed.option.define({
 	name = "shell-environments",
 	needs = "proc",
-	doc = "Which environments a shell loads in folders that bring one, in order, the first that applies winning: devenv, direnv, and those plugins add; empty for none",
-	default = "devenv direnv",
+	doc = "Which environments a shell loads in folders that bring one, in order, the first that applies winning: wrath, devenv, direnv, and those plugins add; empty for none",
+	default = "wrath devenv direnv",
 })
 
 local providers: { [string]: Provider } = {}
@@ -450,11 +450,16 @@ local function direnv(path: (string | false)?): string?
 	)
 end
 
---- What `direnv export json` printed, as variables: `null` is one it
---- takes away, which decoding would lose, so it's read as false.
-function M.direnv_vars(text: string): { [string]: string | false }
+-- JSON with each `null` read as false, which decoding would otherwise lose.
+local function decode_nulls_as_false(text: string): any
 	local marked = string.gsub(text, '("[^"\\]*"%s*:%s*)null', "%1false")
-	local decoded = greed.json.decode(marked)
+	return greed.json.decode(marked)
+end
+
+--- What `direnv export json` printed, as variables: `null` is one it
+--- takes away, so it's read as false.
+function M.direnv_vars(text: string): { [string]: string | false }
+	local decoded = decode_nulls_as_false(text)
 	local vars: { [string]: string | false } = {}
 	if type(decoded) == "table" then
 		for name, value in decoded do
@@ -502,6 +507,110 @@ M.provider("direnv", {
 			watch = { `{root}/.envrc`, `{root}/.env` },
 			output = errors,
 		}
+	end,
+})
+
+-- wrath: the nearest folder up with a wrath.toml, once `wrath shell
+-- --allow` let it, loaded with `wrath shell --export json`. wrath builds
+-- in the background and answers at once; loading waits while it builds,
+-- and the cached environment it watches changes when a build is done.
+
+-- What wrath keeps of a hook's or a shell's, which a load leaves out so
+-- the answer is the whole environment rather than a change to one.
+local WRATH_STATE = { "WRATH_ENV_BEFORE", "WRATH_SHELL" }
+
+--- What `wrath shell --export json` printed: the variables it sets, or
+--- takes away (`null`, read as false), without wrath's own bookkeeping,
+--- and the state, files to watch and message beside them.
+function M.wrath_export(text: string): {
+	vars: { [string]: string | false },
+	state: string,
+	watch: { string },
+	message: string?,
+}
+	local decoded = decode_nulls_as_false(text)
+	local export = if type(decoded) == "table" then decoded else {}
+	local vars: { [string]: string | false } = {}
+	if type(export.vars) == "table" then
+		for name, value in export.vars do
+			local kept = type(name) == "string" and not table.find(WRATH_STATE, name)
+			if kept and (type(value) == "string" or value == false) then
+				vars[name] = value
+			end
+		end
+	end
+	local watch: { string } = {}
+	for _, path in (if type(export.watch) == "table" then export.watch else {}) do
+		if type(path) == "string" then
+			table.insert(watch, path)
+		end
+	end
+	return {
+		vars = vars,
+		state = if type(export.state) == "string" then export.state else "",
+		watch = watch,
+		message = if type(export.message) == "string" then export.message else nil,
+	}
+end
+
+-- `env` without what wrath keeps of a hook's or a shell's.
+local function outside_wrath(env: { [string]: string | false }): { [string]: string | false }
+	local clean = table.clone(env)
+	for _, name in WRATH_STATE do
+		clean[name] = false
+	end
+	return clean
+end
+
+-- wrath's program, on `path` or else the editor's PATH.
+local function wrath(path: (string | false)?): string?
+	return sources.find(
+		"wrath",
+		if type(path) == "string" then path else state.editor_environment().PATH
+	)
+end
+
+M.provider("wrath", {
+	root = function(dir: string, env: { [string]: string }): (string?, string?)
+		if not yours() then
+			return nil, nil
+		end
+		local found = core.project.nearest(dir, "wrath.toml")
+		if found == nil then
+			return nil, nil
+		end
+		-- Without wrath, or not allowed where the folder brings another
+		-- environment too, it steps aside for the others rather than stop them.
+		local program = wrath(env.PATH)
+		if program == nil then
+			return nil, nil
+		end
+		local _, out = run({ program, "shell", "--status" }, dir, outside_wrath({}))
+		if string.find(out, "(not allowed)", 1, true) then
+			local others = greed.fs.stat(`{found}/devenv.nix`) or greed.fs.stat(`{found}/.envrc`)
+			return nil, if others then nil else "not allowed, wrath shell --allow"
+		end
+		return found, nil
+	end,
+	load = function(root: string, env: { [string]: string | false }): Loaded
+		local program = wrath(env.PATH)
+		if program == nil then
+			error("wrath isn't installed", 0)
+		end
+		local clean = outside_wrath(env)
+		while true do
+			local code, out, errors = run({ program, "shell", "--export", "json" }, root, clean)
+			if code ~= 0 then
+				error(if errors ~= "" then errors else `wrath exited with {code}`, 0)
+			end
+			local export = M.wrath_export(out)
+			if export.state == "ready" then
+				return { vars = export.vars, watch = export.watch, output = export.message or "" }
+			elseif export.state ~= "building" then
+				error(export.message or `wrath's environment is {export.state}`, 0)
+			end
+			greed.sleep(500)
+		end
 	end,
 })
 

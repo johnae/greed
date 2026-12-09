@@ -384,7 +384,14 @@ allow` there, the prompt saying `❄ direnv`. Changing the `.envrc` loads it
 again; for other files it reads, `env reload` does. A project with both,
 like an `.envrc` holding `use devenv`, gets devenv's straight away.
 
-`shell-environments` (`devenv direnv`) says which kinds load and which
+A folder with a `wrath.toml` loads its wrath project's environment once
+you've run `wrath shell --allow` there, the prompt saying `❄ wrath`.
+wrath builds it in the background, so the first load waits for that
+build, and a change to the project loads it again when the next build is
+done. Where the folder also has a `devenv.nix` or an `.envrc`, a wrath
+project you haven't allowed leaves it to those.
+
+`shell-environments` (`wrath devenv direnv`) says which kinds load and which
 is asked first; `:set shell-environments ""` turns them off. Plugins add
 other kinds.
 
