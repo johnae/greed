@@ -104,10 +104,12 @@ fn greed_with_a_file_that_isnt_there_yet_opens_it_to_be_written() {
         if i != 1 {
             steps.push(Step::Until("the session", running));
         }
+        // Restoring after the crash can take a while on a slow machine, so
+        // it waits for the file instead of a fixed time.
         steps.extend([
-            Step::Pause(500),
+            Step::Shows(file),
             Step::Keys("iwritten\x1b"),
-            Step::Pause(200),
+            Step::Shows("written"),
             Step::Keys(":w\r"),
             Step::Pause(500),
             Step::Keys(":detach\r"),
@@ -325,7 +327,7 @@ fn the_terminal_follows_when_its_session_switches_to_another_machine() {
                 ],
                 &[
                     Step::Until("the session", running),
-                    Step::Pause(3000),
+                    Step::Shows("on the other machine"),
                     Step::Keys(":detach\r"),
                 ],
             )
