@@ -18,6 +18,7 @@ greed-core.workspace = true
 zstd.workspace = true
 gethostname = "1.1"
 sha2 = "0.10"
+signal-hook = "0.3"
 greed-gui = { path = "../greed-gui", optional = true }
 greed-text.workspace = true
 serde_json.workspace = true

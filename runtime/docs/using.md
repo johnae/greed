@@ -142,6 +142,21 @@ by itself after a day, so sessions don't pile up on machines you visit;
 `session-idle-hours` changes how long, and 0 keeps them for good. Plugins
 can say what of theirs is running with `require("@core").file.running`.
 
+If a session went and you don't know why, its log says. It's `NAME.log` in
+the sessions folder (`$XDG_RUNTIME_DIR/greed` on Linux), and the one before
+it is kept as `NAME.log.1`: when it started, clients attaching and leaving,
+programs in terminals ending and terminals closed while theirs still ran,
+and how it ended, like this:
+
+```text
+2026-12-10 13:15:51 +01:00 client 2 (tui@laptop) left: its connection closed or went quiet
+2026-12-10 13:15:51 +01:00 quitting, as core/file.luau:500 asked
+2026-12-10 13:15:51 +01:00 ended: the editor quit
+```
+
+A log that stops without an `ended:` line means the session was killed
+outright, by `kill -9` or the system running out of memory, say.
+
 ### The first time
 
 Started without a config (`~/.config/greed/init.luau`), Greed shows a setup

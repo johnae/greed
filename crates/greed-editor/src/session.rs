@@ -14,6 +14,7 @@ use greed_core::SwitchTo;
 use greed_core::control::{self, Attachment, Opening};
 use greed_core::project;
 use greed_core::server::{self, Input, Output};
+use greed_core::session_log;
 use greed_core::starting::{AGENT_ENV, log_path, restore_flags, spawn_server};
 use serde_json::{Value, json};
 
@@ -40,6 +41,14 @@ pub fn serve(name: &str, path: Option<&Path>) -> Result<(), Error> {
     std::env::set_current_dir(&root)?;
     // A file that isn't there yet opens empty, to be written there.
     let file = (path.is_some() && !target.is_dir()).then_some(target);
+    session_log::turn_on();
+    session_log::note(format_args!(
+        "started the session {name} for {}, greed {} (pid {})",
+        root.display(),
+        env!("CARGO_PKG_VERSION"),
+        std::process::id()
+    ));
+    note_ending_signals();
     let mut session = control::listen(name, Some(&root))?;
     // A session `greed ssh` started reaches your ssh agent through you.
     if let Some(agent) = std::env::var_os(AGENT_ENV).filter(|path| !path.is_empty())
@@ -51,11 +60,37 @@ pub fn serve(name: &str, path: Option<&Path>) -> Result<(), Error> {
     let conn =
         server::spawn_with_session(move || host(file.as_deref(), Some(requests)), Some(session));
     // Nothing is drawn until a client attaches and says how big it is.
-    conn.server.join().map_err(|_| "the editor crashed")??;
-    // `greed` sends a background session's output here; after a clean exit
-    // there is nothing in it to explain.
-    let _ = std::fs::remove_file(log_path(name));
-    Ok(())
+    let ended: Result<(), Error> = match conn.server.join() {
+        Ok(done) => done.map_err(Error::from),
+        Err(_) => Err("the editor crashed".into()),
+    };
+    match &ended {
+        Ok(()) => session_log::note("ended: the editor quit"),
+        Err(err) => session_log::note(format_args!("ended: {err}")),
+    }
+    ended
+}
+
+/// Writes to the log when the session is told to end with SIGHUP or
+/// SIGTERM, then ends as the signal would have ended it anyway.
+fn note_ending_signals() {
+    use signal_hook::consts::{SIGHUP, SIGTERM};
+    let Ok(mut signals) = signal_hook::iterator::Signals::new([SIGHUP, SIGTERM]) else {
+        return;
+    };
+    let _ = std::thread::Builder::new()
+        .name("greed-signals".into())
+        .spawn(move || {
+            if let Some(signal) = signals.forever().next() {
+                let name = if signal == SIGHUP {
+                    "SIGHUP"
+                } else {
+                    "SIGTERM"
+                };
+                session_log::note(format_args!("ended: told to by {name}"));
+                let _ = signal_hook::low_level::emulate_default_handler(signal);
+            }
+        });
 }
 
 /// `path` made absolute, or the current directory.

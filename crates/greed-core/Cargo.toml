@@ -14,6 +14,7 @@ ignore.workspace = true
 greed-dirs.workspace = true
 greed-index.workspace = true
 greed-text.workspace = true
+jiff.workspace = true
 mlua.workspace = true
 nucleo-matcher.workspace = true
 regex-cursor.workspace = true

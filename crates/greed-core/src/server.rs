@@ -538,7 +538,7 @@ impl Server<'_> {
         if let Some(input) = input {
             return self.inputs(id, std::iter::once(input));
         }
-        self.let_go(id);
+        self.let_go(id, "its connection closed or went quiet");
         true
     }
 
@@ -871,7 +871,7 @@ impl Server<'_> {
                 let stays = to.window;
                 self.send_to(id, Output::Switch(to));
                 if !stays {
-                    self.let_go(id);
+                    self.let_go(id, "it switched to another session");
                 }
             } else if self.as_client(id, Editor::take_detach_request) {
                 // A client in this process has nowhere to detach to: the
@@ -1086,21 +1086,44 @@ impl Server<'_> {
     /// Lets client `id` go; the editor carries on without it.
     fn detach(&mut self, id: ClientId) {
         self.send_to(id, Output::Detached);
-        self.let_go(id);
+        self.let_go(id, "it detached, or was let go");
     }
 
-    /// Forgets client `id`, telling plugins, and parks its state for when
-    /// it comes back.
-    fn let_go(&mut self, id: ClientId) {
+    /// Forgets client `id`, which went (`why`), telling plugins, and parks
+    /// its state for when it comes back.
+    fn let_go(&mut self, id: ClientId, why: &str) {
         if self.clients.remove(&id).is_none() {
             return;
         }
+        self.note_client(id, &format!("left: {why}"));
         self.fail_agent_asks(|ask| ask.client == id);
         let others = !self.clients.is_empty();
         let detached = self.host.client_detached(id, others);
         self.report(detached);
         self.host.with_editor_mut(|ed| ed.park_client(id));
         self.host.forget_client(id);
+    }
+
+    /// Attaches the client `info` describes, saying so in the session log.
+    fn attach_client(&mut self, info: ClientInfo) -> ClientId {
+        let from = if info.remote {
+            ", from another machine"
+        } else {
+            ""
+        };
+        let id = self.host.with_editor_mut(|ed| ed.attach_client(info));
+        self.note_client(id, &format!("attached{from}"));
+        id
+    }
+
+    /// Writes `what` happened to client `id` to the session log, with the
+    /// name it goes by, like "tui@laptop".
+    fn note_client(&self, id: ClientId, what: &str) {
+        let name = self
+            .host
+            .with_editor(|ed| ed.client_state(id).map(|c| c.name().to_owned()))
+            .unwrap_or_default();
+        crate::session_log::note(format_args!("client {} ({name}) {what}", id.0));
     }
 
     /// The client that relays your ssh agent and was used most recently.
@@ -1265,7 +1288,7 @@ impl Server<'_> {
             remote,
             scaled_text,
         };
-        let id = self.host.with_editor_mut(|ed| ed.attach_client(info));
+        let id = self.attach_client(info);
         self.connections += 1;
         let connection = self.connections;
         let inbound = self.inbound.clone();
@@ -1510,7 +1533,7 @@ impl Server<'_> {
             return true;
         }
         let local = client.local;
-        self.let_go(id);
+        self.let_go(id, "what was sent to it couldn't be");
         !local
     }
 }

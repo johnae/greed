@@ -209,6 +209,12 @@ pub enum Step {
 /// of a test's child handles, so tests call this when they end, failed or
 /// not.
 pub fn kill_sessions(dir: &Path, which: impl Fn(&str) -> bool) {
+    signal_sessions(dir, which, "KILL");
+}
+
+/// Sends `signal` ("TERM", say) to the sessions [`kill_sessions`] would
+/// kill.
+pub fn signal_sessions(dir: &Path, which: impl Fn(&str) -> bool, signal: &str) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -223,7 +229,7 @@ pub fn kill_sessions(dir: &Path, which: impl Fn(&str) -> bool) {
             .and_then(|info| info["pid"].as_u64());
         if let Some(pid) = pid {
             let _ = Command::new("kill")
-                .args(["-KILL", &pid.to_string()])
+                .args([&format!("-{signal}"), &pid.to_string()])
                 .stderr(Stdio::null())
                 .status();
         }

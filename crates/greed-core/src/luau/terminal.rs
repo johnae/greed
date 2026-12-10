@@ -106,6 +106,13 @@ pub(super) fn handle(lua: &Lua, event: Event) -> LuaResult<()> {
         let Some((terminal, _)) = state.terminals.open.get(&id) else {
             return Ok(());
         };
+        if let Event::Exited(_, code, signaled) = event {
+            let how = if signaled { ", killed by a signal" } else { "" };
+            crate::session_log::note(format_args!(
+                "terminal {id} ({}) ended with code {code}{how}",
+                terminal.program()
+            ));
+        }
         terminal.take_copied()
     };
     // What a program copies goes on the clipboard, as any copy does.
@@ -380,8 +387,23 @@ impl UserData for TerminalRef {
             this.with(lua, |t| t.interrupt())
         });
         methods.add_method("close", |lua, this, NoArgs| {
-            state_mut(lua).terminals.open.remove(&this.0);
+            close(lua, this.0);
             Ok(())
         });
+    }
+}
+
+/// Closes terminal `id`, ending its program, and says so in the session
+/// log if the program was still running.
+fn close(lua: &Lua, id: u64) {
+    let closed = state_mut(lua).terminals.open.remove(&id);
+    if let Some((terminal, _)) = closed
+        && terminal.exit_code().is_none()
+    {
+        crate::session_log::note(format_args!(
+            "terminal {id} ({}) closed while running, by {}",
+            terminal.program(),
+            super::api::called_from(lua)
+        ));
     }
 }

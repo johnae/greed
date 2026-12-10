@@ -46,6 +46,7 @@ pub mod scene;
 pub mod scene_image;
 pub mod search;
 pub mod server;
+pub mod session_log;
 pub mod ssh_agent;
 pub mod starting;
 pub mod syntax;

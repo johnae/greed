@@ -796,3 +796,56 @@ fn a_session_on_another_machine_shows_what_waits_where_your_client_is() {
     machines.eval("beta", true, "require('@greed').quit()");
     let _ = alpha.wait();
 }
+
+#[test]
+fn a_session_logs_how_it_started_and_ended_quit_or_told_to_and_keeps_the_last_ones_log() {
+    let Some(world) = World::new("log") else {
+        return;
+    };
+    let project = world.project("logged", &[("a.txt", "a")]);
+    let start = || {
+        world.terminal(
+            &project,
+            "a.txt",
+            &[],
+            &[
+                Step::Until("the session", running),
+                Step::Shows("a.txt"),
+                Step::Keys(":detach\r"),
+            ],
+        );
+    };
+    start();
+    // A program that still runs when its terminal is closed.
+    let spawned = world.eval(
+        "logged",
+        "local g = require('@greed'); g.run('terminal', { 'sleep', '100' }); g.run('terminal-close'); return 'closed'",
+    );
+    assert_eq!(spawned, "closed");
+    world.eval("logged", "require('@greed').quit()");
+    world.wait_for("the session to quit", none_running);
+    // The next one is told to end.
+    start();
+    let dir = world.root.join("run/greed");
+    common::signal_sessions(&dir, |name| name == "logged", "TERM");
+    world.wait_for("the session to end", none_running);
+
+    let last = std::fs::read_to_string(dir.join("logged.log.1")).unwrap();
+    for said in [
+        "started the session logged",
+        ") attached",
+        ") left: it detached",
+        "closed while running, by terminal/init.luau:",
+        "quitting, as ",
+        "ended: the editor quit",
+    ] {
+        assert!(last.contains(said), "{said:?} in:\n{last}");
+    }
+    let now = std::fs::read_to_string(dir.join("logged.log")).unwrap();
+    assert!(now.contains("started the session logged"), "{now}");
+    assert!(now.contains("ended: told to by SIGTERM"), "{now}");
+    assert!(
+        !now.contains("closed while running"),
+        "only the last session's: {now}"
+    );
+}

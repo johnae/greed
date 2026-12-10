@@ -40,6 +40,8 @@ pub fn restore_flags() -> impl Iterator<Item = &'static str> {
 pub fn spawn_server(name: &str, file: Option<&Path>, remote: bool) -> std::io::Result<Child> {
     control::make_sessions_dir(&control::sessions_dir())?;
     let log_path = log_path(name);
+    // The last session's log stays beside it, to say how that one ended.
+    let _ = std::fs::rename(&log_path, log_path.with_extension("log.1"));
     let log = std::fs::File::create(&log_path)?;
     let mut command = Command::new(std::env::current_exe()?);
     command.args(["serve", "--session", name]);

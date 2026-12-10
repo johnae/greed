@@ -1634,6 +1634,14 @@ fn caller(lua: &Lua) -> Option<Source> {
     })
 }
 
+/// [`caller`] as `file:line`, for the session log.
+pub(super) fn called_from(lua: &Lua) -> String {
+    caller(lua).map_or_else(
+        || "Greed itself".to_owned(),
+        |at| format!("{}:{}", at.file, at.line),
+    )
+}
+
 /// A value as text, falling back to its debug form when `tostring` fails.
 pub(super) fn display(value: &Value) -> String {
     value.to_string().unwrap_or_else(|_| format!("{value:?}"))
@@ -2308,6 +2316,7 @@ fn reveal_function(lua: &Lua) -> LuaResult<Function> {
 /// `greed.quit`, which tells plugins with "editor.quitting" first.
 fn quit_function(lua: &Lua) -> LuaResult<Function> {
     lua.create_function(|lua, NoArgs| {
+        crate::session_log::note(format_args!("quitting, as {} asked", called_from(lua)));
         emit(lua, "editor.quitting", &lua.create_table()?)?;
         state_mut(lua).editor.request_quit();
         Ok(())
