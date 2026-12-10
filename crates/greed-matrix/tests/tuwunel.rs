@@ -148,6 +148,14 @@ fn run(test: impl Future<Output = ()>) {
     greed_chat::program::run(test).unwrap();
 }
 
+/// Whether `item` has a reaction `key`, and one of yours if `mine`.
+fn reacted(item: &Value, key: &str, mine: bool) -> bool {
+    item["reactions"].as_array().is_some_and(|all| {
+        all.iter()
+            .any(|r| r["key"] == key && (!mine || r["mine"] == true))
+    })
+}
+
 async fn call(matrix: &Matrix, method: &str, params: Value) -> Value {
     match matrix.call(method, params).await {
         Ok(result) => result,
@@ -629,20 +637,11 @@ fn reactions_edits_deleting_threads_typing_and_reading() {
         next["key"] = json!("🎉");
         call(&matrix, "react", next).await;
         let changed = heard(&mut notices, |n| {
-            item_with(&n["params"]["changes"], "lunch?").is_some_and(|it| {
-                it["reactions"]
-                    .as_array()
-                    .is_some_and(|all| all.iter().any(|r| r["key"] == "🎉"))
-            })
+            item_with(&n["params"]["changes"], "lunch?").is_some_and(|it| reacted(&it, "🎉", false))
         })
         .await;
         let lunch = item_with(&changed["changes"], "lunch?").unwrap();
-        assert!(
-            lunch["reactions"]
-                .as_array()
-                .is_some_and(|all| all.iter().any(|r| r["key"] == "👍" && r["mine"] == true)),
-            "{lunch}"
-        );
+        assert!(reacted(&lunch, "👍", true), "{lunch}");
 
         // Sent, changed, then deleted.
         let send = json!({ "account": anna, "room": room_id, "text": "noon" });
