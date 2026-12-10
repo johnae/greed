@@ -2640,6 +2640,7 @@ dependencies = [
 name = "greed-mattermost"
 version = "0.4.4"
 dependencies = [
+ "emojis",
  "futures-util",
  "greed-chat",
  "mime_guess",

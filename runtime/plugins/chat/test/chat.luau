@@ -2075,12 +2075,18 @@ local function for_agents(sent: { any }): (method: string, params: any) -> ()
 					direct = false,
 				}
 			end
+			local lunch = said("$2", "Bea", "lunch at noon?")
+			lunch.reactions = { { key = "🎉", count = 2, mine = true } }
 			return {
-				messages = { said("$2", "Bea", "lunch at noon?"), said("$1", "Anna", "hungry") },
+				messages = { lunch, said("$1", "Anna", "hungry") },
 				before = "older",
 			}
 		end,
 		send = function(params: any)
+			table.insert(sent, params)
+			return nil
+		end,
+		react = function(params: any)
 			table.insert(sent, params)
 			return nil
 		end,
@@ -2170,6 +2176,49 @@ test("an agent sends a message only after asking, saying what goes where", funct
 		"slash commands aren't sent"
 	)
 	assert(#sent == 1)
+end)
+
+test("an agent reacts only after asking, and never takes a reaction back", function(t)
+	local sent = {}
+	for_agents(sent)
+	local agent = require("@agent")
+	local args = { account = "matrix @anna:x", room = "!plans:x", event = "$2", emoji = "👍" }
+	for _, found in agent.tools() do
+		if found.name == "chat_react" then
+			assert(agent.asks(found), "reacting asks")
+			local why = agent.danger(found, args)
+			assert(why == 'reacts 👍 to "lunch at noon?" in Plans as you', tostring(why))
+		end
+	end
+	local done = tool("chat_react", args)
+	assert(done == "reacted 👍 in Plans", done)
+	assert(
+		#sent == 1
+			and sent[1].room == "!plans:x"
+			and sent[1].event == "$2"
+			and sent[1].key == "👍"
+			and sent[1].add == true,
+		greed.json.encode(sent)
+	)
+	assert(
+		not pcall(
+			tool,
+			"chat_react",
+			{ account = "matrix @anna:x", room = "!plans:x", event = "$2" }
+		),
+		"an emoji is needed"
+	)
+end)
+
+test("an agent reading a room sees each message's reactions", function(t)
+	for_agents({})
+	local said = inside(tool("chat_read", { account = "matrix @anna:x", room = "!plans:x" }))
+	local reactions = said.messages[1].reactions
+	assert(
+		reactions and reactions[1].key == "🎉" and reactions[1].count == 2 and reactions[1].mine,
+		greed.json.encode(said.messages[1])
+	)
+	assert(said.messages[2].reactions == nil, "none, none shown")
 end)
 
 test("rooms changing many times close together are asked for once", function(t)

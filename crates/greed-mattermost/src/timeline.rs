@@ -4,7 +4,8 @@
 //! how many replies it has, as Mattermost's collapsed threads do; a
 //! thread's timeline shows the replies.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::LazyLock;
 
 use greed_chat::protocol::{
     Change, Item, ItemKind, Media, MessageParams, Person, Reaction, RoomParams, SendParams, Sending,
@@ -22,40 +23,61 @@ const PAGE: usize = 60;
 /// WebSocket (`ephemeral_message`), like what a command answered.
 pub(crate) const EPHEMERAL: &str = "system_ephemeral";
 
-/// The emoji Mattermost knows by these names, both ways: reactions are
-/// named there, and shown as the emoji here.
-const EMOJI: &[(&str, &str)] = &[
-    ("👍", "+1"),
-    ("👎", "-1"),
-    ("❤️", "heart"),
-    ("😄", "smile"),
-    ("😂", "joy"),
-    ("🎉", "tada"),
-    ("👀", "eyes"),
-    ("✅", "white_check_mark"),
-    ("🙏", "pray"),
-    ("🚀", "rocket"),
-    ("🔥", "fire"),
-    ("😢", "cry"),
-    ("🤔", "thinking_face"),
-    ("👏", "clap"),
-];
-
-/// The name Mattermost knows reaction `key` by: an emoji, or a name as is.
-fn emoji_name(key: &str) -> String {
-    let bare = key.trim_matches(':');
-    EMOJI
-        .iter()
-        .find(|(emoji, _)| *emoji == bare)
-        .map_or_else(|| bare.to_string(), |(_, name)| (*name).to_string())
+/// Mattermost's names for the emoji it doesn't know by the emojis crate's
+/// shortcode, as an emoji and its name; the rest go by that shortcode.
+fn named() -> impl Iterator<Item = (&'static str, &'static str)> {
+    include_str!("emoji.tsv")
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split_once('\t'))
 }
 
-/// How reaction `name` shows: its emoji, or `:name:` for one without.
+/// `named` by emoji.
+static NAMES: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| named().collect());
+
+/// `named` by name.
+static EMOJI: LazyLock<HashMap<&str, &str>> =
+    LazyLock::new(|| named().map(|(emoji, name)| (name, emoji)).collect());
+
+/// The name Mattermost knows reaction `key` by: an emoji's, or a name as is.
+fn emoji_name(key: &str) -> String {
+    let bare = key.trim_matches(':');
+    let Some(emoji) = emojis::get(bare) else {
+        return bare.to_string();
+    };
+    NAMES
+        .get(emoji.as_str())
+        .copied()
+        .or_else(|| emoji.shortcode())
+        .unwrap_or(bare)
+        .to_string()
+}
+
+/// How reaction `name` shows: its emoji, or `:name:` for one without, like
+/// a server's own.
 fn emoji_shown(name: &str) -> String {
     EMOJI
-        .iter()
-        .find(|(_, known)| *known == name)
-        .map_or_else(|| format!(":{name}:"), |(emoji, _)| (*emoji).to_string())
+        .get(name)
+        .copied()
+        .or_else(|| emojis::get_by_shortcode(name).map(emojis::Emoji::as_str))
+        .map_or_else(|| format!(":{name}:"), str::to_string)
+}
+
+/// `post`'s reactions, one for each emoji: how many gave it, and whether
+/// `me` did.
+pub(crate) fn reactions_of(post: &Post, me: &str) -> Vec<Reaction> {
+    let mut reactions: BTreeMap<String, Reaction> = BTreeMap::new();
+    for reaction in &post.metadata.reactions {
+        let key = emoji_shown(&reaction.emoji_name);
+        let entry = reactions.entry(key.clone()).or_insert(Reaction {
+            key,
+            count: 0,
+            mine: false,
+        });
+        entry.count += 1;
+        entry.mine |= reaction.user_id == me;
+    }
+    reactions.into_values().collect()
 }
 
 fn key(account: &str, room: &str, thread: Option<&str>) -> String {
@@ -224,15 +246,20 @@ impl Mattermost {
             .get(&format!("api/v4/posts/{}", message.event))
             .await
             .map_err(|e| Failure::new(format!("can't react: {e}")))?;
-        let mine = post
-            .metadata
-            .reactions
-            .iter()
-            .any(|reaction| reaction.user_id == me && reaction.emoji_name == name);
-        let done = if mine {
+        // Yours may be there by another of the emoji's names, given in
+        // Mattermost's own app.
+        let shown = emoji_shown(&name);
+        let mine =
+            post.metadata.reactions.iter().find(|reaction| {
+                reaction.user_id == me && emoji_shown(&reaction.emoji_name) == shown
+            });
+        let done = if let Some(mine) = mine {
+            if message.add {
+                return Ok(());
+            }
             api.delete(&format!(
-                "api/v4/users/me/posts/{}/reactions/{name}",
-                message.event
+                "api/v4/users/me/posts/{}/reactions/{}",
+                message.event, mine.emoji_name
             ))
             .await
         } else {
@@ -370,18 +397,6 @@ impl Mattermost {
     }
 
     fn item(&self, account: &str, me: &str, post: &Post) -> Item {
-        let mut reactions: BTreeMap<&str, Reaction> = BTreeMap::new();
-        for reaction in &post.metadata.reactions {
-            let entry = reactions
-                .entry(&reaction.emoji_name)
-                .or_insert_with(|| Reaction {
-                    key: emoji_shown(&reaction.emoji_name),
-                    count: 0,
-                    mine: false,
-                });
-            entry.count += 1;
-            entry.mine |= reaction.user_id == me;
-        }
         let kind = if post.delete_at > 0 {
             ItemKind::Deleted
         } else if post.kind == "custom_calls" {
@@ -417,7 +432,7 @@ impl Mattermost {
             replied: None,
             thread: Some(post.root_id.clone()).filter(|root| !root.is_empty()),
             replies: post.reply_count,
-            reactions: reactions.into_values().collect(),
+            reactions: reactions_of(post, me),
             edited: post.edit_at > 0,
             mine: post.user_id == me,
             sending: None,
@@ -472,5 +487,36 @@ fn media_of(file: &crate::api::File) -> Media {
         width: pixels(file.width),
         height: pixels(file.height),
         thumbnail: file.has_preview_image || file.mime_type.starts_with("image/"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{emoji_name, emoji_shown};
+
+    #[test]
+    fn reactions_go_by_mattermost_s_names_and_show_as_emoji() {
+        for (emoji, name) in [
+            ("👍", "+1"),
+            ("❤️", "heart"),
+            ("❤", "heart"),
+            ("🤔", "thinking_face"),
+            ("🥰", "smiling_face_with_3_hearts"),
+            ("😎", "sunglasses"),
+            ("🦀", "crab"),
+        ] {
+            assert_eq!(emoji_name(emoji), name, "{emoji}");
+            assert_eq!(
+                emoji_shown(name).trim_end_matches('\u{fe0f}'),
+                emoji.trim_end_matches('\u{fe0f}'),
+                "{name}"
+            );
+        }
+        // Names, typed with colons or not, go as they are, and one
+        // Mattermost doesn't know as an emoji shows as written.
+        assert_eq!(emoji_name(":partyparrot:"), "partyparrot");
+        assert_eq!(emoji_name("thinking"), "thinking");
+        assert_eq!(emoji_shown("thinking"), "🤔");
+        assert_eq!(emoji_shown("partyparrot"), ":partyparrot:");
     }
 }

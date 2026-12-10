@@ -349,6 +349,22 @@ impl Rest {
         );
         response.json().await.unwrap()
     }
+
+    async fn get(&self, path: &str) -> Value {
+        let response = self
+            .http
+            .get(format!("{}/api/v4/{path}", self.url))
+            .bearer_auth(&self.token)
+            .send()
+            .await
+            .unwrap();
+        assert!(
+            response.status().is_success(),
+            "{path}: {}",
+            response.status()
+        );
+        response.json().await.unwrap()
+    }
 }
 
 /// Signs `user` in through the service with a password: their account.
@@ -572,6 +588,93 @@ fn reactions_edits_deleting_typing_reading_and_presence() {
         typing_on["on"] = json!(true);
         call(&service, "typing", typing_on).await;
         call(&service, "read", params).await;
+    });
+}
+
+#[test]
+fn reactions_go_by_mattermost_s_names_and_an_agent_only_adds() {
+    let Some(server) = Server::start("emoji", &[]) else {
+        return;
+    };
+    server.user("anna", "Secret-pass1");
+    server.user("bea", "Secret-pass1");
+    run(async {
+        let anna_rest = Rest::login(&server, "anna", "Secret-pass1").await;
+        let bea = Rest::login(&server, "bea", "Secret-pass1").await;
+        let direct = anna_rest
+            .post("channels/direct", &json!([anna_rest.id, bea.id]))
+            .await;
+        let room = direct["id"].as_str().unwrap().to_string();
+        let (notifier, mut notices) = rpc::notifier();
+        let service = Mattermost::new(server.dir.join("data"), notifier);
+        let anna = sign_in(&service, &server, "anna", "Secret-pass1").await;
+        let params = json!({ "account": anna, "room": room });
+        call(&service, "timeline", params).await;
+        let send = json!({ "account": anna, "room": room, "text": "noon" });
+        call(&service, "send", send).await;
+        let noon = heard(&mut notices, |n| {
+            item_with(&n["params"]["changes"], "noon").is_some_and(|it| it["sending"].is_null())
+        })
+        .await;
+        let event = item_with(&noon["changes"], "noon").unwrap()["event"].clone();
+        let message = |extra: Value| {
+            let mut message = json!({ "account": anna, "room": room, "event": event });
+            for (key, value) in extra.as_object().unwrap() {
+                message[key] = value.clone();
+            }
+            message
+        };
+
+        // An emoji Mattermost names differently from the usual shortcode
+        // (thinking_face).
+        call(&service, "react", message(json!({ "key": "🤔" }))).await;
+        heard(&mut notices, |n| {
+            item_with(&n["params"]["changes"], "noon").is_some_and(|it| {
+                it["reactions"][0]["key"] == "🤔" && it["reactions"][0]["mine"] == true
+            })
+        })
+        .await;
+        call(&service, "react", message(json!({ "key": "🤔" }))).await;
+        heard(&mut notices, |n| {
+            item_with(&n["params"]["changes"], "noon")
+                .is_some_and(|it| it["reactions"].as_array().unwrap().is_empty())
+        })
+        .await;
+        // One given elsewhere by another of its names is taken back by
+        // its emoji.
+        anna_rest
+            .post(
+                "reactions",
+                &json!({ "user_id": anna_rest.id, "post_id": event, "emoji_name": "thinking" }),
+            )
+            .await;
+        heard(&mut notices, |n| {
+            item_with(&n["params"]["changes"], "noon")
+                .is_some_and(|it| it["reactions"][0]["key"] == "🤔")
+        })
+        .await;
+        call(&service, "react", message(json!({ "key": "🤔" }))).await;
+        heard(&mut notices, |n| {
+            item_with(&n["params"]["changes"], "noon")
+                .is_some_and(|it| it["reactions"].as_array().unwrap().is_empty())
+        })
+        .await;
+
+        // Adding only leaves one that's there alone.
+        let add = json!({ "key": "🥰", "add": true });
+        call(&service, "react", message(add.clone())).await;
+        heard(&mut notices, |n| {
+            item_with(&n["params"]["changes"], "noon")
+                .is_some_and(|it| it["reactions"][0]["key"] == "🥰")
+        })
+        .await;
+        call(&service, "react", message(add)).await;
+        let post = anna_rest
+            .get(&format!("posts/{}", event.as_str().unwrap()))
+            .await;
+        let reactions = &post["metadata"]["reactions"];
+        assert_eq!(reactions.as_array().map(Vec::len), Some(1), "{post}");
+        assert_eq!(reactions[0]["emoji_name"], "smiling_face_with_3_hearts");
     });
 }
 

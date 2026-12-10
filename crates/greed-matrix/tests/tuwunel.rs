@@ -619,6 +619,30 @@ fn reactions_edits_deleting_threads_typing_and_reading() {
             })
         })
         .await;
+        // Adding only (as agents do) leaves it there: it's still there
+        // when the next one comes.
+        let mut add = message(&lunch_event);
+        add["key"] = json!("👍");
+        add["add"] = json!(true);
+        call(&matrix, "react", add).await;
+        let mut next = message(&lunch_event);
+        next["key"] = json!("🎉");
+        call(&matrix, "react", next).await;
+        let changed = heard(&mut notices, |n| {
+            item_with(&n["params"]["changes"], "lunch?").is_some_and(|it| {
+                it["reactions"]
+                    .as_array()
+                    .is_some_and(|all| all.iter().any(|r| r["key"] == "🎉"))
+            })
+        })
+        .await;
+        let lunch = item_with(&changed["changes"], "lunch?").unwrap();
+        assert!(
+            lunch["reactions"]
+                .as_array()
+                .is_some_and(|all| all.iter().any(|r| r["key"] == "👍" && r["mine"] == true)),
+            "{lunch}"
+        );
 
         // Sent, changed, then deleted.
         let send = json!({ "account": anna, "room": room_id, "text": "noon" });

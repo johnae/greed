@@ -145,5 +145,6 @@ async fn said_of(
         mine: mine == Some(message.sender.as_ref()),
         direct: room.is_direct().await.unwrap_or(false),
         changed,
+        reactions: Vec::new(),
     }
 }

@@ -290,9 +290,21 @@ impl Matrix {
             .map_err(|e| Failure::new(format!("can't delete it: {e}")))
     }
 
-    /// Adds your reaction `key` to a message, or takes it back.
+    /// Adds your reaction `key` to a message, or takes it back (unless
+    /// `add`).
     pub(crate) async fn react(&self, message: &MessageParams) -> Result<(), Failure> {
         let (timeline, id) = self.message(message).await?;
+        if message.add
+            && let TimelineEventItemId::EventId(event) = &id
+            && let Some(item) = timeline.item_by_event_id(event).await
+            && let TimelineItemContent::MsgLike(like) = item.content()
+            && like
+                .reactions
+                .get(&message.key)
+                .is_some_and(|senders| senders.contains_key(timeline.room().own_user_id()))
+        {
+            return Ok(());
+        }
         timeline
             .toggle_reaction(&id, &message.key)
             .await

@@ -552,7 +552,8 @@ pub struct UploadParams {
 
 /// `edit`, `redact` and `react`'s parameters: the message by its `event`,
 /// and the new `text` (Markdown) or the reaction's `key` (an emoji, or a
-/// Mattermost emoji's name).
+/// Mattermost emoji's name). `react` takes your reaction back when it's
+/// there already, unless `add` says to only ever add it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MessageParams {
     pub account: String,
@@ -562,6 +563,8 @@ pub struct MessageParams {
     pub text: String,
     #[serde(default)]
     pub key: String,
+    #[serde(default)]
+    pub add: bool,
 }
 
 /// A room `directory` or `space` lists.
@@ -671,6 +674,10 @@ pub struct Said {
     /// 1970). Versions can come in any order; the newest text is kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<i64>,
+    /// Its reactions, where the service has them at hand (Mattermost's
+    /// posts carry them; Matrix's history doesn't).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<Reaction>,
 }
 
 /// `history`'s parameters: messages of `room` older than `before` (a mark

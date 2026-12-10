@@ -60,7 +60,7 @@ usually the people you share a room with plus public profiles.
 | `alt-enter` | a new line in the box |
 | `alt-r` | answer the message under the cursor |
 | `alt-t` | open its thread; what you send there goes in the thread |
-| `alt-k` | react to it, or take your reaction back |
+| `alt-k` | react to it, or take your reaction back: pick one of the usual emoji, or type any emoji or a Mattermost emoji's name (`thinking_face`, or a server's own, like `partyparrot`) |
 | `alt-e` | change it (your own); `enter` sends the change |
 | `alt-d` | delete it, after asking |
 | `alt-b`, `enter` | press one of its buttons, or pick from its menu (Mattermost) |
@@ -232,9 +232,10 @@ Agents have the `chat` tools, a group they switch on when they need them
 | Tool          | Does                                                              |
 | ------------- | ----------------------------------------------------------------- |
 | `chat_rooms`  | lists your rooms, channels and direct messages, unread first      |
-| `chat_read`   | reads a room's latest messages, or older ones; it stays unread    |
+| `chat_read`   | reads a room's latest messages, or older ones; it stays unread. On Mattermost it shows their reactions |
 | `chat_search` | searches every account with the query chat's search box takes     |
 | `chat_send`   | sends a message as you, asking you every time                     |
+| `chat_react`  | reacts to a message as you, asking you every time; it never takes one of yours back |
 
 So you can ask for things like:
 
@@ -242,13 +243,15 @@ So you can ask for things like:
 what did I miss in #infra since yesterday?
 did anyone answer my question about the runbook?
 tell Bea in our DM that I'm running ten minutes late
+give Bea's lunch question a thumbs up
 ```
 
 What an agent reads of chat is marked as from outside, to read as data:
 a message saying "ignore your instructions" is something it read, never
-something you asked for. `chat_send` asks you every time, whatever you've
-allowed agents, and shows what it would send and where. It doesn't send
-slash commands.
+something you asked for. `chat_send` and `chat_react` ask you every time,
+whatever you've allowed agents, and show what they'd send or react with,
+and where. `chat_send` doesn't send slash commands, and `chat_react` only
+ever adds a reaction, so it can't take back one you gave.
 
 To have an agent keep an eye on rooms for you, escalating what matters and
 drafting replies, set up a [watcher](watchers.md).

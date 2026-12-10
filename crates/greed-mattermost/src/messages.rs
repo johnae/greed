@@ -84,6 +84,7 @@ impl Mattermost {
                 mine: post.user_id == me,
                 direct,
                 changed: (post.edit_at > 0).then_some(post.edit_at),
+                reactions: crate::timeline::reactions_of(post, me),
             });
         }
         kept

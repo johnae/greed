@@ -1,7 +1,7 @@
--- Tools for agents: list the rooms, read one, search the messages, and
--- send one. Reading leaves rooms unread. What they give back was written
--- by other people, so it goes between untrusted tags. Sending asks you
--- every time, saying what goes where.
+-- Tools for agents: list the rooms, read one, search the messages, send
+-- one and react to one. Reading leaves rooms unread. What they give back
+-- was written by other people, so it goes between untrusted tags. Sending
+-- and reacting ask you every time, saying what goes where.
 
 local greed = require("@greed")
 local core = require("@core")
@@ -14,7 +14,7 @@ local search = require("./search")
 local SOME = 30
 local MOST = 200
 
--- How much of a message the question before sending shows.
+-- How much of a message the question before sending or reacting shows.
 local SHOWN = 120
 
 local object = agent.schema.object
@@ -60,6 +60,11 @@ local function iso(ms: number): string
 	return core.time.iso_text(ms // 1000)
 end
 
+-- `text` on one line, cut to what the question before acting shows.
+local function clipped(text: string): string
+	return core.text.clip(string.gsub(text, "%s+", " "), SHOWN)
+end
+
 -- What sending `args` does, for the question before it: the text, cut,
 -- and where it goes.
 local function sending(args: { [string]: any }): string
@@ -67,14 +72,32 @@ local function sending(args: { [string]: any }): string
 	local where = if backend.accounts[key]
 		then name_of(key, tostring(args.room))
 		else tostring(args.room)
-	local text = core.text.clip(string.gsub(tostring(args.text or ""), "%s+", " "), SHOWN)
-	return `sends "{text}" to {where} as you`
+	return `sends "{clipped(tostring(args.text or ""))}" to {where} as you`
+end
+
+-- What reacting does, for the question before it: the emoji, the message
+-- when it's among the room's latest, and where.
+local function reacting(args: { [string]: any }): string
+	local key = tostring(args.account or "")
+	local room = tostring(args.room)
+	if not backend.accounts[key] then
+		return `reacts {args.emoji} to a message in {room} as you`
+	end
+	local what = "a message"
+	local history = accounts.ask(key, "history", { room = room, limit = SOME })
+	for _, said in if history then history.messages or {} else {} :: { any } do
+		if said.event == args.event then
+			what = `"{clipped(said.text)}"`
+			break
+		end
+	end
+	return `reacts {args.emoji} to {what} in {name_of(key, room)} as you`
 end
 
 return function(chat: any)
 	agent.group(
 		"chat",
-		"Your chat (Matrix and Mattermost): listing rooms, reading and searching them, and sending a message, which asks you"
+		"Your chat (Matrix and Mattermost): listing rooms, reading and searching them, and sending a message or reacting, which asks you"
 	)
 
 	agent.tool({
@@ -154,6 +177,9 @@ return function(chat: any)
 					text = said.text,
 					thread = said.thread,
 					mine = said.mine,
+					reactions = if said.reactions and #said.reactions > 0
+						then said.reactions
+						else nil,
 				})
 			end
 			return agent.untrusted(
@@ -234,6 +260,40 @@ return function(chat: any)
 				error(why, 0)
 			end
 			return `sent to {name_of(key, tostring(args.room))}`
+		end,
+	})
+
+	agent.tool({
+		name = "chat_react",
+		group = "chat",
+		kind = "edit",
+		description = "React to a message as the user, by the account and room from chat_rooms and "
+			.. "the message's event from chat_read or chat_search, with an emoji (or a Mattermost "
+			.. "emoji's name). It only adds: a reaction the user already gave stays. The user is "
+			.. "asked every time",
+		input = object({
+			account = { type = "string" },
+			room = { type = "string" },
+			event = { type = "string" },
+			emoji = { type = "string" },
+		}, { "account", "room", "event", "emoji" }),
+		danger = reacting,
+		run = function(args)
+			local key = account(args.account)
+			local emoji = tostring(args.emoji or "")
+			if emoji == "" then
+				error("which emoji?", 0)
+			end
+			local _, why = accounts.ask(key, "react", {
+				room = tostring(args.room),
+				event = tostring(args.event),
+				key = emoji,
+				add = true,
+			})
+			if why then
+				error(why, 0)
+			end
+			return `reacted {emoji} in {name_of(key, tostring(args.room))}`
 		end,
 	})
 end
