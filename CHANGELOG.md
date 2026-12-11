@@ -3,6 +3,30 @@
 What changed in each release of Greed. The commits behind each line are in
 the repository's history.
 
+## 0.4.5 - 2026-12-11
+
+### Highlights
+
+- A session outlives whatever started it, like a remote connection that restarts, in a process session and a systemd scope of its own the way tmux does it.
+- A change opens in place from its sign in the gutter, and `jj squash` works from a change; changes are objects to act on several at once.
+- Agents can react to chat messages, and Mattermost reactions take any emoji.
+- Session logs say why a session ended, and the last one is kept.
+
+### New
+
+- vcs: a change opens in place from its sign, and signs follow commits and staging done elsewhere
+- vcs: `jj squash` from a change, and changes are objects, to act on several at once and pin for agents
+- chat: agents react to messages, and Mattermost reactions take any emoji
+- sessions: session logs say why a session ended, and the last one is kept
+
+### Fixed
+
+- sessions: a session outlives what started it, in a process session and a systemd scope of its own; before, restarting the service that started it (an ssh or remote shell daemon) took its terminals down with it
+- sessions: a client let go sees its connection end, even when another program holds its side open; before, a bridge could hang after detaching
+- shell: a nu line's exit code is its own, not one nu got from its environment
+- panes: `w` in the pane mode leaves it when hiding floats too, as it does showing them
+- languages: `:health`'s table fits its longest language name
+
 ## 0.4.4 - 2026-11-29
 
 ### Highlights
