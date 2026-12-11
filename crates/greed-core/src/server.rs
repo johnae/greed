@@ -1323,7 +1323,7 @@ impl Server<'_> {
             thread::Builder::new().spawn(move || {
                 loop {
                     let Some(message) = next_out(&outgoing, heartbeat) else {
-                        return;
+                        break;
                     };
                     let last = message.ends();
                     // Left out, a frame or delta the client goes without
@@ -1338,9 +1338,14 @@ impl Server<'_> {
                         }
                     };
                     if writeln!(writer, "{line}").is_err() || last {
-                        return;
+                        break;
                     }
                 }
+                // Done sending, it closes the connection both ways: the
+                // client sees it end, and reading stops, even when the
+                // client never closes its side (another program can hold
+                // its input open).
+                let _ = writer.shutdown(std::net::Shutdown::Both);
             })
         });
         if writing.is_err() {

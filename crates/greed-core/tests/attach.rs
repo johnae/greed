@@ -441,6 +441,33 @@ fn detaching_lets_the_client_go_and_the_editor_keeps_running() {
 }
 
 #[test]
+fn a_client_let_go_sees_its_connection_end_though_it_keeps_its_side_open() {
+    let (conn, attach, _) = start("let-go");
+    let mut client = attach();
+    client.send(&Input::Resize(SIZE));
+    client.first_row();
+    // As a bridge whose input another program holds open: it never closes
+    // its side, so only the session closing the connection ends it.
+    client
+        .0
+        .reader
+        .get_ref()
+        .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
+    client.keys("ctrl-d");
+    let mut line = String::new();
+    loop {
+        line.clear();
+        match client.0.reader.read_line(&mut line) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(err) => panic!("the connection stayed open: {err}"),
+        }
+    }
+    conn.input.send(Input::Quit).unwrap();
+}
+
+#[test]
 fn after_the_first_frame_clients_get_what_changed() {
     let (conn, attach, _) = start("deltas");
     let mut client = attach();
