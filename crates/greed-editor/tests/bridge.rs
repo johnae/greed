@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc;
@@ -51,6 +52,22 @@ fn greed_in(name: &str) -> Command {
 /// The sessions folder of `world`.
 fn sessions(world_name: &str) -> std::path::PathBuf {
     world(world_name).join("run/greed")
+}
+
+/// Every session log in `world_name`, each after its file's name.
+fn session_logs(world_name: &str) -> String {
+    let Ok(entries) = std::fs::read_dir(sessions(world_name)) else {
+        return String::new();
+    };
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "log"))
+        .fold(String::new(), |mut all, path| {
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            let _ = writeln!(all, "{}:\n{text}", path.display());
+            all
+        })
 }
 
 /// A session called `name` in `world` that a test starts through a bridge.
@@ -143,9 +160,16 @@ impl Bridge {
 
     /// Waits for the bridge to end, as it does once its session is gone.
     fn wait_for_exit(&mut self) {
-        wait_until("the bridge to end", || {
-            self.child.try_wait().unwrap().is_some()
-        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        while self.child.try_wait().unwrap().is_none() {
+            // What the sessions say of their clients is what to go on.
+            assert!(
+                std::time::Instant::now() < deadline,
+                "gave up after a minute waiting for the bridge to end; the sessions' logs:\n{}",
+                session_logs("shared")
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     /// Attaches, says how big the screen is, and returns the first frame's
