@@ -43,18 +43,23 @@ pub fn spawn_server(name: &str, file: Option<&Path>, remote: bool) -> std::io::R
     // The last session's log stays beside it, to say how that one ended.
     let _ = std::fs::rename(&log_path, log_path.with_extension("log.1"));
     let log = std::fs::File::create(&log_path)?;
-    let mut command = Command::new(std::env::current_exe()?);
+    let exe = std::env::current_exe()?;
+    // Commands over ssh may come without it; the session and the programs
+    // in its terminals should have what a login has.
+    let runtime = control::runtime_dir();
+    let mut command = in_own_scope(name, &exe, runtime.as_deref()).unwrap_or_else(|| {
+        let mut plain = Command::new(&exe);
+        if let Some(dir) = &runtime {
+            plain.env("XDG_RUNTIME_DIR", dir);
+        }
+        plain
+    });
     command.args(["serve", "--session", name]);
     if control::service_of(name).is_none() {
         command.args(restore_flags());
     }
     if let Some(file) = file {
         command.arg(file);
-    }
-    // Commands over ssh may come without it; the session and the programs
-    // in its terminals should have what a login has.
-    if let Some(dir) = control::runtime_dir() {
-        command.env("XDG_RUNTIME_DIR", dir);
     }
     if let Some(path) = path_with_greed() {
         command.env("PATH", path);
@@ -73,7 +78,9 @@ pub fn spawn_server(name: &str, file: Option<&Path>, remote: bool) -> std::io::R
         // Started from a terminal of a session that has one: that's its.
         command.env_remove(AGENT_ENV);
     }
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    // Out of the session of what started it, so a hangup there, or a
+    // signal to its process group, doesn't end it.
+    crate::child::own_session(&mut command);
     let mut child = command
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
@@ -96,6 +103,73 @@ pub fn spawn_server(name: &str, file: Option<&Path>, remote: bool) -> std::io::R
         std::thread::sleep(Duration::from_millis(5));
     }
     Ok(child)
+}
+
+/// A command that runs `exe` in a systemd scope of its own under the
+/// user's systemd, as tmux does, with `runtime` as its `XDG_RUNTIME_DIR`.
+/// Otherwise a session started by a service (starmole runs what it's asked
+/// to in its own cgroup) or from a login (when logging out ends its
+/// processes) would end when that does. None without a systemd for the
+/// user to ask.
+#[cfg(target_os = "linux")]
+fn in_own_scope(name: &str, exe: &Path, runtime: Option<&Path>) -> Option<Command> {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    // With this process's id, keeps apart sessions of the same name started
+    // at once by others, or one after another by this one.
+    static STARTED: AtomicU32 = AtomicU32::new(0);
+    crate::lsp::which("systemd-run")?;
+    // The user's systemd is found here, whatever the session uses.
+    let manager = format!("/run/user/{}", nix::unistd::getuid());
+    let systemd_run = || {
+        let mut command = Command::new("systemd-run");
+        command
+            .args(["--user", "--scope", "--quiet", "--collect"])
+            // Left alone, it would expand `$` in paths.
+            .arg("--expand-environment=no")
+            .env("XDG_RUNTIME_DIR", &manager);
+        command
+    };
+    // Asking costs a moment, and only sessions starting pay it.
+    let reachable = systemd_run()
+        .args(["--", "true"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if !reachable {
+        return None;
+    }
+    // Unit names take letters, digits, `-` and `_`.
+    let unit: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let count = STARTED.fetch_add(1, Ordering::Relaxed);
+    let mut command = systemd_run();
+    command.arg(format!(
+        "--unit=greed-{unit}-{}-{count}",
+        std::process::id()
+    ));
+    if let Some(dir) = runtime {
+        let mut set = std::ffi::OsString::from("XDG_RUNTIME_DIR=");
+        set.push(dir);
+        command.arg("-E").arg(set);
+    }
+    // systemd-run becomes `exe`, so the child is the session itself.
+    command.arg("--").arg(exe);
+    Some(command)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn in_own_scope(_name: &str, _exe: &Path, _runtime: Option<&Path>) -> Option<Command> {
+    None
 }
 
 /// `PATH` with this greed's folder added at the end, when no greed is on it,

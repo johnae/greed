@@ -67,3 +67,20 @@ pub fn command<S: AsRef<std::ffi::OsStr>>(
 pub fn cant_run(program: impl std::fmt::Display, err: &std::io::Error) -> std::io::Error {
     std::io::Error::new(err.kind(), format!("can't run {program}: {err}"))
 }
+
+/// Has `command` start its program in a session of its own (`setsid`), and
+/// so a process group of its own: out of reach of the terminal and the
+/// session of what started it, as a background session should be.
+#[allow(unsafe_code)]
+pub fn own_session(command: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: setsid is async-signal-safe, all that may run between fork
+    // and exec, and touches nothing of the parent's.
+    unsafe {
+        command.pre_exec(|| {
+            nix::unistd::setsid()
+                .map(drop)
+                .map_err(std::io::Error::from)
+        });
+    }
+}

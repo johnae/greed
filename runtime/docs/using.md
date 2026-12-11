@@ -157,6 +157,13 @@ and how it ended, like this:
 A log that stops without an `ended:` line means the session was killed
 outright, by `kill -9` or the system running out of memory, say.
 
+A session keeps running when what started it goes away: closing the
+terminal you ran `greed` in, logging out over ssh, or a service restarting
+(a session started over a tool like starmole lives under its daemon). It
+runs in a process session of its own, and on Linux with systemd also in a
+scope of its own, like `greed-myproject-4242-0.scope` (`systemctl --user
+list-units 'greed-*'`), the way tmux does it.
+
 ### The first time
 
 Started without a config (`~/.config/greed/init.luau`), Greed shows a setup

@@ -849,3 +849,46 @@ fn a_session_logs_how_it_started_and_ended_quit_or_told_to_and_keeps_the_last_on
         "only the last session's: {now}"
     );
 }
+
+/// A session leaves the session and the systemd scope of what started it,
+/// as tmux does, so ending that (a logout, a service restarting) leaves
+/// it running.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_session_runs_in_a_session_and_a_scope_of_its_own() {
+    let Some(world) = World::new("scope") else {
+        return;
+    };
+    let project = world.project("scoped", &[("a.txt", "a")]);
+    world.terminal(
+        &project,
+        "a.txt",
+        &[],
+        &[
+            Step::Until("the session", running),
+            Step::Shows("a.txt"),
+            Step::Keys(":detach\r"),
+        ],
+    );
+    let info = std::fs::read_to_string(world.root.join("run/greed/scoped.json")).unwrap();
+    let info: serde_json::Value = serde_json::from_str(&info).unwrap();
+    let pid = info["pid"].as_u64().unwrap();
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+    // After "(name)": state, parent, group, session.
+    let fields: Vec<&str> = stat.rsplit_once(") ").unwrap().1.split(' ').collect();
+    assert_eq!(fields[3], pid.to_string(), "its own session: {stat}");
+
+    let systemd = std::process::Command::new("systemd-run")
+        .args(["--user", "--scope", "--quiet", "--collect", "--", "true"])
+        .status()
+        .is_ok_and(|status| status.success());
+    if systemd {
+        let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).unwrap();
+        assert!(
+            cgroup.contains("/greed-scoped-") && cgroup.contains(".scope"),
+            "{cgroup}"
+        );
+    }
+    world.eval("scoped", "require('@greed').quit()");
+    world.wait_for("the session to quit", none_running);
+}
