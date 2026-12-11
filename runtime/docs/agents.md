@@ -84,6 +84,7 @@ and which [tool groups](#tool-groups) it can switch on. The tools:
 | `outline` | A file's functions and types with their lines, from its syntax tree |
 | `syntax_query` | Run a tree-sitter query over a file and get what it matched |
 | `open` | Open a file for you, at a line |
+| `open_tab` | Open a file in a new tab, focused, at a line |
 | `propose` | Propose edits to one or more files for you to review |
 | `rename` | Rename a name everywhere it's used, as the language server works it out, proposed for you to review |
 | `code_actions`, `code_action` | The language server's quick fixes and refactors for some lines, and proposing one; actions that would run a command in the server are refused, since they can't be shown first |
