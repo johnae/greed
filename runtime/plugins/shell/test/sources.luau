@@ -15,6 +15,9 @@ local ASK_MS = 20000
 
 local function open(t: test.TestContext, dir: string): Shell
 	t:run("shell")
+	-- The programs asked answer slowly too then; the time they're given
+	-- is tested on its own.
+	greed.option.set("shell-completion-timeout", ASK_MS)
 	local sh = assert(shell.of(greed.view():buffer()))
 	sh.cwd = dir
 	return sh
@@ -157,6 +160,7 @@ test("a newer ask stops a program an older one is waiting on, and so does the ti
 	end, ASK_MS)
 	assert(first == "" and second == "now\n", tostring(first))
 	-- A program past shell-completion-timeout is stopped.
+	greed.option.set("shell-completion-timeout", 2000)
 	local slow: string? = nil
 	greed.spawn(function()
 		slow = sources.run("slow", { "sh", "-c", "sleep 5; echo late" }, sh.cwd, {})

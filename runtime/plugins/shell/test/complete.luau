@@ -13,6 +13,8 @@ local ASK_MS = 20000
 
 local function open(t: test.TestContext, dir: string): Shell
 	t:run("shell")
+	-- The programs asked answer slowly too then.
+	greed.option.set("shell-completion-timeout", ASK_MS)
 	local sh = assert(shell.of(greed.view():buffer()))
 	sh.cwd = dir
 	return sh
