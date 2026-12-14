@@ -2661,6 +2661,7 @@ A plugin offering tools lists `agent` in `requires`. The tool's parts:
 | `kind` | What it does beyond reading: `"edit"` (changes files or notes), `"execute"` (runs code or programs) or `"fetch"` (reaches the network); left out, `"read"` |
 | `reviews` | `true` when the tool puts what it does in front of the user itself, as a proposal or a question does |
 | `danger` | `danger(args)` says why a call is risky (`kubectl delete` "changes the cluster"), or nil; such a call asks the user every time, whatever they allowed |
+| `allowed` | `allowed(args)` is true when a setting of the user's says this call needs no asking, like the rooms agents may send to; it then runs unasked, risky or not. Guard the setting with `core.risk.option(name, why)`, so an agent setting it asks |
 | `sandboxed` | `true` when the tool does more than read but needs no say from the user, like checking a plugin in an editor of its own |
 | `shell_only` | `true` keeps the tool for `greed ctl` and the programs Greed's shell runs, like `greed edit`: agents aren't offered it and can't call it |
 | `run` | `run(args, caller)` does the work |
@@ -2671,7 +2672,8 @@ is `sandboxed`; MCP clients see the read-only ones marked read-only, and
 their own permissions decide about the rest. Set `kind` on every tool that
 changes, runs or fetches something, so it isn't run unasked.
 A call whose `danger` says why waits for the user's yes every time, from
-any agent, MCP clients included; only `greed ctl` skips it. For command
+any agent, MCP clients included; only `greed ctl` and a call the tool's
+`allowed` says yes to skip it. For command
 lines, `require("@core").risk.of(line)` says why one is risky, and
 `risk.rule(program, function(words) ... end)` teaches it a program's,
 as the kubernetes and docker plugins do for kubectl and docker. The other

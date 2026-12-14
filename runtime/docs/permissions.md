@@ -201,7 +201,9 @@ trust.
 
 Some questions only you answer, every time. No policy answers them, "Allow
 always" doesn't cover them, and they offer only **Allow once** and
-**Reject**.
+**Reject**. Sending and reacting in chat are among them, except in rooms you
+name in advance (see
+[Sending without asking](chat.md#sending-without-asking)).
 
 A risky command asks every time and says why (in [auto mode](#auto-mode)
 the decision model may answer instead):

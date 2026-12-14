@@ -1417,8 +1417,8 @@ local function call(
 	end
 	s.changed()
 	-- Its own tools all change something; Greed's ask unless they only
-	-- read or put what they do in front of you themselves.
-	local asks = own ~= nil or (registered ~= nil and agent.asks(registered))
+	-- read, put what they do in front of you themselves or you said yes ahead.
+	local asks = own ~= nil or (registered ~= nil and agent.asks(registered, c.input))
 	-- What it would change, on its row before you're asked: tab shows it.
 	local before = if own and own.preview then own.preview(s, c.input) else nil
 	if before and #before > 0 then

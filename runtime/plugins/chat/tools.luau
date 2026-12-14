@@ -1,7 +1,8 @@
 -- Tools for agents: list the rooms, read one, search the messages, send
 -- one and react to one. Reading leaves rooms unread. What they give back
 -- was written by other people, so it goes between untrusted tags. Sending
--- and reacting ask you every time, saying what goes where.
+-- and reacting ask you every time, saying what goes where, except in the
+-- rooms `chat-agents-send` names.
 
 local greed = require("@greed")
 local core = require("@core")
@@ -16,6 +17,15 @@ local MOST = 200
 
 -- How much of a message the question before sending or reacting shows.
 local SHOWN = 120
+
+greed.option.define({
+	name = "chat-agents-send",
+	doc = "Rooms where agents may send messages and react as you without asking, by name or id, separated by commas",
+	default = "",
+})
+
+-- Agents don't add rooms themselves.
+core.risk.option("chat-agents-send", "changes where agents may send as you without asking")
 
 local object = agent.schema.object
 
@@ -92,6 +102,34 @@ local function reacting(args: { [string]: any }): string
 		end
 	end
 	return `reacts {args.emoji} to {what} in {name_of(key, room)} as you`
+end
+
+-- Whether `chat-agents-send` names the room `args` go to. Other people
+-- pick names too (a direct message has its person's), so a name counts
+-- only when every account is connected and no other room has it; an id
+-- always does.
+local function allowed(args: { [string]: any }): boolean
+	local wanted: { string } = {}
+	for one in string.gmatch(greed.option.get("chat-agents-send") :: string, "[^,]+") do
+		table.insert(wanted, core.text.trim(one))
+	end
+	local key, id = tostring(args.account), tostring(args.room)
+	if #wanted == 0 or backend.accounts[key] == nil then
+		return false
+	elseif table.find(wanted, id) then
+		return true
+	end
+	local name = name_of(key, id)
+	if not backend.names_room(wanted, id, name) or not backend.all_ready() then
+		return false
+	end
+	local same = 0
+	for _, one in keys() do
+		for _, room in rooms_of(one) do
+			same += if backend.bare_name(room.name) == backend.bare_name(name) then 1 else 0
+		end
+	end
+	return same == 1
 end
 
 return function(chat: any)
@@ -235,7 +273,8 @@ return function(chat: any)
 		description = "Send a message as the user, to a room by the account and room from chat_rooms or "
 			.. "chat_search, written as Markdown; `reply_to` (an event) answers a message, `thread` "
 			.. "(its first message's event) writes in a thread. The user is asked every time, shown "
-			.. "what goes where. Slash commands aren't sent",
+			.. "what goes where, except in rooms their chat-agents-send option names. Slash commands "
+			.. "aren't sent",
 		input = object({
 			account = { type = "string" },
 			room = { type = "string" },
@@ -244,6 +283,7 @@ return function(chat: any)
 			thread = { type = "string" },
 		}, { "account", "room", "text" }),
 		danger = sending,
+		allowed = allowed,
 		run = function(args)
 			local key = account(args.account)
 			local text = tostring(args.text)
@@ -270,7 +310,7 @@ return function(chat: any)
 		description = "React to a message as the user, by the account and room from chat_rooms and "
 			.. "the message's event from chat_read or chat_search, with an emoji (or a Mattermost "
 			.. "emoji's name). It only adds: a reaction the user already gave stays. The user is "
-			.. "asked every time",
+			.. "asked every time, except in rooms their chat-agents-send option names",
 		input = object({
 			account = { type = "string" },
 			room = { type = "string" },
@@ -278,6 +318,7 @@ return function(chat: any)
 			emoji = { type = "string" },
 		}, { "account", "room", "event", "emoji" }),
 		danger = reacting,
+		allowed = allowed,
 		run = function(args)
 			local key = account(args.account)
 			local emoji = tostring(args.emoji or "")

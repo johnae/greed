@@ -61,6 +61,10 @@ export type Tool = {
 	--- matters (`kubectl delete`), or nil. Such a call asks you every time,
 	--- whatever you allowed, and only you can say yes.
 	danger: ((args: { [string]: any }) -> string?)?,
+	--- Whether you said in advance that a call with `args` needs no asking,
+	--- in a setting of yours (rooms agents may send to): such a call runs
+	--- without your yes, risky or not.
+	allowed: ((args: { [string]: any }) -> boolean)?,
 	--- It does more than read but nothing that needs your say, like
 	--- checking a plugin in a sandbox, so agents don't ask before it runs.
 	sandboxed: boolean?,
@@ -139,20 +143,33 @@ function M.tool(spec: Tool)
 	end)
 end
 
---- Whether an agent should ask you before `tool` runs: it does more than
---- read, and puts nothing in front of you itself.
-function M.asks(tool: Tool): boolean
-	return (tool.kind or "read") ~= "read" and not tool.reviews and not tool.sandboxed
+-- Whether you said in advance that `tool` may run with `args` (its
+-- `allowed`); when that can't be told, you didn't.
+local function allowed(tool: Tool, args: { [string]: any }): boolean
+	if tool.allowed == nil then
+		return false
+	end
+	local ok, yes = pcall(tool.allowed, args)
+	return ok and yes == true
 end
 
---- Why a call of `tool` with `args` is risky (its `danger`), or nil.
+--- Whether an agent should ask you before `tool` runs: it does more than
+--- read, and puts nothing in front of you itself. With the call's `args`,
+--- not when you allowed that call in advance.
+function M.asks(tool: Tool, args: { [string]: any }?): boolean
+	local asks = (tool.kind or "read") ~= "read" and not tool.reviews and not tool.sandboxed
+	return asks and not (args ~= nil and allowed(tool, args))
+end
+
+--- Why a call of `tool` with `args` is risky (its `danger`), or nil, also
+--- when you allowed it in advance. One that can't be checked is risky.
 function M.danger(tool: Tool, args: { [string]: any }): string?
 	local danger = tool.danger
-	if danger == nil then
+	if danger == nil or allowed(tool, args) then
 		return nil
 	end
 	local ok, why = pcall(danger, args)
-	return if ok then why else nil
+	return if ok then why else `may be risky, checking it failed: {M.error_text(why)}`
 end
 
 -- The arguments that best say what a call is about, in the order they're

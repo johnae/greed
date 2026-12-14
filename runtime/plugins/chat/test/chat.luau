@@ -2210,6 +2210,99 @@ test("an agent reacts only after asking, and never takes a reaction back", funct
 	)
 end)
 
+test("agents send without asking only in the rooms chat-agents-send names", function()
+	for_agents({})
+	local agent = require("@agent")
+	local core = require("@core")
+	local by_name = {}
+	for _, found in agent.tools() do
+		by_name[found.name] = found
+	end
+	local function asks(name: string, room: string, account: string?): boolean
+		local args = {
+			account = account or "matrix @anna:x",
+			room = room,
+			text = "hi",
+			event = "$2",
+			emoji = "👍",
+		}
+		local risky = agent.danger(by_name[name], args) ~= nil
+		assert(risky == agent.asks(by_name[name], args), "both ways of asking agree")
+		return risky
+	end
+	assert(asks("chat_send", "!plans:x"), "asks by default")
+
+	local function set(value: string)
+		greed.option.set("chat-agents-send", value)
+	end
+	local ok, err = pcall(function()
+		set("somewhere, #plans")
+		assert(not asks("chat_send", "!plans:x"), "by name, whatever its case")
+		assert(not asks("chat_react", "!plans:x"), "reacting too")
+		assert(asks("chat_send", "!quiet:x"), "another room asks")
+		assert(asks("chat_send", "!gone:x"), "a room that isn't there asks")
+		assert(asks("chat_send", "!plans:x", "matrix @nobody:x"), "so does an unknown account")
+		set("!quiet:x")
+		assert(not asks("chat_send", "!quiet:x"), "by id")
+		assert(asks("chat_send", "!plans:x"))
+		set(" , ")
+		assert(asks("chat_send", "!plans:x"), "an empty list names none")
+
+		-- Someone else's room of the same name, in another account.
+		local listed = true
+		local theirs = "plans"
+		local notify = backend.use("mattermost", {
+			rooms = function(): any
+				if not listed then
+					error("not now", 0)
+				end
+				return {
+					{ id = "abc", account = "me", name = theirs, kind = "direct", unread = 0 },
+				}
+			end,
+		})
+		local function mattermost(state: string)
+			notify("account.changed", {
+				id = "me",
+				server = "https://mm",
+				name = "Me",
+				state = { state = state },
+			})
+		end
+		mattermost("ready")
+		set("plans")
+		assert(asks("chat_send", "!plans:x"), "a name two rooms have asks")
+		assert(asks("chat_send", "abc", "mattermost me"), "in either")
+		theirs = "#Plans"
+		assert(asks("chat_send", "!plans:x"), "a # in a room's own name doesn't tell them apart")
+		assert(asks("chat_send", "abc", "mattermost me"))
+		theirs = "lunch"
+		assert(not asks("chat_send", "!plans:x"), "the only one of its name doesn't ask")
+		mattermost("syncing")
+		assert(asks("chat_send", "!plans:x"), "an account not connected yet may have another")
+		mattermost("ready")
+		set("abc")
+		assert(not asks("chat_send", "abc", "mattermost me"), "an id says which")
+		set("plans")
+		theirs = "plans"
+		listed = false
+		assert(asks("chat_send", "!plans:x"), "and so does a name that can't be checked")
+		assert(asks("chat_send", "abc", "mattermost me"), "a room that can't be named asks too")
+	end)
+	set("")
+	if not ok then
+		error(err, 0)
+	end
+	assert(
+		core.risk.of_editor_command("set", { "chat-agents-send", "plans" }),
+		"an agent can't add a room without asking"
+	)
+	assert(
+		core.risk.of_editor_command("command-line-run"),
+		"nor by typing it on the command line and running that"
+	)
+end)
+
 test("an agent reading a room sees each message's reactions", function(t)
 	for_agents({})
 	local said = inside(tool("chat_read", { account = "matrix @anna:x", room = "!plans:x" }))

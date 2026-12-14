@@ -124,7 +124,7 @@ registry.tool({
 	}, { "name" }),
 	danger = function(args)
 		local name = tostring(args.name)
-		local why = core.risk.of_editor_command(name)
+		local why = core.risk.of_editor_command(name, args.args)
 		if why then
 			return `{name} {why}`
 		end

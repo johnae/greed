@@ -41,9 +41,46 @@ function M.editor_command(name: string, why: string)
 	greed.plugin.cleanup(registry.set(editor_commands, name, why))
 end
 
---- Why running Greed's command `name` is risky for an agent, or nil.
-function M.of_editor_command(name: string): string?
-	return editor_commands[name]
+-- The options an agent should ask about before setting, by name: why.
+local options: { [string]: string } = {}
+
+-- The commands that set options.
+local SETTING = { "set", "toggle-option" }
+
+--- Says an agent setting option `name` is risky, and `why` ("changes
+--- where agents may send without asking"), until the plugin that said so
+--- goes.
+function M.option(name: string, why: string)
+	greed.plugin.cleanup(registry.set(options, name, why))
+end
+
+-- Why `words` after `:set` are risky: one names such an option, in any of
+-- the forms `:set` takes (NAME, NAME=VALUE, NAME!, noNAME, invNAME).
+local function of_setting(words: { any }): string?
+	for _, word in words do
+		local name = string.match(tostring(word), "^[^=!]+")
+		if name then
+			local why = options[name]
+				or options[(string.gsub(name, "^no", ""))]
+				or options[(string.gsub(name, "^inv", ""))]
+			if why then
+				return why
+			end
+		end
+	end
+	return nil
+end
+
+--- Why running Greed's command `name` with `args` is risky for an agent,
+--- or nil.
+function M.of_editor_command(name: string, args: { any }?): string?
+	local why = editor_commands[name]
+	if why then
+		return why
+	elseif type(args) == "table" and table.find(SETTING, name) then
+		return of_setting(args)
+	end
+	return nil
 end
 
 -- The commands in `line`, each as its words: split at the characters that

@@ -345,6 +345,39 @@ local function note(key: string, has: boolean)
 	greed.fs.write(file, greed.json.encode(accounts))
 end
 
+--- Whether every account you have is connected, so its rooms are known.
+function M.all_ready(): boolean
+	for key in noted() do
+		if M.accounts[key] == nil then
+			return false
+		end
+	end
+	for _, account in M.accounts do
+		if account.state.state ~= "ready" then
+			return false
+		end
+	end
+	return true
+end
+
+--- The room name `name` to compare with others: without a # or ~ in
+--- front, in lower case.
+function M.bare_name(name: string): string
+	return string.lower((string.gsub(name, "^[#~]", "")))
+end
+
+--- Whether `wanted` names the room `id` called `name`: by id, or by name,
+--- compared as `bare_name` does.
+function M.names_room(wanted: { string }?, id: string, name: string): boolean
+	local bare = M.bare_name(name)
+	for _, one in wanted or {} :: { string } do
+		if one == id or M.bare_name(one) == bare then
+			return true
+		end
+	end
+	return false
+end
+
 -- Catches account `key` up on the messages kept to search (below), in
 -- the rooms not in `walked` yet.
 local catch_up: (key: string, walked: { [string]: boolean }) -> ()

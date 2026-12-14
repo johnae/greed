@@ -556,6 +556,10 @@ greed.command({
 	end,
 })
 
+-- An agent could type a line with `command-line` that asks when run by
+-- itself, like :mail-send.
+core.risk.editor_command("command-line-run", "runs whatever is typed on the command line")
+
 greed.command({
 	name = "command-line-close",
 	doc = "Close the command line without running anything",

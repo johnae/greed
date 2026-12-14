@@ -372,18 +372,6 @@ function M.drafts(): { Draft }
 	return table.move(drafts, 1, #drafts, 1, {})
 end
 
--- The room `id` or named `name` as `wanted` names rooms: by id, or by name
--- without a # or ~ in front, whatever its case.
-local function names_room(wanted: { string }?, id: string, name: string): boolean
-	for _, one in wanted or {} :: { string } do
-		local bare = string.lower((string.gsub(one, "^[#~]", "")))
-		if one == id or bare == string.lower(name) then
-			return true
-		end
-	end
-	return false
-end
-
 -- Whether `spec` watches account `key` ("service id").
 local function watches_account(watching: ChatWatch, key: string): boolean
 	local wanted = watching.account
@@ -400,7 +388,7 @@ local function wants(w: Watcher, message: Message): boolean
 	if watching == nil or not watches_account(watching, message.account) then
 		return false
 	end
-	return names_room(watching.rooms, message.room, message.room_name)
+	return backend.names_room(watching.rooms, message.room, message.room_name)
 		or (watching.dms == true and message.direct)
 		or (watching.mentions == true and message.mention)
 end
@@ -788,7 +776,7 @@ agent.tool({
 		elseif M.state(name) == "quarantine" then
 			log(name, "would reply", `{room_name}: {args.text}`)
 			return "logged for the user (quarantine): nothing was sent"
-		elseif may.reply ~= "auto" or not names_room(may.auto_in, room, room_name) then
+		elseif may.reply ~= "auto" or not backend.names_room(may.auto_in, room, room_name) then
 			error(`replying on your own isn't allowed in {room_name}: draft it`, 0)
 		elseif M.in_quiet(w.spec.quiet, os.time()) then
 			error("it's the user's quiet hours: draft it", 0)

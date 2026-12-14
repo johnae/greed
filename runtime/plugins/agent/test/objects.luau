@@ -198,6 +198,19 @@ test("agents find commands by what they do and run one, its arguments checked", 
 	)
 end)
 
+test("an agent setting an option a plugin calls risky asks, however it's written", function()
+	local danger = assert(tool("run_command").danger)
+	assert(danger({ name = "set", args = { "text-width", "90" } }) == nil)
+	core.risk.option("text-width", "changes the width")
+	for _, typed in { "text-width 90", "text-width=90", "wrap text-width=90", "notext-width" } do
+		local why = danger({ name = "set", args = string.split(typed, " ") })
+		assert(why == "set changes the width", `{typed}: {why}`)
+	end
+	assert(danger({ name = "toggle-option", args = { "text-width" } }), "toggling too")
+	assert(danger({ name = "set", args = { "wrap" } }) == nil, "others don't")
+	assert(danger({ name = "set" }) == nil)
+end)
+
 -- A file pane, and beside it an agent's chat pane that has focus.
 local function chat_beside_file(t: any): (greed.View, greed.View)
 	local dir = t:tempdir({ ["a.txt"] = "a\n", ["b.txt"] = "b\n" })

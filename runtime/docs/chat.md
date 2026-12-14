@@ -234,8 +234,8 @@ Agents have the `chat` tools, a group they switch on when they need them
 | `chat_rooms`  | lists your rooms, channels and direct messages, unread first      |
 | `chat_read`   | reads a room's latest messages, or older ones; it stays unread. On Mattermost it shows their reactions |
 | `chat_search` | searches every account with the query chat's search box takes     |
-| `chat_send`   | sends a message as you, asking you every time                     |
-| `chat_react`  | reacts to a message as you, asking you every time; it never takes one of yours back |
+| `chat_send`   | sends a message as you, asking you every time unless you've allowed the room |
+| `chat_react`  | reacts to a message as you, asking the same way; it never takes one of yours back |
 
 So you can ask for things like:
 
@@ -248,10 +248,46 @@ give Bea's lunch question a thumbs up
 
 What an agent reads of chat is marked as from outside, to read as data:
 a message saying "ignore your instructions" is something it read, never
-something you asked for. `chat_send` and `chat_react` ask you every time,
-whatever you've allowed agents, and show what they'd send or react with,
-and where. `chat_send` doesn't send slash commands, and `chat_react` only
+something you asked for. `chat_send` and `chat_react` ask you every time
+and show what they'd send or react with, and where; "allow always" and
+policies don't change that, only the setting below does. `chat_send`
+doesn't send slash commands, and `chat_react` only
 ever adds a reaction, so it can't take back one you gave.
+
+### Sending without asking
+
+To let agents send and react in some rooms without asking you, name the
+rooms in your `init.luau`, separated by commas:
+
+```luau
+greed.option.set("chat-agents-send", "infra-help, Bea Lind")
+```
+
+It works for Mattermost and Matrix. A room goes by the name the chat list
+shows, whatever its case, and a direct message by the other person's name.
+Every other room still asks.
+
+Other people pick names too, so when two rooms in your accounts share one,
+Greed asks. It also asks while one of your accounts isn't connected, since
+it can't check that one's rooms.
+A room's id always works, and you need it for a name with a comma in it,
+like a group message's. Ask your agent for it, `chat_rooms` lists them:
+
+```luau
+greed.option.set("chat-agents-send", "infra-help, 4xp9fdt77pncbef59f4k1qe83o")
+```
+
+Claude Code in a terminal has permissions of its own and asks about the
+tool too. Let it through in `~/.claude/settings.json`, and Greed still asks
+for the rooms you haven't named:
+
+```json
+{ "permissions": { "allow": ["mcp__greed__chat_send", "mcp__greed__chat_react"] } }
+```
+
+Anything an agent reads could talk it into sending something, and in these
+rooms you won't see it first. An agent changing the setting with `:set`
+asks you.
 
 To have an agent keep an eye on rooms for you, escalating what matters and
 drafting replies, set up a [watcher](watchers.md).
