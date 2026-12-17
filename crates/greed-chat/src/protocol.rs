@@ -712,6 +712,53 @@ pub struct PressParams {
     pub option: Option<String>,
 }
 
+/// `post`'s parameters: like `send`, but sent straight away rather than
+/// through a timeline, answering with the message's `event`, for a
+/// program that writes as it goes. With `replace` it's a new version of
+/// that message of yours; `notice` marks it as a program's, which clients
+/// show quieter and some don't notify for.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PostParams {
+    pub account: String,
+    pub room: String,
+    pub text: String,
+    #[serde(default)]
+    pub thread: Option<String>,
+    #[serde(default)]
+    pub replace: Option<String>,
+    #[serde(default)]
+    pub notice: bool,
+}
+
+/// `create`'s parameters: a new private room, encrypted where the service
+/// can, named `name`, with the people in `invite` asked to it. With
+/// `space` it's a space for other rooms instead; with `parent` it's one of
+/// the rooms of that space.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateParams {
+    pub account: String,
+    pub name: String,
+    #[serde(default)]
+    pub topic: Option<String>,
+    #[serde(default)]
+    pub invite: Vec<String>,
+    #[serde(default)]
+    pub space: bool,
+    #[serde(default)]
+    pub parent: Option<String>,
+}
+
+/// A reaction someone added (`reacted`): to the message `event` of
+/// `room`, `key` (an emoji), by `sender`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Reacted {
+    pub room: String,
+    pub event: String,
+    pub key: String,
+    pub sender: String,
+    pub mine: bool,
+}
+
 /// `send`'s parameters: `text` is Markdown; `reply_to` and `thread`
 /// name messages by their `event`.
 #[derive(Debug, Clone, Serialize, Deserialize)]

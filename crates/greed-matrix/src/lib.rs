@@ -13,6 +13,7 @@ mod formatted;
 mod login;
 mod media;
 mod messages;
+mod posts;
 mod rooms;
 mod search;
 mod spaces;
@@ -344,7 +345,8 @@ impl Matrix {
                     "previews",
                     "polls",
                     "history",
-                    "people"
+                    "people",
+                    "post"
                 ]
                 .map(String::from)
                 .to_vec(),
@@ -386,6 +388,8 @@ impl Matrix {
                 self.send(&rpc::parse(params)?).await?;
                 Ok(Value::Null)
             }
+            "post" => self.post(&rpc::parse(params)?).await,
+            "create" => self.create(&rpc::parse(params)?).await,
             "edit" => self.edit(&rpc::parse(params)?).await.map(|()| Value::Null),
             "redact" => self
                 .redact(&rpc::parse(params)?)

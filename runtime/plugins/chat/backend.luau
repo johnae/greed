@@ -157,6 +157,8 @@ local reset_listeners: { () -> () } = {}
 local alert_listeners: { (account: string, alert: Alert) -> () } = {}
 local read_listeners: { (account: string, room: string) -> () } = {}
 local message_listeners: { (account: string, messages: { any }) -> () } = {}
+local said_listeners: { (account: string, messages: { any }) -> () } = {}
+local reacted_listeners: { (account: string, reacted: any) -> () } = {}
 
 --- Calls `listener` when an account comes, goes or changes state.
 function M.on_accounts(listener: () -> ())
@@ -222,6 +224,18 @@ function M.on_messages(listener: (account: string, messages: { any }) -> ())
 	greed.plugin.cleanup(core.registry.put(message_listeners, listener))
 end
 
+--- In any session: calls `listener` with the messages of the accounts
+--- `hear` asked for, as they come, edits too.
+function M.on_said(listener: (account: string, messages: { any }) -> ())
+	greed.plugin.cleanup(core.registry.put(said_listeners, listener))
+end
+
+--- In any session: calls `listener` with each reaction someone adds to a
+--- message (Matrix), `{room, event, key, sender, mine}`.
+function M.on_reacted(listener: (account: string, reacted: any) -> ())
+	greed.plugin.cleanup(core.registry.put(reacted_listeners, listener))
+end
+
 --- In the owner's session: calls `listener` with a room read in any
 --- session.
 function M.on_read(listener: (account: string, room: string) -> ())
@@ -266,6 +280,10 @@ local running: { [string]: Service } = {}
 -- The accounts the owner's services have, and what they can do.
 local owned: { [string]: Account } = {}
 local capable: { [string]: { [string]: boolean } } = {}
+-- The accounts whose messages views asked to hear (`hear`), by key; and
+-- those this session's view asked for.
+local hearing: { [string]: boolean } = {}
+local heard_here: { [string]: boolean } = {}
 -- The sessions that have each timeline open, by "service|account|room|thread".
 local opens: { [string]: { [string]: boolean } } = {}
 -- The rooms each session shows, as "key|room", and when it said so.
@@ -455,6 +473,9 @@ local function heard(service: string, method: string, params: any)
 		-- Kept to search here; views ask the owner what a search finds.
 		greed.spawn(index.keep, service, `{service} {params.account}`, params.messages)
 		core.registry.tell(message_listeners, `{service} {params.account}`, params.messages)
+		if hearing[`{service} {params.account}`] then
+			tell("said", { service = service, params = params })
+		end
 	elseif method == "unsaid" then
 		greed.spawn(index.forget, `{service} {params.account}`, params.room, params.event)
 	elseif method == "login.step" then
@@ -723,6 +744,9 @@ local function handle(method: string, params: any, caller: services.Caller): (an
 	elseif method == "link" then
 		tell("link", { link = params.link })
 		return true
+	elseif method == "hear" then
+		hearing[tostring(params.account)] = true
+		return true
 	end
 	return nil, `chat has no {method}`
 end
@@ -802,12 +826,20 @@ local function dispatch(method: string, said: any)
 		core.registry.tell(alerted_listeners, said.account, said.alert)
 	elseif method == "link" then
 		core.registry.tell(link_listeners, said.link)
+	elseif method == "said" then
+		core.registry.tell(said_listeners, `{said.service} {params.account}`, params.messages)
+	elseif method == "reacted" then
+		core.registry.tell(reacted_listeners, `{said.service} {params.account}`, params.reacted)
 	end
 end
 
 -- Fetches the accounts and what their services can do, as the owner has
 -- them now.
 local function refresh(view: services.View)
+	-- An owner started again knows none of what this asked to hear.
+	for key in heard_here do
+		view:request("hear", { account = key })
+	end
 	local got = view:request("accounts")
 	if got == nil then
 		return
@@ -836,10 +868,19 @@ local view = services.use("chat", {
 		"login.step",
 		"alerted",
 		"link",
+		"said",
+		"reacted",
 	},
 	on = dispatch,
 	reset = refresh,
 })
+
+--- Has the owner pass on account `key`'s messages to every session, for
+--- `on_said`: for an account a program works through, which are few.
+function M.hear(key: string): (any, string?)
+	heard_here[key] = true
+	return view:request("hear", { account = key })
+end
 
 --- Asks `service` for `method`, through the owner: the result, or nil and
 --- why.

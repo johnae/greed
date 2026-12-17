@@ -1,11 +1,13 @@
 //! Every message this device sees, for the client to keep for searching:
 //! told as `messages` as they come, in any room and edits too, deletions as
-//! `unsaid`, and a room's older ones by `history`, a page at a time.
+//! `unsaid`, reactions as `reacted`, and a room's older ones by `history`, a
+//! page at a time.
 //! Encrypted ones come once they're decrypted here.
 
-use greed_chat::protocol::{History, HistoryParams, RoomParams, Said};
+use greed_chat::protocol::{History, HistoryParams, Reacted, RoomParams, Said};
 use greed_chat::rpc::Failure;
 use matrix_sdk::room::MessagesOptions;
+use matrix_sdk::ruma::events::reaction::OriginalSyncReactionEvent;
 use matrix_sdk::ruma::events::room::message::{OriginalSyncRoomMessageEvent, Relation};
 use matrix_sdk::ruma::events::room::redaction::OriginalSyncRoomRedactionEvent;
 use matrix_sdk::ruma::events::{
@@ -27,6 +29,7 @@ const PAGE: u32 = 100;
 enum Heard {
     Said(Box<OriginalSyncRoomMessageEvent>, Room),
     Unsaid(String, String),
+    Reacted(Box<OriginalSyncReactionEvent>, Room),
 }
 
 impl Matrix {
@@ -41,6 +44,13 @@ impl Matrix {
             let said = said.clone();
             async move {
                 let _ = said.send(Heard::Said(Box::new(event), room));
+            }
+        });
+        let reacted = tell.clone();
+        client.add_event_handler(move |event: OriginalSyncReactionEvent, room: Room| {
+            let reacted = reacted.clone();
+            async move {
+                let _ = reacted.send(Heard::Reacted(Box::new(event), room));
             }
         });
         client.add_event_handler(move |event: OriginalSyncRoomRedactionEvent, room: Room| {
@@ -63,6 +73,19 @@ impl Matrix {
                         this.notifier.notify(
                             "messages",
                             &json!({ "account": account, "messages": [said] }),
+                        );
+                    }
+                    Heard::Reacted(event, room) => {
+                        let reacted = Reacted {
+                            room: room.room_id().to_string(),
+                            event: event.content.relates_to.event_id.to_string(),
+                            key: event.content.relates_to.key.clone(),
+                            sender: event.sender.to_string(),
+                            mine: mine.as_deref() == Some(event.sender.as_ref()),
+                        };
+                        this.notifier.notify(
+                            "reacted",
+                            &json!({ "account": account, "reacted": reacted }),
                         );
                     }
                     Heard::Unsaid(room, event) => this.notifier.notify(

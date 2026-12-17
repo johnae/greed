@@ -1710,3 +1710,168 @@ fn finds_people_and_starts_a_direct_message() {
         assert_eq!(again["room"], room.as_str(), "the same one again");
     });
 }
+
+#[test]
+fn a_program_makes_a_room_writes_changes_and_threads_by_event_and_hears_reactions() {
+    use matrix_sdk::ruma::events::reaction::ReactionEventContent;
+    use matrix_sdk::ruma::events::relation::Annotation;
+    use matrix_sdk::ruma::events::room::message::{MessageType, Relation, RoomMessageEventContent};
+
+    let Some(server) = Tuwunel::start("posts", None) else {
+        return;
+    };
+    run(async {
+        let (matrix, mut notices, bea, _) = plans(&server).await;
+        let anna = "@anna:localhost";
+        let made = call(
+            &matrix,
+            "create",
+            json!({ "account": anna, "name": "notes · Greed", "topic": "an agent", "invite": ["@bea:localhost"] }),
+        )
+        .await;
+        let room_id = made["room"].as_str().unwrap().to_string();
+        let id = matrix_sdk::ruma::RoomId::parse(&room_id).unwrap();
+        // Bea is asked, joins, and finds it private and encrypted.
+        let room = join_when_asked(&bea, &id).await;
+        assert_eq!(room.name().as_deref(), Some("notes · Greed"));
+        assert!(room.latest_encryption_state().await.unwrap().is_encrypted());
+
+        let post = |text: &str, extra: Value| {
+            let mut params = json!({ "account": anna, "room": room_id, "text": text });
+            params
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            params
+        };
+        let first = call(
+            &matrix,
+            "post",
+            post("⏳ working", json!({ "notice": true })),
+        )
+        .await;
+        let first = first["event"].as_str().unwrap().to_string();
+        assert!(first.starts_with('$'), "{first}");
+        call(
+            &matrix,
+            "post",
+            post("✓ done", json!({ "replace": first, "notice": true })),
+        )
+        .await;
+        let reply = call(&matrix, "post", post("a step", json!({ "thread": first }))).await;
+        let reply = reply["event"].as_str().unwrap().to_string();
+
+        // Bea sees each as sent: the notice, its new version, the reply in
+        // its thread.
+        let event_of = |event: &str| {
+            let room = room.clone();
+            let bea = bea.clone();
+            let event = matrix_sdk::ruma::EventId::parse(event).unwrap();
+            async move {
+                for _ in 0..100 {
+                    // The room key comes to her device as she syncs.
+                    let _ = bea
+                        .sync_once(
+                            matrix_sdk::config::SyncSettings::default()
+                                .timeout(Duration::from_millis(200)),
+                        )
+                        .await;
+                    if let Ok(found) = room.event(&event, None).await
+                        && let Ok(Some(content)) =
+                            found.raw().get_field::<RoomMessageEventContent>("content")
+                    {
+                        return content;
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                panic!("{event} never came");
+            }
+        };
+        let notice = event_of(&first).await;
+        assert!(
+            matches!(&notice.msgtype, MessageType::Notice(n) if n.body == "⏳ working"),
+            "{notice:?}"
+        );
+        let threaded = event_of(&reply).await;
+        assert!(
+            matches!(&threaded.relates_to, Some(Relation::Thread(t)) if t.event_id == first),
+            "{threaded:?}"
+        );
+
+        // Bea's reaction to it is told.
+        room.send(ReactionEventContent::new(Annotation::new(
+            matrix_sdk::ruma::EventId::parse(&first).unwrap(),
+            "👍".into(),
+        )))
+        .await
+        .unwrap();
+        let told = heard(&mut notices, |n| n["method"] == "reacted").await;
+        assert_eq!(told["account"], anna);
+        assert_eq!(told["reacted"]["room"], room_id.as_str());
+        assert_eq!(told["reacted"]["event"], first.as_str());
+        assert_eq!(told["reacted"]["key"], "👍");
+        assert_eq!(told["reacted"]["sender"], "@bea:localhost");
+        assert_eq!(told["reacted"]["mine"], false);
+    });
+}
+
+/// Waits until `client` is asked to room `id`, joins it, and gives it.
+async fn join_when_asked(client: &Client, id: &matrix_sdk::ruma::RoomId) -> matrix_sdk::Room {
+    for _ in 0..100 {
+        client
+            .sync_once(matrix_sdk::config::SyncSettings::default())
+            .await
+            .unwrap();
+        if let Some(room) = client.get_room(id) {
+            match room.state() {
+                matrix_sdk::RoomState::Invited => room.join().await.unwrap(),
+                matrix_sdk::RoomState::Joined => return room,
+                _ => {}
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("never asked to {id}");
+}
+
+#[test]
+fn a_program_puts_the_rooms_it_makes_in_a_space_of_its_own() {
+    let Some(server) = Tuwunel::start("spaces-made", None) else {
+        return;
+    };
+    run(async {
+        let (matrix, _, _, _) = plans(&server).await;
+        let anna = "@anna:localhost";
+        let space = call(
+            &matrix,
+            "create",
+            json!({ "account": anna, "name": "Greed", "space": true, "invite": ["@bea:localhost"] }),
+        )
+        .await;
+        let space_id = space["room"].as_str().unwrap().to_string();
+        let made = call(
+            &matrix,
+            "create",
+            json!({ "account": anna, "name": "notes · Greed", "parent": space_id }),
+        )
+        .await;
+        let room_id = made["room"].as_str().unwrap().to_string();
+        let held = until(
+            &matrix,
+            "space",
+            &json!({ "account": anna, "room": space_id }),
+            |held| {
+                held.as_array()
+                    .is_some_and(|all| all.iter().any(|r| r["id"] == room_id.as_str()))
+            },
+        )
+        .await;
+        assert!(
+            held.as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["name"] == "notes · Greed" && r["joined"] == true),
+            "{held}"
+        );
+    });
+}
