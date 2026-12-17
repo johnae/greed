@@ -923,6 +923,7 @@ of going to the agent:
 | `/resume [words]` | Picks a saved session of this project, newest first, and takes it up in this view; words narrow the picker |
 | `/effort [none\|low\|medium\|high\|max]` | Greed's own agent: how hard its model thinks, for this session; without a word, a picker |
 | `/compact` | Greed's own agent: summarises all but its last few turns, to save room |
+| `/remote` | Follows this session in a Matrix room, to talk to it from your phone or any Matrix app ([Agents from anywhere](remote.md)) |
 
 `/effort` changes the session only, shown under the box
 (`Greed · reasoning · effort high`); `/effort unset` goes back to the

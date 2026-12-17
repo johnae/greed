@@ -1,0 +1,6 @@
+name = "remote"
+requires = ["core", "chat", "acp", "agent"]
+# It keeps which Matrix room follows which agent session in Greed's data
+# folder (fs.read, fs.write), and sends what you write there to the agent,
+# which reads where it works as it starts its turn (proc), as from its box.
+capabilities = ["fs.read", "fs.write", "proc"]

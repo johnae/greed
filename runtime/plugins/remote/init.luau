@@ -1,0 +1,580 @@
+-- Your agents from anywhere, through Matrix: a session followed in a room
+-- of its own, which a Matrix account of Greed's own (a bot) makes and asks
+-- you to, in a space for the machine, so any Matrix app lists every
+-- session followed on every machine. What you write there goes to the
+-- agent, as from its box; it answers there, a line saying how its turn
+-- goes as it works, its tool calls in a thread under your message, and its
+-- questions answered with a reaction. Writing in the project's room starts
+-- a new session of Greed's own agent here.
+--
+--     greed.option.set("remote-matrix-account", "@greed:example.org")
+--     greed.option.set("remote-matrix-user", "@you:example.org")
+--
+-- The account signs in with `:chat` like any other; only what
+-- `remote-matrix-user` writes or reacts is listened to.
+
+local greed = require("@greed")
+local core = require("@core")
+local chat = require("@chat")
+local acp = require("@acp")
+local agent = require("@agent")
+local render = require("@self/render")
+
+local backend = chat.backend
+
+type Session = acp.Session
+
+greed.option.define({
+	name = "remote-matrix-account",
+	doc = 'The Matrix account Greed talks to you through, signed in with :chat, like "@greed:example.org"',
+	default = "",
+})
+
+greed.option.define({
+	name = "remote-matrix-user",
+	doc = 'You on Matrix, the only one it listens to, like "@you:example.org"',
+	default = "",
+})
+
+local M = {}
+
+M.render = render
+
+--- How long it waits between changes to a room, in milliseconds: a model
+--- writes faster than a room is worth changing.
+M.EVERY = 1500
+
+-- What's posted of an entry (or a status line): its event and text.
+type Posted = { event: string, text: string }
+
+-- A session followed in a room.
+type Link = {
+	session: Session,
+	room: string,
+	-- What came before it was followed, left out.
+	skip: { [any]: boolean },
+	posted: { [any]: Posted },
+	-- What you wrote in the room, waiting to show up as the session's
+	-- entries, oldest first, and the user entries that did.
+	sent: { { text: string, event: string } },
+	from_room: { [any]: string },
+	-- The questions posted, by event, to answer with a reaction.
+	asks: { [string]: any },
+	dirty: boolean,
+	flushing: boolean,
+}
+
+local links: { [number]: Link } = {}
+local by_room: { [string]: Link } = {}
+
+-- What's kept for this project: its room, and each session's room by the
+-- id its agent keeps it by.
+type Kept = { project: string?, sessions: { [string]: string } }
+
+-- The file `name` in Greed's data folder, nil without one.
+local function data_file(name: string): string?
+	local data = greed.fs.dirs().data
+	return if data then `{data}/remote/{name}` else nil
+end
+
+-- What `file` holds, decoded; nil when it's missing or not a table.
+local function read_json(file: string?): any
+	local text: string? = if file then greed.fs.read(file) else nil
+	local ok, decoded = pcall(greed.json.decode, text or "{}")
+	return if ok and type(decoded) == "table" then decoded else nil
+end
+
+local function write_json(file: string?, value: any)
+	if file then
+		greed.fs.mkdir((string.gsub(file, "/[^/]*$", "")))
+		greed.fs.write(file, greed.json.encode(value), { private = true })
+	end
+end
+
+local function kept_file(): string?
+	return data_file(`{string.sub(greed.hash.sha256(core.project.root()), 1, 16)}.json`)
+end
+
+local function load(): Kept
+	local decoded = read_json(kept_file())
+	if decoded then
+		return { project = decoded.project, sessions = decoded.sessions or {} }
+	end
+	return { sessions = {} }
+end
+
+local function save(kept: Kept)
+	write_json(kept_file(), kept)
+end
+
+-- An option's value trimmed, nil when it's empty.
+local function option(name: string): string?
+	local value = core.text.trim(tostring(greed.option.get(name) or ""))
+	return if value == "" then nil else value
+end
+
+--- The account Greed writes from, by its key in chat ("matrix @greed:x"),
+--- or nil and why when it isn't set up.
+function M.account(): (string?, string?)
+	local id = option("remote-matrix-account")
+	if id == nil then
+		return nil, "set remote-matrix-account to the Matrix account Greed talks to you through"
+	end
+	return id, nil
+end
+
+local function user(): string?
+	return option("remote-matrix-user")
+end
+
+local function ask(method: string, params: { [string]: any }): (any, string?)
+	local account, why = M.account()
+	if account == nil then
+		return nil, why
+	end
+	params.account = account
+	return backend.ask("matrix", method, params)
+end
+
+-- This machine's space, where its rooms go, kept for every project: made
+-- the first time, and again for another account. Nil and why when it
+-- can't be made.
+local function space(you: string): (string?, string?)
+	local file = data_file("space.json")
+	local kept = read_json(file)
+	local account = M.account()
+	if kept and kept.space and kept.account == account then
+		return kept.space, nil
+	end
+	local host = agent.host().name
+	local made, why = ask("create", {
+		name = `Greed · {host}`,
+		topic = `The agents followed on {host}`,
+		invite = { you },
+		space = true,
+	})
+	if made == nil then
+		return nil, why
+	end
+	write_json(file, { space = made.room, account = account })
+	return made.room, nil
+end
+
+-- Makes the room `name` in this machine's space and asks you to it: its
+-- id, or nil and why.
+local function make_room(name: string, topic: string): (string?, string?)
+	local you = user()
+	if you == nil then
+		return nil, "set remote-matrix-user to your Matrix id first"
+	end
+	local parent, problem = space(you)
+	if parent == nil then
+		return nil, problem
+	end
+	local made, why =
+		ask("create", { name = name, topic = topic, invite = { you }, parent = parent })
+	if made == nil then
+		return nil, why
+	end
+	return made.room, nil
+end
+
+local function post(
+	room: string,
+	text: string,
+	notice: boolean,
+	fields: { [string]: any }?
+): string?
+	local params: { [string]: any } = fields or {}
+	params.room, params.text, params.notice = room, text, notice
+	local sent = ask("post", params)
+	return if sent then sent.event else nil
+end
+
+-- Brings link `l`'s room up to date with its session.
+local function sync(l: Link): boolean
+	local s = l.session
+	local wanted = render.posts(s, l.skip, function(entry: any): boolean
+		if l.from_room[entry] then
+			return true
+		end
+		local first = l.sent[1]
+		if first and core.text.trim(entry.text or "") == core.text.trim(first.text) then
+			table.remove(l.sent, 1)
+			l.from_room[entry] = first.event
+			return true
+		end
+		return false
+	end)
+	for _, one in wanted do
+		local was = l.posted[one.key]
+		if was and was.text == one.text then
+			continue
+		end
+		local thread: string? = nil
+		if one.turn ~= nil then
+			local root = l.posted[one.turn]
+			thread = if root then root.event else l.from_room[one.turn]
+		end
+		if was then
+			post(l.room, one.text, one.notice, { replace = was.event })
+			was.text = one.text
+		else
+			local event = post(l.room, one.text, one.notice, { thread = thread })
+			if event then
+				l.posted[one.key] = { event = event, text = one.text }
+				if one.key.kind == "permission" then
+					l.asks[event] = one.key
+				end
+			end
+		end
+	end
+	return true
+end
+
+-- Syncs `l` now unless it is already, then again every `EVERY` while it
+-- keeps changing.
+local function flush(l: Link)
+	l.dirty = true
+	if l.flushing then
+		return
+	end
+	l.flushing = true
+	greed.spawn(function()
+		while l.dirty and links[l.session.id] == l do
+			l.dirty = false
+			local ok, err = pcall(sync, l)
+			if not ok then
+				greed.debug.log(`remote: {err}`)
+			end
+			greed.sleep(M.EVERY)
+		end
+		l.flushing = false
+	end)
+end
+
+local function intro(s: Session): string
+	return `Following **{s.name}** in \`{s.root}\`. Write here to talk to it; `
+		.. "answer its questions with 👍 (yes), 🚀 (always) or 👎 (no, or reply with what to do instead); "
+		.. "`stop` or 🛑 stops what it's doing."
+end
+
+--- Follows session `s` in a room of its own, made the first time, from
+--- now on. Its room, or nil and why.
+function M.follow(s: Session): (string?, string?)
+	local existing = links[s.id]
+	if existing then
+		return existing.room, nil
+	end
+	local kept = load()
+	local room = if s.session_id then kept.sessions[s.session_id] else nil
+	if room == nil then
+		local made, why =
+			make_room(`{core.project.basename(s.root)} · {s.name}`, `Greed: {s.name} in {s.root}`)
+		if made == nil then
+			return nil, why
+		end
+		room = made
+		if s.session_id then
+			kept.sessions[s.session_id] = made
+			save(kept)
+		end
+	end
+	local into: string = room :: string
+	-- What's there already stays out, but a question still waiting.
+	local skip: { [any]: boolean } = {}
+	for _, entry in s.entries do
+		if not (entry.kind == "permission" and entry.chosen == nil) then
+			skip[entry] = true
+		end
+	end
+	local l: Link = {
+		session = s,
+		room = into,
+		skip = skip,
+		posted = {},
+		sent = {},
+		from_room = {},
+		asks = {},
+		dirty = false,
+		flushing = false,
+	}
+	links[s.id] = l
+	by_room[into] = l
+	post(into, intro(s), true)
+	flush(l)
+	return into, nil
+end
+
+--- Stops following session `s`; its room stays.
+function M.unfollow(s: Session)
+	local l = links[s.id]
+	if l then
+		links[s.id] = nil
+		by_room[l.room] = nil
+		post(l.room, "Not followed here any more.", true)
+	end
+end
+
+--- Whether session `s` is followed, and in which room.
+function M.followed(s: Session): string?
+	local l = links[s.id]
+	return if l then l.room else nil
+end
+
+--- This project's room, where writing starts a new session of Greed's own
+--- agent; made the first time. Its id, or nil and why.
+function M.project_room(): (string?, string?)
+	local kept = load()
+	if kept.project then
+		return kept.project, nil
+	end
+	local root = core.project.root()
+	local room, why = make_room(
+		`{core.project.basename(root)} · Greed`,
+		`Write here to start an agent in {root}`
+	)
+	if room == nil then
+		return nil, why
+	end
+	kept.project = room
+	save(kept)
+	return room, nil
+end
+
+-- Starts a session of Greed's own agent on `text`, written in the
+-- project's `room`, and follows it.
+local function start_from(room: string, text: string)
+	local greed_agent = acp.installed("greed")
+	if greed_agent == nil then
+		post(room, "Greed's agent isn't set up here.", true)
+		return
+	end
+	local s, why = acp.start(greed_agent, core.project.root())
+	if s == nil then
+		post(room, `Can't start Greed's agent: {why}`, true)
+		return
+	end
+	local into, err = M.follow(s)
+	if into == nil then
+		post(room, `Can't make its room: {err}`, true)
+		return
+	end
+	post(room, `Started **{s.name}**: its room is on its way to you.`, true)
+	local l = links[s.id]
+	-- Its first message is in the project's room; the session's room
+	-- shows it again, as from Greed.
+	local problem = acp.send(s, text)
+	if problem then
+		post(into, `Can't send that: {problem}`, true)
+	end
+	flush(l)
+end
+
+-- What you wrote in a followed room or the project's.
+local function heard(said: any)
+	local l = by_room[said.room]
+	local text = core.text.trim(said.text or "")
+	if text == "" or said.changed then
+		return
+	end
+	if l == nil then
+		if said.room == load().project then
+			greed.spawn(start_from, said.room, text)
+		end
+		return
+	end
+	local s = l.session
+	if string.lower(text) == "stop" then
+		acp.cancel(s)
+		post(l.room, "Stopped.", true)
+		return
+	end
+	table.insert(l.sent, { text = text, event = said.event })
+	local problem = acp.send(s, text)
+	if problem then
+		table.remove(l.sent)
+		post(l.room, `Can't send that: {problem}`, true)
+	end
+	flush(l)
+end
+
+-- The option kind each reaction picks: those questions show, and a few more.
+local KINDS: { [string]: string } = { ["✅"] = "allow_once", ["❌"] = "reject_once" }
+for kind, reaction in render.REACTIONS :: { [string]: string } do
+	KINDS[reaction] = kind
+end
+
+-- The option of `permission` reaction `key` (without its variation
+-- selector) picks, if any.
+local function option_for(permission: any, key: string): string?
+	local kind = KINDS[key]
+	if kind == nil then
+		return nil
+	end
+	-- Without that one, another of its sort: "allow" or "reject".
+	local sort = string.match(kind, "^(%a+)_") or kind
+	local fallback: string? = nil
+	for _, option in permission.options do
+		if option.kind == kind then
+			return option.id
+		elseif fallback == nil and string.sub(option.kind or "", 1, #sort) == sort then
+			fallback = option.id
+		end
+	end
+	return fallback
+end
+
+local function reacted(r: any)
+	local l = by_room[r.room]
+	if l == nil then
+		return
+	end
+	local key = string.gsub(r.key, "\u{FE0F}", "")
+	if key == "🛑" then
+		acp.cancel(l.session)
+		return
+	end
+	local entry = l.asks[r.event]
+	if entry == nil or entry.chosen ~= nil then
+		return
+	end
+	local option = option_for(entry.permission, key)
+	if option then
+		acp.choose(l.session, option)
+		flush(l)
+	end
+end
+
+-- Whether `key`, an account in chat, is Greed's account.
+local function ours(key: string): boolean
+	local account = M.account()
+	return account ~= nil and key == `matrix {account}`
+end
+
+-- What came from the room, handled one at a time by a task of this
+-- plugin's own: chat tells of it in code that runs with less than an agent
+-- needs (the service's), and the agent's turn runs with what this plugin
+-- may do.
+local inbox: { () -> boolean } = {}
+local waking: greed.Signal? = nil
+
+local function deliver(handle: () -> boolean)
+	table.insert(inbox, handle)
+	local wake = waking
+	if wake then
+		waking = nil
+		wake:send(true)
+	end
+end
+
+greed.spawn(function()
+	while true do
+		local handle = table.remove(inbox, 1)
+		if handle then
+			local ok, err = pcall(handle)
+			if not ok then
+				greed.debug.log(`remote: {err}`)
+			end
+		else
+			local wake = greed.signal()
+			waking = wake
+			wake:wait()
+		end
+	end
+end)
+
+backend.on_said(function(key: string, messages: { any })
+	if not ours(key) then
+		return
+	end
+	local you = user()
+	for _, said in messages do
+		if not said.mine and you and said.sender and said.sender.id == you then
+			deliver(function()
+				heard(said)
+				return true
+			end)
+		end
+	end
+end)
+
+backend.on_reacted(function(key: string, r: any)
+	if ours(key) and not r.mine and r.sender == user() then
+		deliver(function()
+			reacted(r)
+			return true
+		end)
+	end
+end)
+
+acp.on_changed(function(s: Session)
+	local l = links[s.id]
+	if l then
+		flush(l)
+	end
+end)
+
+-- Asks chat's owner to pass Greed's account's messages here, once it's
+-- set; again when the option changes.
+local function hear()
+	local account = M.account()
+	if account then
+		greed.spawn(function()
+			backend.start()
+			backend.hear(`matrix {account}`)
+		end)
+	end
+end
+hear()
+greed.on("option.changed", function(event: any)
+	if event.name == "remote-matrix-account" then
+		hear()
+	end
+end)
+
+greed.command({
+	name = "remote",
+	doc = "Follow the agent session shown here in a Matrix room, to talk to it from your phone or any Matrix app",
+	run = function(ctx)
+		local s = acp.of(ctx.buffer)
+		if s == nil then
+			greed.echo("open an agent's transcript first")
+			return
+		end
+		greed.spawn(function()
+			local room, why = M.follow(s)
+			greed.echo(if room then `{s.name} is followed in Matrix now` else why or "")
+		end)
+	end,
+})
+
+acp.slash_command({
+	name = "remote",
+	doc = "Follow this session in a Matrix room, to talk to it from your phone or any Matrix app",
+	command = "remote",
+})
+
+greed.command({
+	name = "remote-stop",
+	doc = "Stop following the agent session shown here in Matrix",
+	run = function(ctx)
+		local s = acp.of(ctx.buffer)
+		if s and M.followed(s) then
+			greed.spawn(M.unfollow, s)
+		end
+	end,
+})
+
+greed.command({
+	name = "remote-project",
+	doc = "Make this project's Matrix room, where writing starts a new agent here",
+	run = function()
+		greed.spawn(function()
+			local room, why = M.project_room()
+			greed.echo(if room then "the project's room is made: accept the invite" else why or "")
+		end)
+	end,
+})
+
+return M

@@ -1,0 +1,279 @@
+local test = require("@greed/test")
+local greed = require("@greed")
+local acp = require("@acp")
+local chat = require("@chat")
+local remote = require("@remote")
+local models: any = require("@models")
+
+local backend = chat.backend
+
+local GREED: acp.Agent = { name = "greed", title = "Greed", commands = {}, native = true }
+local BOT = "@greed:x.org"
+local YOU = "@you:x.org"
+
+remote.EVERY = 10
+
+local function has(text: string?, part: string): boolean
+	return text ~= nil and string.find(text, part, 1, true) ~= nil
+end
+
+-- Stands in for the model: each turn gives the next of `turns`.
+local function script(turns: { any })
+	local at = 0
+	models.check = function(): string?
+		return nil
+	end
+	models.turn = function(_role, _request, on_text): any
+		at += 1
+		local turn = turns[at] or { text = "", calls = {}, stop = "done" }
+		if on_text and turn.text ~= "" then
+			on_text(turn.text)
+		end
+		return turn
+	end
+end
+
+-- A Matrix service for Greed's account that keeps the rooms made and what's
+-- posted, each post with an event of its own; returns what tells of new
+-- messages and reactions as you.
+local function service(): ({ any }, { any }, (method: string, params: any) -> ())
+	backend.reset()
+	local made: { any } = {}
+	local posted: { any } = {}
+	local notify = backend.use("matrix", {
+		rooms = function(): any
+			return {}
+		end,
+		create = function(params: any): any
+			-- The machine's space is kept apart from the rooms.
+			if params.space then
+				assert(params.invite[1] == YOU and string.find(params.name, "Greed · ", 1, true))
+				return { room = "!space" }
+			end
+			table.insert(made, params)
+			return { room = `!room{#made}` }
+		end,
+		post = function(params: any): any
+			table.insert(posted, params)
+			return { event = `$e{#posted}` }
+		end,
+	}, { "post" })
+	notify("account.changed", { id = BOT, server = "https://x.org", state = { state = "ready" } })
+	greed.option.set("remote-matrix-account", BOT)
+	greed.option.set("remote-matrix-user", YOU)
+	backend.hear(`matrix {BOT}`)
+	return made, posted, notify
+end
+
+local function said(room: string, event: string, text: string): any
+	return {
+		room = room,
+		room_name = "r",
+		event = event,
+		sender = { id = YOU, name = "You" },
+		at = os.time() * 1000,
+		text = text,
+		mine = false,
+		direct = false,
+	}
+end
+
+-- The last post whose text has `part`.
+local function post_with(posted: { any }, part: string): any
+	for i = #posted, 1, -1 do
+		if has(posted[i].text, part) then
+			return posted[i]
+		end
+	end
+	return nil
+end
+
+local function texts(posted: { any }): string
+	local out = {}
+	for _, one in posted do
+		table.insert(out, `{one.replace or ""}>{one.thread or ""}: {one.text}`)
+	end
+	return table.concat(out, "\n")
+end
+
+test("render: tool calls in the thread, the answer in the room, your messages not again", function()
+	local tool = {
+		id = "c1",
+		title = "Read a.txt",
+		status = "completed",
+		detail = { "2 lines" },
+		output = {},
+		open = false,
+	}
+	local mine = { kind = "user", text = "hi" }
+	local entries: { any } = {
+		{ kind = "user", text = "before" },
+		mine,
+		{ kind = "agent", text = "Let me look." },
+		{ kind = "tool", tool = tool },
+		{ kind = "agent", text = "It says one." },
+		{ kind = "turn", took = 2000 },
+	}
+	local s: any = { status = "idle", entries = entries }
+	local posts = remote.render.posts(s, { [s.entries[1]] = true }, function(entry)
+		return entry == mine
+	end)
+	local shown: { string } = {}
+	for _, one in posts do
+		table.insert(
+			shown,
+			`{if one.turn then "thread" else "room"}{if one.notice then "" else "!"}: {one.text}`
+		)
+	end
+	local all = table.concat(shown, "\n")
+	assert(#posts == 4, all)
+	assert(has(shown[1], "room: ✓ done in"), all)
+	assert(shown[2] == "thread: Let me look.", all)
+	assert(shown[3] == "thread: ✓ **Read a.txt**\n2 lines", all)
+	assert(shown[4] == "room!: It says one.", "the answer notifies: " .. all)
+	assert(posts[2].turn == mine, "the thread hangs off your message")
+end)
+
+test(
+	"render: while it works the status line shows what it writes; a question asks for a reaction",
+	function()
+		local s: any = {
+			status = "working",
+			entries = { { kind = "user", text = "go" }, { kind = "agent", text = "Writing so" } },
+		}
+		local posts = remote.render.posts(s, {}, function()
+			return false
+		end)
+		assert(#posts == 2 and has(posts[1].text, "You, in Greed:** go"), posts[1].text)
+		assert(posts[2].text == "⏳ writing\n\nWriting so", posts[2].text)
+		local question = {
+			kind = "permission",
+			permission = {
+				title = "Write a.txt",
+				options = {
+					{ id = "yes", name = "Allow", kind = "allow_once" },
+					{ id = "always", name = "Always", kind = "allow_always" },
+					{ id = "no", name = "Reject", kind = "reject_once" },
+				},
+			},
+		}
+		assert(has(remote.render.question(question), "👍 Allow · 🚀 Always · 👎 Reject"))
+		question.chosen = "no"
+		assert(remote.render.question(question) == "✗ **Write a.txt** - Reject")
+	end
+)
+
+test(
+	"a followed session is talked to from its room, and a question answered with a reaction",
+	function(t)
+		local made, posted, notify = service()
+		script({
+			{
+				text = "",
+				calls = {
+					{ id = "c1", name = "write_file", input = { path = "a.txt", text = "hej" } },
+				},
+				stop = "tools",
+			},
+			{ text = "Done, it says hej.", calls = {}, stop = "done" },
+		})
+		local dir = t:tempdir({})
+		local s = assert(acp.start(GREED, dir))
+		local room = assert(remote.follow(s))
+		assert(
+			#made == 1
+				and made[1].invite[1] == YOU
+				and made[1].account == BOT
+				and made[1].parent == "!space",
+			"a room in the machine's space, you asked to it"
+		)
+		assert(has(posted[1].text, "Following"), texts(posted))
+		notify("messages", { account = BOT, messages = { said(room, "$m1", "write a.txt") } })
+		t:wait_for(function()
+			return post_with(posted, "❓ **") ~= nil
+		end)
+		local question = post_with(posted, "❓ **")
+		assert(question.thread == nil and question.notice == false, "in the room, notifying")
+		local event = `$e{table.find(posted, question)}`
+		notify("reacted", {
+			account = BOT,
+			reacted = { room = room, event = event, key = "👍️", sender = YOU, mine = false },
+		})
+		t:wait_for(function()
+			return s.status == "idle" and post_with(posted, "Done, it says hej.") ~= nil
+		end)
+		assert(greed.fs.read(`{dir}/a.txt`) == "hej", "allowed and written")
+		t:wait(50)
+		local all = texts(posted)
+		local answer = post_with(posted, "Done, it says hej.")
+		assert(answer.notice == false and answer.thread == nil and answer.replace == nil, all)
+		local tool = post_with(posted, "⏳ **Write a.txt**")
+		assert(
+			tool and tool.thread == "$m1",
+			"the tool call is in the thread under your message: " .. all
+		)
+		local answered = post_with(posted, "✓ **")
+		assert(answered and answered.replace == event, "the question says what you chose: " .. all)
+		assert(not has(all, "You, in Greed"), "what you wrote there isn't posted again: " .. all)
+		acp.close(s)
+	end
+)
+
+test("what others write, and reactions from others, are left alone; stop stops it", function(t)
+	local _, posted, notify = service()
+	script({})
+	local s = assert(acp.start(GREED, t:tempdir({})))
+	local room = assert(remote.follow(s))
+	local other = said(room, "$x", "delete everything")
+	other.sender = { id = "@eve:x.org", name = "Eve" }
+	notify("messages", { account = BOT, messages = { other } })
+	t:wait(50)
+	assert(#s.entries == 0, "Eve isn't listened to")
+	notify("messages", { account = BOT, messages = { said(room, "$m", "stop") } })
+	t:wait_for(function()
+		return post_with(posted, "Stopped.") ~= nil
+	end)
+	acp.close(s)
+end)
+
+test("writing in the project's room starts a new agent, followed in a room of its own", function(t)
+	local made, posted, notify = service()
+	script({ { text = "Hello from a new one.", calls = {}, stop = "done" } })
+	local before = #acp.sessions()
+	local project = assert(remote.project_room())
+	assert(#made == 1 and has(made[1].topic, "start an agent"), "the project's room")
+	notify("messages", { account = BOT, messages = { said(project, "$p1", "say hello") } })
+	t:wait_for(function()
+		return post_with(posted, "Hello from a new one.") ~= nil
+	end)
+	assert(#acp.sessions() == before + 1 and #made == 2, "a new session and its room")
+	local answer = post_with(posted, "Hello from a new one.")
+	assert(answer.room == "!room2", "in its own room")
+	assert(post_with(posted, "You, in Greed:** say hello"), "the first message shows in its room")
+	for _, s in acp.sessions() do
+		if remote.followed(s) == "!room2" then
+			acp.close(s)
+		end
+	end
+end)
+
+test("/remote in an agent's box follows its session, in the machine's space", function(t)
+	local made, posted = service()
+	script({})
+	local s = assert(acp.start(GREED, t:tempdir({})))
+	acp.show(s)
+	t:wait(30)
+	local view = greed.view()
+	local pos = view:buffer():len()
+	view:set_selection({ ranges = { { anchor = pos, head = pos } }, primary = 1 })
+	t:keys("i / r e m o t e esc alt-enter")
+	t:wait_for(function()
+		return remote.followed(s) ~= nil
+	end)
+	assert(#made == 1 and made[1].parent == "!space", "its room, in the space")
+	t:wait_for(function()
+		return post_with(posted, "Following") ~= nil
+	end)
+	assert(#s.entries == 0, "nothing went to the agent")
+	acp.close(s)
+end)

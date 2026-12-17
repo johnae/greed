@@ -1,0 +1,255 @@
+-- What a room shows of an agent session, worked out from its transcript
+-- alone: each turn starts with your message, has a line that says how it
+-- goes, its tool calls and what the agent said on the way in a thread
+-- under your message, and ends with the agent's answer. Questions go in
+-- the room itself, to answer with a reaction. init.luau posts these and
+-- changes them as they change.
+
+local core = require("@core")
+local acp = require("@acp")
+
+type Session = acp.Session
+
+local M = {}
+
+--- A message the room should have. `key` names it across syncs (an entry
+--- of the transcript, or a turn's status line); `turn` is the key of the
+--- message its thread hangs off, nil for one in the room itself; `notice`
+--- marks it a program's, which doesn't notify you.
+export type Post = { key: any, turn: any?, text: string, notice: boolean }
+
+--- How much of a tool's output a failed call shows, in lines.
+M.OUTPUT = 12
+
+--- How much of what the agent writes the status line shows as it comes.
+M.TAIL = 400
+
+-- The longest a message gets, in bytes.
+local LONGEST = 12000
+
+local function clip(text: string): string
+	if #text <= LONGEST then
+		return text
+	end
+	return string.sub(text, 1, LONGEST) .. "\n\n…"
+end
+
+local function fenced(text: string): string
+	local fence = "```"
+	while string.find(text, fence, 1, true) do
+		fence ..= "`"
+	end
+	return `{fence}\n{text}\n{fence}`
+end
+
+local ICONS = { completed = "✓", failed = "✗" }
+
+--- A tool call as a message.
+function M.tool(tool: acp.Tool): string
+	local lines = { `{ICONS[tool.status or ""] or "⏳"} **{tool.title}**` }
+	if tool.command and tool.command ~= tool.title then
+		table.insert(lines, fenced(tool.command))
+	end
+	for _, line in tool.detail do
+		table.insert(lines, line)
+	end
+	if tool.status == "failed" and #tool.output > 0 then
+		local from = math.max(1, #tool.output - M.OUTPUT + 1)
+		table.insert(lines, fenced(table.concat(tool.output, "\n", from)))
+	end
+	return clip(table.concat(lines, "\n"))
+end
+
+--- The reactions that answer a question, by option kind.
+M.REACTIONS = { allow_once = "👍", allow_always = "🚀", reject_once = "👎" }
+
+--- A question the agent asks, as a message: what it is, and how to answer;
+--- once answered, what you chose.
+function M.question(entry: any): string
+	local permission = entry.permission
+	if entry.chosen then
+		local name, no = entry.chosen, false
+		for _, option in permission.options do
+			if option.id == entry.chosen then
+				name = option.name
+				no = string.sub(option.kind or "", 1, 6) == "reject"
+			end
+		end
+		return `{if no then "✗" else "✓"} **{permission.title}** - {name}`
+	end
+	local lines = { `❓ **{permission.title}**` }
+	if permission.command then
+		table.insert(lines, fenced(permission.command))
+	elseif permission.url then
+		table.insert(lines, permission.url)
+	end
+	for _, path in permission.locations or {} do
+		table.insert(lines, `\`{path}\``)
+	end
+	local answers = {}
+	for _, option in permission.options do
+		local reaction = M.REACTIONS[option.kind]
+		if reaction then
+			table.insert(answers, `{reaction} {option.name}`)
+		end
+	end
+	table.insert(answers, "or reply with what to do instead")
+	table.insert(lines, "")
+	table.insert(lines, table.concat(answers, " · "))
+	return clip(table.concat(lines, "\n"))
+end
+
+local function plan(items: { { text: string, status: string } }): string
+	local lines = { "**Plan**" }
+	for _, item in items do
+		local mark = if item.status == "completed"
+			then "☑"
+			elseif item.status == "in_progress" then "▸"
+			else "☐"
+		table.insert(lines, `{mark} {item.text}`)
+	end
+	return table.concat(lines, "\n")
+end
+
+-- Each turn's status line's key, the same every time, by the turn's key.
+local status_keys: { [any]: { status: any } } = setmetatable({}, { __mode = "k" }) :: any
+local function status_key(turn: any): { status: any }
+	local key = status_keys[turn]
+	if key == nil then
+		key = { status = turn }
+		status_keys[turn] = key
+	end
+	return key
+end
+
+-- How turn `turn` stands, for its status line.
+local function status(s: Session, turn: any): string
+	if turn.ended then
+		local took = if turn.took then ` in {core.time.duration(turn.took)}` else ""
+		local steps = if turn.steps > 0
+			then ` · {turn.steps} {if turn.steps == 1 then "step" else "steps"}`
+			else ""
+		return `✓ done{took}{steps}`
+	elseif s.status == "exited" or s.failed then
+		return `✗ {s.failed or "it stopped"}`
+	elseif s.status == "waiting" then
+		return "❓ waiting for your answer"
+	elseif turn.streaming then
+		local text = turn.streaming
+		if #text > M.TAIL then
+			text = "…" .. string.sub(text, #text - M.TAIL + 1)
+		end
+		return `⏳ writing\n\n{text}`
+	end
+	local doing = s.tool or s.doing or "working"
+	return `⏳ {doing}`
+end
+
+--- The messages session `s` should have in its room, in order, leaving out
+--- the entries in `skip` (what came before it was followed). `from_room`
+--- says whether a user entry came from the room, so isn't posted again.
+function M.posts(s: Session, skip: { [any]: boolean }, from_room: (entry: any) -> boolean): { Post }
+	local out: { Post } = {}
+	-- The turns, each from your message (or where following started) to
+	-- its "turn" entry.
+	local turns = {}
+	local current: any = nil
+	for _, entry in s.entries do
+		if skip[entry] then
+			continue
+		end
+		if entry.kind == "user" or current == nil then
+			current = {
+				key = if entry.kind == "user" then entry else "start",
+				user = if entry.kind == "user" then entry else nil,
+				entries = {},
+				ended = false,
+				steps = 0,
+			}
+			table.insert(turns, current)
+			if entry.kind == "user" then
+				continue
+			end
+		end
+		if entry.kind == "turn" then
+			current.ended = true
+			current.took = entry.took
+		else
+			table.insert(current.entries, entry)
+		end
+	end
+	local last_turn = turns[#turns]
+	for _, turn in turns do
+		local entries = turn.entries
+		-- The agent's answer: what it said last, once the turn is over (or
+		-- the session went quiet without saying so).
+		local quiet = turn == last_turn and s.status ~= "working" and s.status ~= "waiting"
+		local over = turn.ended or quiet
+		local answer: any = nil
+		for i = #entries, 1, -1 do
+			local kind = entries[i].kind
+			if kind == "agent" then
+				answer = if over then entries[i] else nil
+				break
+			elseif kind == "tool" or kind == "permission" then
+				break
+			end
+		end
+		local streaming: any = nil
+		if not over and turn == last_turn then
+			local tail = entries[#entries]
+			if tail and tail.kind == "agent" then
+				streaming = tail
+				turn.streaming = tail.text
+			end
+		end
+		turn.ended = over
+		if turn.user and not from_room(turn.user) then
+			table.insert(out, {
+				key = turn.user,
+				text = `💬 **You, in Greed:** {turn.user.text or ""}`,
+				notice = true,
+			})
+		end
+		local status_at = #out + 1
+		for _, entry in entries do
+			if entry == answer or entry == streaming then
+				continue
+			elseif entry.kind == "agent" and entry.text and string.match(entry.text, "%S") then
+				table.insert(
+					out,
+					{ key = entry, turn = turn.key, text = clip(entry.text), notice = true }
+				)
+			elseif entry.kind == "tool" and entry.tool then
+				turn.steps += 1
+				table.insert(
+					out,
+					{ key = entry, turn = turn.key, text = M.tool(entry.tool), notice = true }
+				)
+			elseif entry.kind == "permission" and entry.permission then
+				table.insert(out, { key = entry, text = M.question(entry), notice = false })
+			elseif entry.kind == "plan" and entry.items then
+				table.insert(
+					out,
+					{ key = entry, turn = turn.key, text = plan(entry.items), notice = true }
+				)
+			elseif entry.kind == "note" and entry.text then
+				table.insert(
+					out,
+					{ key = entry, turn = turn.key, text = `_{entry.text}_`, notice = true }
+				)
+			end
+		end
+		table.insert(
+			out,
+			status_at,
+			{ key = status_key(turn.key), text = status(s, turn), notice = true }
+		)
+		if answer then
+			table.insert(out, { key = answer, text = clip(answer.text or ""), notice = false })
+		end
+	end
+	return out
+end
+
+return M
