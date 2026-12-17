@@ -166,6 +166,10 @@ test("the agent's turns end with its model, or its name, and how long they took"
 	greed.option.set("agent-heading", "name")
 	t:wait(30)
 	assert(string.find(screen(t), "  Hello there\n  Fake · 0s", 1, true), screen(t))
+	greed.option.set("agent-heading", "none")
+	t:wait(30)
+	assert(not string.find(screen(t), "0s", 1, true), screen(t))
+	assert(string.find(screen(t), "  Hello there", 1, true), screen(t))
 	greed.option.set("agent-heading", "model")
 end)
 

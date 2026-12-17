@@ -804,8 +804,9 @@ end)
 greed.option.set("agent-box", "project model keys")
 ```
 
-The line ending each of the agent's turns names the model. Set
-`agent-heading` to `name` for the agent's name instead.
+The line ending each of the agent's turns names the model and how long
+the turn took. Set `agent-heading` to `name` for the agent's name
+instead, or to `none` to leave the line out.
 
 The line above the transcript (`Claude Code in ~/src/app`) follows
 `agent-title`, which takes the same kind of list as `agent-box`: `agent`,

@@ -220,9 +220,11 @@ local function entry_lines(
 		return out.lines
 	elseif e.kind == "turn" then
 		-- Under the agent's turn, dim: who answered and how long it took.
-		local by = if greed.option.get("agent-heading") == "model"
-			then e.model or s.name
-			else s.name
+		local heading = greed.option.get("agent-heading")
+		if heading == "none" then
+			return out.lines
+		end
+		local by = if heading == "model" then e.model or s.name else s.name
 		local took = if e.took then ` · {core.time.duration(e.took, true)}` else ""
 		add(out, `  {by}{took}`, "agent.hint")
 		return out.lines
@@ -527,9 +529,9 @@ greed.option.define({
 
 greed.option.define({
 	name = "agent-heading",
-	doc = 'Who the line under each of the agent\'s turns says answered: its "model", falling back to the agent\'s name, or the agent\'s "name"',
+	doc = 'Who the line under each of the agent\'s turns says answered: its "model", falling back to the agent\'s name, or the agent\'s "name"; "none" leaves the line out',
 	default = "model",
-	choices = { "model", "name" },
+	choices = { "model", "name", "none" },
 })
 
 -- What `agent-box` can show besides the fields added with `box_field`.
