@@ -5,6 +5,10 @@ rooms, mentions and direct messages, and tells you about what matters,
 drafts replies for you to send, or answers on its own where you let it.
 You set one up in your config. This is new; expect rough edges.
 
+Like Greed's agent, it follows your `~/.config/greed/AGENTS.md`, so the way
+you want replies written can live there, or in a style guide it takes in
+([Instructions](agents.md#instructions-agentsmd)).
+
 ```luau
 local watch = require("@watch")
 

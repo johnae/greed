@@ -535,8 +535,7 @@ wait too. [Models](using.md#models) says how long a model may go quiet.
 tokens each model was sent and wrote today and over the last week, and how
 many came from the provider's cache ([Models](using.md#models) has more).
 
-Its system prompt includes the project's `AGENTS.md` or `CLAUDE.md`. It
-works in the project with you or in a workspace of its own (below);
+It works in the project with you or in a workspace of its own (below);
 `space i n` asks which when the project is in a repository.
 
 Each session is saved after every turn, and the [session
@@ -737,6 +736,32 @@ waiting chip pulses; nothing moves while it's idle. Theme keys:
 `›` and the box's bar), `agent.box`, `agent.box.title`, `agent.hint`, `agent.picked` (the
 highlighted row), `agent.working`, `agent.waiting`, `agent.done` and
 `agent.failed`.
+
+#### Instructions: `AGENTS.md`
+
+Greed's agent, its helpers and watchers follow two files: yours, for every
+project, in `~/.config/greed/AGENTS.md`, then the project's `AGENTS.md` at
+its root (or `CLAUDE.md`, or `.github/copilot-instructions.md`), which wins
+where the two disagree. Both are plain Markdown, as in the
+[AGENTS.md](https://agents.md) convention other agents read too.
+
+Either can take in another file with `@path`, the way Claude Code's
+`CLAUDE.md` does, so one style guide can serve both. Like this:
+
+```markdown
+Reply in chat the way my style guide says:
+
+@~/.claude/shared/voice-style-guide.md
+```
+
+A path is from the folder of the file naming it, or from your home with
+`~`. Files can take in files five deep, each one once, and all of it
+together stops at 60,000 characters. An `@` inside `code` or a code block,
+or one that doesn't name a file there (`@maria`), stays as it's written.
+The transcript's first turn says which files it followed.
+
+ACP agents like Claude Code bring their own instructions (`CLAUDE.md`),
+so Greed leaves them alone.
 
 #### What the line under the box shows
 

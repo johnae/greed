@@ -17,6 +17,7 @@ local session = require("./session")
 local saved = require("./saved")
 local compact = require("./compact")
 local transcript = require("./transcript")
+local instructions = require("./instructions")
 local workspaces = require("./workspaces")
 local auto = require("./auto")
 
@@ -135,9 +136,6 @@ end
 -- it still runs, in seconds.
 local RUN_SECONDS = 600
 
--- The most of a project's instructions (AGENTS.md, CLAUDE.md) it reads.
-local MAX_INSTRUCTIONS = 20000
-
 local ALLOW = {
 	{ id = "once", name = "Allow once", kind = "allow_once" },
 	{ id = "always", name = "Allow always", kind = "allow_always" },
@@ -177,6 +175,8 @@ type State = {
 	--- It only reads and searches: it's offered no tool that changes
 	--- anything, as a helper working in the project (`read_only`).
 	reads_only: boolean?,
+	--- Its transcript already says which instruction files it follows.
+	read_instructions: boolean?,
 	--- The only tools it has, and how many more calls each may take, as a
 	--- helper with one job (`limit`).
 	only: { [string]: number }?,
@@ -1075,17 +1075,6 @@ local OWN: { Own } = {
 	},
 }
 
--- The project's own instructions for agents, if it has them.
-local function instructions(root: string): string?
-	for _, name in { "AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md" } do
-		local text = greed.fs.read(`{root}/{name}`)
-		if text then
-			return `{name}:\n\n{string.sub(text, 1, MAX_INSTRUCTIONS)}`
-		end
-	end
-	return nil
-end
-
 -- What `command` (a shell command line) prints in `cwd`, trimmed, or nil
 -- when it fails.
 local function output(command: string, cwd: string): string?
@@ -1156,7 +1145,8 @@ local function system(
 	env: string?,
 	edits: string?,
 	helpers: boolean,
-	model: string?
+	model: string?,
+	told: instructions.Read?
 ): string
 	local how = if edits == "hashline"
 		then "Read gives each line a name (12#a3f): edit with edit_file by those names."
@@ -1227,9 +1217,8 @@ local function system(
 				.. '"Not checked:" where it applies. Prefer a correct answer to a fast one.'
 		)
 	end
-	local found = instructions(s.root)
-	if found then
-		table.insert(lines, "The project's instructions for agents follow.\n\n" .. found)
+	if told then
+		table.insert(lines, told.text)
 	end
 	return table.concat(lines, "\n\n")
 end
@@ -1706,7 +1695,16 @@ local function prompt(
 	state.edits = models.edits(state.role)
 	local playing = models.resolve(models.playing(state.role))
 	local model = if playing then `{playing.model}, served by {playing.provider}` else nil
-	local said_system = system(s, state.env, state.edits, not state.reads_only, model)
+	local told = instructions.of(s.root)
+	if told and not state.read_instructions then
+		state.read_instructions = true
+		local names = {}
+		for _, path in told.files do
+			table.insert(names, core.project.relative(path, s.root))
+		end
+		table.insert(s.entries, { kind = "note", text = `following {table.concat(names, ", ")}` })
+	end
+	local said_system = system(s, state.env, state.edits, not state.reads_only, model, told)
 	-- Once a summary fails, it isn't asked for again until the next prompt.
 	local may_compact = true
 	-- Answers cut off at their length in a row.

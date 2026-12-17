@@ -2200,6 +2200,9 @@ M.subagent.offer(M)
 --- Agents researching on the web through a helper (research.luau).
 M.research = require("@self/research")
 M.research.offer(M)
+--- The instructions Greed's own agents follow: yours and the project's,
+--- with the files they take in (instructions.luau).
+M.instructions = require("@self/instructions")
 
 -- An agent at work keeps the session on :q (core's on-quit).
 core.file.running("agents", function()
