@@ -65,6 +65,8 @@ type Link = {
 	titled: string?,
 	dirty: boolean,
 	flushing: boolean,
+	-- Whether it keeps telling the room the agent works (`keep_alive`).
+	alive: boolean?,
 }
 
 local links: { [number]: Link } = {}
@@ -296,6 +298,28 @@ local function flush(l: Link)
 			greed.sleep(M.EVERY)
 		end
 		l.flushing = false
+	end)
+end
+
+--- How often, in milliseconds, the room hears the account is still
+--- writing while the agent works: Matrix's notice of it lasts 4s.
+M.TYPING = 3000
+
+-- While `l`'s session works: the room shows the account writing, and the
+-- status line is looked at again, so its time goes up.
+local function keep_alive(l: Link)
+	if l.alive then
+		return
+	end
+	l.alive = true
+	greed.spawn(function()
+		while links[l.session.id] == l and l.session.status == "working" do
+			ask("typing", { room = l.room, on = true })
+			greed.sleep(M.TYPING)
+			flush(l)
+		end
+		ask("typing", { room = l.room, on = false })
+		l.alive = false
 	end)
 end
 
@@ -609,6 +633,9 @@ acp.on_changed(function(s: Session)
 	local l = links[s.id]
 	if l then
 		flush(l)
+		if s.status == "working" then
+			keep_alive(l)
+		end
 	end
 end)
 

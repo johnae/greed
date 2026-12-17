@@ -68,8 +68,13 @@ that project, followed in a room of its own, with your message as its first.
 Each turn starts with your message. If you wrote it in Greed, the room shows
 that too, along with any images you pasted. Under it:
 
-- A status line that changes as the agent works: what it runs, the end of
-  what it's writing, and at the end how long it took. It doesn't notify you.
+- A status line that changes as the agent works: what it runs, how long
+  the turn has gone (every 30 seconds), the last thing it said on the way,
+  the end of what it's writing, and at the end how long it took. It doesn't
+  notify you.
+- While the agent works, Greed's account shows as typing in the room, the
+  way your Matrix app shows anyone writing. It stops while a question waits
+  for you.
 - The tool calls and whatever the agent said on the way, in a thread under
   your message, so the room stays readable. Open the thread for the details.
 - The agent's answer, as an ordinary message once the turn is over. That's

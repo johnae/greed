@@ -546,7 +546,7 @@ local function update(session: Session, u: any)
 			if session.tool == tool.title then
 				session.tool = nil
 			end
-			session.doing = `waiting for {session.name}`
+			session.doing = "thinking"
 		else
 			session.tool = tool.title
 		end
@@ -1284,7 +1284,7 @@ local function prompt_once(
 	table.insert(session.entries, { kind = "user", text = shown, images = attached })
 	session.status = "working"
 	session.since = greed.now()
-	session.doing = `waiting for {session.name}`
+	session.doing = "thinking"
 	session.changed()
 	local blocks: { any } = { { type = "text", text = said } }
 	if attached and seen then

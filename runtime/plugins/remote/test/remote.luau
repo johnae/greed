@@ -12,6 +12,10 @@ local BOT = "@greed:x.org"
 local YOU = "@you:x.org"
 
 remote.EVERY = 10
+remote.TYPING = 10
+
+-- Each typing notice the room was sent: on or off.
+local typed: { boolean } = {}
 
 local function has(text: string?, part: string): boolean
 	return text ~= nil and string.find(text, part, 1, true) ~= nil
@@ -80,6 +84,10 @@ local function service(): ({ any }, { any }, (method: string, params: any) -> ()
 			table.insert(posted, params)
 			return { event = `$e{#posted}` }
 		end,
+		typing = function(params: any): any
+			table.insert(typed, params.on == true)
+			return nil
+		end,
 		["media.get"] = function(): any
 			return { path = photo }
 		end,
@@ -90,6 +98,7 @@ local function service(): ({ any }, { any }, (method: string, params: any) -> ()
 		end,
 	}, { "post" })
 	table.clear(uploaded)
+	table.clear(typed)
 	notify("account.changed", { id = BOT, server = "https://x.org", state = { state = "ready" } })
 	greed.option.set("remote-matrix-account", BOT)
 	greed.option.set("remote-matrix-user", YOU)
@@ -451,5 +460,89 @@ test("an image you send the agent in Greed follows your message into the room", 
 	assert(has(texts(posted), "You, in Greed:** look"), texts(posted))
 	assert(#uploaded == 1 and uploaded[1].room == room, "uploaded once, to its room")
 	assert(string.sub(uploaded[1].bytes, 2, 4) == "PNG", "the image itself")
+	acp.close(s)
+end)
+
+test(
+	"render: a long step's status line says what runs, for how long, and what it said last",
+	function()
+		local tool = {
+			id = "c1",
+			title = "cd ~/src && TMPDIR=~/tmp make *all*",
+			status = "in_progress",
+			detail = {},
+			output = {},
+			open = false,
+		}
+		local s: any = {
+			status = "working",
+			since = greed.now() - 95000,
+			tool = tool.title,
+			entries = {
+				{ kind = "user", text = "go" },
+				{ kind = "agent", text = "Building it first.\nThen the tests.\n" },
+				{ kind = "tool", tool = tool },
+			} :: { any },
+		}
+		local posts = remote.render.posts(s, {}, function()
+			return true
+		end)
+		local status: string = posts[1].text
+		assert(
+			status
+				== "⏳ cd \\~/src && TMPDIR=\\~/tmp make \\*all\\* · 1m 30s\n\n> Then the tests.",
+			status
+		)
+		assert(has(posts[3].text, "**cd \\~/src && TMPDIR=\\~/tmp make \\*all\\***"), posts[3].text)
+		-- Under a step it says nothing of time yet.
+		s.since = greed.now() - 5000
+		s.tool = nil
+		s.doing = "thinking"
+		local thinking: string = remote.render.posts(s, {}, function()
+			return true
+		end)[1].text
+		assert(thinking == "⏳ thinking\n\n> Then the tests.", thinking)
+	end
+)
+
+test("the room sees the account writing while the agent works, and stop when it's done", function(t)
+	local _, posted, notify = service()
+	script({
+		{
+			text = "",
+			calls = { { id = "c1", name = "write_file", input = { path = "a.txt", text = "hej" } } },
+			stop = "tools",
+		},
+		{ text = "Done.", calls = {}, stop = "done" },
+	})
+	local dir = t:tempdir({})
+	local s = assert(acp.start(GREED, dir))
+	local room = assert(remote.follow(s))
+	notify("messages", { account = BOT, messages = { said(room, "$m1", "write a.txt") } })
+	t:wait_for(function()
+		return post_with(posted, "❓ **") ~= nil
+	end)
+	assert(typed[1] == true, "writing while it works")
+	-- Asking you, it isn't writing.
+	t:wait_for(function()
+		return typed[#typed] == false
+	end)
+	local question = post_with(posted, "❓ **")
+	notify("reacted", {
+		account = BOT,
+		reacted = {
+			room = room,
+			event = `$e{table.find(posted, question)}`,
+			key = "👍️",
+			sender = YOU,
+			mine = false,
+		},
+	})
+	t:wait_for(function()
+		return s.status == "idle" and post_with(posted, "Done.") ~= nil
+	end)
+	t:wait_for(function()
+		return typed[#typed] == false
+	end)
 	acp.close(s)
 end)

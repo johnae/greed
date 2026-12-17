@@ -5,6 +5,7 @@
 -- the room itself, to answer with a reaction. init.luau posts these and
 -- changes them as they change.
 
+local greed = require("@greed")
 local core = require("@core")
 local acp = require("@acp")
 
@@ -24,6 +25,10 @@ M.OUTPUT = 12
 --- How much of what the agent writes the status line shows as it comes.
 M.TAIL = 400
 
+--- How often the status line's time goes up while a turn runs, in
+--- milliseconds.
+M.STEP = 30000
+
 -- The longest a message gets, in bytes.
 local LONGEST = 12000
 
@@ -42,11 +47,18 @@ local function fenced(text: string): string
 	return `{fence}\n{text}\n{fence}`
 end
 
+-- `text` on one line of at most `most` characters, with Markdown's marks
+-- escaped, so a command's `~/a ~/b` doesn't come out struck through.
+local function literal(text: string, most: number): string
+	local line = core.text.clip(string.match(text, "^[^\n]*") or text, most)
+	return (string.gsub(line, "([\\`*_~%[%]<>#|])", "\\%1"))
+end
+
 local ICONS = { completed = "✓", failed = "✗" }
 
 --- A tool call as a message.
 function M.tool(tool: acp.Tool): string
-	local lines = { `{ICONS[tool.status or ""] or "⏳"} **{tool.title}**` }
+	local lines = { `{ICONS[tool.status or ""] or "⏳"} **{literal(tool.title, 200)}**` }
 	if tool.command and tool.command ~= tool.title then
 		table.insert(lines, fenced(tool.command))
 	end
@@ -134,15 +146,25 @@ local function status(s: Session, turn: any): string
 		return `✗ {s.failed or "it stopped"}`
 	elseif s.status == "waiting" then
 		return "❓ waiting for your answer"
-	elseif turn.streaming then
+	end
+	-- How long the turn has gone, in `STEP`s so the line changes only as
+	-- often as it's worth editing.
+	local gone = if s.since then greed.now() - s.since else 0
+	local took = if gone >= M.STEP
+		then ` · {core.time.duration(gone // M.STEP * M.STEP, true)}`
+		else ""
+	if turn.streaming then
 		local text = turn.streaming
 		if #text > M.TAIL then
 			text = "…" .. string.sub(text, #text - M.TAIL + 1)
 		end
-		return `⏳ writing\n\n{text}`
+		return `⏳ writing{took}\n\n{text}`
 	end
-	local doing = s.tool or s.doing or "working"
-	return `⏳ {doing}`
+	local doing = literal(s.tool or s.doing or "working", 120)
+	-- What it said last on the way, as the line it's working from.
+	local said = if turn.said then string.match(turn.said, "([^\n]*%S[^\n]*)%s*$") else nil
+	local words = if said then `\n\n> {literal(said, 300)}` else ""
+	return `⏳ {doing}{took}{words}`
 end
 
 --- The messages session `s` should have in its room, in order, leaving out
@@ -204,6 +226,15 @@ function M.posts(s: Session, skip: { [any]: boolean }, from_room: (entry: any) -
 			end
 		end
 		turn.ended = over
+		if not over and streaming == nil then
+			for i = #entries, 1, -1 do
+				local text = entries[i].text
+				if entries[i].kind == "agent" and text and string.match(text, "%S") then
+					turn.said = text
+					break
+				end
+			end
+		end
 		if turn.user and not from_room(turn.user) then
 			table.insert(out, {
 				key = turn.user,
