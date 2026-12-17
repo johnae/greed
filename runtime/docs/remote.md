@@ -53,6 +53,7 @@ In a session's room:
 | You write or react | What happens |
 | --- | --- |
 | Any message | Goes to the agent, as if you typed it in its box |
+| An image, with or without a caption | Goes to the agent as if you pasted it there, with the caption as your message |
 | `stop`, or 🛑 on any message | Stops what the agent is doing |
 | 👍 or ✅ on a question | Allows it once |
 | 🚀 on a question | Always allows it |
@@ -65,7 +66,7 @@ that project, followed in a room of its own, with your message as its first.
 ## What a room shows
 
 Each turn starts with your message. If you wrote it in Greed, the room shows
-that too. Under it:
+that too, along with any images you pasted. Under it:
 
 - A status line that changes as the agent works: what it runs, the end of
   what it's writing, and at the end how long it took. It doesn't notify you.

@@ -37,6 +37,16 @@ end
 -- "rename ROOM: NAME" and "nick ROOM: NAME".
 local names: { string } = {}
 
+-- The file a message's image is fetched from, and what was uploaded:
+-- each upload's room and the bytes sent.
+local photo = ""
+local uploaded: { { room: string, bytes: string } } = {}
+
+-- A 1x1 PNG.
+local PNG = greed.base64.decode(
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+) :: string
+
 -- A Matrix service for Greed's account that keeps the rooms made and what's
 -- posted, each post with an event of its own; returns what tells of new
 -- messages and reactions as you.
@@ -70,7 +80,16 @@ local function service(): ({ any }, { any }, (method: string, params: any) -> ()
 			table.insert(posted, params)
 			return { event = `$e{#posted}` }
 		end,
+		["media.get"] = function(): any
+			return { path = photo }
+		end,
+		upload = function(params: any): any
+			local bytes = greed.fs.read_bytes(params.path) or ""
+			table.insert(uploaded, { room = params.room, bytes = bytes })
+			return nil
+		end,
 	}, { "post" })
+	table.clear(uploaded)
 	notify("account.changed", { id = BOT, server = "https://x.org", state = { state = "ready" } })
 	greed.option.set("remote-matrix-account", BOT)
 	greed.option.set("remote-matrix-user", YOU)
@@ -356,5 +375,81 @@ test("naming the room in Matrix names the session, and the room keeps your name"
 	})
 	t:wait(50)
 	assert(s.named == "release notes")
+	acp.close(s)
+end)
+
+test(
+	"an image sent in the room goes to the agent with your message, and isn't posted back",
+	function(t)
+		local _, posted, notify = service()
+		script({ { text = "A red dot.", calls = {}, stop = "done" } })
+		local dir = t:tempdir({ ["dot.png"] = PNG })
+		photo = `{dir}/dot.png`
+		local s = assert(acp.start(GREED, dir))
+		local room = assert(remote.follow(s))
+		local image = said(room, "$i1", "dot.png")
+		image.kind = "image"
+		image.media = { name = "dot.png", mime = "image/png", thumbnail = false }
+		notify("messages", { account = BOT, messages = { image } })
+		t:wait_for(function()
+			return post_with(posted, "A red dot.") ~= nil
+		end)
+		local mine: any = nil
+		for _, entry in s.entries do
+			if entry.kind == "user" then
+				mine = entry
+			end
+		end
+		assert(mine and mine.images and #mine.images == 1, "the image went with it")
+		assert(has(mine.text, "🖼 image 1 · 1×1"), mine.text)
+		local all = texts(posted)
+		assert(not has(all, "You, in Greed"), "what came from the room isn't posted again: " .. all)
+		assert(#uploaded == 0, "nor is its image")
+		acp.close(s)
+	end
+)
+
+test("a caption goes as your message; what isn't an image is said so in the room", function(t)
+	local _, posted, notify = service()
+	script({ { text = "Seen.", calls = {}, stop = "done" } })
+	local dir = t:tempdir({ ["dot.png"] = PNG, ["notes.txt"] = "not a picture" })
+	local s = assert(acp.start(GREED, dir))
+	local room = assert(remote.follow(s))
+	photo = `{dir}/notes.txt`
+	local broken = said(room, "$i1", "notes.png")
+	broken.kind = "image"
+	broken.media = { name = "notes.png", mime = "image/png", thumbnail = false }
+	notify("messages", { account = BOT, messages = { broken } })
+	t:wait_for(function()
+		return post_with(posted, "Can't pass that image on") ~= nil
+	end)
+	assert(#s.entries == 0, "nothing went to the agent")
+	photo = `{dir}/dot.png`
+	local captioned = said(room, "$i2", "what is this?")
+	captioned.kind = "image"
+	captioned.media = { name = "dot.png", mime = "image/png", thumbnail = false }
+	notify("messages", { account = BOT, messages = { captioned } })
+	t:wait_for(function()
+		return post_with(posted, "Seen.") ~= nil
+	end)
+	local mine = s.entries[1]
+	assert(mine.kind == "user" and has(mine.text, "what is this?"), mine.text)
+	assert(not has(texts(posted), "You, in Greed"), texts(posted))
+	acp.close(s)
+end)
+
+test("an image you send the agent in Greed follows your message into the room", function(t)
+	local _, posted, _ = service()
+	script({ { text = "Got it.", calls = {}, stop = "done" } })
+	local s = assert(acp.start(GREED, t:tempdir({})))
+	local room = assert(remote.follow(s))
+	assert(acp.attach(s, PNG))
+	assert(acp.send(s, "look") == nil)
+	t:wait_for(function()
+		return post_with(posted, "Got it.") ~= nil and #uploaded > 0
+	end)
+	assert(has(texts(posted), "You, in Greed:** look"), texts(posted))
+	assert(#uploaded == 1 and uploaded[1].room == room, "uploaded once, to its room")
+	assert(string.sub(uploaded[1].bytes, 2, 4) == "PNG", "the image itself")
 	acp.close(s)
 end)

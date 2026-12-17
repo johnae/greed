@@ -71,6 +71,8 @@ export type Entry = {
 	items: { { text: string, status: string } }?,
 	permission: Permission?,
 	chosen: string?,
+	--- Your message's images ("user").
+	images: { Attachment }?,
 }
 
 --- Where an agent works when it has a workspace of its own.
@@ -188,7 +190,8 @@ export type Attachment = { path: string, png: string, width: number, height: num
 
 --- An agent run in the editor rather than as an ACP program. `shown` is what
 --- the transcript shows of a prompt, like its images' chips, when it isn't
---- what the agent is told.
+--- what the agent is told. `images` are the prompt's, whether or not its
+--- model sees them; its user entry keeps them, for others to show.
 export type Driver = {
 	prompt: (
 		session: Session,
@@ -1164,15 +1167,17 @@ function M.check(session: Session): string?
 	return session.problem
 end
 
---- Attaches the image `png` to `session`'s next prompt. It's kept in the
---- cache folder too, so an agent that can't see images can still use the
---- file. False and why when it isn't an image.
-function M.attach(session: Session, png: string): (boolean, string?)
-	local id, why = greed.image.decode(png)
+--- Attaches the image `bytes` (a PNG, JPEG or GIF) to `session`'s next
+--- prompt, as a PNG. It's kept in the cache folder too, so an agent that
+--- can't see images can still use the file. False and why when it isn't
+--- an image.
+function M.attach(session: Session, bytes: string): (boolean, string?)
+	local id, why = greed.image.decode(bytes)
 	if id == nil then
 		return false, why or "that isn't an image"
 	end
 	local width, height = greed.image.size(id)
+	local png = greed.image.png(id) or bytes
 	greed.image.forget(id)
 	local attached = session.attached or {}
 	local dirs = greed.fs.dirs()
@@ -1249,8 +1254,7 @@ local function prompt_once(
 	end
 	if driver then
 		session.attached = nil
-		local ran, ok, err =
-			pcall(driver.prompt, session, said, context, shown, if seen then attached else nil)
+		local ran, ok, err = pcall(driver.prompt, session, said, context, shown, attached)
 		if not ran then
 			-- A mistake on Greed's side ends the turn, saying so, rather than
 			-- leaving the agent working on nothing.
@@ -1277,7 +1281,7 @@ local function prompt_once(
 	end
 	session.attached = nil
 	session.failed = nil
-	table.insert(session.entries, { kind = "user", text = shown })
+	table.insert(session.entries, { kind = "user", text = shown, images = attached })
 	session.status = "working"
 	session.since = greed.now()
 	session.doing = `waiting for {session.name}`

@@ -1671,13 +1671,13 @@ local function prompt(
 	end
 	state.cancelled = false
 	s.failed = nil
-	table.insert(s.entries, { kind = "user", text = shown or text })
+	table.insert(s.entries, { kind = "user", text = shown or text, images = images })
 	local fresh = session.fresh_context(s, context)
 	local sent = `<time>{os.date("%A %Y-%m-%d %H:%M %Z")}</time>`
 	local said = if fresh then `{sent}\n{fresh}\n\n{text}` else `{sent}\n{text}`
 	-- Images go by their files' paths, read each time a request is made.
 	local paths: { string } = {}
-	if images then
+	if images and models.sees_images(state.role) then
 		for _, image in images do
 			table.insert(paths, image.path)
 		end

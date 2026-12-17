@@ -227,7 +227,12 @@ local function sync(l: Link): boolean
 			return true
 		end
 		local first = l.sent[1]
-		if first and core.text.trim(entry.text or "") == core.text.trim(first.text) then
+		-- What you wrote, without the line of chips images add.
+		local typed = entry.text or ""
+		if entry.images then
+			typed = string.match(typed, "^(.-)\n[^\n]*$") or typed
+		end
+		if first and core.text.trim(typed) == core.text.trim(first.text) then
 			table.remove(l.sent, 1)
 			l.from_room[entry] = first.event
 			return true
@@ -253,6 +258,19 @@ local function sync(l: Link): boolean
 				l.posted[one.key] = { event = event, text = one.text }
 				if one.key.kind == "permission" then
 					l.asks[event] = one.key
+				end
+				-- Images you sent it in Greed follow your message.
+				local images = one.key.images
+				if images then
+					for _, image in images do
+						local _, why = backend.upload("matrix", {
+							account = M.account(),
+							room = l.room,
+						}, image.path)
+						if why then
+							greed.debug.log(`remote: an image didn't go: {why}`)
+						end
+					end
 				end
 			end
 		end
@@ -401,12 +419,18 @@ end
 -- What you wrote in a followed room or the project's.
 local function heard(said: any)
 	local l = by_room[said.room]
-	local text = core.text.trim(said.text or "")
-	if text == "" or said.changed then
+	local text: string = core.text.trim(said.text or "")
+	local media = said.media
+	local image = media ~= nil and (said.kind == "image" or said.kind == "sticker")
+	-- An image's text is its file's name unless you wrote a caption.
+	if image and text == media.name then
+		text = ""
+	end
+	if (text == "" and not image) or said.changed then
 		return
 	end
 	if l == nil then
-		if said.room == load().project then
+		if said.room == load().project and text ~= "" then
 			greed.spawn(start_from, said.room, text)
 		end
 		return
@@ -417,7 +441,22 @@ local function heard(said: any)
 		post(l.room, "Stopped.", true)
 		return
 	end
-	table.insert(l.sent, { text = text, event = said.event })
+	if image then
+		local bytes, why = backend.media("matrix", {
+			account = M.account(),
+			room = said.room,
+			event = said.event,
+		})
+		local ok, trouble = false, why
+		if bytes then
+			ok, trouble = acp.attach(s, bytes)
+		end
+		if not ok then
+			post(l.room, `Can't pass that image on: {trouble or "it didn't come"}`, true)
+			return
+		end
+	end
+	table.insert(l.sent, { text = text :: string, event = said.event })
 	local problem = acp.send(s, text)
 	if problem then
 		table.remove(l.sent)

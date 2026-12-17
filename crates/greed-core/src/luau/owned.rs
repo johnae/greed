@@ -61,6 +61,11 @@ impl Owned {
         self.images.remove(&id);
     }
 
+    /// Whether image `id` is one `by` keeps.
+    pub fn keeps_image(&self, id: ImageId, by: &PluginId) -> bool {
+        self.images.get(&id) == Some(by)
+    }
+
     pub fn scene(&mut self, id: crate::scene::SceneId, by: PluginId) {
         self.scenes.insert(id, by);
     }

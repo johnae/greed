@@ -1045,6 +1045,8 @@ export type Images = {
 	decode: (bytes: string) -> (number?, string?),
 	--- Its width and height in pixels.
 	size: (id: number) -> (number?, number?),
+	--- Its bytes as a PNG, whatever it was read from, like a JPEG photo; nil for an image another plugin keeps.
+	png: (id: number) -> string?,
 	--- How many cells it covers at its own size on the attached screen.
 	cells: (id: number) -> (number?, number?),
 	--- A cell's width and height in pixels on the attached screen.

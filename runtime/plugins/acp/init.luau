@@ -1466,16 +1466,22 @@ end
 --- phone), as its transcript's box does but without what's on screen:
 --- while it asks something it rejects that, saying what to do instead;
 --- while it works it waits its turn. Nil once it's on its way, else why
---- it can't go.
+--- it can't go. Images attached first (`attach`) go with it, and may go
+--- alone.
 function M.send(s: Session, text: string): string?
 	text = core.text.trim(text)
-	if text == "" then
+	if text == "" and s.attached == nil then
 		return "write a message first"
 	elseif question.refuse(s, text) then
 		return nil
 	end
 	return deliver(s, text, function() end, false)
 end
+
+--- Attaches an image (PNG, JPEG or GIF bytes) to what's sent to `s` next,
+--- as pasting it in the transcript does. False and why when it isn't an
+--- image.
+M.attach = session.attach
 
 --- Stops what `s` is doing now, as esc in its transcript does; the session
 --- stays.

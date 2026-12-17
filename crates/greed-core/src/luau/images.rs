@@ -61,6 +61,22 @@ pub(super) fn module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
                 .unzip())
         })?,
     )?;
+    // Only the plugin's own images: another's could come from a file this
+    // one may not read.
+    let o = owner.clone();
+    image.set(
+        "png",
+        lua.create_function(move |lua, id: u64| {
+            let id = ImageId(id);
+            let state = state(lua);
+            if !state.owned.keeps_image(id, &o) {
+                return Ok(None);
+            }
+            let png = state.editor.images().get(id).map(|i| i.png.clone());
+            drop(state);
+            png.map(|png| lua.create_string(&*png)).transpose()
+        })?,
+    )?;
     image.set(
         "cells",
         lua.create_function(|lua, id: u64| {

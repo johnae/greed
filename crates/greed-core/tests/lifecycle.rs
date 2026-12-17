@@ -242,6 +242,41 @@ fn unloading_forgets_a_plugins_images() {
 }
 
 #[test]
+fn an_image_read_from_a_jpeg_is_given_back_as_a_png_to_its_plugin_alone() {
+    let h = host();
+    let path = std::env::temp_dir().join(format!("greed-photo-{}.jpg", std::process::id()));
+    let mut jpeg = Vec::new();
+    image::RgbImage::from_pixel(4, 3, image::Rgb([255, 0, 0]))
+        .write_to(
+            &mut std::io::Cursor::new(&mut jpeg),
+            image::ImageFormat::Jpeg,
+        )
+        .unwrap();
+    std::fs::write(&path, &jpeg).unwrap();
+    h.load_str(
+        "photos",
+        &format!(
+            r#"local greed = require("@greed")
+            local id = assert(greed.image.load({path:?}))
+            local png = assert(greed.image.png(id))
+            greed.echo(string.sub(png, 2, 4))
+            greed.echo(tostring(id))"#
+        ),
+    )
+    .unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let said = messages(&h);
+    assert_eq!(said[0], "PNG");
+    let id = &said[1];
+    h.load_str(
+        "snooping",
+        &format!(r#"require("@greed").echo(tostring(require("@greed").image.png({id})))"#),
+    )
+    .unwrap();
+    assert_eq!(messages(&h), ["nil"]);
+}
+
+#[test]
 fn a_plugins_scenes_change_by_version_and_go_with_it() {
     let h = host();
     h.load_str(

@@ -1071,6 +1071,8 @@ mod tests {
         "image.cells",
         "image.decode",
         "image.forget",
+        // Only the bytes of an image the plugin decoded or loaded itself.
+        "image.png",
         "image.size",
         // Reading references out of text in hand; opening an index is gated.
         "index.refs",
