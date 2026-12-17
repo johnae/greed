@@ -354,7 +354,9 @@ An action that destroys or stops something says so with `danger = true`:
 `actions.run` then asks first, with a y/n for one of yours and a review of
 them all for several or for an agent's, saying what each will do
 (`says = function(target) return "kubectl delete ..." end`) and warning
-where it's due (`warns`). `actions.run_all(action, targets)` runs one on
+where it's due (`warns`). One whose effect doesn't fit a line, like a
+message it sends, gives all of it with `shows`, and is reviewed that way
+even when it's yours. `actions.run_all(action, targets)` runs one on
 several, asking once, and gives back those it ran on. An action that suits
 only some things of its kind says which with `offers = function(target)
 ... end`, like the kubernetes plugin's "another resource" on blocks that
@@ -2661,6 +2663,7 @@ A plugin offering tools lists `agent` in `requires`. The tool's parts:
 | `kind` | What it does beyond reading: `"edit"` (changes files or notes), `"execute"` (runs code or programs) or `"fetch"` (reaches the network); left out, `"read"` |
 | `reviews` | `true` when the tool puts what it does in front of the user itself, as a proposal or a question does |
 | `danger` | `danger(args)` says why a call is risky (`kubectl delete` "changes the cluster"), or nil; such a call asks the user every time, whatever they allowed |
+| `preview` | `preview(args)` gives the whole of what a call will do as Markdown, for the question asking the user: a message and where it goes, say. Left out, the question lists every argument in full |
 | `allowed` | `allowed(args)` is true when a setting of the user's says this call needs no asking, like the rooms agents may send to; it then runs unasked, risky or not. Guard the setting with `core.risk.option(name, why)`, so an agent setting it asks |
 | `sandboxed` | `true` when the tool does more than read but needs no say from the user, like checking a plugin in an editor of its own |
 | `shell_only` | `true` keeps the tool for `greed ctl` and the programs Greed's shell runs, like `greed edit`: agents aren't offered it and can't call it |

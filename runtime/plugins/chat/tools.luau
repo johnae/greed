@@ -75,14 +75,34 @@ local function clipped(text: string): string
 	return core.text.clip(string.gsub(text, "%s+", " "), SHOWN)
 end
 
+-- The name of the room `args` send to, or its id when the account isn't
+-- known.
+local function sent_to(args: { [string]: any }): string
+	local key = tostring(args.account or "")
+	local room = tostring(args.room)
+	return if backend.accounts[key] then name_of(key, room) else room
+end
+
 -- What sending `args` does, for the question before it: the text, cut,
 -- and where it goes.
 local function sending(args: { [string]: any }): string
-	local key = tostring(args.account or "")
-	local where = if backend.accounts[key]
-		then name_of(key, tostring(args.room))
-		else tostring(args.room)
-	return `sends "{clipped(tostring(args.text or ""))}" to {where} as you`
+	return `sends "{clipped(tostring(args.text or ""))}" to {sent_to(args)} as you`
+end
+
+-- The whole of what sending does, for the question before it: where it
+-- goes, and the message as it will read.
+local function sent_in_full(args: { [string]: any }): string
+	local lines = { `To **{sent_to(args)}** ({tostring(args.account or "")}), as you` }
+	if args.thread then
+		table.insert(lines, "in a thread")
+	elseif args.reply_to then
+		table.insert(lines, "as a reply")
+	end
+	table.insert(lines, "")
+	for _, line in string.split(tostring(args.text or ""), "\n") do
+		table.insert(lines, `> {line}`)
+	end
+	return table.concat(lines, "\n")
 end
 
 -- What reacting does, for the question before it: the emoji, the message
@@ -283,6 +303,7 @@ return function(chat: any)
 			thread = { type = "string" },
 		}, { "account", "room", "text" }),
 		danger = sending,
+		preview = sent_in_full,
 		allowed = allowed,
 		run = function(args)
 			local key = account(args.account)

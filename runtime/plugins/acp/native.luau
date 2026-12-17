@@ -1299,12 +1299,14 @@ local function allowed(
 	kind: string,
 	locations: { string }?,
 	command: string?,
-	url: string?
+	url: string?,
+	preview: string?
 ): (boolean, string?, string?)
 	if state.allowed[kind] then
 		return true, nil, nil
 	end
-	local chosen, note, by = session.ask(s, title, kind, ALLOW, locations, nil, command, url)
+	local chosen, note, by =
+		session.ask(s, title, kind, ALLOW, locations, nil, command, url, preview)
 	if chosen == "always" then
 		state.allowed[kind] = true
 	end
@@ -1455,6 +1457,9 @@ local function call(
 			then c.input.command
 			else nil
 		local url = if kind == "fetch" and type(c.input.url) == "string" then c.input.url else nil
+		-- Greed's tools say in full what they'll do; the agent's own show
+		-- their command, files or address already.
+		local preview = if own then nil else agent.preview(registered :: agent.Tool, c.input)
 		local ok, note, by = true, nil, nil
 		if title then
 			-- Only you answer, unless it's a risky command auto mode may
@@ -1464,10 +1469,10 @@ local function call(
 				or not auto.on(s)
 				or auto.hard(command) ~= nil
 			local chosen, said, policy =
-				session.ask(s, title, kind, session.ONCE, locations, firm, command)
+				session.ask(s, title, kind, session.ONCE, locations, firm, command, nil, preview)
 			ok, note, by = chosen == "once", said, policy
 		elseif asks and not outside then
-			ok, note, by = allowed(s, state, tool.title, kind, locations, command, url)
+			ok, note, by = allowed(s, state, tool.title, kind, locations, command, url, preview)
 		end
 		if not ok and auto.said(by) then
 			-- Auto mode blocked it: the agent hears why, to find another

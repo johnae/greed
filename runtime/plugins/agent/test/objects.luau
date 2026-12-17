@@ -350,3 +350,72 @@ test("objects lists panels too, and act names what it ran on and the views now",
 	assert(type(done.views_now) == "string", greed.json.encode(done))
 	assert(not string.find(done.views_now, "panel", 1, true), done.views_now)
 end)
+
+test("the popup for a risky call shows all it would do: its preview, or every argument", function(t)
+	local note = "line one\nline two, which goes on well past where any title is clipped"
+	agent.tool({
+		name = "post_note",
+		description = "Posts a note",
+		kind = "execute",
+		danger = function()
+			return "posts it"
+		end,
+		preview = function(args)
+			return `To {args.to}:\n\n> {string.gsub(args.text, "\n", "\n> ")}`
+		end,
+		run = function()
+			return "posted"
+		end,
+	})
+	agent.tool({
+		name = "post_plain",
+		description = "Posts plainly",
+		kind = "execute",
+		danger = function()
+			return "posts it"
+		end,
+		run = function()
+			return "posted"
+		end,
+	})
+	t:buffer("|x")
+	local result: any = nil
+	greed.spawn(function()
+		result = agent.call("post_note", { to = "ops", text = note }, agent.caller())
+	end)
+	local shown = ""
+	t:wait_for(function()
+		shown = table.concat(t:floats(), "\n")
+		return string.find(shown, "To ops", 1, true) ~= nil
+	end)
+	assert(
+		string.find(
+			shown,
+			"> line two, which goes on well past where any title is clipped",
+			1,
+			true
+		),
+		shown
+	)
+	t:keys("esc")
+	t:wait_for(function()
+		return result ~= nil
+	end)
+	result = nil
+	greed.spawn(function()
+		result = agent.call("post_plain", { to = "ops", text = note }, agent.caller())
+	end)
+	t:wait_for(function()
+		shown = table.concat(t:floats(), "\n")
+		return string.find(shown, "text:", 1, true) ~= nil
+	end)
+	assert(
+		string.find(shown, "line two, which goes on well past where any title is clipped", 1, true),
+		shown
+	)
+	assert(string.find(shown, "to:\n  ```\n  ops", 1, true), shown)
+	t:keys("esc")
+	t:wait_for(function()
+		return result ~= nil
+	end)
+end)

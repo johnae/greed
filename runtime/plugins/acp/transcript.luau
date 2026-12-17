@@ -375,6 +375,13 @@ local function entry_lines(
 			add(out, `  ? {asked}: {e.chosen}`, "comment")
 		else
 			add(out, `  ? Allow {asked}?`, "agent.working").value = { row = `question:{index}` }
+			-- The whole of what it would do, while you decide.
+			local preview = e.permission.preview
+			if preview then
+				for _, line in string.split(preview, "\n") do
+					add(out, `    {line}`, "comment")
+				end
+			end
 		end
 	end
 	return out.lines

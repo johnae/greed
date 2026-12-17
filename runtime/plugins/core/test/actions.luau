@@ -272,3 +272,38 @@ test("a command taking one thing of a kind is one of its actions", function()
 	actions.run(action, { kind = "gizmo", label = "g1", value = "g1", id = "gizmo:g1" })
 	assert(got == "gizmo:g1", tostring(got))
 end)
+
+test(
+	"an action that shows more than a line is reviewed with all of it, even one of yours",
+	function(t)
+		local ran = 0
+		actions.action({
+			kind = "test-shown",
+			name = "post",
+			danger = true,
+			shows = function(target)
+				return `To {target.value}\n\n> line one\n> line two`
+			end,
+			run = function()
+				ran += 1
+			end,
+		})
+		local post = actions.for_kind("test-shown")[1]
+		t:buffer("|x")
+		local chosen: { any }? = nil
+		greed.spawn(function()
+			chosen = actions.run_all(
+				post,
+				{ { kind = "test-shown", label = "general", value = "general" } }
+			)
+		end)
+		local review = table.concat(t:floats(), "\n")
+		assert(string.find(review, "[x] post  general", 1, true), review)
+		assert(string.find(review, "  To general\n  \n  > line one\n  > line two", 1, true), review)
+		t:keys("enter")
+		t:wait_for(function()
+			return chosen ~= nil
+		end)
+		assert(ran == 1, "it ran")
+	end
+)

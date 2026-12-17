@@ -39,13 +39,7 @@ local function clip(text: string): string
 	return string.sub(text, 1, LONGEST) .. "\n\n…"
 end
 
-local function fenced(text: string): string
-	local fence = "```"
-	while string.find(text, fence, 1, true) do
-		fence ..= "`"
-	end
-	return `{fence}\n{text}\n{fence}`
-end
+local fenced = core.text.fenced
 
 -- `text` on one line of at most `most` characters, with Markdown's marks
 -- escaped, so a command's `~/a ~/b` doesn't come out struck through.
@@ -87,13 +81,17 @@ function M.question(entry: any): string
 				no = string.sub(option.kind or "", 1, 6) == "reject"
 			end
 		end
-		return `{if no then "✗" else "✓"} **{permission.title}** - {name}`
+		return `{if no then "✗" else "✓"} **{literal(permission.title, 200)}** - {name}`
 	end
-	local lines = { `❓ **{permission.title}**` }
+	local lines = { `❓ **{literal(permission.title, 200)}**` }
 	if permission.command then
 		table.insert(lines, fenced(permission.command))
 	elseif permission.url then
 		table.insert(lines, permission.url)
+	end
+	if permission.preview then
+		table.insert(lines, "")
+		table.insert(lines, permission.preview)
 	end
 	for _, path in permission.locations or {} do
 		table.insert(lines, `\`{path}\``)

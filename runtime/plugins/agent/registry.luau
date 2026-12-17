@@ -61,6 +61,10 @@ export type Tool = {
 	--- matters (`kubectl delete`), or nil. Such a call asks you every time,
 	--- whatever you allowed, and only you can say yes.
 	danger: ((args: { [string]: any }) -> string?)?,
+	--- What a call with `args` will do, in full, as Markdown, for the
+	--- question that asks you: a message and where it goes, say. Without
+	--- it the question lists the arguments.
+	preview: ((args: { [string]: any }) -> string?)?,
 	--- Whether you said in advance that a call with `args` needs no asking,
 	--- in a setting of yours (rooms agents may send to): such a call runs
 	--- without your yes, risky or not.
@@ -170,6 +174,31 @@ function M.danger(tool: Tool, args: { [string]: any }): string?
 	end
 	local ok, why = pcall(danger, args)
 	return if ok then why else `may be risky, checking it failed: {M.error_text(why)}`
+end
+
+--- The whole of what a call of `tool` with `args` will do, as Markdown,
+--- for a question about it: the tool's `preview`, or else each argument
+--- in full, one after another.
+function M.preview(tool: Tool, args: { [string]: any }): string
+	local preview = tool.preview
+	if preview then
+		local ok, shown = pcall(preview, args)
+		if ok and type(shown) == "string" and shown ~= "" then
+			return shown
+		end
+	end
+	local names: { string } = {}
+	for name in args do
+		table.insert(names, tostring(name))
+	end
+	table.sort(names)
+	local parts: { string } = {}
+	for _, name in names do
+		local value = args[name]
+		local text = if type(value) == "string" then value else greed.json.encode(value)
+		table.insert(parts, `{name}:\n{core.text.fenced(text)}`)
+	end
+	return table.concat(parts, "\n\n")
 end
 
 -- The arguments that best say what a call is about, in the order they're
@@ -500,6 +529,9 @@ function M.call(name: string, arguments: { [string]: any }, caller: Caller)
 			name = tool.name,
 			says = function()
 				return why
+			end,
+			shows = function()
+				return M.preview(tool, arguments)
 			end,
 		}
 		local target = { kind = "tool", label = label, value = arguments }

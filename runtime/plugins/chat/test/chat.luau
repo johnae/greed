@@ -2422,3 +2422,24 @@ test(
 		)
 	end
 )
+
+test("asking before an agent sends shows where it goes and the whole message", function()
+	local sent = {}
+	for_agents(sent)
+	local agent = require("@agent")
+	for _, found in agent.tools() do
+		if found.name == "chat_send" then
+			local shown = agent.preview(found, {
+				account = "matrix @anna:x",
+				room = "!plans:x",
+				text = "on my way\nback by **five**",
+				thread = "$1",
+			})
+			assert(
+				shown
+					== "To **Plans** (matrix @anna:x), as you\nin a thread\n\n> on my way\n> back by **five**",
+				shown
+			)
+		end
+	end
+end)

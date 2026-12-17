@@ -96,6 +96,8 @@ return table.freeze({
 	--- names it, like "read src/main.rs" (registry.luau).
 	danger = registry.danger,
 	title = registry.title,
+	--- The whole of what a call will do, for the question asking you.
+	preview = registry.preview,
 	--- Why arguments don't fit a tool's schema, and running a tool by name
 	--- as MCP does, arguments checked first (registry.luau).
 	check = registry.check,

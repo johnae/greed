@@ -8,8 +8,9 @@ local greed = require("@greed")
 
 local M = {}
 
---- One thing to run: what it is, what it will do, and a warning.
-export type Item = { label: string, says: string?, warning: string? }
+--- One thing to run: what it is, what it will do, a warning, and the
+--- whole of it (`shows`), drawn in full under the list.
+export type Item = { label: string, says: string?, warning: string?, shows: string? }
 
 type Open = {
 	view: greed.View,
@@ -24,6 +25,24 @@ local opened: { [number]: Open } = {}
 -- Lines above the items.
 local HEADER = 2
 
+-- The lines under the list showing what items `shows` in full: below it,
+-- so a line of the list stays one item to tick.
+local function shown(items: { Item }): { string }
+	local lines: { string } = {}
+	for i, item in items do
+		local shows = item.shows
+		if shows then
+			table.insert(lines, "")
+			table.insert(lines, if #items > 1 then `{i}. {item.label}` else item.label)
+			table.insert(lines, "")
+			for _, line in string.split(shows, "\n") do
+				table.insert(lines, `  {line}`)
+			end
+		end
+	end
+	return lines
+end
+
 local function draw(o: Open)
 	local lines = { "enter runs what's ticked · space ticks · a all · esc none", "" }
 	for i, item in o.items do
@@ -36,6 +55,8 @@ local function draw(o: Open)
 		end
 		table.insert(lines, line)
 	end
+	local below = shown(o.items)
+	table.move(below, 1, #below, #lines + 1, lines)
 	local buffer = o.view:buffer()
 	local cursor = o.view:cursor()
 	buffer:set_readonly(false)
@@ -84,7 +105,7 @@ function M.ask(title: string, items: { Item }): { boolean }?
 		view = greed.float(buffer, {
 			title = title,
 			width = "80%",
-			height = math.min(#items + HEADER + 2, 30),
+			height = math.min(#items + #shown(items) + HEADER + 2, 40),
 		}),
 		items = items,
 		ticked = table.create(#items, true),

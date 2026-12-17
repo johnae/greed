@@ -546,3 +546,31 @@ test("the room sees the account writing while the agent works, and stop when it'
 	end)
 	acp.close(s)
 end)
+
+test("render: a question in the room shows the whole of what it asks to do", function()
+	local s: any = {
+		status = "waiting",
+		entries = {
+			{ kind = "user", text = "go" },
+			{
+				kind = "permission",
+				permission = {
+					title = "chat_send *ops*",
+					preview = "To **ops**\n\n> deploying now\n> back in five",
+					options = { { id = "once", name = "Allow once", kind = "allow_once" } },
+				},
+			},
+		} :: { any },
+	}
+	local posts = remote.render.posts(s, {}, function()
+		return true
+	end)
+	local question: string = posts[2].text
+	assert(
+		has(
+			question,
+			"❓ **chat\\_send \\*ops\\***\n\nTo **ops**\n\n> deploying now\n> back in five"
+		),
+		question
+	)
+end)

@@ -41,6 +41,9 @@ export type Permission = {
 	command: string?,
 	--- The address it fetches, for a fetch.
 	url: string?,
+	--- The whole of what the call will do, as Markdown, from the tool's
+	--- `preview`: a message and where it goes, say.
+	preview: string?,
 	options: { { id: string, name: string, kind: string } },
 	answer: greed.Signal,
 	--- Only you answer it, never a policy: for writes that let a plugin do
@@ -776,7 +779,8 @@ M.NOT_WIDENED = "the user didn't allow letting a plugin do more; tell them what 
 
 --- Asks you whether the agent may do `title` (a tool call of `kind`,
 --- touching the files at `locations` when it says, running `command` for
---- one that runs a command, fetching `url` for a fetch), with `options` to
+--- one that runs a command, fetching `url` for a fetch, doing what
+--- `preview` shows in full), with `options` to
 --- answer by, unless a policy answers first; a `firm` question only you
 --- answer. Returns the option chosen, or nil if the question was cancelled,
 --- and what you wrote with a rejection. That shows as your message: an
@@ -791,7 +795,8 @@ function M.ask(
 	locations: { string }?,
 	firm: boolean?,
 	command: string?,
-	url: string?
+	url: string?,
+	preview: string?
 ): (string?, string?, string?)
 	local permission: Permission = {
 		title = title,
@@ -799,6 +804,7 @@ function M.ask(
 		locations = locations,
 		command = command,
 		url = url,
+		preview = preview,
 		options = options,
 		answer = greed.signal(),
 		firm = firm,

@@ -65,6 +65,9 @@ export type Action = {
 	yours: boolean?,
 	says: ((target: Target) -> string?)?,
 	warns: ((target: Target) -> string?)?,
+	--- The whole of what it will do to `target`, over several lines if
+	--- need be, for asking first: a message it sends, say.
+	shows: ((target: Target) -> string?)?,
 	--- Whether it's offered for `target`, for an action that suits only
 	--- some things of its kind: every one of them without.
 	offers: ((target: Target) -> boolean)?,
@@ -224,9 +227,10 @@ end
 
 --- Asks before `action`, one that destroys or stops something, runs on
 --- `targets` for `by`: one of yours with a y/n, several or an agent's in a
---- review listing what each will do. Gives back those it may run on.
+--- review listing what each will do, as is one that `shows` more than a
+--- line holds. Gives back those it may run on.
 function M.confirm(action: Action, targets: { Target }, by: string?): { Target }
-	if #targets == 1 and (by or "you") == "you" then
+	if #targets == 1 and (by or "you") == "you" and action.shows == nil then
 		local target = targets[1]
 		local warning = asked(action.warns, target)
 		greed.echo(`{action.name} {target.label}{if warning then " - " .. warning else ""}? y/n`)
@@ -240,6 +244,7 @@ function M.confirm(action: Action, targets: { Target }, by: string?): { Target }
 			label = `{action.name}  {target.label}`,
 			says = asked(action.says, target),
 			warning = asked(action.warns, target),
+			shows = asked(action.shows, target),
 		})
 	end
 	local who = if by == "agent" then "An agent asks to " else ""

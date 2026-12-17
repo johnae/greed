@@ -383,6 +383,16 @@ function M.same_lines(a: string, b: string): number
 	end
 end
 
+--- `text` as a Markdown code block, its fence longer than any run of
+--- backticks in it, so nothing in it can close the block.
+function M.fenced(text: string): string
+	local fence = "```"
+	while string.find(text, fence, 1, true) do
+		fence ..= "`"
+	end
+	return `{fence}\n{text}\n{fence}`
+end
+
 --- `text` cut to `width` cells, the last an ellipsis when it's longer.
 function M.clip(text: string, width: number): string
 	if M.width(text) <= width then

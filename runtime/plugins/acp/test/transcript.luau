@@ -1718,3 +1718,32 @@ test("a short transcript sits at the bottom of its view, the box on the edge", f
 	assert(rows[1] == "", "empty above: " .. table.concat(rows, "\n"))
 	assert(string.find(rows[#rows], "^▎ Small · ready"), table.concat(rows, "\n"))
 end)
+
+test("a question shows the whole of what the call would do while it waits", function(t)
+	local s = start(t)
+	local chosen: string? = nil
+	greed.spawn(function()
+		chosen = session.ask(
+			s,
+			"chat_send #ops",
+			"execute",
+			session.ONCE,
+			nil,
+			true,
+			nil,
+			nil,
+			"To ops\n\n> deploying now\n> back in five"
+		)
+	end)
+	t:wait(30)
+	local drawn = screen(t, 80)
+	assert(string.find(drawn, "? Allow chat_send #ops?", 1, true), drawn)
+	assert(string.find(drawn, "    To ops\n", 1, true), drawn)
+	assert(string.find(drawn, "    > deploying now\n    > back in five", 1, true), drawn)
+	acp.choose(s, "no")
+	t:wait_for(function()
+		return chosen ~= nil
+	end)
+	t:wait(30)
+	assert(not string.find(screen(t, 80), "deploying now", 1, true), "gone once answered")
+end)

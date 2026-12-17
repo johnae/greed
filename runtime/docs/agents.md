@@ -504,6 +504,9 @@ no), and your policies can answer. Tools that write, run or fetch, like
 show you their work, like `propose`, `ask` and `eval`, don't. A risky
 command (`kubectl delete`, `git push`, `rm`, `docker rm`, `curl -X POST`)
 asks every time, saying why, through `run` or `shell_run`.
+A question shows the whole of what the call would do, like the message
+`chat_send` would send and where, under it in the transcript, in the popup
+and in a followed Matrix room, so you never say yes to half a sentence.
 [Permissions and sandboxing](permissions.md) has the details.
 
 Edits go through the file's buffer, so `u` takes them back, and the agent
