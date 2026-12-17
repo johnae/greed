@@ -995,7 +995,7 @@ function M.start(
 	local conn, err = greed.rpc.start(opts.command, {
 		cwd = opts.cwd,
 		-- Says to `greed ctl` run by the agent that its calls are the agent's.
-		env = { GREED_AGENT = "1" },
+		env = { GREED_AGENT = "1" } :: { [string]: string | false },
 		framing = "lines",
 		on_request = function(method: string, params: any): (any, string?)
 			local handler = answers[method]

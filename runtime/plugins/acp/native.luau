@@ -1062,7 +1062,7 @@ local OWN: { Own } = {
 			end
 			local done, err = greed.process.run(
 				{ "sh", "-c", args.command },
-				{ cwd = s.cwd, env = { GREED_AGENT = "1" } }
+				{ cwd = s.cwd, env = { GREED_AGENT = "1" } :: { [string]: string | false } }
 			)
 			if done == nil then
 				error(err or "it didn't start", 0)
