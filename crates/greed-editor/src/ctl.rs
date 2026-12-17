@@ -409,7 +409,7 @@ pub fn live_sessions() -> io::Result<Vec<String>> {
 
 /// A shell's connection, for `greed ctl`: to `$GREED_SESSION`, or to the only
 /// running editor. Whoever runs `greed ctl` can run anything already, so the
-/// editor treats its requests as yours.
+/// editor treats its requests as yours, unless an agent runs it.
 fn connect() -> Result<Client, Box<dyn std::error::Error>> {
     session_client(None, true)
 }
@@ -428,7 +428,20 @@ fn session_client(name: Option<&str>, shell: bool) -> Result<Client, Box<dyn std
     control::check_sessions_dir(&control::sessions_dir())?;
     let token = read_token(&socket, &token_file)
         .map_err(|err| format!("can't read the token for session {name}: {err}"))?;
+    if shell && run_by_agent(|name| std::env::var_os(name)) {
+        return Ok(Client::connect_for_agent(&socket, token.trim())?);
+    }
     Ok(Client::connect_as(&socket, token.trim(), shell)?)
+}
+
+/// Whether an agent runs this, by the variables `var` finds: then its calls
+/// are the agent's, and risky ones ask you, as they would through MCP. It
+/// keeps an agent from doing as you by accident or when talked into it by
+/// what it read; one set on getting around it can still unset them.
+fn run_by_agent(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
+    control::AGENT_VARIABLES
+        .iter()
+        .any(|name| var(name).is_some_and(|value| !value.is_empty()))
 }
 
 /// `name`, or without one the session `--session` named, `$GREED_SESSION`
@@ -526,6 +539,23 @@ pub fn mcp() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agent_is_told_by_the_variables_it_sets() {
+        let with = |set: &'static [(&'static str, &'static str)]| {
+            run_by_agent(|name| {
+                set.iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| (*value).into())
+            })
+        };
+        assert!(!with(&[]));
+        assert!(!with(&[("CLAUDECODE", ""), ("HOME", "/home/me")]));
+        assert!(with(&[("CLAUDECODE", "1")]));
+        assert!(with(&[("AI_AGENT", "claude-code")]));
+        assert!(with(&[("GREED_AGENT", "1")]));
+        assert!(with(&[("GEMINI_CLI", "1")]));
+    }
 
     fn dir(label: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("greed-token-{label}-{}", std::process::id()));

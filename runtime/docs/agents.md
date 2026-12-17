@@ -37,6 +37,15 @@ running; with several, the one whose project holds the folder you run it in.
 Greed's terminals and shells set `$GREED_SESSION`. Each session's socket is readable only by you and needs a token
 from a file only you can read.
 
+Run by an agent, `greed ctl` is treated as that agent: risky calls and
+anything that changes something ask you on a review page, and `eval` runs as
+the `agent-eval` option says. It tells by the variables agents set for the
+commands they run: `$CLAUDECODE` and `$AI_AGENT` (Claude Code),
+`$GEMINI_CLI`, and `$GREED_AGENT`, which Greed sets for its own agents and
+the ACP agents it starts. That keeps an agent from acting as you by
+accident or because something it read told it to; an agent set on getting
+around it could still unset them, so it isn't a sandbox.
+
 `greed ctl watch [SESSION]` prints the whole status as a JSON line at once,
 again on each change (an agent starts waiting, a command finishes out of
 sight), and at least every 15 seconds, so a script can tell a session that

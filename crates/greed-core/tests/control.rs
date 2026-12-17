@@ -173,6 +173,20 @@ fn greed_ctls_connections_are_a_shells_and_nothing_else_can_become_one() {
     let (conn, socket, token) = start(&name("shell"), ECHO);
     let mut shell = Client::connect_as(&socket, &token, true).unwrap();
     assert_eq!(shell.call("who", &json!(null)).unwrap(), Ok(json!("shell")));
+    // One an agent opened says so, and can't take it back.
+    let mut agents = Client::connect_for_agent(&socket, &token).unwrap();
+    assert_eq!(
+        agents.call("who", &json!(null)).unwrap(),
+        Ok(json!("agent_shell"))
+    );
+    agents
+        .call("auth", &json!({ "token": token, "shell": true }))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        agents.call("who", &json!(null)).unwrap(),
+        Ok(json!("agent_shell"))
+    );
     // A plain connection, like greed mcp's, stays one even if what comes
     // through it says otherwise later.
     let mut plain = Client::connect(&socket, &token).unwrap();

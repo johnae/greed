@@ -13,6 +13,7 @@ and what runs in a sandbox.
 | Claude Code and other MCP clients (`greed mcp`, `/ide`) | Asked by the client itself, as its own settings say; Greed asks only about risky calls | A review page in the editor |
 | An agent's `eval` | Nothing while the code stays in its sandbox; a reviewer or you for more | A page with the code |
 | `greed ctl` from your shell | Nothing: it runs as you | |
+| `greed ctl` run by an agent (`$CLAUDECODE`, `$AI_AGENT`, `$GEMINI_CLI` or `$GREED_AGENT` set) | The same as through `greed mcp`, and before any change | A review page in the editor |
 | A plugin that isn't Greed's own | Whether it may use what it declares, like running programs | `:plugins-approve` |
 | A project's own code: its `.greed/init.luau`, language servers, formatting on save; code blocks in Markdown | Whether to run them at all | `:trust` (asked when a file opens), `:blocks-trust` |
 
@@ -373,8 +374,9 @@ what you accept is written (see [Memories](agents.md#memories)).
 `eval` runs Luau inside the editor. From `greed ctl` in your shell it runs
 as you, since whoever runs `greed ctl` can already run anything; Greed
 knows a call came from `greed ctl` by its connection, so a plugin can't
-claim to be one. For agents, through `greed mcp`, Claude Code's `/ide` or
-Greed's own agents, it runs as the `agent-eval` option says:
+claim to be one. For agents, through `greed mcp`, Claude Code's `/ide`,
+`greed ctl` run by an agent or Greed's own agents, it runs as the
+`agent-eval` option says:
 
 | Value | |
 |---|---|

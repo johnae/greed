@@ -66,6 +66,12 @@ fn heartbeat_of(asked: &Value) -> Option<Duration> {
 /// `greed bridge`.
 pub const REMOTE_ENV: &str = "GREED_SSH_SESSION";
 
+/// Variables agents set for the commands they run: Greed's own agents'
+/// `GREED_AGENT`, `AI_AGENT` (Claude Code and others), Claude Code's
+/// `CLAUDECODE` and Gemini CLI's `GEMINI_CLI`. `greed ctl` with one set
+/// connects as an agent's shell.
+pub const AGENT_VARIABLES: [&str; 4] = ["GREED_AGENT", "AI_AGENT", "CLAUDECODE", "GEMINI_CLI"];
+
 /// Which build of greed this is, as the program set it with [`set_build`]
 /// ("dev" until then): a hash of the sources it was built from, so two
 /// builds of one version tell each other apart.
@@ -269,7 +275,8 @@ pub fn refused(session: Option<&str>, said: &str) -> String {
 /// [`Request::respond`].
 #[derive(Debug)]
 pub struct Request {
-    /// Who asked: "shell" for `greed ctl`, "socket" for other connections to
+    /// Who asked: "shell" for `greed ctl`, `"agent_shell"` for `greed ctl`
+    /// run by an agent, "socket" for other connections to
     /// the session socket (like `greed mcp`), "ide" for Claude Code's
     /// IDE connection.
     pub client: &'static str,
@@ -1007,8 +1014,9 @@ fn serve_connection(
     };
     let mut reader = BufReader::new(stream);
     let mut authed = false;
-    // Whether the connection said at its first auth that it's a shell's.
-    let mut shell: Option<bool> = None;
+    // Who the connection said at its first auth it is: "shell", "agent_shell"
+    // or "socket".
+    let mut client: Option<&'static str> = None;
     let mut line = Vec::new();
     loop {
         line.clear();
@@ -1053,7 +1061,7 @@ fn serve_connection(
                 &message,
                 token,
                 &mut authed,
-                &mut shell,
+                &mut client,
                 requests,
                 &notifier,
             ),
@@ -1067,13 +1075,14 @@ fn serve_connection(
 /// Answers `auth` itself and passes anything else to the editor, whose
 /// answer goes to the connection's outbox. A connection that says
 /// `"shell": true` at its first auth is a shell's, like `greed ctl`'s, and
-/// its requests come from "shell"; one that later sends more, like what
+/// its requests come from "shell", or from `"agent_shell"` when it also says
+/// `"agent": true`, run by an agent; one that later sends more, like what
 /// `greed mcp` passes on from an agent, can't become one.
 fn answer(
     message: &Value,
     token: &str,
     authed: &mut bool,
-    shell: &mut Option<bool>,
+    client: &mut Option<&'static str>,
     requests: &Sender<Request>,
     notifier: &Notifier,
 ) {
@@ -1088,8 +1097,15 @@ fn answer(
     if method == "auth" {
         // Settled by the first auth, right or wrong, so a connection can't
         // fail once and come back as a shell's.
-        if shell.is_none() {
-            *shell = Some(params.get("shell").and_then(Value::as_bool) == Some(true));
+        if client.is_none() {
+            let says = |name: &str| params.get(name).and_then(Value::as_bool) == Some(true);
+            *client = Some(if !says("shell") {
+                "socket"
+            } else if says("agent") {
+                "agent_shell"
+            } else {
+                "shell"
+            });
         }
         *authed = params.get("token").and_then(Value::as_str) == Some(token);
         respond(if *authed {
@@ -1104,11 +1120,7 @@ fn answer(
         return;
     }
     let request = Request {
-        client: if *shell == Some(true) {
-            "shell"
-        } else {
-            "socket"
-        },
+        client: client.unwrap_or("socket"),
         connection: Some(notifier.clone()),
         rpc_id: id.clone(),
         method: method.to_owned(),
@@ -1147,6 +1159,17 @@ impl Client {
         Self::connect_within(socket, token, shell, None)
     }
 
+    /// A shell's connection that an agent opened, like `greed ctl` run by
+    /// one: the editor treats its requests as the agent's, so risky ones
+    /// ask you.
+    pub fn connect_for_agent(socket: &Path, token: &str) -> io::Result<Self> {
+        Self::open(
+            socket,
+            &json!({ "token": token, "shell": true, "agent": true }),
+            None,
+        )
+    }
+
     /// Like [`Client::connect_as`], giving up on an answer, the first one
     /// included, that takes longer than `wait`.
     pub fn connect_within(
@@ -1155,6 +1178,11 @@ impl Client {
         shell: bool,
         wait: Option<Duration>,
     ) -> io::Result<Self> {
+        Self::open(socket, &json!({ "token": token, "shell": shell }), wait)
+    }
+
+    /// Connects to `socket` and sends `auth` as the first request.
+    fn open(socket: &Path, auth: &Value, wait: Option<Duration>) -> io::Result<Self> {
         let writer = UnixStream::connect(socket)?;
         writer.set_read_timeout(wait)?;
         let reader = BufReader::new(writer.try_clone()?);
@@ -1167,9 +1195,7 @@ impl Client {
                 .file_stem()
                 .map(|name| name.to_string_lossy().into_owned()),
         };
-        client
-            .call("auth", &json!({ "token": token, "shell": shell }))?
-            .map_err(io::Error::other)?;
+        client.call("auth", auth)?.map_err(io::Error::other)?;
         Ok(client)
     }
 

@@ -164,6 +164,53 @@ test("a risky tool call waits for the user's yes, and says so when it doesn't ge
 	assert(ran[2] == "hard")
 end)
 
+test("greed ctl an agent runs gets a shell's tools, and any change it makes asks", function(t)
+	local ran = 0
+	agent.tool({
+		name = "tweak",
+		description = "Tweaks",
+		kind = "edit",
+		run = function()
+			ran += 1
+			return "tweaked"
+		end,
+	})
+	agent.tool({
+		name = "peek",
+		description = "Peeks",
+		shell_only = true,
+		run = function()
+			return "peeked"
+		end,
+	})
+	t:buffer("|x")
+	-- What `greed ctl` gets when an agent runs it: a shell's caller, but not
+	-- yours.
+	local agents: agent.Caller = { kind = "shell", groups = {} }
+	assert(not agent.from_shell(agents))
+	local peeked = agent.call("peek", {}, agents)
+	assert(not peeked.isError, "a shell's tools are there, like its hooks'")
+	local result: any = nil
+	greed.spawn(function()
+		result = agent.call("tweak", {}, agents)
+	end)
+	t:wait_for(function()
+		return string.find(table.concat(t:floats(), "\n"), "greed ctl", 1, true) ~= nil
+	end)
+	t:keys("esc")
+	t:wait_for(function()
+		return result ~= nil
+	end)
+	assert(result.isError and ran == 0, agent.as_text(result))
+	greed.spawn(function()
+		result = agent.call("tweak", {}, agents)
+	end)
+	t:keys("enter")
+	t:wait_for(function()
+		return ran == 1
+	end)
+end)
+
 test("agents find commands by what they do and run one, its arguments checked", function(t)
 	local greeted: string? = nil
 	greed.command({

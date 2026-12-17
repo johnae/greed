@@ -123,6 +123,21 @@ fn ctl_runs_tools_with_arguments_as_pairs_or_json() {
         text(&missing)
     );
 
+    // Run by an agent, greed ctl's calls are the agent's: with agents' eval
+    // off, its eval is refused, while yours still runs.
+    world.eval("tools", "require('@greed').option.set('agent-eval', 'off')");
+    let mut by_agent = Command::new(GREED);
+    by_agent.args(["ctl", "eval", "code=return 1 + 1"]);
+    world.env(&mut by_agent);
+    let refused = by_agent.env("CLAUDECODE", "1").output().unwrap();
+    assert!(!refused.status.success());
+    assert!(
+        text(&refused).1.contains("eval is turned off"),
+        "{:?}",
+        text(&refused)
+    );
+    assert_eq!(world.eval("tools", "return 1 + 1"), "2");
+
     world.eval("tools", "require('@greed').quit()");
     let _ = server.wait();
 }

@@ -197,8 +197,8 @@ end
 -- makes them, so a plugin can't pass one off as its own.
 local shells: { [Caller]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
---- Whether `caller` is a call from a shell (`greed ctl`), whose user can
---- run anything already.
+--- Whether `caller` is a call from your own shell (`greed ctl` you run),
+--- whose user can run anything already.
 function M.from_shell(caller: Caller?): boolean
 	return caller ~= nil and shells[caller] == true
 end
@@ -339,9 +339,13 @@ end
 -- The caller for a request. An MCP client's is its connection's, kept
 -- while the connection is open.
 local function caller_of(request: greed.ControlRequest): Caller
-	if request.client == "shell" then
+	if request.client == "shell" or request.client == "agent_shell" then
+		-- `greed ctl` an agent runs gets a shell's tools, but its calls are
+		-- the agent's: only your own shell's are yours.
 		local shell: Caller = { kind = "shell", groups = {} }
-		shells[shell] = true
+		if request.client == "shell" then
+			shells[shell] = true
+		end
 		return shell
 	end
 	local connection = request.connection
@@ -472,7 +476,7 @@ end
 --- first. Arguments that don't fit its schema are an error, before it runs.
 function M.call(name: string, arguments: { [string]: any }, caller: Caller)
 	local tool = (tools[client_of(caller)] or {})[name]
-	if tool == nil or (tool.shell_only and not M.from_shell(caller)) then
+	if tool == nil or (tool.shell_only and caller.kind ~= "shell") then
 		return M.result(`there is no tool called {name}`, true)
 	end
 	local wrong = M.check(tool, arguments)
@@ -480,8 +484,15 @@ function M.call(name: string, arguments: { [string]: any }, caller: Caller)
 		return M.result(wrong, true)
 	end
 	-- A risky call from anyone but you, in your own shell, waits for your
-	-- yes.
-	local why = if M.from_shell(caller) then nil else M.danger(tool, arguments)
+	-- yes. So does any change `greed ctl` makes for an agent: nothing
+	-- else, like Claude Code's asking for an MCP tool, stands before it.
+	local why: string? = nil
+	if not M.from_shell(caller) then
+		why = M.danger(tool, arguments)
+		if why == nil and caller.kind == "shell" and M.asks(tool, arguments) then
+			why = "an agent asked for it through greed ctl"
+		end
+	end
 	if why then
 		local label = M.title(tool.name, arguments, greed.project.current().root)
 		local action: any = {

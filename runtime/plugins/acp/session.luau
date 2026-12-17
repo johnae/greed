@@ -671,7 +671,7 @@ local function handlers(session: Session): Handlers
 		for _, arg in params.args or {} do
 			table.insert(command, tostring(arg))
 		end
-		local env: { [string]: string | false } = {}
+		local env: { [string]: string | false } = { GREED_AGENT = "1" }
 		for _, var in params.env or {} do
 			env[tostring(var.name)] = tostring(var.value)
 		end
@@ -994,6 +994,8 @@ function M.start(
 	local answers = handlers(session)
 	local conn, err = greed.rpc.start(opts.command, {
 		cwd = opts.cwd,
+		-- Says to `greed ctl` run by the agent that its calls are the agent's.
+		env = { GREED_AGENT = "1" },
 		framing = "lines",
 		on_request = function(method: string, params: any): (any, string?)
 			local handler = answers[method]

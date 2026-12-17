@@ -420,13 +420,18 @@ local EDITOR_VARIABLES = { "EDITOR", "VISUAL", "GIT_EDITOR", "JJ_EDITOR", "KUBE_
 
 --- The variables `block`'s command gets on top of the editor's: pagers
 --- off, so output comes back as text, where greed is (`GREED_BIN`), the
---- session and block it runs in, an editor that opens files here for a
---- block you ran, then its folder's environment's, then the block's own.
+--- session and block it runs in, whether an agent runs it, an editor that
+--- opens files here for a block you ran, then its folder's environment's,
+--- then the block's own.
 function M.environment(block: Block): { [string]: string | false }
 	local out: { [string]: string | false } = { PAGER = "cat", GIT_PAGER = "cat" }
 	out.GREED_BIN = M.program() or false
 	out.GREED_SESSION = greed.session.current() or false
 	out.GREED_BLOCK = tostring(block.uid)
+	if block.by == "agent" then
+		-- So `greed ctl` it runs knows its calls are the agent's.
+		out.GREED_AGENT = "1"
+	end
 	local program = greed.session.program()
 	if program and block.by == "user" and greed.option.get("shell-editor") then
 		-- Programs run it through a shell, so the path is quoted.

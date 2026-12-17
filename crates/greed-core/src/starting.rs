@@ -68,6 +68,10 @@ pub fn spawn_server(name: &str, file: Option<&Path>, remote: bool) -> std::io::R
     command
         .env_remove("GREED_SESSION")
         .env_remove("GREED_TERMINAL");
+    // Started by an agent, your own shells there would pass for its.
+    for name in control::AGENT_VARIABLES {
+        command.env_remove(name);
+    }
     if remote {
         command.env(control::REMOTE_ENV, "1");
         // Its programs reach your ssh agent through the session, at a

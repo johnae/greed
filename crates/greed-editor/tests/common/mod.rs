@@ -69,6 +69,10 @@ impl World {
             .env_remove("GREED_NO_SESSION")
             // Your ssh agent stays out of tests.
             .env_remove("SSH_AUTH_SOCK");
+        // Tests an agent runs still call greed ctl as you.
+        for name in greed_core::control::AGENT_VARIABLES {
+            command.env_remove(name);
+        }
     }
 
     /// `greed ARGS` without a terminal, e.g. `ls` or `ctl`.

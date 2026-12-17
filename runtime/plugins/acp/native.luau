@@ -1060,7 +1060,10 @@ local OWN: { Own } = {
 					return agent.as_text(tool.run(call, agent.caller()))
 				end
 			end
-			local done, err = greed.process.run({ "sh", "-c", args.command }, { cwd = s.cwd })
+			local done, err = greed.process.run(
+				{ "sh", "-c", args.command },
+				{ cwd = s.cwd, env = { GREED_AGENT = "1" } }
+			)
 			if done == nil then
 				error(err or "it didn't start", 0)
 			end
