@@ -18,7 +18,7 @@ yourself in Greed's chat, and Greed's account sits beside yours.
 
 1. Make an account for Greed on your homeserver, like `@greed:example.org`.
    One is enough, however many machines you have.
-2. Sign it in with `:chat`, as you would any account. If your server uses
+2. Sign it in with `:chat-login`, as you would any account. If your server uses
    single sign-on, do that in a private browser window logged in as Greed's
    account, so your own login isn't picked up.
 3. Tell Greed which account is its and which is you, in your config:
@@ -91,7 +91,7 @@ of the session's name, and the room keeps the name you gave it.
 
 ## Several machines
 
-Sign Greed's account in with `:chat` on each machine. Each gets a device of
+Sign Greed's account in with `:chat-login` on each machine. Each gets a device of
 its own; don't copy its login or store between machines.
 
 Rooms go in a space for each machine, `Greed · MACHINE`, so your Matrix app
