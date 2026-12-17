@@ -748,6 +748,24 @@ pub struct CreateParams {
     pub parent: Option<String>,
 }
 
+/// `rename`'s and `nick`'s parameters: the room's new `name`, or what
+/// you're called in it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NameParams {
+    pub account: String,
+    pub room: String,
+    pub name: String,
+}
+
+/// A room someone named (`renamed`): its new `name`, by `sender`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Renamed {
+    pub room: String,
+    pub name: String,
+    pub sender: String,
+    pub mine: bool,
+}
+
 /// A reaction someone added (`reacted`): to the message `event` of
 /// `room`, `key` (an emoji), by `sender`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

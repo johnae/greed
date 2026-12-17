@@ -390,6 +390,11 @@ impl Matrix {
             }
             "post" => self.post(&rpc::parse(params)?).await,
             "create" => self.create(&rpc::parse(params)?).await,
+            "rename" => self
+                .rename(&rpc::parse(params)?)
+                .await
+                .map(|()| Value::Null),
+            "nick" => self.nick(&rpc::parse(params)?).await.map(|()| Value::Null),
             "edit" => self.edit(&rpc::parse(params)?).await.map(|()| Value::Null),
             "redact" => self
                 .redact(&rpc::parse(params)?)

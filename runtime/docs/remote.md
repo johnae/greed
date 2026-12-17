@@ -2,41 +2,65 @@
 
 You can talk to Greed's agents through Matrix, from your phone, a browser or
 any other Matrix app. Type `/remote` in an agent's box and its session gets a
-room of its own: write there to talk to it, answer its questions with a
-reaction, and get a notification when it's done. Rooms go in a space for each
-machine, so your Matrix app lists every session you followed, wherever it
-runs. Greed only makes outgoing connections, to your homeserver, so nothing
-has to reach your machine.
+room of its own. Write there to talk to it, answer its questions with a
+reaction, and get a notification when it's done.
 
-This is an experiment. It works, but it's a chat, so it looks like one.
+Greed only makes outgoing connections to your homeserver, so nothing has to
+reach your machine: no open ports, no VPN. Rooms are end-to-end encrypted.
+
+This is still an experiment. It works, but expect some rough edges.
 
 ## Setting it up
 
-Greed talks to you from a Matrix account of its own, not yours: you don't get
-notified of your own messages. Make one on your homeserver, like
-`@greed:example.org`, and sign it in with `:chat` as you would any account.
-Then tell Greed which account is its and which is you:
+Greed talks to you from a Matrix account of its own. It can't use yours,
+since Matrix doesn't notify you of your own messages. You stay signed in as
+yourself in Greed's chat, and Greed's account sits beside yours.
 
-```luau
-greed.option.set("remote-matrix-account", "@greed:example.org")
-greed.option.set("remote-matrix-user", "@you:example.org")
-```
+1. Make an account for Greed on your homeserver, like `@greed:example.org`.
+   One is enough, however many machines you have.
+2. Sign it in with `:chat`, as you would any account. If your server uses
+   single sign-on, do that in a private browser window logged in as Greed's
+   account, so your own login isn't picked up.
+3. Tell Greed which account is its and which is you, in your config:
 
-It listens to `remote-matrix-user` only. Anyone else in a room is ignored.
+   ```luau
+   greed.option.set("remote-matrix-account", "@greed:example.org")
+   greed.option.set("remote-matrix-user", "@you:example.org")
+   ```
 
-## Following a session
+4. Type `/remote` in an agent's box.
+5. Accept the two invites in your Matrix app: one for your machine's space,
+   one for the session's room. The space is only asked once.
 
-`/remote` in an agent's box, or `:remote` in its transcript, follows that
-session. Greed makes an encrypted room named after the project and the
-session, in the space `Greed · MACHINE`, and invites you to both. Accept the
-invites once and the room is there from then on. A session taken up again
-later goes back to the same room.
+From then on, writing in the room goes to the agent.
 
-`:remote-project` makes the project's own room. Writing there starts a new
-session of Greed's own agent in that project, followed in a new room, with
-what you wrote as its first message.
+Greed listens to `remote-matrix-user` only. Anyone else in a room is
+ignored, and so are their reactions.
 
-`:remote-stop` stops following a session. Its room stays.
+## Commands
+
+In Greed:
+
+| Command | What it does |
+| --- | --- |
+| `/remote`, `:remote` | Follows the session in a Matrix room, made the first time |
+| `:remote-stop` | Stops following it. The room stays |
+| `:remote-project` | Makes the project's room, where writing starts a new session |
+| `/rename NAME`, `:agent-rename` | Names the session, and its room with it |
+
+In a session's room:
+
+| You write or react | What happens |
+| --- | --- |
+| Any message | Goes to the agent, as if you typed it in its box |
+| `stop`, or 🛑 on any message | Stops what the agent is doing |
+| 👍 or ✅ on a question | Allows it once |
+| 🚀 on a question | Always allows it |
+| 👎 or ❌ on a question | Says no |
+| A message while it asks | Says no, with what to do instead |
+
+Writing in the project's room starts a new session of Greed's own agent in
+that project, followed in a room of its own, with your message as its first.
 
 ## What a room shows
 
@@ -49,32 +73,47 @@ that too. Under it:
   your message, so the room stays readable. Open the thread for the details.
 - The agent's answer, as an ordinary message once the turn is over. That's
   the one you get a notification for.
+- Questions, in the room itself, so they notify you too. Once answered, the
+  question changes to show what you chose.
 
 Writing streams in steps of a second or two, since each step is an edit of
 the status line.
 
-## Answering questions
+## Names
 
-A question the agent asks shows in the room itself and notifies you. React
-to answer it:
+A room is named after its session: the project, then the first line of what
+you asked it, like `greed · fix the flaky bridge test`. Greed's account takes
+the same name in that room, so its messages read as from that session.
 
-| Reaction | Answer |
-| --- | --- |
-| 👍 (or ✅) | Allow this once |
-| 🚀 | Always allow |
-| 👎 (or ❌) | No |
+`/rename` in Greed names the session, and the room follows. Naming the room
+in your Matrix app names the session too. The project in front is left out
+of the session's name, and the room keeps the name you gave it.
 
-To say no and what to do instead, write it as a message. That rejects the
-question with your text, as writing in the box does in Greed. The question
-changes to show what you chose.
+## Several machines
 
-`stop`, or 🛑 on any message, stops what the agent is doing.
+Sign Greed's account in with `:chat` on each machine. Each gets a device of
+its own; don't copy its login or store between machines.
+
+Rooms go in a space for each machine, `Greed · MACHINE`, so your Matrix app
+lists every session you followed, wherever it runs. A session taken up again
+later goes back to the room it had.
+
+## When it doesn't work
+
+- **No invite.** Check `:chat` shows Greed's account signed in, and that
+  `remote-matrix-account` is spelled the way `:chat` shows it.
+- **It ignores what you write.** `remote-matrix-user` has to be your full
+  Matrix id, like `@you:example.org`, the account you write from.
+- **No notifications.** Check `remote-matrix-account` isn't your own
+  account. Notifications come for the answer and for questions, not for the
+  status line or the thread.
+- **The room stopped answering.** Following ends when the Greed session the
+  agent runs in does. `/remote` in the agent's box starts it again, in the
+  same room.
 
 ## Limits
 
 - Pictures you send don't reach the agent yet, and it can't send any.
 - Long tool output is left out. A failed call shows its last lines.
-- A room is followed by the Greed session the agent runs in. Following ends
-  when that session does, and `/remote` starts it again.
 - Anyone who can sign in to Greed's Matrix account can talk to your agents
   as you. Keep its password like any other.

@@ -159,6 +159,7 @@ local read_listeners: { (account: string, room: string) -> () } = {}
 local message_listeners: { (account: string, messages: { any }) -> () } = {}
 local said_listeners: { (account: string, messages: { any }) -> () } = {}
 local reacted_listeners: { (account: string, reacted: any) -> () } = {}
+local renamed_listeners: { (account: string, renamed: any) -> () } = {}
 
 --- Calls `listener` when an account comes, goes or changes state.
 function M.on_accounts(listener: () -> ())
@@ -234,6 +235,12 @@ end
 --- message (Matrix), `{room, event, key, sender, mine}`.
 function M.on_reacted(listener: (account: string, reacted: any) -> ())
 	greed.plugin.cleanup(core.registry.put(reacted_listeners, listener))
+end
+
+--- In any session: calls `listener` with each room someone names
+--- (Matrix), `{room, name, sender, mine}`.
+function M.on_renamed(listener: (account: string, renamed: any) -> ())
+	greed.plugin.cleanup(core.registry.put(renamed_listeners, listener))
 end
 
 --- In the owner's session: calls `listener` with a room read in any
@@ -830,6 +837,8 @@ local function dispatch(method: string, said: any)
 		core.registry.tell(said_listeners, `{said.service} {params.account}`, params.messages)
 	elseif method == "reacted" then
 		core.registry.tell(reacted_listeners, `{said.service} {params.account}`, params.reacted)
+	elseif method == "renamed" then
+		core.registry.tell(renamed_listeners, `{said.service} {params.account}`, params.renamed)
 	end
 end
 
@@ -870,6 +879,7 @@ local view = services.use("chat", {
 		"link",
 		"said",
 		"reacted",
+		"renamed",
 	},
 	on = dispatch,
 	reset = refresh,

@@ -1,14 +1,16 @@
 //! Writing as a program does: messages sent straight to the room, each
 //! answered with its event id so it can be changed as it grows or replied
-//! to in a thread, and rooms made for a purpose with someone asked in.
+//! to in a thread, and rooms made for a purpose with someone asked in,
+//! named, and with a name of yours in each.
 
-use greed_chat::protocol::{CreateParams, PostParams, RoomParams};
+use greed_chat::protocol::{CreateParams, NameParams, PostParams, RoomParams};
 use greed_chat::rpc::Failure;
 use greed_chat::why;
 use matrix_sdk::ruma::api::client::room::create_room;
 use matrix_sdk::ruma::events::InitialStateEvent;
 use matrix_sdk::ruma::events::relation::Thread;
 use matrix_sdk::ruma::events::room::encryption::RoomEncryptionEventContent;
+use matrix_sdk::ruma::events::room::member::{MembershipState, RoomMemberEventContent};
 use matrix_sdk::ruma::events::room::message::{
     Relation, ReplacementMetadata, RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
 };
@@ -116,5 +118,42 @@ impl Matrix {
                 .map_err(unadded)?;
         }
         Ok(json!({ "room": room.room_id() }))
+    }
+}
+
+impl Matrix {
+    /// Names a room `params.name`.
+    pub(crate) async fn rename(&self, params: &NameParams) -> Result<(), Failure> {
+        self.joined(params)?
+            .set_name(params.name.clone())
+            .await
+            .map(drop)
+            .map_err(|e| Failure::new(format!("can't name the room: {}", why(&e))))
+    }
+
+    /// Calls you `params.name` in one room only, as a program following
+    /// several things does in the room of each.
+    pub(crate) async fn nick(&self, params: &NameParams) -> Result<(), Failure> {
+        let room = self.joined(params)?;
+        let me = room.own_user_id();
+        let mut content = RoomMemberEventContent::new(MembershipState::Join);
+        content.displayname = Some(params.name.clone());
+        // What else you show there, your picture, stays.
+        if let Ok(Some(member)) = room.get_member_no_sync(me).await {
+            content.avatar_url = member.avatar_url().map(ToOwned::to_owned);
+        }
+        room.send_state_event_for_key(me, content)
+            .await
+            .map(drop)
+            .map_err(|e| Failure::new(format!("can't change your name there: {}", why(&e))))
+    }
+
+    fn joined(&self, params: &NameParams) -> Result<matrix_sdk::Room, Failure> {
+        self.room(&RoomParams {
+            account: params.account.clone(),
+            room: params.room.clone(),
+            thread: None,
+            on: false,
+        })
     }
 }

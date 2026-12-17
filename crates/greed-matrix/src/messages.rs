@@ -1,14 +1,15 @@
 //! Every message this device sees, for the client to keep for searching:
 //! told as `messages` as they come, in any room and edits too, deletions as
-//! `unsaid`, reactions as `reacted`, and a room's older ones by `history`, a
-//! page at a time.
+//! `unsaid`, reactions as `reacted`, rooms named as `renamed`, and a room's
+//! older ones by `history`, a page at a time.
 //! Encrypted ones come once they're decrypted here.
 
-use greed_chat::protocol::{History, HistoryParams, Reacted, RoomParams, Said};
+use greed_chat::protocol::{History, HistoryParams, Reacted, Renamed, RoomParams, Said};
 use greed_chat::rpc::Failure;
 use matrix_sdk::room::MessagesOptions;
 use matrix_sdk::ruma::events::reaction::OriginalSyncReactionEvent;
 use matrix_sdk::ruma::events::room::message::{OriginalSyncRoomMessageEvent, Relation};
+use matrix_sdk::ruma::events::room::name::OriginalSyncRoomNameEvent;
 use matrix_sdk::ruma::events::room::redaction::OriginalSyncRoomRedactionEvent;
 use matrix_sdk::ruma::events::{
     AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
@@ -30,6 +31,7 @@ enum Heard {
     Said(Box<OriginalSyncRoomMessageEvent>, Room),
     Unsaid(String, String),
     Reacted(Box<OriginalSyncReactionEvent>, Room),
+    Renamed(Renamed),
 }
 
 impl Matrix {
@@ -51,6 +53,18 @@ impl Matrix {
             let reacted = reacted.clone();
             async move {
                 let _ = reacted.send(Heard::Reacted(Box::new(event), room));
+            }
+        });
+        let renamed = tell.clone();
+        client.add_event_handler(move |event: OriginalSyncRoomNameEvent, room: Room| {
+            let renamed = renamed.clone();
+            async move {
+                let _ = renamed.send(Heard::Renamed(Renamed {
+                    room: room.room_id().to_string(),
+                    name: event.content.name,
+                    mine: event.sender == room.own_user_id(),
+                    sender: event.sender.to_string(),
+                }));
             }
         });
         client.add_event_handler(move |event: OriginalSyncRoomRedactionEvent, room: Room| {
@@ -88,6 +102,10 @@ impl Matrix {
                             &json!({ "account": account, "reacted": reacted }),
                         );
                     }
+                    Heard::Renamed(renamed) => this.notifier.notify(
+                        "renamed",
+                        &json!({ "account": account, "renamed": renamed }),
+                    ),
                     Heard::Unsaid(room, event) => this.notifier.notify(
                         "unsaid",
                         &json!({ "account": account, "room": room, "event": event }),

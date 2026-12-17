@@ -33,6 +33,10 @@ local function script(turns: { any })
 	end
 end
 
+-- The rooms named and what Greed's account is called in each, in order:
+-- "rename ROOM: NAME" and "nick ROOM: NAME".
+local names: { string } = {}
+
 -- A Matrix service for Greed's account that keeps the rooms made and what's
 -- posted, each post with an event of its own; returns what tells of new
 -- messages and reactions as you.
@@ -40,6 +44,7 @@ local function service(): ({ any }, { any }, (method: string, params: any) -> ()
 	backend.reset()
 	local made: { any } = {}
 	local posted: { any } = {}
+	table.clear(names)
 	local notify = backend.use("matrix", {
 		rooms = function(): any
 			return {}
@@ -52,6 +57,14 @@ local function service(): ({ any }, { any }, (method: string, params: any) -> ()
 			end
 			table.insert(made, params)
 			return { room = `!room{#made}` }
+		end,
+		rename = function(params: any): any
+			table.insert(names, `rename {params.room}: {params.name}`)
+			return nil
+		end,
+		nick = function(params: any): any
+			table.insert(names, `nick {params.room}: {params.name}`)
+			return nil
 		end,
 		post = function(params: any): any
 			table.insert(posted, params)
@@ -275,5 +288,73 @@ test("/remote in an agent's box follows its session, in the machine's space", fu
 		return post_with(posted, "Following") ~= nil
 	end)
 	assert(#s.entries == 0, "nothing went to the agent")
+	acp.close(s)
+end)
+
+-- The last of `names` that starts with `start`.
+local function last_name(start: string): string?
+	for i = #names, 1, -1 do
+		if string.sub(names[i], 1, #start) == start then
+			return names[i]
+		end
+	end
+	return nil
+end
+
+test("a room is named after its session's first message, then the name you give it", function(t)
+	local made, _, notify = service()
+	script({ { text = "ok", calls = {}, stop = "done" } })
+	local dir = t:tempdir({})
+	local project = assert(string.match(dir, "([^/]+)$"))
+	local s = assert(acp.start(GREED, dir))
+	local room = assert(remote.follow(s))
+	assert(
+		made[1].name == `{project} · {s.name}`,
+		"asked nothing yet: its label: " .. made[1].name
+	)
+	notify(
+		"messages",
+		{ account = BOT, messages = { said(room, "$m1", "fix the flaky test\nmore") } }
+	)
+	t:wait_for(function()
+		return last_name("rename") == `rename {room}: {project} · fix the flaky test`
+	end)
+	assert(last_name("nick") == `nick {room}: fix the flaky test`, table.concat(names, "\n"))
+	acp.rename(s, "flaky")
+	t:wait_for(function()
+		return last_name("rename") == `rename {room}: {project} · flaky`
+	end)
+	assert(last_name("nick") == `nick {room}: flaky`, table.concat(names, "\n"))
+	assert(acp.title(s) == "flaky")
+	acp.close(s)
+end)
+
+test("naming the room in Matrix names the session, and the room keeps your name", function(t)
+	local _, _, notify = service()
+	script({})
+	local dir = t:tempdir({})
+	local project = assert(string.match(dir, "([^/]+)$"))
+	local s = assert(acp.start(GREED, dir))
+	local room = assert(remote.follow(s))
+	t:wait_for(function()
+		return last_name("nick") ~= nil
+	end)
+	notify("renamed", {
+		account = BOT,
+		renamed = { room = room, name = `{project} · release notes`, sender = YOU, mine = false },
+	})
+	t:wait_for(function()
+		return s.named == "release notes"
+	end)
+	t:wait(50)
+	assert(last_name("nick") == `nick {room}: release notes`, table.concat(names, "\n"))
+	assert(not last_name(`rename {room}: {project} · release`), "not named back")
+	-- Someone else naming it changes nothing.
+	notify("renamed", {
+		account = BOT,
+		renamed = { room = room, name = "eve's", sender = "@eve:x.org", mine = false },
+	})
+	t:wait(50)
+	assert(s.named == "release notes")
 	acp.close(s)
 end)

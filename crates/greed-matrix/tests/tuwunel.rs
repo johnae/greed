@@ -1875,3 +1875,58 @@ fn a_program_puts_the_rooms_it_makes_in_a_space_of_its_own() {
         );
     });
 }
+
+#[test]
+fn a_program_names_its_room_and_itself_there_and_hears_the_room_named() {
+    let Some(server) = Tuwunel::start("names", None) else {
+        return;
+    };
+    run(async {
+        let (matrix, mut notices, bea, _) = plans(&server).await;
+        let anna = "@anna:localhost";
+        let made = call(
+            &matrix,
+            "create",
+            json!({ "account": anna, "name": "first", "invite": ["@bea:localhost"] }),
+        )
+        .await;
+        let room_id = made["room"].as_str().unwrap().to_string();
+        let id = matrix_sdk::ruma::RoomId::parse(&room_id).unwrap();
+        let room = join_when_asked(&bea, &id).await;
+        let named = json!({ "account": anna, "room": room_id, "name": "notes · tidy up" });
+        call(&matrix, "rename", named).await;
+        let nick = json!({ "account": anna, "room": room_id, "name": "tidy up" });
+        call(&matrix, "nick", nick).await;
+        // Bea sees both.
+        let anna_id = matrix_sdk::ruma::UserId::parse(anna).unwrap();
+        let mut seen = (None, None);
+        for _ in 0..100 {
+            bea.sync_once(matrix_sdk::config::SyncSettings::default())
+                .await
+                .unwrap();
+            let member = room.get_member_no_sync(&anna_id).await.unwrap();
+            seen = (
+                room.name(),
+                member.and_then(|m| m.display_name().map(ToOwned::to_owned)),
+            );
+            if seen.0.as_deref() == Some("notes · tidy up") && seen.1.as_deref() == Some("tidy up")
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(seen.0.as_deref(), Some("notes · tidy up"));
+        assert_eq!(seen.1.as_deref(), Some("tidy up"), "Anna's name there only");
+
+        // Bea names it, and that's told.
+        room.set_name("release notes".into()).await.unwrap();
+        let told = heard(&mut notices, |n| {
+            n["method"] == "renamed" && n["params"]["renamed"]["name"] == "release notes"
+        })
+        .await;
+        assert_eq!(told["account"], anna);
+        assert_eq!(told["renamed"]["room"], room_id.as_str());
+        assert_eq!(told["renamed"]["sender"], "@bea:localhost");
+        assert_eq!(told["renamed"]["mine"], false);
+    });
+}

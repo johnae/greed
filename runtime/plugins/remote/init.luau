@@ -60,6 +60,9 @@ type Link = {
 	from_room: { [any]: string },
 	-- The questions posted, by event, to answer with a reaction.
 	asks: { [string]: any },
+	-- The title the room's name and the account's name in it were last
+	-- set from.
+	titled: string?,
 	dirty: boolean,
 	flushing: boolean,
 }
@@ -191,9 +194,34 @@ local function post(
 	return if sent then sent.event else nil
 end
 
+-- What tells `s` apart in a room: its title, or while it was asked
+-- nothing, its label ("Greed 2").
+local function title_of(s: Session): string
+	local title = acp.title(s)
+	return if title == acp.UNTITLED then s.name else core.text.clip(title, 60)
+end
+
+-- What the name of a room of `s` starts with: its project.
+local function project_prefix(s: Session): string
+	return `{core.project.basename(s.root)} · `
+end
+
+-- What the room of `s` is called: the project, then the session.
+local function room_name(s: Session): string
+	return project_prefix(s) .. title_of(s)
+end
+
 -- Brings link `l`'s room up to date with its session.
 local function sync(l: Link): boolean
 	local s = l.session
+	-- Named after the session, and the account named so in it, so what it
+	-- says there reads as from the session.
+	local title = title_of(s)
+	if title ~= l.titled then
+		l.titled = title
+		ask("rename", { room = l.room, name = room_name(s) })
+		ask("nick", { room = l.room, name = title })
+	end
 	local wanted = render.posts(s, l.skip, function(entry: any): boolean
 		if l.from_room[entry] then
 			return true
@@ -269,8 +297,7 @@ function M.follow(s: Session): (string?, string?)
 	local kept = load()
 	local room = if s.session_id then kept.sessions[s.session_id] else nil
 	if room == nil then
-		local made, why =
-			make_room(`{core.project.basename(s.root)} · {s.name}`, `Greed: {s.name} in {s.root}`)
+		local made, why = make_room(room_name(s), `Greed: {s.name} in {s.root}`)
 		if made == nil then
 			return nil, why
 		end
@@ -503,6 +530,37 @@ backend.on_reacted(function(key: string, r: any)
 	if ours(key) and not r.mine and r.sender == user() then
 		deliver(function()
 			reacted(r)
+			return true
+		end)
+	end
+end)
+
+-- You named a followed room: the session is called that too, without the
+-- project in front. The room keeps the name you gave it.
+local function renamed(r: any)
+	local l = by_room[r.room]
+	if l == nil then
+		return
+	end
+	local s = l.session
+	local project = project_prefix(s)
+	local name = r.name
+	if string.sub(name, 1, #project) == project then
+		name = string.sub(name, #project + 1)
+	end
+	-- Matrix tells of a name both as the room's state and in its timeline.
+	if name == s.named then
+		return
+	end
+	acp.rename(s, name)
+	l.titled = title_of(s)
+	ask("nick", { room = l.room, name = l.titled })
+end
+
+backend.on_renamed(function(key: string, r: any)
+	if ours(key) and not r.mine and r.sender == user() then
+		deliver(function()
+			renamed(r)
 			return true
 		end)
 	end
