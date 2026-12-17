@@ -162,7 +162,16 @@ impl World {
                 }
                 Step::Until(what, check) => self.wait_for(what, check),
                 Step::Shows(text) => {
-                    self.wait_for(&format!("{text:?} to be drawn"), |_| shown().contains(text));
+                    let deadline = Instant::now() + Duration::from_secs(60);
+                    while !shown().contains(text) {
+                        assert!(
+                            Instant::now() < deadline,
+                            "gave up after a minute waiting for {text:?} to be drawn; \
+                             the end of what was:\n{}",
+                            visible_tail(&shown(), 1500)
+                        );
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
                 }
                 Step::Pause(ms) => std::thread::sleep(Duration::from_millis(*ms)),
             }
@@ -238,6 +247,29 @@ pub fn signal_sessions(dir: &Path, which: impl Fn(&str) -> bool, signal: &str) {
                 .status();
         }
     }
+}
+
+/// The last `chars` characters of what a terminal printed, without its
+/// escape sequences, to show where a test got stuck.
+fn visible_tail(printed: &str, chars: usize) -> String {
+    let mut text = String::new();
+    let mut chars_in = printed.chars().peekable();
+    while let Some(c) = chars_in.next() {
+        if c == '\x1b' {
+            // CSI: ESC [ params final; others: ESC and one more.
+            if chars_in.next_if_eq(&'[').is_some() {
+                while chars_in.next().is_some_and(|c| !('@'..='~').contains(&c)) {}
+            } else {
+                chars_in.next();
+            }
+        } else if c == '\r' {
+            text.push('\n');
+        } else if !c.is_control() || c == '\n' {
+            text.push(c);
+        }
+    }
+    let skip = text.chars().count().saturating_sub(chars);
+    text.chars().skip(skip).collect()
 }
 
 /// Waits until `done` holds, failing with `what` after a minute: things
