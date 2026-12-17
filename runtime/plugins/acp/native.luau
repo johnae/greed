@@ -2226,6 +2226,7 @@ function M.start(opts: {
 		table.insert(s.entries, { kind = "note", text = "taken up again" })
 		state.said = kept.said
 		s.spent = kept.spent
+		s.named = kept.named
 		if models.roles[kept.role] then
 			role = kept.role
 		end
@@ -2249,6 +2250,15 @@ function M.start(opts: {
 	use(s, state, role)
 	session.check(s)
 	return s, nil
+end
+
+--- Writes `s` down now, as after a turn, so a change like its name is
+--- kept.
+function M.keep_now(s: Session)
+	local state = states[s.id]
+	if state then
+		keep(s, state)
+	end
 end
 
 --- Compacts the conversation of `s`, a session of Greed's own agent, now:

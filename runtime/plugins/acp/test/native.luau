@@ -3767,3 +3767,22 @@ test(
 		greed.fs.remove(path)
 	end
 )
+
+test("/rename names a session where it shows, kept when it's taken up again", function(t)
+	script({ { text = "ok", calls = {}, stop = "done" } })
+	local s = shown_agent(t)
+	acp.prompt(s, "what is this")
+	send(t, "/rename tidy up")
+	assert(s.named == "tidy up", table.concat(t:messages(), " / "))
+	assert(acp.title(s) == "tidy up")
+	assert(string.find(transcript_text(), "tidy up", 1, true), "the transcript says so")
+	local dir = s.root
+	acp.stop(s)
+	local list = acp.saved(dir)
+	assert(#list == 1 and list[1].title == "tidy up", list[1] and list[1].title)
+	local again = assert(acp.resume(list[1]))
+	assert(again.named == "tidy up" and acp.title(again) == "tidy up")
+	acp.rename(again, "")
+	assert(again.named == nil and acp.title(again) == "what is this", "back to what it was asked")
+	acp.close(again)
+end)

@@ -21,6 +21,8 @@ export type Saved = {
 	workspace: session.Workspace?,
 	session_id: string,
 	title: string,
+	--- What you named it, when you did.
+	named: string?,
 	time: number,
 	--- How many tokens of the model's context it took, when the agent said.
 	tokens: number?,
@@ -34,6 +36,8 @@ export type Conversation = {
 	agent: string,
 	root: string,
 	title: string,
+	--- What you named it, when you did.
+	named: string?,
 	time: number,
 	role: string,
 	groups: { string },
@@ -187,8 +191,12 @@ end
 --- The title of a session asked nothing yet.
 M.UNTITLED = "(nothing asked yet)"
 
---- The first line of what `s` was asked first, to tell it by.
+--- What tells `s` apart: the name you gave it, else the first line of
+--- what it was asked first.
 function M.title(s: Session): string
+	if s.named then
+		return s.named
+	end
 	local first = M.first_asked(s)
 	return first and string.match(first, "^%s*([^\n]*)") or M.UNTITLED
 end
@@ -254,6 +262,7 @@ function M.remember(s: Session, forget: boolean?)
 				workspace = s.workspace,
 				session_id = id,
 				title = M.title(s),
+				named = s.named,
 				time = os.time(),
 				tokens = s.tokens,
 			}
@@ -272,7 +281,7 @@ local kept_as: { [number]: string } = {}
 --- Keeps `s` to take up again once it has an ACP session, again when what
 --- it was first asked changes.
 function M.keep(s: Session)
-	local key = `{s.session_id}\0{M.first_asked(s) or ""}`
+	local key = `{s.session_id}\0{M.first_asked(s) or ""}\0{s.named or ""}`
 	if s.session_id and not (s.driver and s.driver.keeps) and kept_as[s.id] ~= key then
 		kept_as[s.id] = key
 		M.remember(s)
@@ -344,6 +353,7 @@ function M.store(
 		agent = s.agent,
 		root = s.root,
 		title = M.title(s),
+		named = s.named,
 		time = os.time(),
 		role = state.role,
 		groups = greed.json.array(state.groups),
@@ -368,6 +378,7 @@ function M.store(
 			workspace = s.workspace,
 			session_id = id,
 			title = conversation.title,
+			named = s.named,
 			time = conversation.time,
 			tokens = s.tokens,
 		},

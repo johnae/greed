@@ -533,7 +533,11 @@ function M.resume(entry: Saved, here: string?): (Session?, string?)
 	if ws and not greed.fs.stat(ws.path) then
 		return nil, `its workspace is gone: {ws.path}`
 	end
-	return launch(agent, root, ws, { load = entry.session_id })
+	local s, why = launch(agent, root, ws, { load = entry.session_id })
+	if s then
+		s.named = s.named or entry.named
+	end
+	return s, why
 end
 
 --- Forks `s`: a new session that starts with everything said so far, in a
@@ -737,6 +741,24 @@ end
 --- The session whose transcript `buffer` is.
 function M.of(buffer: greed.Buffer): Session?
 	return by_buffer[buffer:id()]
+end
+
+--- What tells `s` apart: the name you gave it, else the first line of
+--- what it was asked first, else `UNTITLED`.
+M.title = saved.title
+M.UNTITLED = saved.UNTITLED
+
+--- Names `s` `title`, which the list, its transcript and a room following
+--- it show; empty goes back to what it was first asked. Kept with it.
+function M.rename(s: Session, title: string?)
+	local trimmed = core.text.trim(title or "")
+	s.named = if trimmed == "" then nil else trimmed
+	if native.drives(s) then
+		native.keep_now(s)
+	else
+		saved.keep(s)
+	end
+	changed(s)
 end
 
 --- Adds a slash command to every transcript's box, like `/remote`: `/name`
@@ -1644,6 +1666,34 @@ greed.command({
 		if model then
 			switch(s, session.set_model, model.id)
 		end
+	end,
+})
+
+greed.command({
+	name = "agent-rename",
+	doc = "Name the agent session here, as the list, its transcript and a room following it show it; with no name, ask",
+	args = {
+		{ name = "name", doc = "What to call it; empty goes back to what it was first asked" },
+	},
+	run = function(ctx)
+		local s = current(ctx)
+		if s == nil then
+			greed.echo(NO_SESSION)
+			return
+		end
+		local name = if #ctx.args > 0 then table.concat(ctx.args, " ") else nil
+		if name == nil then
+			name = core.prompt.ask("Name this session", s.named)
+			if name == nil then
+				return
+			end
+		end
+		M.rename(s, name)
+		greed.echo(
+			if s.named
+				then `it's called {s.named} now`
+				else "named by what it was asked first again"
+		)
 	end,
 })
 

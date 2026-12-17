@@ -595,7 +595,7 @@ end
 --- none.
 function M.title(s: Session): string
 	local text: { [string]: string? } = {
-		agent = s.name,
+		agent = s.named or s.name,
 		model = name_in(s.models, s.model),
 		folder = `in {core.project.tilde(s.root)}`,
 		workspace = if s.workspace then `(workspace {s.workspace.name})` else nil,
@@ -625,7 +625,7 @@ end
 -- whether to show the keys to send and stop.
 local function box_text(s: Session): ({ { field: string, text: string } }, boolean)
 	local text: { [string]: string? } = {
-		agent = s.name,
+		agent = s.named or s.name,
 		auto = if auto.on(s) then "auto" else nil,
 		mode = if s.mode ~= s.first_mode then name_in(s.modes, s.mode) else nil,
 		model = name_in(s.models, s.model),

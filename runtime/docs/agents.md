@@ -920,6 +920,7 @@ of going to the agent:
 | `/auto` | Switches auto mode, as `alt-a` does |
 | `/thoughts` | Hides or shows what agents think |
 | `/fork` | A new session that starts with everything said so far |
+| `/rename [name]` | Names the session, as the list, its transcript and a room following it show it; without a name, asks. An empty name goes back to what it was asked first |
 | `/resume [words]` | Picks a saved session of this project, newest first, and takes it up in this view; words narrow the picker |
 | `/effort [none\|low\|medium\|high\|max]` | Greed's own agent: how hard its model thinks, for this session; without a word, a picker |
 | `/compact` | Greed's own agent: summarises all but its last few turns, to save room |

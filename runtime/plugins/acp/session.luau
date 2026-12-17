@@ -79,6 +79,8 @@ export type Workspace = { kind: "jj" | "git", name: string, path: string, base: 
 export type Session = {
 	id: number,
 	name: string,
+	--- What you named it (`/rename`), which its title is then.
+	named: string?,
 	--- The registered agent it runs.
 	agent: string,
 	--- The project it's for, and where it works: the project, or its

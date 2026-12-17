@@ -762,3 +762,16 @@ test("/mode with a name switches to it, and /model without one opens the picker"
 		return s.model == "berget/big"
 	end)
 end)
+
+test("a session's name is kept with it and back when it's taken up again", function(t)
+	local dir = t:tempdir({})
+	local s = start(t, dir)
+	send(t, s, "hello")
+	acp.rename(s, "greetings")
+	acp.stop(s)
+	local saved = acp.saved(dir)
+	assert(#saved == 1 and saved[1].title == "greetings", saved[1] and saved[1].title)
+	local again = assert(acp.resume(saved[1]))
+	assert(again.named == "greetings" and acp.title(again) == "greetings")
+	acp.close(again)
+end)

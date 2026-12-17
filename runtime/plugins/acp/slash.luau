@@ -131,6 +131,12 @@ M.COMMANDS = {
 		doc = "A new session that starts with everything said so far",
 		command = "agent-fork",
 	},
+	{
+		name = "rename",
+		doc = "Name this session, as the list and a room following it show it; without a name, ask",
+		hint = "name",
+		command = "agent-rename",
+	},
 } :: { Command }
 
 -- Whether `s` has the command `c`.
