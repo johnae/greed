@@ -43,14 +43,15 @@ function M.make(root: string, agent: string, from: Workspace?): (Workspace?, str
 		path = `{base}/workspaces/{project}-{name}`
 	until not greed.fs.stat(path)
 	if repo.kind == "jj" then
-		local args = { "workspace", "add", "--name", name, path }
+		-- On what your working copy is on: jj 0.48 and later otherwise use
+		-- `revsets.workspace-add`, which can be the root, with no files.
+		local on = "@-"
 		if from then
 			-- Any jj command there takes in what the agent wrote since.
 			M.run(from, { "status" })
-			table.insert(args, "-r")
-			table.insert(args, `{from.name}@`)
+			on = `{from.name}@`
 		end
-		local _, err = run("jj", root, args)
+		local _, err = run("jj", root, { "workspace", "add", "--name", name, "-r", on, path })
 		if err then
 			return nil, err
 		end
