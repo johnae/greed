@@ -244,6 +244,48 @@ function M.reject(buffer: greed.Buffer, s: Session, note: string?): boolean
 	return true
 end
 
+--- Answers the question `s` waits on with its option `id`, from elsewhere
+--- (a chat room on your phone), as picking it in the row does; a rejection
+--- takes `note` along as what to do instead. False when it waits on no
+--- question with that option.
+function M.choose(s: Session, id: string, note: string?): boolean
+	local state = state_of(s)
+	if state == nil or state.answered then
+		return false
+	end
+	local chosen: Option? = nil
+	for _, option in state.permission.options do
+		if option.id == id then
+			chosen = option
+			break
+		end
+	end
+	if chosen == nil then
+		return false
+	end
+	if note and string.match(note, "%S") and string.match(chosen.kind or "", "^reject") then
+		state.permission.note = core.text.trim(note)
+	end
+	state.answered = true
+	for buffer_id, shown in sessions do
+		local buffer = greed.buffer(buffer_id)
+		if shown == s and buffer and buffer:valid() then
+			buffer:set_keys(nil)
+			redraw(buffer, s)
+		end
+	end
+	state.permission.answer:send(id)
+	return true
+end
+
+--- Rejects the question `s` waits on, from elsewhere, with `note` as what
+--- to do instead. Returns whether there was a question.
+function M.refuse(s: Session, note: string?): boolean
+	local state = state_of(s)
+	local option = if state and not state.answered then reject_of(state.permission) else nil
+	return option ~= nil and M.choose(s, option.id, note)
+end
+
 --- Whether `s` waits on a question that isn't answered yet.
 function M.waits(s: Session): boolean
 	local state = state_of(s)

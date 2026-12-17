@@ -49,6 +49,7 @@ local slash = require("@self/slash")
 local overlap = require("@self/overlap")
 
 export type Session = session.Session
+export type Tool = session.Tool
 
 local M = {}
 
@@ -229,6 +230,9 @@ local active: { [number]: number } = {}
 -- (see `in_terminal`): its buffer shows it instead of a transcript.
 local terms: { [number]: terminal.Term } = {}
 
+-- Who hears that a session changed, after a burst settles.
+local listeners: { (s: Session) -> () } = {}
+
 -- Redraws everything that shows `s`, soon: changes come in bursts while an
 -- agent streams.
 local queued: { [number]: boolean } = {}
@@ -262,6 +266,7 @@ local function changed(s: Session)
 		list.render()
 		participants.draw(sessions)
 		saved.keep(s)
+		core.registry.tell(listeners, s)
 		-- A turn just ended in a workspace of its own: did another agent
 		-- change the same files?
 		local was = last_status[s.id]
@@ -732,6 +737,19 @@ end
 --- The session whose transcript `buffer` is.
 function M.of(buffer: greed.Buffer): Session?
 	return by_buffer[buffer:id()]
+end
+
+--- Adds a slash command to every transcript's box, like `/remote`: `/name`
+--- runs the editor command `c.command` there. It goes when the plugin
+--- that added it does.
+function M.slash_command(c: slash.Command)
+	greed.plugin.cleanup(core.registry.put(slash.COMMANDS, c))
+end
+
+--- Calls `listener` with each session that changed, a moment after a burst
+--- of changes settles. It goes when the plugin that added it does.
+function M.on_changed(listener: (s: Session) -> ())
+	greed.plugin.cleanup(core.registry.put(listeners, listener))
 end
 
 --- Sends `text` to `s`, waiting for its turn to end. The transcript shows
@@ -1391,34 +1409,61 @@ greed.command({
 	end,
 })
 
--- Sends `text` to `s`'s agent with what's on screen and pinned, or while
--- it works, queues it for its turn; `taken` runs once it's gone or queued,
--- to clear the box. A message it can't answer, like one to a model
--- without a key, isn't taken.
-local function deliver(s: Session, text: string, taken: () -> ())
+-- Sends `text` to `s` as the box does: while it works it waits its turn,
+-- else it goes now, with what you're looking at when `context` is on and
+-- `agent-editor-context` is set. `taken` runs once the text is on its
+-- way. Nil then, else why it can't go, like a model without a key.
+local function deliver(s: Session, text: string, taken: () -> (), context: boolean): string?
 	if s.status == "working" or s.status == "waiting" then
 		if text ~= "" or s.attached then
 			taken()
 			session.queue(s, text)
 		end
-		return
+		return nil
 	end
 	local problem = session.check(s)
 	changed(s)
 	if problem then
-		greed.echo(problem)
-		return
+		return problem
 	end
 	taken()
-	local context = if greed.option.get("agent-editor-context") == true
+	local about = if context and greed.option.get("agent-editor-context") == true
 		then agent_context.describe(s.root)
 		else nil
 	s.pinned = agent_context.pinned_text()
-	local ok, err = session.prompt(s, text, context)
-	if not ok then
-		greed.echo(err :: string)
-	end
+	greed.spawn(function()
+		local ok, err = session.prompt(s, text, about)
+		if not ok then
+			greed.echo(err :: string)
+		end
+	end)
+	return nil
 end
+
+--- Sends `text` to `s` as you, from elsewhere (a chat room on your
+--- phone), as its transcript's box does but without what's on screen:
+--- while it asks something it rejects that, saying what to do instead;
+--- while it works it waits its turn. Nil once it's on its way, else why
+--- it can't go.
+function M.send(s: Session, text: string): string?
+	text = core.text.trim(text)
+	if text == "" then
+		return "write a message first"
+	elseif question.refuse(s, text) then
+		return nil
+	end
+	return deliver(s, text, function() end, false)
+end
+
+--- Stops what `s` is doing now, as esc in its transcript does; the session
+--- stays.
+function M.cancel(s: Session)
+	session.cancel(s)
+end
+
+--- Answers the question `s` waits on with its option `id`, from elsewhere;
+--- a rejection takes `note` along. False when there's no such question.
+M.choose = question.choose
 
 greed.command({
 	name = "agent-send",
@@ -1446,9 +1491,12 @@ greed.command({
 			transcript.clear_prompt(ctx.buffer)
 			return
 		end
-		deliver(s, text, function()
+		local problem = deliver(s, text, function()
 			transcript.clear_prompt(ctx.buffer)
-		end)
+		end, true)
+		if problem then
+			greed.echo(problem)
+		end
 	end,
 })
 
@@ -1907,7 +1955,15 @@ greed.command({
 	run = function(ctx)
 		local found = code_here(ctx)
 		if found then
-			deliver(by_buffer[ctx.buffer:id()], code.ask(found), function() end)
+			local problem = deliver(
+				by_buffer[ctx.buffer:id()],
+				code.ask(found),
+				function() end,
+				true
+			)
+			if problem then
+				greed.echo(problem)
+			end
 		end
 	end,
 })
