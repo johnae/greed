@@ -46,6 +46,10 @@ fn greed_in(name: &str) -> Command {
         .env_remove("GREED_SESSION")
         .env_remove("GREED_CONFIG_DIR")
         .env_remove("GREED_NO_SESSION");
+    // Run by an agent, `greed ctl` would ask before what the tests do as you.
+    for name in greed_core::control::AGENT_VARIABLES {
+        command.env_remove(name);
+    }
     command
 }
 
