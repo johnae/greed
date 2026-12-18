@@ -132,6 +132,11 @@ M.COMMANDS = {
 		command = "agent-fork",
 	},
 	{
+		name = "claude",
+		doc = "Go on with this Claude Code session in Claude Code itself, in a terminal",
+		command = "agent-claude",
+	},
+	{
 		name = "rename",
 		doc = "Name this session, as the list and a room following it show it; without a name, ask",
 		hint = "name",

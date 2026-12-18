@@ -70,3 +70,38 @@ test("Claude Code in a workspace needs a repository", function(t)
 		messages[#messages]
 	)
 end)
+
+test(
+	"a Claude Code session over ACP goes on in Claude Code in a terminal, stopped here",
+	function(t)
+		local stand_in = t:tempdir({ ["claude.sh"] = FAKE })
+		greed.option.set("claude-command", `sh {stand_in}/claude.sh`)
+		local dir = t:tempdir({ ["a.txt"] = "a\n" })
+		local claude: acp.Agent = {
+			name = "claude",
+			title = "Claude",
+			commands = { { "sh", `{greed.plugin.dirs().acp}/test/fake-agent.sh` } },
+		}
+		acp.register(claude)
+		local other_agent: acp.Agent = table.clone(claude)
+		other_agent.name = "not-claude"
+		acp.register(other_agent)
+		local s = assert(acp.start(claude, dir))
+		t:wait_for(function()
+			return s.status == "idle"
+		end)
+		local other = assert(acp.start(other_agent, dir))
+		t:wait_for(function()
+			return other.status == "idle"
+		end)
+		local ok, why = acp.continue_in_claude(other)
+		assert(not ok and string.find(why or "", "only a Claude Code session", 1, true), why)
+
+		assert(acp.continue_in_claude(s))
+		assert(s.status == "exited", "stopped here: " .. s.status)
+		local args = given(t, dir)
+		assert(string.find(args, `--resume\n{s.session_id}\n`, 1, true), args)
+		acp.close(s)
+		acp.close(other)
+	end
+)

@@ -942,6 +942,7 @@ of going to the agent:
 | `/auto` | Switches auto mode, as `alt-a` does |
 | `/thoughts` | Hides or shows what agents think |
 | `/fork` | A new session that starts with everything said so far |
+| `/claude` | Claude Code over ACP: goes on with this session in Claude Code itself, in a terminal (`claude --resume`), stopping it here. Also `continue in Claude Code` in `space .` on a session. Claude Code's own `/resume` doesn't seem to list sessions Greed started, so this is the way across |
 | `/rename [name]` | Names the session, as the list, its transcript and a room following it show it; without a name, asks. An empty name goes back to the title a model wrote, or what it was asked first |
 | `/resume [words]` | Picks a saved session of this project, newest first, and takes it up in this view; words narrow the picker |
 | `/effort [none\|low\|medium\|high\|max]` | Greed's own agent: how hard its model thinks, for this session; without a word, a picker |

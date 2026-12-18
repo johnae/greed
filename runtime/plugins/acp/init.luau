@@ -1837,6 +1837,47 @@ greed.command({
 	end,
 })
 
+--- Goes on with `s`, a session of Claude Code over ACP, in Claude Code
+--- itself in a terminal (`claude --resume`). The session here stops first,
+--- so one conversation has one Claude Code writing it; it stays in the
+--- list to take up again. False and why when it can't.
+function M.continue_in_claude(s: Session): (boolean, string?)
+	if s.agent ~= "claude" then
+		return false, "only a Claude Code session goes on in Claude Code"
+	end
+	local id = s.session_id
+	if id == nil then
+		return false, "it hasn't started a conversation yet"
+	end
+	if s.status == "working" or s.status == "waiting" then
+		return false, "it's working; stop it first (ctrl-c)"
+	end
+	M.stop(s)
+	local ws = s.workspace
+	if ws then
+		local _, err = in_terminal(s.root, ws, { "--resume", id }, M.title(s))
+		return err == nil, err
+	end
+	local ok, err = pcall(agent_api.claude.open, s.cwd, { "--resume", id })
+	return ok, if ok then nil else `can't start Claude Code: {err}`
+end
+
+greed.command({
+	name = "agent-claude",
+	doc = "Go on with this Claude Code session in Claude Code itself, in a terminal; the session here stops",
+	run = function(ctx)
+		local s = current(ctx)
+		if s == nil then
+			return
+		end
+		leave_list(ctx)
+		local ok, err = M.continue_in_claude(s)
+		if not ok then
+			greed.echo(`can't continue it in Claude Code: {err}`)
+		end
+	end,
+})
+
 greed.command({
 	name = "agent-compact",
 	doc = "Compact the conversation with Greed's own agent: the model summarises all but the last few turns",
@@ -2514,6 +2555,20 @@ core.actions.action({
 	danger = true,
 	run = function(target)
 		M.stop(target.value)
+	end,
+})
+core.actions.action({
+	kind = "agent-session",
+	name = "continue in Claude Code",
+	doc = "Go on with it in Claude Code itself, in a terminal; the session here stops",
+	offers = function(target)
+		return target.value.agent == "claude"
+	end,
+	run = function(target)
+		local ok, err = M.continue_in_claude(target.value)
+		if not ok then
+			greed.echo(`can't continue it in Claude Code: {err}`)
+		end
 	end,
 })
 core.actions.action({
