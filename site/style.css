@@ -1,41 +1,48 @@
-/* greed.rs: the landing page. Code and terminals are in Catppuccin Frappé,
-   the theme the recordings use, with the logo's purple as the accent. */
+/* greed.rs: the landing page. One reading column on warm paper, with a
+   terracotta accent; the recordings use Greed's own warm theme, `greed`. */
 
 @import url("/assets/fonts/fonts.css");
 
 :root {
-  --bg: #f4f2f7;
-  --bg-soft: #ebe8f2;
-  --surface: #ffffff;
-  --ink: #1e2130;
-  --muted: #5b5f73;
-  --line: #dcd8e6;
-  --accent: #6a45c9;
-  --accent-ink: #ffffff;
-  --code-bg: #303446;
-  --code-ink: #c6d0f5;
-  --code-dim: #838ba7;
-  --code-key: #ca9ee6;
-  --code-str: #a6d189;
-  --code-fn: #8caaee;
-  --code-op: #99d1db;
-  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
-  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-  --mono: "Greed Mono", ui-monospace, "Iosevka", "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  --bg: #f6f1e7;
+  --ink: #2b2420;
+  --muted: #6b5f55;
+  --line: #e3d8c6;
+  --accent: #a8481f;
+  --accent-hover: #7e3414;
+  --code-bg: #eee5d4;
+  --kbd-bg: #fffbf3;
+  --kbd-line: #d9ccb6;
+  --frame-bg: #ece3d2;
+  --button-bg: #2b2420;
+  --button-ink: #f6f1e7;
+  --syn-comment: #6a5d50;
+  --syn-keyword: #8a3a1a;
+  --syn-string: #4f6b2a;
+  --syn-function: #2f5b7a;
+  --serif: "Source Serif 4", Georgia, "Iowan Old Style", serif;
+  --mono: "Greed Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #171925;
-    --bg-soft: #1e2131;
-    --surface: #232638;
-    --ink: #e6e3f0;
-    --muted: #a3a6bb;
-    --line: #34374b;
-    --accent: #a68cf0;
-    --accent-ink: #171925;
-    --code-bg: #232634;
+    --bg: #1f1a16;
+    --ink: #ede4d6;
+    --muted: #b3a594;
+    --line: #3a322b;
+    --accent: #e08a5f;
+    --accent-hover: #f2aa82;
+    --code-bg: #2a231e;
+    --kbd-bg: #2e2620;
+    --kbd-line: #4a4038;
+    --frame-bg: #29221d;
+    --button-bg: #ede4d6;
+    --button-ink: #1f1a16;
+    --syn-comment: #a0917f;
+    --syn-keyword: #e89a72;
+    --syn-string: #b5c58a;
+    --syn-function: #8fb4d0;
   }
 }
 
@@ -47,232 +54,234 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 17px/1.6 var(--sans);
+  font: 19px/1.65 var(--serif);
 }
 
-a { color: var(--accent); text-underline-offset: 0.15em; }
+p { margin: 0; text-wrap: pretty; }
 
-code, kbd, pre { font-family: var(--mono); font-size: 0.92em; }
+a {
+  color: var(--accent);
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 1px;
+}
+
+a:hover { color: var(--accent-hover); }
+
+code, kbd, pre { font-family: var(--mono); font-variant-ligatures: none; }
 
 code {
-  background: var(--bg-soft);
+  font-size: 0.84em;
+  background: var(--code-bg);
   border-radius: 4px;
-  padding: 0.05em 0.3em;
+  padding: 0.08em 0.32em;
 }
 
 kbd {
-  background: var(--surface);
-  border: 1px solid var(--line);
+  font-size: 0.8em;
+  background: var(--kbd-bg);
+  border: 1px solid var(--kbd-line);
   border-bottom-width: 2px;
   border-radius: 5px;
-  padding: 0 0.35em;
+  padding: 0.05em 0.4em;
   white-space: nowrap;
 }
+
+pre {
+  margin: 0;
+  overflow-x: auto;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--code-bg);
+  color: var(--ink);
+  font-size: 14.5px;
+  line-height: 1.65;
+  tab-size: 2;
+}
+
+pre code { background: none; padding: 0; font-size: inherit; }
+
+.c { color: var(--syn-comment); font-style: italic; }
+.k { color: var(--syn-keyword); }
+.s { color: var(--syn-string); }
+.f { color: var(--syn-function); }
+.prompt { color: var(--accent); }
 
 /* The bar across the top. */
 .bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  max-width: 1200px;
+  gap: 12px 28px;
+  max-width: 1040px;
   margin: 0 auto;
-  padding: 14px 24px;
+  padding: 22px 32px;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   color: var(--ink);
-  font: 600 22px/1 var(--serif);
-  text-decoration: none;
-}
-
-.bar nav { display: flex; gap: 22px; flex-wrap: wrap; }
-
-.bar nav a { color: var(--muted); text-decoration: none; font-size: 15px; }
-
-.bar nav a:hover { color: var(--ink); }
-
-section { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
-
-/* The recording at the top, wide but not wall to wall. */
-.hero { max-width: 1400px; padding-top: 36px; }
-
-.hero .shot { box-shadow: 0 18px 50px -24px rgba(30, 33, 48, 0.45); }
-
-.intro { text-align: center; padding-top: 56px; }
-
-h1 { font: 600 44px/1.1 var(--serif); margin: 0 0 18px; }
-
-.lead {
-  max-width: 720px;
-  margin: 0 auto;
-  font: 400 24px/1.5 var(--serif);
-}
-
-/* Why Greed exists, under the lead, in a quieter voice. */
-.why {
-  max-width: 640px;
-  margin: 16px auto 0;
-  font: 400 18px/1.55 var(--serif);
-  color: var(--muted);
-}
-
-.actions { display: flex; justify-content: center; gap: 12px; margin-top: 28px; flex-wrap: wrap; }
-
-.button {
-  display: inline-block;
-  padding: 11px 22px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--ink);
+  font-size: 22px;
   font-weight: 600;
   text-decoration: none;
 }
 
-.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.brand img { display: block; width: 30px; height: 30px; }
 
-.button:hover { filter: brightness(1.06); }
+.brand:hover { color: var(--ink); }
 
-/* Terminal sessions and code, in the editor's own colors. */
-pre {
-  margin: 0;
-  overflow-x: auto;
-  padding: 20px 22px;
-  border-radius: 12px;
-  background: var(--code-bg);
-  color: var(--code-ink);
-  line-height: 1.55;
-  tab-size: 2;
+.bar nav { display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 16px; }
+
+.bar nav a { color: var(--muted); text-decoration: none; }
+
+.bar nav a:hover { color: var(--ink); }
+
+/* One column of text, with a narrow note beside each section that drops
+   below it when there's no room. */
+main {
+  display: flex;
+  flex-direction: column;
+  gap: 96px;
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 0 32px 40px;
 }
 
-pre code { background: none; padding: 0; font-size: 15px; }
-
-.prompt { color: var(--code-key); }
-.c { color: var(--code-dim); font-style: italic; }
-.k { color: var(--code-key); }
-.s { color: var(--code-str); }
-.f { color: var(--code-fn); }
-.o { color: var(--code-op); }
-
-.also { padding-top: 64px; max-width: 760px; }
-
-.also ul { margin: 0; padding-left: 1.2em; color: var(--muted); }
-
-.also li + li { margin-top: 10px; }
-
-h2 { font: 600 24px/1.25 var(--serif); margin: 0 0 10px; }
-
-.example {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-  gap: 36px;
-  align-items: center;
-  padding-top: 72px;
+main > section {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px 56px;
 }
 
-.example .text p { color: var(--muted); }
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  flex: 1 1 520px;
+  max-width: 640px;
+  min-width: 0;
+}
 
-.install { padding-top: 72px; max-width: 760px; }
-
-.install p { color: var(--muted); }
-
-.install .downloads { justify-content: flex-start; margin: 20px 0; }
-
-footer {
-  max-width: 1100px;
-  margin: 80px auto 0;
-  padding: 28px 24px 48px;
+.note {
+  flex: 0 1 220px;
+  margin-top: 70px;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
   color: var(--muted);
   font-size: 15px;
-  text-align: center;
+  line-height: 1.55;
 }
 
-footer p { margin: 6px 0; }
-
-@media (max-width: 800px) {
-  body { font-size: 16px; }
-  .bar, section { padding-left: 16px; padding-right: 16px; }
-  .bar nav { gap: 14px; }
-  .lead { font-size: 20px; }
-  .example { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  pre code { font-size: 13px; }
+h1 {
+  margin: 0;
+  font-size: 52px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
 }
 
-.n { color: var(--code-op); }
-.ok { color: var(--code-str); }
-.dim { color: var(--code-dim); }
-
-/* A feature told beside what it looks like, the sides swapping each time. */
-.showcase {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
-  gap: 40px;
-  align-items: center;
-  padding-top: 80px;
+h2 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.005em;
 }
 
-.showcase.flip > .text { order: 2; }
+.num { color: var(--accent); font-size: 18px; font-style: italic; }
 
-.showcase .text p { color: var(--muted); }
+.lead { font-size: 23px; line-height: 1.5; }
 
-h3 { font: 600 19px/1.3 var(--serif); margin: 0; }
+.signature { color: var(--muted); font-style: italic; }
 
-/* The three editing styles side by side. */
-.styles {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
+/* The opening: the letter, and what's on the page beside it. */
+.opening { padding-top: 64px; gap: 32px 56px; }
 
-.style {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 18px;
-}
+.opening .text { gap: 22px; }
 
-.style p { margin: 4px 0 0; color: var(--muted); font-size: 15px; }
-
-.style .keys {
+.actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  margin: 14px 0 10px;
-  color: var(--ink);
-  font-family: var(--mono);
+  gap: 12px 28px;
+  padding-top: 6px;
+  font-size: 18px;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 46px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: var(--button-bg);
+  color: var(--button-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.button:hover { color: var(--button-ink); opacity: 0.88; }
+
+.contents { flex: 0 1 220px; padding-top: 18px; }
+
+.contents .label {
+  margin-bottom: 10px;
+  color: var(--muted);
   font-size: 14px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
-.style .what { font-size: 14px; }
+.contents ol { margin: 0; padding-left: 1.3em; color: var(--muted); font-size: 16px; line-height: 1.9; }
 
-@media (max-width: 900px) {
-  .showcase { grid-template-columns: minmax(0, 1fr); gap: 20px; padding-top: 56px; }
-  .showcase.flip > .text { order: 0; }
-  .styles { grid-template-columns: minmax(0, 1fr); }
+/* The editing styles, one row each. */
+.styles { margin: 0; border-top: 1px solid var(--line); }
+
+.styles div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
 }
 
-/* The styles need the room more than the words beside them. */
-.showcase.wide { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.6fr); }
+.styles dt { flex: 0 0 100px; font-size: 18px; font-weight: 600; }
 
-@media (max-width: 900px) {
-  .showcase.wide { grid-template-columns: minmax(0, 1fr); }
+.styles dd { flex: 1 1 300px; margin: 0; font-size: 17px; }
+
+.links { display: flex; flex-wrap: wrap; gap: 10px 26px; font-size: 18px; }
+
+.closing {
+  flex-direction: column;
+  gap: 14px;
+  max-width: 640px;
+  padding-top: 40px;
+  border-top: 1px solid var(--line);
 }
 
-/* On a wide screen the recordings get the room: twice the words' width. */
-@media (min-width: 1400px) {
-  .showcase:has(> .shot) {
-    max-width: 1640px;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-    gap: 56px;
-  }
-  .showcase.flip:has(> .shot) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 32px 32px 56px;
+  font-size: 15px;
 }
+
+footer a { color: var(--muted); }
+
+footer a:hover { color: var(--ink); }
+
+/* The first recording, as wide as the column allows. */
+.hero { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+
+.hero figcaption { color: var(--muted); font-size: 15px; font-style: italic; }
 
 /* A recording of Greed, drawn as its window draws it. A click shows it
    larger. */
@@ -281,8 +290,9 @@ h3 { font: 600 19px/1.3 var(--serif); margin: 0; }
   width: 100%;
   height: auto;
   aspect-ratio: 1280 / 800;
-  border-radius: 12px;
-  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--frame-bg);
   cursor: zoom-in;
 }
 
@@ -296,13 +306,27 @@ h3 { font: 600 19px/1.3 var(--serif); margin: 0; }
   outline: none;
 }
 
-.enlarged::backdrop { background: rgba(16, 17, 24, 0.85); }
+.enlarged::backdrop { background: rgba(31, 26, 22, 0.88); }
 
 .enlarged video {
   display: block;
   width: min(96vw, calc(94vh * 1280 / 800));
   height: auto;
   aspect-ratio: 1280 / 800;
-  border-radius: 12px;
-  background: var(--code-bg);
+  border-radius: 10px;
+  background: var(--frame-bg);
+}
+
+@media (max-width: 800px) {
+  body { font-size: 17px; }
+  h1 { font-size: 38px; }
+  h2 { font-size: 26px; }
+  .lead { font-size: 20px; }
+  main { gap: 72px; }
+  .bar, main, footer { padding-left: 20px; padding-right: 20px; }
+  .note { flex-basis: 100%; margin-top: 0; }
+}
+
+@media (max-width: 420px) {
+  .bar nav { gap: 8px 18px; }
 }
