@@ -632,13 +632,13 @@ test("an input card puts a bar and a background on every row, a line under it", 
 	t:buffer("first\nsecond|")
 	local buffer = greed.view():buffer()
 	buffer:set_line_numbers(false)
-	buffer:decorate("card", ui.input_card(buffer, 0, 30, "agent.you", "agent.you.bar", "under it"))
+	buffer:decorate("card", ui.input_card(buffer, 0, 30, "ui.input", "ui.input.bar", "under it"))
 	local rows = t:draw(40, 5)
 	assert(rows[1] == "▎ first" and rows[2] == "▎ second", rows[1] .. "|" .. rows[2])
 	assert(string.find(rows[3], "^▎ under it"), rows[3])
 	local backgrounds = 0
 	for _, mark in buffer:decorations("card") do
-		if mark.style == "agent.you" and mark.line then
+		if mark.style == "ui.input" and mark.line then
 			backgrounds += 1
 		end
 	end

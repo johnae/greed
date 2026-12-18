@@ -227,7 +227,7 @@ test("the card grows with what you write, a bar before each row", function(t)
 	-- Every row of the card, the line under it too, is on its background.
 	local rows = 0
 	for _, mark in greed.view():buffer():decorations("acp-live") do
-		if mark.style == "agent.you" and mark.line then
+		if mark.style == "ui.input" and mark.line then
 			rows += 1
 		end
 	end

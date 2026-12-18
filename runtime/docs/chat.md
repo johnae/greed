@@ -32,7 +32,8 @@ Theme keys: `message.author` (who wrote it), `message.author.you` (you),
 `message.time`, `message.quote` (the line a reply answers), `message.day`
 (the line between days), `message.new` (where you stopped reading) and
 `message.meta` (edited, sending, seen by). Those without a look of their own
-take `message`'s.
+take `message`'s. The box you write in is drawn like an agent's: `ui.input`,
+`ui.input.bar` and `ui.input.hint` (the line under it).
 
 ## Going to a room or a person
 

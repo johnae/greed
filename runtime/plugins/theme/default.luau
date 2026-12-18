@@ -195,6 +195,11 @@ return {
 	-- What an excerpt is about, e.g. a problem's message, after its file.
 	["ui.multibuffer.note"] = { fg = "bright-black", italic = true },
 
+	-- The box you write in, in an agent or a chat room, and the line under it.
+	["ui.input"] = { bg = "black" },
+	["ui.input.bar"] = { fg = "blue" },
+	["ui.input.hint"] = { fg = "bright-black" },
+
 	-- Messages in chat and agent threads. What isn't named here (time,
 	-- quote, day, meta) falls back to `message`.
 	message = { fg = "bright-black", italic = true },

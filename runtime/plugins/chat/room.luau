@@ -648,13 +648,24 @@ local function render(r: Open): core.UiNode
 	if writing then
 		table.insert(parts, ui.text(writing, "comment"))
 	end
+	return ui.column(parts)
+end
+
+-- The box you write in, drawn as a card like an agent's, the line under it
+-- saying what enter does now.
+local function card(r: Open)
+	local buffer = r.buffer
 	local hint = if r.editing
 		then "changing your message · esc: not"
 		elseif r.replying then `answering {r.replying.sender.name} · esc: not`
 		elseif r.thread then "in the thread · enter sends · q: back to the room"
 		else "enter sends · alt-enter new line · space . on a message: what to do · esc q: the rooms"
-	table.insert(parts, ui.text(hint, "comment"))
-	return ui.column(parts)
+	local first = buffer:line_of(r.view:input_start())
+	local under: greed.MarkLine = { { text = hint, style = "ui.input.hint" } }
+	buffer:decorate(
+		"chat-card",
+		ui.input_card(buffer, first, ui.width(buffer) - 1, "ui.input", "ui.input.bar", under)
+	)
 end
 
 --- Applies a timeline's `changes` to `items`, as the protocol says.
@@ -799,7 +810,15 @@ function M.open(
 	local r: Open
 	local view = ui.mount(buffer, function()
 		return render(r)
-	end, {}, { ns = "chat", input = true, keys = false, draw = false })
+	end, {}, {
+		ns = "chat",
+		input = true,
+		keys = false,
+		draw = false,
+		after = function()
+			card(r)
+		end,
+	})
 	local made: Open = {
 		account = key,
 		room = room,
@@ -885,10 +904,15 @@ backend.on_reset(function()
 	end
 end)
 
--- Writing in a room's box says so, every few seconds while it goes on.
+-- The card grows with what you write, and writing in a room's box says
+-- so, every few seconds while it goes on.
 greed.on("buffer.changed", function(event: greed.BufferChanged)
 	local r = M.of(event.buffer)
-	if r == nil or core.text.trim(r.view:input()) == "" or os.time() - r.said_typing < 4 then
+	if r == nil then
+		return
+	end
+	card(r)
+	if core.text.trim(r.view:input()) == "" or os.time() - r.said_typing < 4 then
 		return
 	end
 	r.said_typing = os.time()

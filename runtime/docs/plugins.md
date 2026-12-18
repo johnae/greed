@@ -924,7 +924,7 @@ greed.tab.set_layout({
 
   - `wrapped` draws `text` at a line's start again on each row the line
     wraps onto, so a bar beside a card or a quote doesn't stop halfway:
-    `{ from = line_start, to = line_start, text = "▎ ", wrapped = true, style = "agent.you" }`.
+    `{ from = line_start, to = line_start, text = "▎ ", wrapped = true, style = "ui.input.bar" }`.
 
   - `conceal` hides text (like a link's brackets), shown again as `reveal`
     says: `"line"` (the default) when a cursor is on its line, `"cursor"`

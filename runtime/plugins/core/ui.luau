@@ -432,7 +432,7 @@ function M.input_sides(
 end
 
 --- Marks drawing lines `first` (0-based) to the last of `buffer` as a
---- card, as what's written in an agent's box: each row on `style`'s
+--- card, as the box you write in to an agent or a chat room: each row on `style`'s
 --- background with `accent`'s "▎ " in front, and with `under`, that line
 --- in the card under the last, `cells` wide. Nothing is drawn on the
 --- right, so a view narrower than `cells` cuts the card without breaking

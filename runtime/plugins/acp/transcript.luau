@@ -1242,8 +1242,8 @@ local function live(buffer: greed.Buffer, s: Session, now: number?)
 		buffer,
 		buffer:line_of(start),
 		cells,
-		"agent.you",
-		"agent.you.bar",
+		"ui.input",
+		"ui.input.bar",
 		M.bottom(s, cells, now, question.hint(s, draft)) :: greed.MarkLine
 	)
 	if now then

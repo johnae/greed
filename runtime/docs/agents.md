@@ -750,8 +750,9 @@ context window the conversation fills when the agent reports it
 always reports it). With `:set effects true`,
 running tools spin, the status shimmers while the agent thinks and the
 waiting chip pulses; nothing moves while it's idle. Theme keys:
-`agent.you` (your messages' and the box's background), `agent.you.bar` (the
-`›` and the box's bar), `agent.box`, `agent.box.title`, `agent.hint`, `agent.picked` (the
+`agent.you` (your messages' background), `agent.you.bar` (the `›` before
+them), `ui.input` and `ui.input.bar` (the box you write in, shared with chat
+rooms), `agent.box`, `agent.box.title`, `agent.hint`, `agent.picked` (the
 highlighted row), `agent.working`, `agent.waiting`, `agent.done` and
 `agent.failed`.
 

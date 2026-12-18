@@ -164,6 +164,10 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		["markdown.image"] = { fg = p.purple, italic = true },
 		["ui.multibuffer.file"] = { fg = p.blue, bold = true },
 		["ui.multibuffer.note"] = { fg = p.comment, italic = true },
+		-- The box you write in, in an agent or a chat room, and the line under it.
+		["ui.input"] = { bg = p.bg_high },
+		["ui.input.bar"] = { fg = p.blue },
+		["ui.input.hint"] = { fg = p.comment },
 		-- Messages in chat and agent threads. What isn't named here (time,
 		-- quote, day, meta) falls back to `message`.
 		message = { fg = p.comment, italic = true },
