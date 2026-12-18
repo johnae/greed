@@ -45,15 +45,13 @@ greed.on("view.closed", function(event)
 	titles[event.view] = nil
 end)
 
--- A section's title and label as the drawer shows them: in capitals, the
--- label cut to leave the title room.
+-- A section's title and label as the drawer shows them: in capitals. A
+-- label too long for its width is cut where it's drawn.
 local function heading(title: string?, label: string?): (string?, string?)
 	if title == nil then
 		return nil, nil
 	end
-	local room = M.WIDTH - text.width(title) - 4
-	local shown = if label and room > 1 then string.upper(text.clip(label, room)) else nil
-	return string.upper(title), shown
+	return string.upper(title), if label then string.upper(label) else nil
 end
 
 --- Shows `buffer` in the drawer, under the sections open already, its

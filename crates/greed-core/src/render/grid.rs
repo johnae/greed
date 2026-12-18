@@ -509,13 +509,38 @@ fn panel_head(
         put(row, x, w, &" ".repeat(w), blank, 1);
     }
     // The title from the left, cut where the label starts, the label by the
-    // right edge, each a space in, by how wide they show.
-    let label = label.unwrap_or_default();
+    // right edge, each a space in, by how wide they show. A label too long
+    // for both, like a path, is cut first, leaving the title up to half.
+    let inside = w.saturating_sub(3);
+    let kept = title.width().min(inside / 2);
+    let label = cut_label(label.unwrap_or_default(), inside.saturating_sub(kept));
+    let label = label.as_str();
     put(line, x, w, &" ".repeat(w), style, 1);
     let room = w.saturating_sub(label.width() + 2 + usize::from(!label.is_empty()));
     put(line, x + 1, room, title, style, 1);
     let at = w.saturating_sub(label.width() + 1);
     put(line, x + at, w - at, label, style, 1);
+}
+
+/// `label` if it fits in `room` cells, else its start and "…".
+fn cut_label(label: &str, room: usize) -> String {
+    if label.width() <= room {
+        return label.to_owned();
+    }
+    let mut kept = String::new();
+    let mut used = 0;
+    for g in label.graphemes(true) {
+        let w = g.width();
+        if used + w + 1 > room {
+            break;
+        }
+        used += w;
+        kept.push_str(g);
+    }
+    if room > 0 {
+        kept.push('…');
+    }
+    kept
 }
 
 /// Writes `text` into `line` from cell `x`, within `width` cells, `scale`
@@ -1080,5 +1105,9 @@ mod tests {
         let mut rows = vec![line()];
         panel_head(&mut rows, 0, 12, "Members", Some("21"), plain, plain);
         assert_eq!(text(&rows), " Members 21 ");
+        // A label too long, like a path, is cut, leaving the title room.
+        let mut rows = vec![line()];
+        panel_head(&mut rows, 0, 12, "Files", Some("~/src/greed"), plain, plain);
+        assert_eq!(text(&rows), " File ~/sr… ");
     }
 }
