@@ -5,7 +5,7 @@
 local greed = require("@greed")
 local registry = require("./registry")
 
-export type Margin = { top: number?, left: number? }
+export type Margin = { top: number?, left: number?, right: number? }
 
 local M = {}
 
@@ -29,7 +29,7 @@ local function fit(view: greed.View)
 end
 
 --- Gives views showing a buffer of `kind` `margin`, empty rows above its
---- text and cells left of it. It goes when the plugin adding it does.
+--- text and cells either side. It goes when the plugin adding it does.
 function M.set(kind: string, margin: Margin)
 	greed.plugin.cleanup(registry.set(kinds, kind, margin))
 	for _, buffer in greed.buffers() do

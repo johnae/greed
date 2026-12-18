@@ -1127,21 +1127,22 @@ impl<M: Measure> Renderer<M> {
     ) -> Laid {
         let padding = editor.view(view_id).padding;
         let left = padding.left.min(room.width.saturating_sub(1));
+        let right = padding.right.min(room.width.saturating_sub(left + 1));
         let mut top = padding.top.min(room.height.saturating_sub(1));
         top += self.room_above(
             editor,
             view_id,
-            room.width - left,
+            room.width - left - right,
             room.height - top,
             line_numbers,
         );
-        if top == 0 && left == 0 {
+        if top == 0 && left == 0 && right == 0 {
             return self.text_rows(editor, view_id, room, line_numbers, decorations);
         }
         let inner = Rect {
             x: room.x + left,
             y: room.y + top,
-            width: room.width - left,
+            width: room.width - left - right,
             height: room.height - top,
         };
         let mut laid = self.text_rows(editor, view_id, inner, line_numbers, decorations);
@@ -1150,6 +1151,26 @@ impl<M: Measure> Renderer<M> {
             for row in laid.rows.iter_mut().filter(|r| !r.spans.is_empty()) {
                 row.spans
                     .insert(0, Span::new(indent.clone(), smallvec![ground.clone()]));
+            }
+        }
+        if right > 0 {
+            // A whole-row style fills to the inner edge, the margin after it
+            // drawn on the ground.
+            let end = usize::from(room.width - right);
+            for row in laid.rows.iter_mut().filter(|r| !r.tags.is_empty()) {
+                let used: usize = row
+                    .spans
+                    .iter()
+                    .map(|s| s.text.width() * usize::from(s.scale.max(1)))
+                    .sum();
+                if used < end {
+                    row.spans
+                        .push(Span::new(" ".repeat(end - used), SmallVec::new()));
+                }
+                row.spans.push(Span::new(
+                    " ".repeat(usize::from(right)),
+                    smallvec![ground.clone()],
+                ));
             }
         }
         laid.rows

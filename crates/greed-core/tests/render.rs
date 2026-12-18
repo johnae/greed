@@ -802,7 +802,14 @@ fn padding_leaves_room_above_and_left_of_a_views_text() {
     use greed_core::Padding;
     let mut ed = editor("a|b\ncd");
     let view = ed.focus();
-    ed.set_padding(view, Padding { top: 1, left: 3 });
+    ed.set_padding(
+        view,
+        Padding {
+            top: 1,
+            left: 3,
+            right: 0,
+        },
+    );
     let shown = frame(&mut ed, 12, 5);
     assert_eq!(rows(&shown), ["", "   1 ab", "   2 cd", ""]);
     // The cursor, and what's clicked, are where the text went.
@@ -2904,7 +2911,14 @@ fn a_whole_row_style_stays_off_a_views_padding() {
             ..Mark::default()
         }],
     );
-    ed.set_padding(view, Padding { top: 0, left: 2 });
+    ed.set_padding(
+        view,
+        Padding {
+            top: 0,
+            left: 2,
+            right: 0,
+        },
+    );
     let f = frame(&mut ed, 12, 3);
     let row = &screen_rows(&f)[0];
     assert_eq!(row.tags.as_slice(), [Tag::from("card")]);
@@ -2914,4 +2928,40 @@ fn a_whole_row_style_stays_off_a_views_padding() {
         [Tag::TEXT],
         "the margin is drawn as the pane's own text, over the card"
     );
+}
+
+#[test]
+fn a_right_margin_narrows_the_text_and_a_card_stops_before_it() {
+    use greed_core::{Mark, Padding};
+    let mut ed = editor("|one two three four");
+    let view = ed.focus();
+    let buffer = ed.view(view).buffer;
+    ed.decorate(
+        buffer,
+        "card",
+        vec![Mark {
+            range: 0..3,
+            style: "card".into(),
+            line: true,
+            ..Mark::default()
+        }],
+    );
+    ed.set_line_numbers(buffer, false);
+    ed.set_padding(
+        view,
+        Padding {
+            top: 0,
+            left: 1,
+            right: 3,
+        },
+    );
+    let f = frame(&mut ed, 12, 3);
+    let row = &screen_rows(&f)[0];
+    let last = row.spans.last().expect("a margin");
+    assert_eq!(
+        (last.text.as_str(), last.tags.as_slice()),
+        ("   ", [Tag::TEXT].as_slice())
+    );
+    let width: usize = row.spans.iter().map(|s| s.text.chars().count()).sum();
+    assert_eq!(width, 12, "{row:?}");
 }

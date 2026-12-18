@@ -359,8 +359,8 @@ export type View = {
 	hide_marks: (self: View, namespaces: { string }?) -> (),
 	--- Draws a row over its text while it's a pane, laid out like the status line (`left` and `right` segments, a click on one running its `action`) on "ui.pane.header"; nil takes it away. Every client sees it.
 	set_header: (self: View, parts: StatusParts?) -> (),
-	--- Leaves rows empty above its text and cells empty left of it, e.g. `{ top = 4, left = 8 }` for a slide's margin; `size()` is then the room inside. Nil takes it away.
-	set_padding: (self: View, padding: { top: number?, left: number? }?) -> (),
+	--- Leaves rows empty above its text and cells empty either side of it, e.g. `{ top = 4, left = 8 }` for a slide's margin; `size()` is then the room inside. A whole-row style, like a card's background, stays off it. Nil takes it away.
+	set_padding: (self: View, padding: { top: number?, left: number?, right: number? }?) -> (),
 	--- Draws no cursor or selection of its own in this view (`false` draws them again), like a slide of text; the cursor is still there and moves.
 	hide_cursor: (self: View, hidden: boolean?) -> (),
 	--- The first and last line it's narrowed to, or nil when it shows all of its buffer.

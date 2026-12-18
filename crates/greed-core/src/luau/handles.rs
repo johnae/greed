@@ -440,6 +440,21 @@ fn header(parts: Option<Table>) -> LuaResult<Option<std::sync::Arc<crate::render
         .transpose()
 }
 
+/// `set_padding`'s table: missing sides, or no table, are 0.
+fn padding_from(table: Option<&Table>) -> LuaResult<crate::Padding> {
+    let side = |name: &str| -> LuaResult<u16> {
+        match table {
+            Some(t) => Ok(t.get::<Option<u16>>(name)?.unwrap_or(0)),
+            None => Ok(0),
+        }
+    };
+    Ok(crate::Padding {
+        top: side("top")?,
+        left: side("left")?,
+        right: side("right")?,
+    })
+}
+
 /// The methods for showing part of a buffer: some of its lines
 /// (narrowing), and lines that don't wrap scrolled sideways.
 fn add_part_methods<M: UserDataMethods<ViewRef>>(methods: &mut M) {
@@ -481,16 +496,7 @@ fn add_part_methods<M: UserDataMethods<ViewRef>>(methods: &mut M) {
     });
     methods.add_method("set_padding", |lua, this, padding: Option<Table>| {
         this.with_view(lua, |_| Ok(()))?;
-        let side = |name: &str| -> LuaResult<u16> {
-            match &padding {
-                Some(t) => Ok(t.get::<Option<u16>>(name)?.unwrap_or(0)),
-                None => Ok(0),
-            }
-        };
-        let padding = crate::Padding {
-            top: side("top")?,
-            left: side("left")?,
-        };
+        let padding = padding_from(padding.as_ref())?;
         state_mut(lua).editor.set_padding(this.id, padding);
         Ok(())
     });

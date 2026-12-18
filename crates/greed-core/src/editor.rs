@@ -96,11 +96,12 @@ pub struct View {
     pub left: HashMap<BufferId, (Selection, Scroll)>,
 }
 
-/// Empty rows above a view's text and empty cells left of it.
+/// Empty rows above a view's text and empty cells either side of it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Padding {
     pub top: u16,
     pub left: u16,
+    pub right: u16,
 }
 
 impl View {
