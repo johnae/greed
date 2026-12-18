@@ -330,9 +330,6 @@ local function fresh_name(named: string): string
 	return name
 end
 
--- Numbers the keys sessions' `greed mcp` is started with.
-local asked_keys = 0
-
 -- Risky calls an agent makes through its `greed mcp` are asked in its
 -- session, found by the key it was started with (`GREED_AGENT_SESSION`).
 agent_api.asker(function(key: string, question: agent_api.Question): boolean?
@@ -375,8 +372,8 @@ local function launch(
 		return nil, agents.missing(agent)
 	end
 	local name = fresh_name(agent.title or agent.name)
-	asked_keys += 1
-	local key = `{os.time()}-{asked_keys}`
+	-- Unguessable: with it, a client's risky calls are asked in this session.
+	local key = greed.hash.random(16)
 	local s: Session
 	local function decides(permission: session.Permission): (string?, string?)
 		return decide(s, permission)

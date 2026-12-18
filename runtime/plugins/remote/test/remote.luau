@@ -517,6 +517,15 @@ test("naming the room in Matrix names the session, and the room keeps your name"
 	})
 	t:wait(50)
 	assert(s.named == "release notes")
+	-- Nor does one without a sender once you aren't set.
+	greed.option.set("remote-matrix-user", "")
+	notify("renamed", {
+		account = BOT,
+		renamed = { room = room, name = "nobody's", mine = false },
+	})
+	t:wait(50)
+	assert(s.named == "release notes")
+	greed.option.set("remote-matrix-user", YOU)
 	acp.close(s)
 end)
 

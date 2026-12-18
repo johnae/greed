@@ -133,6 +133,12 @@ local function user(): string?
 	return option("remote-matrix-user")
 end
 
+-- Whether `sender` is you: never when you aren't set.
+local function from_you(sender: string?): boolean
+	local you = user()
+	return you ~= nil and sender == you
+end
+
 local function ask(method: string, params: { [string]: any }): (any, string?)
 	local account, why = M.account()
 	if account == nil then
@@ -590,9 +596,8 @@ backend.on_said(function(key: string, messages: { any })
 	if not ours(key) then
 		return
 	end
-	local you = user()
 	for _, said in messages do
-		if not said.mine and you and said.sender and said.sender.id == you then
+		if not said.mine and said.sender and from_you(said.sender.id) then
 			deliver(function()
 				heard(said)
 				return true
@@ -602,7 +607,7 @@ backend.on_said(function(key: string, messages: { any })
 end)
 
 backend.on_reacted(function(key: string, r: any)
-	if ours(key) and not r.mine and r.sender == user() then
+	if ours(key) and not r.mine and from_you(r.sender) then
 		deliver(function()
 			reacted(r)
 			return true
@@ -633,7 +638,7 @@ local function renamed(r: any)
 end
 
 backend.on_renamed(function(key: string, r: any)
-	if ours(key) and not r.mine and r.sender == user() then
+	if ours(key) and not r.mine and from_you(r.sender) then
 		deliver(function()
 			renamed(r)
 			return true
