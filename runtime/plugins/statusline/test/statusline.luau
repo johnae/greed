@@ -1,11 +1,11 @@
 local test = require("@greed/test")
 local greed = require("@greed")
 
-test("shows the mode, the tab, the file and the position", function(t)
+test("shows the mode, the file and the position", function(t)
 	t:buffer("ab\nçd|e")
 	local left, right = t:status()
 	assert(
-		left and string.find(left, " NORMAL ", 1, true) and string.find(left, " untitled ", 1, true),
+		left and string.find(left, " NOR ", 1, true) and string.find(left, " untitled ", 1, true),
 		left
 	)
 	assert(right and string.find(right, " 2:3 ", 1, true), right)
@@ -16,9 +16,7 @@ test("marks changed buffers and follows the mode", function(t)
 	t:keys("i x")
 	local left = t:status()
 	assert(
-		left
-			and string.find(left, " INSERT ", 1, true)
-			and string.find(left, "untitled [+]", 1, true),
+		left and string.find(left, " INS ", 1, true) and string.find(left, "untitled [+]", 1, true),
 		left
 	)
 end)
@@ -54,7 +52,7 @@ test("with the pills option, pills get rounded ends in the theme's colors", func
 	)
 	greed.option.set("statusline-pills", true)
 	left = t:status()
-	assert(left and string.find(left, "\u{e0b6} NORMAL \u{e0b4}", 1, true), left)
+	assert(left and string.find(left, "\u{e0b6} NOR \u{e0b4}", 1, true), left)
 	greed.option.set("statusline-caps", "none")
 	left = t:status()
 	assert(left and not string.find(left, "\u{e0b6}", 1, true), left)
@@ -178,7 +176,7 @@ test("a new mode glows from the middle of its name", function(t)
 	t:buffer("|abc")
 	t:keys("i")
 	t:wait(100)
-	assert(lit_now() == #"INSERT", "the mode's letters are lit: " .. lit_now())
+	assert(lit_now() == #"INS", "the mode's letters are lit: " .. lit_now())
 	t:wait(500)
 	assert(lit_now() == 0, "and back to normal")
 	t:keys("esc")
@@ -342,14 +340,14 @@ end)
 test("the mode shows as its style calls it, and the style's name picks another", function(t)
 	t:buffer("|abc")
 	local left, right = t:status()
-	assert(left and string.find(left, "NORMAL", 1, true), left)
+	assert(left and string.find(left, "NOR", 1, true), left)
 	assert(right and string.find(right, "helix", 1, true), right)
 	t:keys("i")
 	left = t:status()
-	assert(left and string.find(left, "INSERT", 1, true), left)
+	assert(left and string.find(left, "INS", 1, true), left)
 	t:keys("esc v")
 	left = t:status()
-	assert(left and string.find(left, "SELECT", 1, true), left)
+	assert(left and string.find(left, "SEL", 1, true), left)
 	t:keys("esc")
 	local rows = t:draw(80, 4)
 	local at = string.find(rows[4], "helix", 1, true)
@@ -368,12 +366,12 @@ test("each client's status line shows its own mode", function(t)
 	second:keys("i")
 	local mine = t:status()
 	local theirs = second:status()
-	assert(mine and string.find(mine, " NORMAL ", 1, true), mine)
-	assert(theirs and string.find(theirs, " INSERT ", 1, true), theirs)
+	assert(mine and string.find(mine, " NOR ", 1, true), mine)
+	assert(theirs and string.find(theirs, " INS ", 1, true), theirs)
 	local rows = second:draw(40, 4)
-	assert(string.find(rows[#rows], " INSERT ", 1, true), rows[#rows])
+	assert(string.find(rows[#rows], " INS ", 1, true), rows[#rows])
 	rows = t:draw(40, 4)
-	assert(string.find(rows[#rows], " NORMAL ", 1, true), rows[#rows])
+	assert(string.find(rows[#rows], " NOR ", 1, true), rows[#rows])
 end)
 
 test("names the focused panel rather than the pane beside it", function(t)
@@ -419,7 +417,7 @@ test("typing a command says COMMAND, not the typing mode", function(t)
 	assert(left and string.find(left, " COMMAND ", 1, true), tostring(left))
 	t:keys("esc")
 	left = t:status()
-	assert(left and string.find(left, " NORMAL ", 1, true), tostring(left))
+	assert(left and string.find(left, " NOR ", 1, true), tostring(left))
 	t:keys("/")
 	left = t:status()
 	assert(left and string.find(left, " PROMPT ", 1, true), tostring(left))
@@ -604,3 +602,42 @@ test(
 		assert(left and string.find(left, "other", 1, true), left)
 	end
 )
+
+test("statusline-mode full names the mode in full, short as vim does for two words", function(t)
+	t:buffer("|abc")
+	greed.option.set("statusline-mode", "full")
+	local left = t:status()
+	assert(left and string.find(left, " NORMAL ", 1, true), left)
+	greed.option.set("statusline-mode", "short")
+	-- A style of the test's own, its modes named in one short word and two.
+	local core = require("@core")
+	core.style.define({
+		name = "labels",
+		doc = "Modes named like vim's and vscode's",
+		mode = "labels",
+		roles = { command = "labels", typing = "labels-line" },
+		labels = { labels = "edit", ["labels-line"] = "visual line" },
+	})
+	core.style.set("labels")
+	left = t:status()
+	assert(
+		left and string.find(left, " EDIT ", 1, true),
+		"a short word stays whole: " .. tostring(left)
+	)
+	greed.mode.set("labels-line")
+	left = t:status()
+	assert(left and string.find(left, " V-LINE ", 1, true), left)
+	core.style.set("helix")
+end)
+
+test("the tab shows once there's more than one", function(t)
+	t:buffer("|abc")
+	local left = t:status()
+	assert(left and not string.find(left, " 1 ", 1, true), left)
+	greed.tab.new()
+	left = t:status()
+	assert(left and string.find(left, " 2 ", 1, true), left)
+	t:run("quit")
+	left = t:status()
+	assert(left and not string.find(left, " 1 ", 1, true), left)
+end)

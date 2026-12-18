@@ -1,8 +1,9 @@
--- The status line: on the left the mode, the tab, the file (or the latest
--- message) and whether keys are being recorded; on the right the branch,
--- problems, the language and its server, the editing style (dim), anything
--- unusual about the file, how many selections there are, where the cursor
--- is, the machine and the session.
+-- The status line: on the left the mode (NOR, or NORMAL with the
+-- statusline-mode option "full"), the tab once there are several, the file
+-- (or the latest message) and whether keys are being recorded; on the right
+-- the branch, problems, the language and its server, the editing style
+-- (dim), anything unusual about the file, how many selections there are,
+-- where the cursor is, the machine and the session.
 -- With the statusline-pills option some are pills, with rounded ends drawn
 -- in the theme's colors, and with the effects option light goes through the
 -- tab or the file when you go to another, and the mode when it changes.
@@ -179,14 +180,47 @@ local function pill(text: string?, look: string): Part?
 	return made
 end
 
+greed.option.define({
+	name = "statusline-mode",
+	doc = 'How the status line names the mode: "short" (NOR, INS, V-LINE) or "full" (NORMAL)',
+	default = "short",
+	choices = { "short", "full" },
+})
+
+-- A mode's name as the statusline-mode option wants it: a word longer than
+-- four letters by its first three (EDIT stays), several words as vim does
+-- ("visual line" is V-LINE).
+local function mode_name(label: string): string
+	label = string.upper(label)
+	if greed.option.get("statusline-mode") == "full" then
+		return label
+	end
+	local words = string.split(label, " ")
+	if #words == 1 then
+		return if #label > 4 then string.sub(label, 1, 3) else label
+	end
+	local parts = {}
+	for i = 1, #words - 1 do
+		table.insert(parts, string.sub(words[i], 1, 1))
+	end
+	table.insert(parts, words[#words])
+	return table.concat(parts, "-")
+end
+
 M.add("left", "mode", function(ctx)
-	-- Typing a command or into a prompt says so, rather than the typing mode.
-	local label = style.kind_label(greed.view():buffer():kind()) or style.label(ctx.mode)
-	return pill(string.upper(label), "ui.statusline.mode")
+	-- Typing a command or into a prompt says so, in full, rather than the
+	-- typing mode.
+	local kind = style.kind_label(greed.view():buffer():kind())
+	local label = if kind then string.upper(kind) else mode_name(style.label(ctx.mode))
+	return pill(label, "ui.statusline.mode")
 end)
 
+-- The tab's number and name, once there's more than one.
 M.add("left", "tab", function()
 	local tabs = greed.tab.list()
+	if #tabs < 2 then
+		return nil
+	end
 	for i, tab in tabs do
 		if tab.current then
 			local name = tab.name or core.project.basename(greed.project.current().root) or "tab"

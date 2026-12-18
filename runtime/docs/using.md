@@ -3035,9 +3035,11 @@ greed.plugin.unload("hints")
 
 ### The status line
 
-The status line shows the mode, the tab, the tab's layout when it isn't
-`manual` and `zoomed` while one pane fills it, the file and whether a
-macro is recording on the left. The file is the one you're in: a focused
+The status line shows the mode, the tab once there are several, the
+tab's layout when it isn't `manual` and `zoomed` while one pane fills it,
+the file and whether a macro is recording on the left. The mode is short,
+like `NOR`, `INS` or `V-LINE`; `:set statusline-mode full` spells it out
+(`NORMAL`). The file is the one you're in: a focused
 panel or floating view (a floating terminal) counts, a picker or the
 command line doesn't. Buffers without a file show by name, like
 `terminal: nu ~/src`, or `untitled` for a new file. While you type a

@@ -92,9 +92,9 @@ greed.keymap.bind("helix", { ["g q"] = "quit-all" })
 
 The mode names depend on your editing style: `helix`, `helix-insert` and
 `helix-select` for Helix, `vim`, `vim-insert` and `vim-visual` for Vim,
-and `vscode` for the vscode style. The status line shows them as NORMAL,
-INSERT, VISUAL and so on; [Modes and layers](#modes-and-layers) lists
-them all.
+and `vscode` for the vscode style. The status line shows them as NOR,
+INS, VIS and so on (NORMAL with `statusline-mode` "full"); [Modes and
+layers](#modes-and-layers) lists them all.
 
 A binding maps a key, or a sequence of keys separated by spaces, to a
 command name. When the same keys are bound in several places, the more

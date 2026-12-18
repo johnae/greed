@@ -25,7 +25,8 @@ styles, as in those editors, and not in vim's; `:set auto-pairs on` or
 
 The status line shows the style's name, dim, on the right; clicking it
 opens the same list. The mode on the left reads the way the style's
-editor says it: NORMAL, INSERT, SELECT in Helix's, VISUAL in Vim's.
+editor says it: NOR, INS, SEL in Helix's, VIS in Vim's (`:set statusline-mode
+full` for NORMAL and the rest).
 
 The first time you start Greed it asks which you'd like (`:setup` asks
 again), and `:tutor` teaches your style's keys with lines to practise on.
