@@ -32,6 +32,9 @@ M.STEP = 30000
 -- The longest a message gets, in bytes.
 local LONGEST = 12000
 
+--- The most of a question's preview its message shows, in bytes.
+M.PREVIEW = 8000
+
 local function clip(text: string): string
 	if #text <= LONGEST then
 		return text
@@ -44,8 +47,7 @@ local fenced = core.text.fenced
 -- `text` on one line of at most `most` characters, with Markdown's marks
 -- escaped, so a command's `~/a ~/b` doesn't come out struck through.
 local function literal(text: string, most: number): string
-	local line = core.text.clip(string.match(text, "^[^\n]*") or text, most)
-	return (string.gsub(line, "([\\`*_~%[%]<>#|])", "\\%1"))
+	return core.text.literal(core.text.clip(string.match(text, "^[^\n]*") or text, most))
 end
 
 local ICONS = { completed = "✓", failed = "✗" }
@@ -89,9 +91,15 @@ function M.question(entry: any): string
 	elseif permission.url then
 		table.insert(lines, permission.url)
 	end
-	if permission.preview then
+	local preview = permission.preview
+	if preview then
+		-- Cut so how to answer always shows, at a line's end.
+		if #preview > M.PREVIEW then
+			local cut = string.sub(preview, 1, M.PREVIEW)
+			preview = (string.match(cut, "^(.*)\n") or cut) .. "\n\n… the rest is in Greed"
+		end
 		table.insert(lines, "")
-		table.insert(lines, permission.preview)
+		table.insert(lines, preview)
 	end
 	for _, path in permission.locations or {} do
 		table.insert(lines, `\`{path}\``)

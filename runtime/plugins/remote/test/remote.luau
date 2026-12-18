@@ -709,6 +709,14 @@ test("render: a question in the room shows the whole of what it asks to do", fun
 		),
 		question
 	)
+	-- A long one is cut so how to answer still shows.
+	local permission = s.entries[2].permission
+	permission.preview = string.rep("> a line of the message\n", 1000)
+	local long: string = remote.render.posts(s, {}, function()
+		return true
+	end)[2].text
+	assert(has(long, "… the rest is in Greed") and has(long, "👍 Allow once"), long)
+	assert(not has(long, "a line of the message\n\n…\n"), "cut at a line's end")
 end)
 
 test("render: a turn you added to while it worked says it went on with your message", function()

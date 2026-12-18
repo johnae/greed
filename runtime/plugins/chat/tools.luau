@@ -92,7 +92,11 @@ end
 -- The whole of what sending does, for the question before it: where it
 -- goes, and the message as it will read.
 local function sent_in_full(args: { [string]: any }): string
-	local lines = { `To **{sent_to(args)}** ({tostring(args.account or "")}), as you` }
+	local lines = {
+		`To **{core.text.literal(sent_to(args))}** ({core.text.literal(
+			tostring(args.account or "")
+		)}), as you`,
+	}
 	if args.thread then
 		table.insert(lines, "in a thread")
 	elseif args.reply_to then

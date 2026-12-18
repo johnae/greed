@@ -393,6 +393,13 @@ function M.fenced(text: string): string
 	return `{fence}\n{text}\n{fence}`
 end
 
+--- `text` with Markdown's marks escaped, so it reads as written: a
+--- command's `~/a ~/b` isn't struck through, a name can't end the bold
+--- it's in.
+function M.literal(text: string): string
+	return (string.gsub(text, "([\\`*_~%[%]<>#|])", "\\%1"))
+end
+
 --- `text` cut to `width` cells, the last an ellipsis when it's longer.
 function M.clip(text: string, width: number): string
 	if M.width(text) <= width then
