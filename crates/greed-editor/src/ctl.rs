@@ -423,15 +423,24 @@ pub fn connect_to(name: Option<&str>) -> Result<Client, Box<dyn std::error::Erro
 /// A connection to the session called `name`, or `$GREED_SESSION` or the
 /// only running editor, as a shell's if `shell`.
 fn session_client(name: Option<&str>, shell: bool) -> Result<Client, Box<dyn std::error::Error>> {
+    let (socket, token) = socket_and_token(name)?;
+    if shell && run_by_agent(|name| std::env::var_os(name)) {
+        return Ok(Client::connect_for_agent(&socket, &token)?);
+    }
+    Ok(Client::connect_as(&socket, &token, shell)?)
+}
+
+/// The socket of the session `name` ([`session_name`] picks it), and its
+/// token.
+fn socket_and_token(
+    name: Option<&str>,
+) -> Result<(std::path::PathBuf, String), Box<dyn std::error::Error>> {
     let name = session_name(name)?;
     let (socket, token_file) = control::session_files(&name);
     control::check_sessions_dir(&control::sessions_dir())?;
     let token = read_token(&socket, &token_file)
         .map_err(|err| format!("can't read the token for session {name}: {err}"))?;
-    if shell && run_by_agent(|name| std::env::var_os(name)) {
-        return Ok(Client::connect_for_agent(&socket, token.trim())?);
-    }
-    Ok(Client::connect_as(&socket, token.trim(), shell)?)
+    Ok((socket, token.trim().to_owned()))
 }
 
 /// Whether an agent runs this, by the variables `var` finds: then its calls
@@ -531,8 +540,17 @@ fn read_token(socket: &Path, token_file: &Path) -> io::Result<String> {
 /// `greed mcp`: an MCP server on stdin and stdout for the running editor, for
 /// agents like Claude Code (`claude mcp add greed -- greed mcp`).
 pub fn mcp() -> Result<(), Box<dyn std::error::Error>> {
-    // Not a shell's: what comes through is an agent's.
-    connect_to(None)?.pipe(io::BufReader::new(io::stdin()), io::stdout())?;
+    // Not a shell's: what comes through is an agent's. One the editor
+    // started for an agent of its own says which, so what it asks of you is
+    // asked in that agent's session.
+    let client = match std::env::var("GREED_AGENT_SESSION") {
+        Ok(agent_session) if !agent_session.is_empty() => {
+            let (socket, token) = socket_and_token(None)?;
+            Client::connect_for_session(&socket, &token, &agent_session)?
+        }
+        _ => connect_to(None)?,
+    };
+    client.pipe(io::BufReader::new(io::stdin()), io::stdout())?;
     Ok(())
 }
 

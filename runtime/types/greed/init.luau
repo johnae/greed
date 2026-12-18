@@ -994,6 +994,9 @@ export type ControlRequest = {
 	--- The session socket connection it came on, for `greed.control.send`;
 	--- nil for Claude Code's IDE connection.
 	connection: number?,
+	--- The agent session in the editor the connection said it is for, as
+	--- `greed mcp` does when the editor started it for an agent of its own.
+	agent_session: string?,
 	--- The JSON-RPC id as the client sent it, the one a later
 	--- `notifications/cancelled` names; nil for a notification.
 	rpc_id: any,
@@ -1253,6 +1256,8 @@ export type Control = {
 	--- connection a request came on (its `connection`), e.g. MCP's
 	--- "notifications/tools/list_changed". False if that connection has closed.
 	send: (connection: number?, method: string, params: any) -> boolean,
+	--- Sends a request of `method` with `params` to the client on session socket connection `connection`, like MCP's "elicitation/create", and waits for its result; nil and why when it answers with an error or the connection closes first. Not counted as a job: a person may take a while.
+	request: (connection: number, method: string, params: any) -> (any, string?),
 	--- Lets Claude Code find this editor with /ide: listens on a localhost
 	--- WebSocket and writes a lock file naming `folders` as open, in `lock_dir`
 	--- (default ~/.claude/ide). Its requests come with client "ide". Returns

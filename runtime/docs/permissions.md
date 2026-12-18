@@ -10,7 +10,7 @@ and what runs in a sandbox.
 |---|---|---|
 | Greed's own agent | Before it edits, moves or deletes a file, runs a command or fetches a page | A row of choices in its transcript |
 | Claude Code, Gemini, Codex over ACP (`space i n`) | What the agent itself asks, like before running a command | The same row, with the agent's choices |
-| Claude Code and other MCP clients (`greed mcp`, `/ide`) | Asked by the client itself, as its own settings say; Greed asks only about risky calls | A review page in the editor |
+| Claude Code and other MCP clients (`greed mcp`, `/ide`) | Asked by the client itself, as its own settings say; Greed asks only about risky calls | In the client, when it can ask its user (Claude Code can), else a review page in the editor |
 | An agent's `eval` | Nothing while the code stays in its sandbox; a reviewer or you for more | A page with the code |
 | `greed ctl` from your shell | Nothing: it runs as you | |
 | `greed ctl` run by an agent (`$CLAUDECODE`, `$AI_AGENT`, `$GEMINI_CLI` or `$GREED_AGENT` set) | The same as through `greed mcp`, and before any change | A review page in the editor |
@@ -222,11 +222,20 @@ to hide what it runs may get past it, so read what you allow.
 
 It covers Greed's own agent's `run` and the tools Greed offers every agent:
 `shell_run`, `run_command` with a command that may close, delete or stop
-something, and any plugin tool that marks a call risky. A risky call from
-Claude Code or another MCP client (ACP agents too, using Greed's tools)
-goes to a review page headed "An agent asks to ...", where `enter` runs it
-and `esc` doesn't. Actions run with `act` that delete or stop something go
-to that review too, whatever you allowed.
+something, and any plugin tool that marks a call risky. Where such a call
+from another agent is asked depends on where the agent runs:
+
+- An agent Greed runs over ACP (`space i n`) gets the question in its
+  transcript, with the rest of what it asks, so you can answer it there or
+  from a followed Matrix room.
+- An MCP client that can ask its own user (MCP elicitation, as Claude Code
+  does) gets the question in its own UI, so Claude Code in a terminal asks
+  you right there (and probably in its remote control on the web too).
+- Any other client's goes to a review page headed "An agent asks to ...",
+  where `enter` runs it and `esc` doesn't.
+
+Each way shows the whole of what the call would do. Actions run with `act`
+that delete or stop something go to the review page, whatever you allowed.
 
 A write that adds capabilities to a plugin's `plugin.toml` asks every time
 and says what it adds, like `Write plugin.toml, which widens what acp may

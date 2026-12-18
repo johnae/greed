@@ -78,16 +78,22 @@ greed.option.define({
 
 --- The MCP servers an agent gets: `greed mcp` for the session `name`, run
 --- as `program`, when the editor runs as a session and the option is on.
-function M.servers(name: string?, program: string?): { any }
+--- With `agent_session`, the key of the agent's session here, what the
+--- agent's calls ask you is asked in that session.
+function M.servers(name: string?, program: string?, agent_session: string?): { any }
 	if name == nil or program == nil or greed.option.get("agent-greed-tools") ~= true then
 		return {}
+	end
+	local env = { { name = "GREED_SESSION", value = name } }
+	if agent_session then
+		table.insert(env, { name = "GREED_AGENT_SESSION", value = agent_session })
 	end
 	return {
 		{
 			name = "greed",
 			command = program,
 			args = { "mcp" },
-			env = { { name = "GREED_SESSION", value = name } },
+			env = env,
 		},
 	}
 end
@@ -322,6 +328,32 @@ local function fresh_name(named: string): string
 	return name
 end
 
+-- Numbers the keys sessions' `greed mcp` is started with.
+local asked_keys = 0
+
+-- Risky calls an agent makes through its `greed mcp` are asked in its
+-- session, found by the key it was started with (`GREED_AGENT_SESSION`).
+agent_api.asker(function(key: string, question: agent_api.Question): boolean?
+	for _, s in sessions do
+		if s.asks_key == key and s.status ~= "exited" then
+			local title = `{question.title}: {question.why}`
+			local chosen = session.ask(
+				s,
+				title,
+				question.kind,
+				session.ONCE,
+				nil,
+				true,
+				nil,
+				nil,
+				question.preview
+			)
+			return chosen == "once"
+		end
+	end
+	return nil
+end)
+
 -- Starts a session of `agent` in `workspace` (or the project at `root`),
 -- with `extra` saying what to take up or fork: the agent's session id to
 -- fork, or for Greed's own agent the session itself (`from`).
@@ -341,6 +373,8 @@ local function launch(
 		return nil, agents.missing(agent)
 	end
 	local name = fresh_name(agent.title or agent.name)
+	asked_keys += 1
+	local key = `{os.time()}-{asked_keys}`
 	local s: Session
 	local function decides(permission: session.Permission): (string?, string?)
 		return decide(s, permission)
@@ -377,7 +411,7 @@ local function launch(
 			root = root,
 			cwd = if workspace then workspace.path else root,
 			workspace = workspace,
-			servers = M.servers(greed.session.current(), greed.session.program()),
+			servers = M.servers(greed.session.current(), greed.session.program(), key),
 			decide = decides,
 			load = extra and extra.load,
 			fork = extra and extra.fork,
@@ -386,6 +420,7 @@ local function launch(
 		})
 	end
 	table.insert(sessions, s)
+	s.asks_key = key
 	agent_of[s.id] = agent
 	active[s.id] = os.time()
 	local buffer = transcript.create(s)

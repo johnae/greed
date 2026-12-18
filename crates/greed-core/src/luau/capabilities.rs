@@ -104,6 +104,7 @@ const GATED: &[(&str, &str)] = &[
     ("plugin.approve", "plugins"),
     ("control.reply", "control"),
     ("control.send", "control"),
+    ("control.request", "control"),
     ("control.notify", "control"),
     ("control.serve_ide", "control"),
     ("control.serve_ide", "net"),

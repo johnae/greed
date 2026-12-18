@@ -7,6 +7,7 @@
 //! which is in a file only the user can read. Everything after that goes to
 //! the editor thread as a [`Request`]; plugins decide what the methods mean.
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -348,6 +349,12 @@ impl Drop for Owed {
 }
 
 /// The JSON-RPC response to request `id`.
+/// Whether `message` answers a request, rather than being a notification
+/// or a request of its own.
+fn is_response(message: &Value) -> bool {
+    message.get("id").is_some() && message.get("method").is_none()
+}
+
 fn response(id: &Value, answer: Result<Value, String>) -> Value {
     match answer {
         Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
@@ -363,6 +370,9 @@ fn response(id: &Value, answer: Result<Value, String>) -> Value {
 #[derive(Debug, Clone)]
 pub(crate) struct Outbox {
     lines: Sender<Option<String>>,
+    /// What the editor asked the client with [`Notifier::request`] and is
+    /// waiting to hear back.
+    asked: Asked,
     /// Requests passed to the editor and not answered yet.
     owed: Arc<AtomicU64>,
     open: Arc<AtomicBool>,
@@ -381,6 +391,7 @@ impl Outbox {
         let stream = Arc::new(stream);
         let outbox = Outbox {
             lines,
+            asked: Asked::default(),
             owed: Arc::new(AtomicU64::new(0)),
             open: open.clone(),
             stream: stream.clone(),
@@ -448,6 +459,10 @@ const FINISHING: Duration = Duration::from_secs(2);
 pub struct Notifier {
     /// Unique among the session's connections.
     pub id: u64,
+    /// The agent session in the editor that the connection is for, as it
+    /// said at its first auth, like `greed mcp` started for an agent the
+    /// editor runs: what it asks of you is asked in that session.
+    agent_session: Arc<std::sync::OnceLock<String>>,
     outbox: Outbox,
 }
 
@@ -463,11 +478,91 @@ impl Notifier {
         self.outbox.push(message.to_string())
     }
 
+    /// The agent session the connection said it's for, if it did.
+    pub fn agent_session(&self) -> Option<&str> {
+        self.agent_session.get().map(String::as_str)
+    }
+
     /// Whether the connection is still open.
     pub fn is_open(&self) -> bool {
         self.outbox.open.load(Ordering::Relaxed)
     }
+
+    /// Sends the client a JSON-RPC request of `method` with `params`, like
+    /// MCP's `elicitation/create`; `answered` gets its result or error once
+    /// the client responds, or an error when the connection closes first.
+    pub fn request(&self, method: &str, params: &Value, answered: Answer) {
+        let id = NEXT_ASKED.fetch_add(1, Ordering::Relaxed);
+        self.outbox.asked.lock().insert(id, answered);
+        let message = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        if !self.outbox.push(message.to_string()) {
+            self.outbox
+                .asked
+                .answer(id, Err("the connection closed".to_owned()));
+        }
+    }
 }
+
+/// What gets the client's response to a request the editor sent it.
+pub type Answer = Box<dyn FnOnce(Result<Value, String>) + Send>;
+
+/// The requests a connection's client was sent and hasn't responded to, by
+/// id.
+#[derive(Clone, Default)]
+struct Asked(Arc<Mutex<HashMap<u64, Answer>>>);
+
+impl std::fmt::Debug for Asked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Asked({})", self.lock().len())
+    }
+}
+
+impl Asked {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u64, Answer>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Gives request `id`'s answer to whoever waits for it, if anyone does.
+    fn answer(&self, id: u64, answer: Result<Value, String>) {
+        let waiting = self.lock().remove(&id);
+        if let Some(answered) = waiting {
+            answered(answer);
+        }
+    }
+
+    /// Tells everyone still waiting that the connection closed.
+    fn close(&self) {
+        let waiting: Vec<Answer> = self.lock().drain().map(|(_, answered)| answered).collect();
+        for answered in waiting {
+            answered(Err("the connection closed".to_owned()));
+        }
+    }
+
+    /// Takes `message` as the response to a request the editor sent, if
+    /// it's one: an id it asked with and a result or an error, no method.
+    fn responded(&self, message: &Value) -> bool {
+        if !is_response(message) {
+            return false;
+        }
+        let Some(id) = message.get("id").and_then(Value::as_u64) else {
+            return false;
+        };
+        let answer = match (message.get("result"), message.get("error")) {
+            (Some(result), _) => Ok(result.clone()),
+            (None, Some(error)) => Err(error
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("the client refused")
+                .to_owned()),
+            (None, None) => return false,
+        };
+        self.answer(id, answer);
+        true
+    }
+}
+
+/// Numbers the requests the editor sends clients.
+static NEXT_ASKED: AtomicU64 = AtomicU64::new(1);
 
 static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 
@@ -974,6 +1069,7 @@ impl Drop for Closing<'_> {
     fn drop(&mut self) {
         // What's queued still goes out; answers that come later don't.
         self.outbox.close();
+        self.outbox.asked.close();
         if !self.attached {
             let _ = self.closed.send(self.id);
         }
@@ -1004,6 +1100,7 @@ fn serve_connection(
     };
     let notifier = Notifier {
         id: NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed),
+        agent_session: Arc::default(),
         outbox: outbox.clone(),
     };
     let mut closing = Closing {
@@ -1057,6 +1154,7 @@ fn serve_connection(
                 let _ = attachments.send(attachment);
                 return;
             }
+            Ok(message) if authed && outbox.asked.responded(&message) => {}
             Ok(message) => answer(
                 &message,
                 token,
@@ -1106,6 +1204,9 @@ fn answer(
             } else {
                 "shell"
             });
+            if let Some(session) = params.get("agent_session").and_then(Value::as_str) {
+                let _ = notifier.agent_session.set(session.to_owned());
+            }
         }
         *authed = params.get("token").and_then(Value::as_str) == Some(token);
         respond(if *authed {
@@ -1170,6 +1271,21 @@ impl Client {
         )
     }
 
+    /// A connection for the agent session `agent_session` in the editor,
+    /// like `greed mcp` started for an agent the editor runs: what its
+    /// requests ask of you is asked in that session.
+    pub fn connect_for_session(
+        socket: &Path,
+        token: &str,
+        agent_session: &str,
+    ) -> io::Result<Self> {
+        Self::open(
+            socket,
+            &json!({ "token": token, "shell": false, "agent_session": agent_session }),
+            None,
+        )
+    }
+
     /// Like [`Client::connect_as`], giving up on an answer, the first one
     /// included, that takes longer than `wait`.
     pub fn connect_within(
@@ -1208,7 +1324,7 @@ impl Client {
         writeln!(self.writer, "{request}")?;
         let response = loop {
             let message = self.read_message()?;
-            if message.get("id").is_some() {
+            if is_response(&message) {
                 break message;
             }
             self.notifications.push(message);
@@ -1230,19 +1346,25 @@ impl Client {
     }
 
     /// Waits for the next notification the session sends, like a watched
-    /// status changing; one that came while a request waited comes first.
-    /// Fails when the connection closes, or nothing comes within the wait
-    /// it was made with.
+    /// status changing, or request, which [`Client::respond`] answers; one
+    /// that came while a request waited comes first. Fails when the
+    /// connection closes, or nothing comes within the wait it was made
+    /// with.
     pub fn next_notification(&mut self) -> io::Result<Value> {
         if !self.notifications.is_empty() {
             return Ok(self.notifications.remove(0));
         }
         loop {
             let message = self.read_message()?;
-            if message.get("id").is_none() {
+            if !is_response(&message) {
                 return Ok(message);
             }
         }
+    }
+
+    /// Answers the session's request `id` with `result`.
+    pub fn respond(&mut self, id: &Value, result: &Value) -> io::Result<()> {
+        writeln!(self.writer, "{}", response(id, Ok(result.clone())))
     }
 
     /// Reads the next message the session sends, an answer or a

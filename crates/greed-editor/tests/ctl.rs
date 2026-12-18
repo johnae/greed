@@ -343,6 +343,72 @@ fn greed_mcp_speaks_mcp_on_stdio() {
 }
 
 #[test]
+fn greed_mcp_asks_a_client_that_can_ask_its_user_through_it() {
+    use std::io::BufRead;
+    let Some(world) = World::new("mcp-elicit") else {
+        return;
+    };
+    let project = world.project("mcp-elicit", &[("a.txt", "hello")]);
+    let mut server = serve(&world, &project.join("a.txt"));
+    world.wait_for("the session", running);
+
+    let mut command = Command::new(GREED);
+    command
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    world.env(&mut command);
+    let mut mcp = command.spawn().unwrap();
+    let mut input = mcp.stdin.take().unwrap();
+    let mut output = std::io::BufReader::new(mcp.stdout.take().unwrap());
+    let mut next = || {
+        let mut line = String::new();
+        output.read_line(&mut line).unwrap();
+        serde_json::from_str::<serde_json::Value>(&line).unwrap()
+    };
+    writeln!(
+        input,
+        r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"2025-06-18","capabilities":{{"elicitation":{{}}}}}}}}"#
+    )
+    .unwrap();
+    assert_eq!(next()["id"], 1);
+    // Setting an option agents may not set by themselves asks, here.
+    let call = |input: &mut std::process::ChildStdin, id: u32| {
+        writeln!(
+            input,
+            r#"{{"jsonrpc":"2.0","id":{id},"method":"tools/call","params":{{"name":"run_command","arguments":{{"name":"set","args":["chat-agents-send=nowhere"]}}}}}}"#
+        )
+        .unwrap();
+    };
+    for (id, action, refused) in [(2, "decline", true), (3, "accept", false)] {
+        call(&mut input, id);
+        let asked = next();
+        assert_eq!(asked["method"], "elicitation/create", "{asked}");
+        let message = asked["params"]["message"].as_str().unwrap();
+        assert!(message.contains("chat-agents-send"), "{message}");
+        writeln!(
+            input,
+            r#"{{"jsonrpc":"2.0","id":{},"result":{{"action":"{action}"}}}}"#,
+            asked["id"]
+        )
+        .unwrap();
+        let answer = next();
+        assert_eq!(answer["id"], id);
+        assert_eq!(
+            answer["result"]["isError"].as_bool().unwrap_or(false),
+            refused,
+            "{action}: {answer}"
+        );
+    }
+    drop(input);
+    let _ = mcp.wait();
+
+    world.eval("mcp-elicit", "require('@greed').quit()");
+    let _ = server.wait();
+}
+
+#[test]
 fn edit_opens_files_and_waits_until_they_are_done_with() {
     let Some(world) = World::new("ctl-edit") else {
         return;

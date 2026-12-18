@@ -176,6 +176,9 @@ export type Session = {
 	--- Your messages in its turn not answered yet: more than one when an
 	--- agent that takes them mid-turn got one while it worked.
 	prompting: number?,
+	--- The key the `greed mcp` the editor gave it says, so what its calls
+	--- through it ask you is asked here.
+	asks_key: string?,
 	--- When the agent last sent something it sends only while working.
 	heard: number?,
 	--- You stopped its turn (ctrl-c), until the next prompt.

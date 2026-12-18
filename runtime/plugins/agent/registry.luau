@@ -27,6 +27,12 @@ export type Caller = {
 	kind: "shell" | "socket" | "ide" | "agent",
 	groups: { [string]: boolean },
 	connection: number?,
+	--- The agent session in the editor that an MCP connection is for, as
+	--- `greed mcp` started for an agent of the editor's says.
+	agent_session: string?,
+	--- Whether the MCP client can ask its user itself (elicitation), as it
+	--- said when it connected.
+	elicits: boolean?,
 	--- What the user rejected of the agent's calls in its current prompt,
 	--- for eval's reviewer; Greed's own agent keeps it.
 	refused: { Refusal }?,
@@ -383,7 +389,12 @@ local function caller_of(request: greed.ControlRequest): Caller
 	end
 	local known = switched[connection]
 	if known == nil then
-		known = { kind = "socket", groups = {}, connection = connection } :: Caller
+		known = {
+			kind = "socket",
+			groups = {},
+			connection = connection,
+			agent_session = request.agent_session,
+		} :: Caller
 		switched[connection] = known
 	end
 	return known
@@ -499,6 +510,62 @@ function M.check(tool: Tool, arguments: any): string?
 	return nil
 end
 
+--- A risky call an agent made through MCP, to ask the user about.
+export type Question = {
+	--- What the call does, like "Send a chat message".
+	title: string,
+	--- Why it's asked: what makes it risky.
+	why: string,
+	--- All of what it would do, to read before answering.
+	preview: string,
+	kind: Kind?,
+}
+
+--- Asks the user about `question` in the agent session `agent_session` of
+--- the editor: true or false for their answer, nil when it isn't one it
+--- knows.
+export type Asker = (agent_session: string, question: Question) -> boolean?
+
+local askers: { Asker } = {}
+
+--- Has `asker` ask about risky calls from the agents the editor runs, in
+--- their own sessions, where you see and answer the rest of what they ask
+--- (Matrix included). It goes when the plugin that added it does.
+function M.asker(asker: Asker)
+	greed.plugin.cleanup(registry.put(askers, asker))
+end
+
+-- Asks the user about `question` where `caller`'s agent works: in its
+-- session in the editor, or in the MCP client itself when it can ask
+-- (elicitation), like Claude Code in a terminal. True or false for the
+-- answer, nil when there's no such place, or asking there failed.
+local function asked_where_it_works(caller: Caller, question: Question): boolean?
+	local agent_session = caller.agent_session
+	if agent_session then
+		for _, asker in askers do
+			local answer = asker(agent_session, question)
+			if answer ~= nil then
+				return answer
+			end
+		end
+		-- The editor runs it: it asks you here, never through its own UI,
+		-- which the editor may not show.
+		return nil
+	end
+	local connection = caller.connection
+	if not caller.elicits or connection == nil then
+		return nil
+	end
+	local answer = greed.control.request(connection, "elicitation/create", {
+		message = `Greed: {question.title}, {question.why}. Allow it?\n\n{question.preview}`,
+		requestedSchema = { type = "object", properties = {} },
+	})
+	if type(answer) ~= "table" or type(answer.action) ~= "string" then
+		return nil
+	end
+	return answer.action == "accept"
+end
+
 --- Runs the tool `name` as `caller` would through MCP, and wraps what it
 --- returns the way MCP wants. Tools `caller` isn't offered are there to
 --- call too: an agent that remembers one needn't switch its group on
@@ -534,8 +601,17 @@ function M.call(name: string, arguments: { [string]: any }, caller: Caller)
 				return M.preview(tool, arguments)
 			end,
 		}
-		local target = { kind = "tool", label = label, value = arguments }
-		if #core.actions.confirm(action, { target }, "agent") == 0 then
+		local allowed = asked_where_it_works(caller, {
+			title = label,
+			why = why,
+			preview = M.preview(tool, arguments),
+			kind = tool.kind,
+		})
+		if allowed == nil then
+			local target = { kind = "tool", label = label, value = arguments }
+			allowed = #core.actions.confirm(action, { target }, "agent") > 0
+		end
+		if not allowed then
 			return M.result(`the user didn't allow it: {label} {why}`, true)
 		end
 	end
@@ -579,6 +655,10 @@ end
 local methods: { [string]: (request: greed.ControlRequest) -> any } = {
 	initialize = function(request)
 		local params = request.params
+		local capabilities = params and params.capabilities
+		if type(capabilities) == "table" and capabilities.elicitation ~= nil then
+			caller_of(request).elicits = true
+		end
 		return {
 			protocolVersion = params and params.protocolVersion or "2025-06-18",
 			capabilities = { tools = { listChanged = true } },

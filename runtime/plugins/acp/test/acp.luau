@@ -584,6 +584,61 @@ local function asked(t: test.TestContext, s: any): any
 	return question(s)
 end
 
+test("a risky call through an agent's greed mcp is asked in its session, in full", function(t)
+	local agent = require("@agent")
+	agent.tool({
+		name = "post_risky",
+		description = "Posts",
+		kind = "execute",
+		danger = function()
+			return "posts it as you"
+		end,
+		preview = function(args)
+			return `To ops:\n\n> {args.text}`
+		end,
+		run = function()
+			return "posted"
+		end,
+	})
+	local s = start(t, t:tempdir({}))
+	assert(s.asks_key, "its greed mcp gets a key")
+	local servers = acp.servers("work", "/bin/greed", s.asks_key)
+	assert(
+		servers[1].env[2].name == "GREED_AGENT_SESSION" and servers[1].env[2].value == s.asks_key
+	)
+	local caller: any = { kind = "socket", groups = {}, agent_session = s.asks_key }
+	for _, answer in { "no", "once" } do
+		local result: any = nil
+		greed.spawn(function()
+			result = agent.call("post_risky", { text = "the whole message" }, caller)
+		end)
+		local q = asked(t, s)
+		assert(string.find(q.title, "posts it as you", 1, true), q.title)
+		assert(q.preview == "To ops:\n\n> the whole message", q.preview)
+		assert(#t:floats() == 0, "no popup")
+		q.answer:send(answer)
+		t:wait_for(function()
+			return result ~= nil
+		end)
+		assert(result.isError == (answer == "no"), agent.as_text(result))
+	end
+	-- One that isn't a session here asks in a popup.
+	local result: any = nil
+	greed.spawn(function()
+		local stranger: any = { kind = "socket", groups = {}, agent_session = "gone" }
+		result = agent.call("post_risky", { text = "x" }, stranger)
+	end)
+	t:wait_for(function()
+		return string.find(table.concat(t:floats(), "\n"), "To ops", 1, true) ~= nil
+	end)
+	t:keys("esc")
+	t:wait_for(function()
+		return result ~= nil
+	end)
+	assert(result.isError, "esc refuses")
+	acp.close(s)
+end)
+
 test("an agent in a worktree of its own is let edit only there", function(t)
 	local root = t:tempdir({ ["repo/a.txt"] = "a\n" })
 	local dir = root .. "/repo"

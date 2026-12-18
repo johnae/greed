@@ -43,6 +43,9 @@ pub enum Output {
     /// What another session on this machine said of itself, or why it
     /// didn't (`greed.session.status`).
     Status(Result<serde_json::Value, String>),
+    /// A session socket client's response to a request the editor sent it
+    /// (`greed.control.request`).
+    Answered(Result<serde_json::Value, String>),
     /// A file written in the background (`greed.fs.write`), or why not.
     Wrote(Result<(), String>),
     /// A session started in the background (`greed.session.start`), or why
@@ -64,6 +67,12 @@ impl Done {
     /// Output that wakes no job of its own, like a program's.
     pub(super) fn uncounted(output: Output) -> Self {
         Self { token: 0, output }
+    }
+
+    /// Output that wakes the command waiting on `token` without counting
+    /// as a running job, for answers that may take as long as a person.
+    pub(super) fn waking(token: u64, output: Output) -> Self {
+        Self { token, output }
     }
 }
 
@@ -249,12 +258,13 @@ pub(super) fn finish(lua: &Lua, done: Done) -> LuaResult<()> {
         Output::Tags(files) => {
             tasks::deliver(lua, done.token, super::syntax::tags_to_lua(lua, files)?)
         }
-        Output::Status(Ok(status)) => {
-            tasks::deliver(lua, done.token, super::lsp::to_lua(lua, &status)?)
+        Output::Status(Ok(value)) | Output::Answered(Ok(value)) => {
+            tasks::deliver(lua, done.token, super::lsp::to_lua(lua, &value)?)
         }
-        Output::Status(Err(why)) | Output::Wrote(Err(why)) | Output::Started(Err(why)) => {
-            tasks::deliver(lua, done.token, (Value::Nil, why))
-        }
+        Output::Status(Err(why))
+        | Output::Answered(Err(why))
+        | Output::Wrote(Err(why))
+        | Output::Started(Err(why)) => tasks::deliver(lua, done.token, (Value::Nil, why)),
         Output::Wrote(Ok(())) | Output::Started(Ok(())) => tasks::deliver(lua, done.token, true),
         Output::Sikt(many) => {
             let found = super::sikt::many_to_lua(lua, many)?;

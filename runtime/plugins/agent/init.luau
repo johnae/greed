@@ -54,6 +54,7 @@ export type Caller = registry.Caller
 export type Refusal = registry.Refusal
 export type Call = registry.Call
 export type Content = registry.Content
+export type Question = registry.Question
 export type Edit = proposals.Edit
 export type FileEdits = proposals.FileEdits
 export type FileChanges = proposals.FileChanges
@@ -98,6 +99,9 @@ return table.freeze({
 	title = registry.title,
 	--- The whole of what a call will do, for the question asking you.
 	preview = registry.preview,
+	--- Asks about risky MCP calls of the agents the editor runs in their own
+	--- sessions (registry.luau).
+	asker = registry.asker,
 	--- Why arguments don't fit a tool's schema, and running a tool by name
 	--- as MCP does, arguments checked first (registry.luau).
 	check = registry.check,

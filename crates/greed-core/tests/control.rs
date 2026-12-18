@@ -219,6 +219,72 @@ fn greed_ctls_connections_are_a_shells_and_nothing_else_can_become_one() {
     conn.server.join().unwrap().unwrap();
 }
 
+const ASK_BACK: &str = r#"
+local greed = require("@greed")
+local heard = nil
+greed.on("control.request", function(req)
+  if req.method == "ask" then
+    greed.control.reply(req.id, true)
+    local result, err = greed.control.request(req.connection, "elicitation/create", { message = req.params })
+    heard = if result then result else { failed = err }
+  elseif req.method == "heard" then
+    greed.control.reply(req.id, heard or false)
+  end
+end)
+"#;
+
+#[test]
+fn plugins_ask_the_client_a_request_came_from_and_wait_for_its_answer() {
+    let (conn, socket, token) = start(&name("ask-back"), ASK_BACK);
+    let mut client = Client::connect(&socket, &token).unwrap();
+    client
+        .set_wait(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
+    assert_eq!(
+        client.call("ask", &json!("May I?")).unwrap(),
+        Ok(json!(true))
+    );
+    let asked = client.next_notification().unwrap();
+    assert_eq!(asked["method"], "elicitation/create");
+    assert_eq!(asked["params"]["message"], "May I?");
+    assert_eq!(
+        client.call("heard", &json!(null)).unwrap(),
+        Ok(json!(false)),
+        "it waits for the answer"
+    );
+    client
+        .respond(&asked["id"], &json!({ "action": "accept" }))
+        .unwrap();
+    let mut heard = Ok(json!(false));
+    for _ in 0..100 {
+        heard = client.call("heard", &json!(null)).unwrap();
+        if heard != Ok(json!(false)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(heard, Ok(json!({ "action": "accept" })));
+
+    // A client that goes away without answering ends the wait, saying so.
+    assert_eq!(
+        client.call("ask", &json!("Again?")).unwrap(),
+        Ok(json!(true))
+    );
+    client.next_notification().unwrap();
+    drop(client);
+    let mut other = Client::connect(&socket, &token).unwrap();
+    for _ in 0..100 {
+        heard = other.call("heard", &json!(null)).unwrap();
+        if heard != Ok(json!({ "action": "accept" })) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(heard, Ok(json!({ "failed": "the connection closed" })));
+    conn.input.send(Input::Quit).unwrap();
+    conn.server.join().unwrap().unwrap();
+}
+
 const NOTIFY: &str = r#"
 local greed = require("@greed")
 local last

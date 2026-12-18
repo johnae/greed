@@ -30,6 +30,7 @@ pub(super) fn handle(lua: &Lua, request: Request) -> LuaResult<()> {
     payload.set("params", lsp::to_lua(lua, &request.params)?)?;
     if let Some(connection) = &request.connection {
         payload.set("connection", connection.id)?;
+        payload.set("agent_session", connection.agent_session())?;
     }
     if let Some(rpc_id) = &request.rpc_id {
         payload.set("rpc_id", lsp::to_lua(lua, rpc_id)?)?;
@@ -108,6 +109,26 @@ pub(super) fn module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
                 Ok(sent)
             },
         )?,
+    )?;
+    let request =
+        lua.create_function(|lua, (connection, method, params): (u64, String, Value)| {
+            let params: serde_json::Value = lua.from_value(params)?;
+            let token = state_mut(lua).tasks.token();
+            let done = super::jobs::sender(lua);
+            let answered: crate::control::Answer = Box::new(move |answer| {
+                let output = super::jobs::Output::Answered(answer);
+                let _ = done.send(super::jobs::Done::waking(token, output));
+            });
+            let notifier = state(lua).control.connections.get(&connection).cloned();
+            match notifier {
+                Some(notifier) => notifier.request(&method, &params, answered),
+                None => answered(Err("that connection has closed".to_owned())),
+            }
+            Ok(token)
+        })?;
+    control.set(
+        "request",
+        super::jobs::waiting(lua, "greed.control.request", request)?,
     )?;
     control.set(
         "ide_folders",
