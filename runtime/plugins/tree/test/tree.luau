@@ -115,11 +115,25 @@ test(
 		assert(not string.find(table.concat(rows, "\n"), "a note", 1, true), "only its title")
 		t:mouse("press", 2, 14)
 		assert(not down:folded(), "the click unfolds it")
+		-- The last one open stays open, and you go back to the tab.
+		down:focus()
+		t:keys("space E")
+		t:keys("space E")
+		local tree = assert(down:neighbor("up"))
+		assert(greed.view():is_pane(), "out of the drawer")
+		assert(down:folded() and not tree:folded(), "the tree stays open")
+		down:set_folded(false)
 		-- Both close from inside either.
+		tree:focus()
 		t:keys("space e")
 		rows = t:screen(60, 16)
 		assert(row_of(" FILES") == nil and row_of(" NOTES") == nil, rows[1])
+		-- Alone in the column, a section doesn't fold.
 		greed.option.set("drawer", "files")
+		t:keys("space e")
+		t:keys("space E")
+		assert(not greed.view():folded(), "alone, it stays open")
+		t:keys("space e")
 	end
 )
 

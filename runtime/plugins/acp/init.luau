@@ -2384,6 +2384,11 @@ greed.keymap.bind({ role = "command", kind = "agent-transcript" }, {
 	esc = "agent-float-close",
 	q = "agent-float-close",
 })
+-- q and esc close the list: the float, or the drawer's section as they
+-- close the other sections.
+core.back.provide("agents", function(view: greed.View): boolean
+	return list.close(view:buffer())
+end)
 greed.keymap.bind({ kind = "agents" }, {
 	enter = "agents-show",
 	r = "agents-resume",
@@ -2401,8 +2406,6 @@ greed.keymap.bind({ kind = "agents" }, {
 	b = "agents-bring",
 	R = "agents-review",
 	["ctrl-c"] = "agent-stop",
-	q = "agent-list",
-	esc = "agent-list",
 })
 -- These work in every mode, while typing too.
 greed.keymap.bind({ kind = "agent-transcript" }, {

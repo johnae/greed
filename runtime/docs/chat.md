@@ -50,9 +50,12 @@ The Members panel on the right shows who's in the room you're in: online
 first and offline after where the service says (Mattermost does, Matrix
 doesn't share presence, so there it's everyone together), who runs it
 (`admin`, `mod`), and what's pinned. It opens by itself when the window is
-at least 120 columns wide, and follows the room you focus. `alt-m` (or
-`:chat-members`) hides it, or shows it in a narrower window. Turn the
-automatic one off with:
+at least 120 columns wide, follows the room you focus, and closes when the
+room's pane goes to something else. `alt-m` (or `:chat-members`) hides it,
+or shows it in a narrower window; hidden, or closed by hand, it stays away
+until you ask again. In a room `alt-m` is this, not the layouts'
+`layout-swap-main` (`m` after the window prefix still swaps). Turn the automatic one off
+with:
 
 ```lua
 greed.option.set("chat-members", false)

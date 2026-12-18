@@ -32,29 +32,27 @@ function M.query(buffer: Buffer, kind: string): string?
 	return if language then greed.syntax.query(language, kind) else nil
 end
 
--- What `symbols` found last, and for what: the status line asks for every
--- frame, several to a key, and the query is the slow part.
-local symbols_seen: {
-	buffer: Buffer?,
-	version: number,
-	at: number,
-	source: string?,
-	text: string?,
-} =
-	{ buffer = nil, version = -1, at = -1, source = nil, text = nil }
+-- What `symbols` found lately, and for what, newest first: the status line
+-- asks for every frame, several to a key, and the query is the slow part.
+-- A few, so panes and clients showing different places don't push each
+-- other out.
+type Seen = { buffer: Buffer, version: number, at: number, source: string?, text: string? }
+local symbols_seen: { Seen } = {}
+local SYMBOLS_KEPT = 4
 
 --- The functions and types around `at`, outermost first, as the
 --- language's textobjects query finds them: `Server › listen`; nil in none.
 function M.symbols(buffer: Buffer, at: number): string?
 	local version, source = buffer:version(), M.query(buffer, "textobjects")
-	local seen = symbols_seen
-	if
-		seen.buffer == buffer
-		and seen.version == version
-		and seen.at == at
-		and seen.source == source
-	then
-		return seen.text
+	for _, seen in symbols_seen do
+		if
+			seen.buffer == buffer
+			and seen.version == version
+			and seen.at == at
+			and seen.source == source
+		then
+			return seen.text
+		end
 	end
 	local around: { Node } = {}
 	if source then
@@ -77,7 +75,12 @@ function M.symbols(buffer: Buffer, at: number): string?
 		end
 	end
 	local text = if #names > 0 then table.concat(names, " › ") else nil
-	symbols_seen = { buffer = buffer, version = version, at = at, source = source, text = text }
+	table.insert(
+		symbols_seen,
+		1,
+		{ buffer = buffer, version = version, at = at, source = source, text = text }
+	)
+	symbols_seen[SYMBOLS_KEPT + 1] = nil
 	return text
 end
 

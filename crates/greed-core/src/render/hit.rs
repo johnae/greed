@@ -65,7 +65,7 @@ fn edge_at(editor: &Editor, col: u16, row: u16) -> Option<Hit> {
         edge: Some(edge),
         ..Hit::default()
     };
-    let area = |view| editor.find_view(view).and_then(|v| v.area);
+    let area = |view| editor.find_view(view).and_then(|v| v.rect);
     for panel in editor.panels() {
         let Some(a) = area(panel.view) else {
             continue;
@@ -100,22 +100,38 @@ fn edge_at(editor: &Editor, col: u16, row: u16) -> Option<Hit> {
     None
 }
 
+/// Whether a floating view, or its border, is at (`col`, `row`).
+fn on_float(editor: &Editor, col: u16, row: u16) -> bool {
+    editor.floats().iter().any(|f| {
+        editor
+            .find_view(f.view)
+            .and_then(|v| v.rect)
+            .is_some_and(|a| {
+                inside(a, col, row) || (f.options.border && border_at(a, col, row).is_some())
+            })
+    })
+}
+
 impl<M: Measure> Renderer<M> {
     /// What's at (`col`, `row`) on screen: a status or tab line segment
     /// with an action, floating views, then panels, then the shown tab's
     /// panes.
     pub fn hit(&self, editor: &Editor, col: u16, row: u16) -> Hit {
-        if let Some(action) = self.status_action_at(col, row) {
-            return Hit {
-                action: Some(action),
-                ..Hit::default()
-            };
-        }
-        if let Some(tab) = self.tab_at(editor, col, row) {
-            return Hit {
-                tab: Some(tab),
-                ..Hit::default()
-            };
+        // Rows with actions, like pane headers and the tab line, can be
+        // under a float, which is on top of them.
+        if !on_float(editor, col, row) {
+            if let Some(action) = self.status_action_at(col, row) {
+                return Hit {
+                    action: Some(action),
+                    ..Hit::default()
+                };
+            }
+            if let Some(tab) = self.tab_at(editor, col, row) {
+                return Hit {
+                    tab: Some(tab),
+                    ..Hit::default()
+                };
+            }
         }
         let tab = editor.current_tab();
         let panes = if tab.zoomed() {
@@ -139,13 +155,18 @@ impl<M: Measure> Renderer<M> {
             let Some(view) = editor.find_view(view_id) else {
                 continue;
             };
-            let (Some(area), Some((_, cols))) = (view.area, view.size) else {
+            let (Some(area), Some(rect), Some((_, cols))) = (view.area, view.rect, view.size)
+            else {
                 continue;
             };
-            // A panel's title is the row above its area.
+            // A panel's title is the row above where it was laid out, which
+            // its margin and room above its text can put above `area`.
             if titled
-                && area.y.checked_sub(1) == Some(row)
-                && (area.x..area.x + area.width).contains(&col)
+                && self
+                    .panel_titles
+                    .borrow()
+                    .iter()
+                    .any(|(v, r, cols)| *v == view_id && *r == row && cols.contains(&col))
             {
                 return Hit {
                     view: Some(view_id),
@@ -153,19 +174,27 @@ impl<M: Measure> Renderer<M> {
                     ..Hit::default()
                 };
             }
-            if !inside(area, col, row) {
+            if !inside(rect, col, row) {
                 // A float's border is part of it, for moving and resizing it.
                 if let Some(options) = float.filter(|o| o.border)
-                    && let Some(border) = border_at(area, col, row)
+                    && let Some(border) = border_at(rect, col, row)
                 {
                     return Hit {
                         view: Some(view_id),
                         border: Some(border),
-                        action: self.border_action(options, area, col, row),
+                        action: self.border_action(options, rect, col, row),
                         ..Hit::default()
                     };
                 }
                 continue;
+            }
+            // Its margins and the room above its text are its own, with no
+            // text under them.
+            if !inside(area, col, row) {
+                return Hit {
+                    view: Some(view_id),
+                    ..Hit::default()
+                };
             }
             let gutter = area.width.saturating_sub(cols);
             let x = (col - area.x).saturating_sub(gutter);

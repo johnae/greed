@@ -1071,7 +1071,7 @@ mod tests {
             .collect();
         assert_eq!(
             text,
-            [" Tre│main ", "a/  │     ", "b   │     ", "status    "]
+            [" Tr │main ", "a/  │     ", "b   │     ", "status    "]
         );
     }
 

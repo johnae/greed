@@ -28,10 +28,8 @@ local function fit(view: greed.View)
 	given[id] = if margin then true else nil
 end
 
---- Gives views showing a buffer of `kind` `margin`, empty rows above its
---- text and cells either side. It goes when the plugin adding it does.
-function M.set(kind: string, margin: Margin)
-	greed.plugin.cleanup(registry.set(kinds, kind, margin))
+-- Fits the views showing a buffer of `kind`.
+local function fit_kind(kind: string)
 	for _, buffer in greed.buffers() do
 		if buffer:kind() == kind then
 			for _, view in buffer:views() do
@@ -41,8 +39,23 @@ function M.set(kind: string, margin: Margin)
 	end
 end
 
--- Showing another buffer moves the cursor, which says so here.
+--- Gives views showing a buffer of `kind` `margin`, empty rows above its
+--- text and cells either side. It goes when the plugin adding it does.
+function M.set(kind: string, margin: Margin)
+	local remove = registry.set(kinds, kind, margin)
+	greed.plugin.cleanup(function()
+		remove()
+		fit_kind(kind)
+	end)
+	fit_kind(kind)
+end
+
+-- Showing another buffer moves the cursor, which says so here. A view
+-- that's new says nothing of that, but is sized as it's first drawn.
 greed.on("selection.changed", function(event: greed.SelectionChanged)
+	fit(event.view)
+end)
+greed.on("view.resized", function(event: greed.ViewResized)
 	fit(event.view)
 end)
 greed.on("view.closed", function(event: greed.ViewClosed)

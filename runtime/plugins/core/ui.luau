@@ -292,8 +292,9 @@ end
 
 --- `left`, with `right` against the right edge a cell in from it, as a
 --- file's change or a session's progress sit in the drawer. `left` is cut
---- to leave room; the padding takes the first span's value.
-function M.spread(left: { Span }, right: { Span }): Node
+--- to leave room; the padding takes the first span's value, and `press`
+--- (default: the first span's).
+function M.spread(left: { Span }, right: { Span }, press: (() -> ())?): Node
 	return {
 		lay = function(cells: number): { Line }
 			local meta = line_width(right)
@@ -305,6 +306,7 @@ function M.spread(left: { Span }, right: { Span }): Node
 			table.insert(out, {
 				text = string.rep(" ", math.max(cells - 1 - meta - line_width(out), 1)),
 				value = first and first.value,
+				press = press or (first and first.press),
 			})
 			for _, span in right do
 				table.insert(out, table.clone(span))
@@ -805,14 +807,16 @@ function M.list<T>(
 	for i, item in items do
 		local parts = spans(item)
 		local right = if meta then meta(item) else {}
+		-- One press for the whole row, so it's one widget.
+		local press = if open
+			then function()
+				open(item)
+			end
+			else nil
 		for _, list in { parts, right } do
 			for _, span in list do
 				span.value = item
-				if open and span.press == nil then
-					span.press = function()
-						open(item)
-					end
-				end
+				span.press = span.press or press
 			end
 		end
 		if i == current then
@@ -822,7 +826,7 @@ function M.list<T>(
 			parts[1].line = "ui.menu.selected"
 		end
 		if line_width(right) > 0 then
-			table.insert(lines, M.spread(parts, right))
+			table.insert(lines, M.spread(parts, right, press))
 		elseif cut then
 			table.insert(lines, {
 				lay = function(cells: number): { Line }
@@ -868,6 +872,8 @@ local function piece_of(lines: { Line }): Piece
 	local marks, presses, values, valued, spots =
 		piece.marks, piece.presses, piece.values, piece.valued, piece.spots
 	local at = 0
+	-- Where the last pressable span ended, to join the next if it does the same.
+	local last_press_end: number? = nil
 	for n, line in lines do
 		local parts: { string } = {}
 		local start = at
@@ -890,7 +896,12 @@ local function piece_of(lines: { Line }): Piece
 				table.insert(list, { from = from, to = at })
 			end
 			if span.press then
-				table.insert(presses, span.press)
+				-- Spans side by side doing the same are one widget, like a
+				-- list's row with its name and what's by the edge.
+				if presses[#presses] ~= span.press or last_press_end ~= from then
+					table.insert(presses, span.press)
+				end
+				last_press_end = at
 				table.insert(marks, {
 					from = from,
 					to = at,
@@ -1571,16 +1582,36 @@ function M.of(buffer: greed.Buffer): View?
 	return if entry then entry.view else nil
 end
 
+-- Which widget a `ui-press` mark is part of: spans of one share it.
+local function widget_of(mark: greed.Mark): any
+	local data = mark.data
+	return if type(data) == "table" then data.ui else nil
+end
+
 -- The widgets of the view in `buffer`, by where they start.
 local function widgets(buffer: greed.Buffer): { number }
-	local starts: { number } = {}
 	local entry = mounted[buffer:id()]
+	local pressed: { { from: number, ui: any } } = {}
 	for _, mark in buffer:decorations(if entry then entry.ns else "ui") do
 		if mark.action == "ui-press" then
-			table.insert(starts, mark.from)
+			table.insert(pressed, { from = mark.from, ui = widget_of(mark) })
 		end
 	end
-	table.sort(starts)
+	table.sort(
+		pressed,
+		function(a: { from: number, ui: any }, b: { from: number, ui: any }): boolean
+			return a.from < b.from
+		end
+	)
+	-- Spans of one widget, side by side, are one stop.
+	local starts: { number } = {}
+	local last: any = nil
+	for _, one in pressed do
+		if one.ui == nil or one.ui ~= last then
+			table.insert(starts, one.from)
+		end
+		last = one.ui
+	end
 	return starts
 end
 
@@ -1657,18 +1688,44 @@ greed.on("selection.changed", function(event: greed.SelectionChanged)
 	if entry == nil then
 		return
 	end
-	local marks: { greed.Mark } = {}
-	for _, mark in buffer:marks_at(event.view:cursor()) do
-		if mark.action == "ui-press" then
-			-- A row's mark (a list's) is empty: the whole row lights up.
-			local from, to = mark.from, mark.to
-			if from == to then
-				local line = buffer:line_of(from)
-				from, to = buffer:line_start(line), buffer:line_end(line)
+	-- The mark of widget `ui` at `pos`, if one is there.
+	local function widget_at(pos: number, ui: any): greed.Mark?
+		for _, mark in buffer:marks_at(pos) do
+			if mark.action == "ui-press" and (ui == nil or widget_of(mark) == ui) then
+				return mark
 			end
-			marks = { { from = from, to = to, style = "ui.menu.selected" } }
-			break
 		end
+		return nil
+	end
+	local marks: { greed.Mark } = {}
+	local mark = widget_at(event.view:cursor(), nil)
+	if mark then
+		local from, to = mark.from, mark.to
+		local line = buffer:line_of(from)
+		local start, stop = buffer:line_start(line), buffer:line_end(line)
+		local ui = widget_of(mark)
+		if from == to then
+			-- A row's mark (a list's) is empty: the whole row lights up.
+			from, to = start, stop
+		elseif ui ~= nil then
+			-- A widget of spans side by side, like a list's row with a label
+			-- on the right, lights up whole.
+			while from > start do
+				local before = widget_at(from - 1, ui)
+				if before == nil or before.from >= from then
+					break
+				end
+				from = before.from
+			end
+			while to < stop do
+				local after = widget_at(to, ui)
+				if after == nil or after.to <= to then
+					break
+				end
+				to = after.to
+			end
+		end
+		table.insert(marks, { from = from, to = to, style = "ui.menu.selected" })
 	end
 	buffer:decorate(entry.ns .. "-focus", marks)
 end)

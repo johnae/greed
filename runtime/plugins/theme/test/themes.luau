@@ -181,3 +181,32 @@ test("each heading level has a color of its own, the same written and read", fun
 	end
 	theme.use("default")
 end)
+
+test("a palette of named colors keeps its quieter text readable", function()
+	theme.define("named-colors", {
+		palette = {
+			bg = "black",
+			bg_alt = "black",
+			bg_high = "bright-black",
+			selection = "blue",
+			fg = "white",
+			comment = "bright-black",
+			gutter = "bright-black",
+			red = "red",
+			orange = "yellow",
+			yellow = "yellow",
+			green = "green",
+			cyan = "cyan",
+			blue = "blue",
+			purple = "magenta",
+		},
+	})
+	theme.use("named-colors")
+	assert(fg("ui.meta") == "white", fg("ui.meta"))
+	assert(fg("ui.faint") == "bright-black", fg("ui.faint"))
+	assert(
+		fg("ui.rule") == "bright-black",
+		"a hairline in a text color: " .. tostring(fg("ui.rule"))
+	)
+	theme.use("nord")
+end)

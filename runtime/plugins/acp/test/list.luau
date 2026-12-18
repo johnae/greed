@@ -121,7 +121,13 @@ test("the drawer's agents section lists the sessions narrowly, with the list's k
 	t:keys("enter")
 	assert(greed.view():buffer():kind() == "agent-transcript", greed.view():buffer():kind())
 	assert(drawer:valid(), "still open")
-	drawer:close()
+	-- q closes it from inside, as it does the other sections, rather than
+	-- opening the whole list.
+	drawer:focus()
+	local floats = #require("@panes").floats.all()
+	t:keys("q")
+	assert(not drawer:valid(), "q closes the drawer's section")
+	assert(#require("@panes").floats.all() == floats, "and opens no float")
 	greed.option.set("drawer", "files")
 	close_all()
 end)

@@ -45,8 +45,13 @@ greed.option.define({
 local state: { key: string?, room: string?, members: Members?, trouble: string? } = {}
 local buffer: greed.Buffer? = nil
 local view: core.UiView? = nil
--- Set off by alt-m, on again by it.
+-- Set by alt-m or closing the panel by hand, off again by alt-m.
 local hidden = false
+-- The panel's view while it's open, and whether M.close is closing it.
+local shown_id: number? = nil
+local closing = false
+-- The pane of the room the panel shows.
+local room_pane: number? = nil
 
 --- A dot for whether someone's around: green online, amber away or busy,
 --- faint when offline or not known.
@@ -201,26 +206,36 @@ local function fetch(key: string, room: string)
 	end
 end
 
---- Shows room `room` of account `key` in the panel, opening it.
+--- Shows room `room` of account `key` in the panel, opening it. It asks
+--- the service again when it opens.
 function M.show(key: string, room: string)
 	local b, mounted = made()
-	if panel() == nil then
-		greed.panel(b, { side = "right", width = WIDTH, title = M.TITLE, focus = false })
+	local opened = panel() == nil
+	if opened then
+		shown_id =
+			greed.panel(b, { side = "right", width = WIDTH, title = M.TITLE, focus = false }):id()
 		label()
 	end
-	if state.key ~= key or state.room ~= room then
-		state.key, state.room, state.members, state.trouble = key, room, nil, nil
+	local moved = state.key ~= key or state.room ~= room
+	if moved then
+		state.key, state.room, state.members = key, room, nil
 		label()
+	end
+	if moved or opened then
+		state.trouble = nil
 		mounted:redraw()
 		greed.spawn(fetch, key, room)
 	end
 end
 
---- Closes the panel.
+--- Closes the panel. Closed this way it comes back with the next room
+--- focused; closed by hand (`alt-m`, closing its view) it stays away.
 function M.close()
 	local shown = panel()
 	if shown then
+		closing = true
 		shown:close()
+		closing = false
 	end
 end
 
@@ -228,27 +243,59 @@ end
 --- as asked until asked again.
 function M.toggle(window: greed.View)
 	local r = room.of(window:buffer())
-	if panel() or r == nil then
+	if r == nil then
+		greed.echo("the Members panel is for a room")
+	elseif panel() then
 		hidden = true
 		M.close()
 	else
 		hidden = false
+		room_pane = window:id()
 		M.show(r.account, r.room)
 	end
 end
 
--- The room focused, when its panel should follow it.
+-- Whether there's room for the panel by itself: the window is 120 columns
+-- or more (or, before the client said its size, the room's pane and the
+-- panel together are).
+local function wide(window: greed.View): boolean
+	local size = greed.client.current().size
+	if size then
+		return size.width >= 120
+	end
+	local _, cols = window:size()
+	return (cols or 0) + (if panel() then WIDTH else 0) >= 120
+end
+
+-- Whether the room's pane is in the tab shown.
+local function room_shown(): boolean
+	for _, pane in greed.tab.current().panes do
+		if pane:id() == room_pane then
+			return true
+		end
+	end
+	return false
+end
+
+-- The room focused, when its panel should follow it; the panel closes
+-- when the pane of the room it shows goes to something else, or out of
+-- sight with its tab.
 local function follow(window: greed.View)
 	if not window:is_pane() then
 		return
 	end
 	local r = room.of(window:buffer())
-	if r == nil or r.thread then
+	if r == nil then
+		if window:id() == room_pane or not room_shown() then
+			M.close()
+		end
 		return
 	end
-	local _, cols = window:size()
-	local wide = (cols or 0) + (if panel() then WIDTH else 0) >= 120
-	if panel() or (greed.option.get("chat-members") and wide and not hidden) then
+	if r.thread then
+		return
+	end
+	if panel() or (greed.option.get("chat-members") and wide(window) and not hidden) then
+		room_pane = window:id()
 		M.show(r.account, r.room)
 	end
 end
@@ -263,8 +310,26 @@ greed.on("view.resized", function(event: greed.ViewResized)
 	end
 end)
 greed.on("selection.changed", function(event: greed.SelectionChanged)
-	if event.view == greed.view() then
+	if event.view == greed.view() or event.view:id() == room_pane then
 		follow(event.view)
+	end
+end)
+greed.on("view.closed", function(event: greed.ViewClosed)
+	if event.view == shown_id then
+		shown_id = nil
+		hidden = hidden or not closing
+	elseif event.view == room_pane then
+		room_pane = nil
+		M.close()
+	end
+end)
+-- An account that couldn't say who's in a room may be able to once its
+-- rooms come.
+backend.on_rooms(function(key: string)
+	local r = state.room
+	if key == state.key and r and state.trouble and panel() then
+		state.trouble = nil
+		greed.spawn(fetch, key, r)
 	end
 end)
 

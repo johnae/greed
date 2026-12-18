@@ -619,6 +619,41 @@ fn a_click_on_a_status_segment_finds_its_action() {
     assert_eq!(renderer.hit(&ed, 3, 0).action, None, "another row");
 }
 
+#[test]
+fn a_click_on_a_float_over_a_header_button_goes_to_the_float() {
+    use greed_core::{Anchor, Extent};
+    let span = |text: &str| Span::new(text, [Tag::STATUS].into_iter().collect());
+    let mut ed = editor("|x");
+    let pane = ed.focus();
+    let header = StatusLine {
+        left: vec![span("[Accept all]")],
+        right: vec![],
+        actions: vec![Some("accept".into())],
+        message: false,
+    };
+    ed.set_header(pane, Some(&std::sync::Arc::new(header)));
+    let renderer = Renderer::new(CellWidth);
+    let size = Size {
+        width: 20,
+        height: 8,
+    };
+    renderer.frame(&mut ed, size, &Status::Default { message: None }, &Plain);
+    assert_eq!(
+        renderer.hit(&ed, 2, 0).action.as_deref(),
+        Some("accept"),
+        "the button, uncovered"
+    );
+    let buffer = ed.view(pane).buffer;
+    let float = ed.float(
+        buffer,
+        float_options(Extent::Cells(10), Extent::Cells(3), Anchor::TopLeft),
+    );
+    renderer.frame(&mut ed, size, &Status::Default { message: None }, &Plain);
+    let hit = renderer.hit(&ed, 2, 0);
+    assert_eq!(hit.action, None, "{hit:?}");
+    assert_eq!(hit.view, Some(float));
+}
+
 /// Decorations given up front, for tests.
 struct Fixed {
     highlights: Vec<greed_core::syntax::Highlight>,
@@ -1316,6 +1351,40 @@ fn panels_in_a_stack_share_a_column() {
 }
 
 #[test]
+fn a_panel_squeezed_past_its_title_shows_none() {
+    use greed_core::{Extent, PanelOptions, Side};
+    let mut ed = editor("hello|");
+    let stacked = |title: &str| PanelOptions {
+        side: Side::Left,
+        width: Extent::Cells(8),
+        title: Some(title.into()),
+        focus: false,
+        stack: Some("drawer".into()),
+        height: Some(Extent::Cells(10)),
+        fit: false,
+        folded: false,
+        label: None,
+    };
+    for title in ["One", "Two", "Three"] {
+        let buffer = ed.create_buffer("tree", title);
+        ed.panel(buffer, stacked(title));
+    }
+    let f = frame(&mut ed, 30, 16);
+    let mut bottom = 0;
+    for p in panels(&f) {
+        let Role::Panel { title, .. } = &p.role else {
+            unreachable!()
+        };
+        // A title goes on the row above its rect, which must be below the
+        // panel before it.
+        if title.is_some() {
+            assert!(p.rect.y > bottom, "{title:?} at {} over {bottom}", p.rect.y);
+        }
+        bottom = p.rect.y + p.rect.height;
+    }
+}
+
+#[test]
 fn stacked_panels_can_fit_their_lines_and_fold_to_their_titles() {
     use greed_core::{Extent, PanelOptions, Side};
     let mut ed = editor("hello|");
@@ -1362,6 +1431,7 @@ fn stacked_panels_can_fit_their_lines_and_fold_to_their_titles() {
     assert!(ed.set_folded(files, true));
     assert_eq!(area(&mut ed, files), (1, 0));
     assert_eq!(area(&mut ed, agents), (3, 9));
+    assert!(!ed.set_folded(agents, true), "the last one open stays open");
     assert!(!ed.set_folded(ed.main(), true), "only panels fold");
 }
 
@@ -2964,4 +3034,124 @@ fn a_right_margin_narrows_the_text_and_a_card_stops_before_it() {
     );
     let width: usize = row.spans.iter().map(|s| s.text.chars().count()).sum();
     assert_eq!(width, 12, "{row:?}");
+}
+
+#[test]
+fn a_cards_blank_line_keeps_its_left_margin() {
+    use greed_core::{Mark, Padding};
+    let mut ed = editor("|one\n\nthree");
+    let view = ed.focus();
+    let buffer = ed.view(view).buffer;
+    ed.decorate(
+        buffer,
+        "card",
+        vec![Mark {
+            range: 0..10,
+            style: "card".into(),
+            line: true,
+            ..Mark::default()
+        }],
+    );
+    ed.set_line_numbers(buffer, false);
+    ed.set_padding(
+        view,
+        Padding {
+            top: 0,
+            left: 2,
+            right: 1,
+        },
+    );
+    let f = frame(&mut ed, 12, 4);
+    let blank = &screen_rows(&f)[1];
+    let first = blank.spans.first().expect("a margin");
+    assert_eq!(
+        (first.text.as_str(), first.tags.as_slice()),
+        ("  ", [Tag::TEXT].as_slice()),
+        "{blank:?}"
+    );
+}
+
+#[test]
+fn a_click_on_a_panels_title_finds_it_whatever_its_margin() {
+    use greed_core::{Extent, Padding, PanelOptions, Side};
+    let mut ed = editor("hello|");
+    let list = ed.create_buffer("tree", "src/");
+    let panel = ed.panel(
+        list,
+        PanelOptions {
+            side: Side::Left,
+            width: Extent::Cells(8),
+            title: Some("Files".into()),
+            focus: false,
+            stack: None,
+            height: None,
+            fit: false,
+            folded: false,
+            label: None,
+        },
+    );
+    ed.set_padding(
+        panel,
+        Padding {
+            top: 2,
+            left: 1,
+            right: 0,
+        },
+    );
+    let renderer = Renderer::new(CellWidth);
+    let size = Size {
+        width: 30,
+        height: 8,
+    };
+    renderer.frame(&mut ed, size, &Status::Default { message: None }, &Plain);
+    let hit = renderer.hit(&ed, 2, 0);
+    assert_eq!(
+        (hit.view, hit.border),
+        (Some(panel), Some("top")),
+        "{hit:?}"
+    );
+    assert_eq!(renderer.hit(&ed, 2, 2).border, None, "its margin isn't");
+    // Resizing it counts its margin as part of it.
+    let before = main_rect(&frame(&mut ed, 30, 8)).x;
+    assert!(ed.resize_pane(panel, greed_core::layout::Direction::Right, 2));
+    assert_eq!(main_rect(&frame(&mut ed, 30, 8)).x, before + 2);
+}
+
+#[test]
+fn panes_with_margins_still_meet_at_the_line_between() {
+    use greed_core::Padding;
+    use greed_core::layout::Direction;
+    let mut ed = editor("|left");
+    let main = ed.main();
+    ed.set_line_numbers(ed.view(main).buffer, false);
+    let other = ed.create_buffer("scratch", "right");
+    ed.set_line_numbers(other, false);
+    let right = ed.split_pane(main, Direction::Right, Some(other)).unwrap();
+    let margin = Padding {
+        top: 1,
+        left: 1,
+        right: 1,
+    };
+    ed.set_padding(main, margin);
+    ed.set_padding(right, margin);
+    let renderer = Renderer::new(CellWidth);
+    let size = Size {
+        width: 21,
+        height: 4,
+    };
+    renderer.frame(&mut ed, size, &Status::Default { message: None }, &Plain);
+    assert_eq!(ed.neighbor(main, Direction::Right), Some(right));
+    assert_eq!(ed.neighbor(right, Direction::Left), Some(main));
+    // The line between is at column 10, past the left pane's right margin.
+    let line = renderer.hit(&ed, 10, 1);
+    assert_eq!(
+        (line.view, line.edge),
+        (Some(main), Some("right")),
+        "{line:?}"
+    );
+    let margin = renderer.hit(&ed, 9, 1);
+    assert_eq!(
+        (margin.view, margin.edge, margin.pos),
+        (Some(main), None, None)
+    );
 }

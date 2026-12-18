@@ -36,6 +36,9 @@ type Tree = {
 	open: string?,
 	-- What the file markers last gave, by full path.
 	marks: { [string]: core.FileMark },
+	-- How many times the marks were asked for, so an older answer coming
+	-- after a newer one is dropped.
+	asked: number,
 }
 
 -- Each project has its own tree, in its own panel.
@@ -122,10 +125,22 @@ end
 -- Asks the file markers (`core.file.marker`) again what to mark in `t`,
 -- and draws it when they've answered; they may wait, on a program say.
 local function remark(t: Tree)
+	t.asked += 1
+	local asked = t.asked
 	greed.spawn(function()
 		local marks = core.file.marks(t.root)
-		-- A folder with marked files in it gets a dot, folded or not.
-		for path, mark in table.clone(marks) do
+		if t.asked ~= asked then
+			return
+		end
+		-- A folder with marked files in it gets a dot, folded or not, in the
+		-- style of the first of them by path, so it's the same each time.
+		local paths: { string } = {}
+		for path in marks do
+			table.insert(paths, path)
+		end
+		table.sort(paths)
+		for _, path in paths do
+			local mark = marks[path]
 			local folder = string.match(path, "^(.*)/[^/]*$")
 			while folder and #folder > #t.root and marks[folder] == nil do
 				marks[folder] = { text = "•", style = mark.style }
@@ -202,6 +217,7 @@ function M.open(root: string?)
 		nodes = {},
 		open = open,
 		marks = {},
+		asked = 0,
 		drawn = ui.mount(
 			buffer,
 			function()

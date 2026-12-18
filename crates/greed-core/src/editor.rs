@@ -71,6 +71,9 @@ pub struct View {
     pub size: Option<(u16, u16)>,
     /// Where it was last drawn, gutter included.
     pub area: Option<crate::render::Rect>,
+    /// Where it was last laid out: `area` with its margins, the room above
+    /// its text and a pane's header.
+    pub rect: Option<crate::render::Rect>,
     /// The only lines it shows, when narrowed to part of its buffer, as a
     /// float showing one block of a shell.
     pub lines: Option<std::ops::Range<usize>>,
@@ -1407,14 +1410,27 @@ impl Editor {
     }
 
     /// Folds panel `view` to its title, or unfolds it. False if it isn't a
-    /// panel.
+    /// panel, or to fold the last one open in its column, which would leave
+    /// the column's rows to none.
     pub fn set_folded(&mut self, view: ViewId, folded: bool) -> bool {
-        let panel = self
-            .shown_arrangement_mut()
-            .panels
-            .iter_mut()
-            .find(|p| p.view == view);
-        panel.map(|p| p.options.folded = folded).is_some()
+        let panels = &mut self.shown_arrangement_mut().panels;
+        let Some(i) = panels.iter().position(|p| p.view == view) else {
+            return false;
+        };
+        let (side, stack) = (panels[i].options.side, panels[i].options.stack.clone());
+        // The last one open stays open, or the stack would leave rows to none.
+        let last_open = stack.is_none()
+            || !panels.iter().any(|p| {
+                p.view != view
+                    && p.options.side == side
+                    && p.options.stack == stack
+                    && !p.options.folded
+            });
+        if folded && last_open {
+            return false;
+        }
+        panels[i].options.folded = folded;
+        true
     }
 
     /// Panels, outermost first on each side.
@@ -2454,6 +2470,7 @@ impl Editor {
             visible: None,
             size: None,
             area: None,
+            rect: None,
             lines: None,
             filter: None,
             columns: 0,

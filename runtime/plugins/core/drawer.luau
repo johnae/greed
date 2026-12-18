@@ -86,7 +86,7 @@ function M.panel(
 	if title then
 		titles[view:id()] = title
 	end
-	if spec.filter ~= false then
+	if spec.filter ~= false and title then
 		view:set_keys({ ["/"] = "drawer-filter" })
 	end
 	return view
@@ -150,8 +150,16 @@ function M.fold()
 	for i, section in all do
 		if section.view() == focus then
 			local folded = not focus:folded()
-			focus:set_folded(folded)
 			if not folded then
+				focus:set_folded(false)
+				return
+			end
+			-- The last one open doesn't fold: you go back to the tab, unless
+			-- it's alone.
+			if not focus:set_folded(true) then
+				if #all > 1 then
+					greed.tab.current().active:focus()
+				end
 				return
 			end
 			for step = 1, #all - 1 do

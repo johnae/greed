@@ -24,11 +24,24 @@ local M = {}
 
 local added: { [string]: Field } = {}
 
+-- Redraws every pane's header (set below).
+local refresh_all: () -> ()
+
+-- Keeps what `remove` takes out until the plugin adding it goes, the
+-- headers redrawn both times.
+local function owned(remove: () -> ())
+	greed.plugin.cleanup(function()
+		remove()
+		refresh_all()
+	end)
+	refresh_all()
+end
+
 --- Adds a field `pane-header` can show as `name`. It goes when the plugin
 --- adding it does.
 function M.field(name: string, build: Field)
 	assert(string.match(name, "^[%w%-]+$"), "a field's name is letters, digits and -")
-	greed.plugin.cleanup(registry.set(added, name, build))
+	owned(registry.set(added, name, build))
 end
 
 local kinds: { [string]: (view: greed.View) -> greed.StatusParts? } = {}
@@ -37,7 +50,7 @@ local kinds: { [string]: (view: greed.View) -> greed.StatusParts? } = {}
 --- place of what `pane-header` names, as a chat room has its name and
 --- topic. It goes when the plugin adding it does.
 function M.kind(kind: string, build: (view: greed.View) -> greed.StatusParts?)
-	greed.plugin.cleanup(registry.set(kinds, kind, build))
+	owned(registry.set(kinds, kind, build))
 end
 
 local builtin: { [string]: Field } = {
@@ -141,7 +154,7 @@ function M.refresh(buffer: greed.Buffer)
 	end
 end
 
-local function refresh_all()
+refresh_all = function()
 	for _, buffer in greed.buffers() do
 		for _, view in buffer:views() do
 			refresh(view)

@@ -176,12 +176,19 @@ impl Mattermost {
         }
         let (api, me) = self.signed(&params.account)?;
         let room = &params.room;
-        let listed: Vec<InChannel> = api
+        let mut listed: Vec<InChannel> = api
             .get(&format!(
                 "api/v4/channels/{room}/members?page=0&per_page={MEMBERS_SHOWN}"
             ))
             .await
             .map_err(|e| Failure::new(format!("can't list who's in it: {e}")))?;
+        // A big channel's first page may leave you out; you're in it.
+        if listed.len() >= MEMBERS_SHOWN && !listed.iter().any(|m| m.user_id == me) {
+            listed.push(InChannel {
+                user_id: me.clone(),
+                scheme_admin: false,
+            });
+        }
         let ids: Vec<String> = listed.iter().map(|m| m.user_id.clone()).collect();
         self.people(&params.account, &api, &ids).await;
         let statuses = statuses(&api, &ids).await;

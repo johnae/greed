@@ -674,6 +674,31 @@ test("a list with cut keeps each item on one line, cut at the width", function()
 	assert(wrapped[1][1].text == long, "without cut it's whole, for the view to wrap")
 end)
 
+test("a list row with a label on the right is one widget, the gap in it too", function(t)
+	local buffer = shown(t)
+	local opened: { string } = {}
+	ui.mount(buffer, function()
+		return ui.list({ "one", "two" }, function(item: string): { core.UiSpan }
+			return { ui.span(item) }
+		end, {
+			meta = function(): { core.UiSpan }
+				return { ui.span("3", "ui.meta") }
+			end,
+			open = function(item: string)
+				table.insert(opened, item)
+			end,
+		})
+	end, {})
+	t:keys("tab enter")
+	assert(opened[1] == "two", `tab skips the label: {opened[1]}`)
+	t:draw(40, 10)
+	local area = assert(greed.view():area(), "the view is drawn")
+	t:mouse("press", area.x + 20, area.y)
+	t:mouse("release", area.x + 20, area.y)
+	t:keys("enter")
+	assert(opened[2] == "one", `the gap is the row's widget: {opened[2]}`)
+end)
+
 test("a rule goes across the width, its label in the middle", function()
 	local line = ui.rule("Today", "message.day").lay(20)[1]
 	local text = line[1].text .. line[2].text .. line[3].text

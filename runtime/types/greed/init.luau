@@ -394,7 +394,7 @@ export type View = {
 	set_title: (self: View, title: string?) -> boolean,
 	--- Gives a panel `label` at its title's right end, like a count, nil or "" for none; false if it isn't a panel.
 	set_label: (self: View, label: string?) -> boolean,
-	--- Folds a panel in a stack to its title row, or unfolds it; false if it isn't a panel.
+	--- Folds a panel in a stack to its title row, or unfolds it; false if it isn't a panel, or to fold the last one open in its column.
 	set_folded: (self: View, folded: boolean) -> boolean,
 	--- Whether it's a panel folded to its title.
 	folded: (self: View) -> boolean,

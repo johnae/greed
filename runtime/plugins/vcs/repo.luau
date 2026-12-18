@@ -46,6 +46,10 @@ function M.run(repo: Repo, args: { string }, snapshot: boolean?): (string?, stri
 	if repo.kind == "jj" and not snapshot then
 		-- Reading only: don't snapshot the working copy as a side effect.
 		table.insert(command, "--ignore-working-copy")
+	elseif repo.kind == "git" then
+		-- Never take the index lock to refresh it, which can make the
+		-- person's own git commands fail meanwhile.
+		table.insert(command, "--no-optional-locks")
 	end
 	for _, arg in args do
 		table.insert(command, arg)

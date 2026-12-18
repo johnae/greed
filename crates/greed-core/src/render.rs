@@ -709,6 +709,8 @@ pub struct Renderer<M> {
     actions: RefCell<Vec<ActionArea>>,
     /// Where status and tab line segments with actions are, as last drawn.
     status_actions: RefCell<Vec<StatusArea>>,
+    /// Each titled panel's title row and its columns, as last drawn.
+    panel_titles: RefCell<Vec<(ViewId, u16, Range<u16>)>>,
     /// Lines laid out for the frame being drawn, by view, line, width and
     /// columns scrolled: keeping the cursor in sight lays out the lines
     /// that are then drawn.
@@ -734,6 +736,7 @@ impl<M: Measure> Renderer<M> {
             scenes: RefCell::default(),
             actions: RefCell::default(),
             status_actions: RefCell::default(),
+            panel_titles: RefCell::default(),
             layouts: RefCell::default(),
         }
     }
@@ -754,6 +757,32 @@ impl<M: Measure> Renderer<M> {
         frame
     }
 
+    /// Draws the panels where `layout_panels` placed them, noting where
+    /// their titles are for clicks.
+    fn draw_panels(
+        &self,
+        editor: &mut Editor,
+        placed: Vec<(ViewId, Rect, Role)>,
+        decorations: &dyn Decorations,
+        surfaces: &mut Vec<Surface>,
+        cursors: &mut Vec<(ViewId, Position)>,
+    ) {
+        for (view, rect, role) in placed {
+            if let Role::Panel { title: Some(_), .. } = &role
+                && let Some(row) = rect.y.checked_sub(1)
+            {
+                self.panel_titles
+                    .borrow_mut()
+                    .push((view, row, rect.x..rect.x + rect.width));
+            }
+            let laid = self.view_rows(editor, view, rect, false, &Tag::PANEL, decorations);
+            if let Some(cursor) = laid.cursor {
+                cursors.push((view, cursor));
+            }
+            surfaces.push(laid.surface(view, role, rect, editor.view(view).scroll));
+        }
+    }
+
     fn draw_frame(
         &self,
         editor: &mut Editor,
@@ -764,6 +793,7 @@ impl<M: Measure> Renderer<M> {
         self.images.borrow_mut().clear();
         self.scenes.borrow_mut().clear();
         self.actions.borrow_mut().clear();
+        self.panel_titles.borrow_mut().clear();
         // A client may leave the status line out, its row going to the text,
         // but a message still shows, so a question waiting for a key is seen.
         let message = match status {
@@ -806,13 +836,7 @@ impl<M: Measure> Renderer<M> {
             ));
         }
 
-        for (view, rect, role) in placed {
-            let laid = self.view_rows(editor, view, rect, false, &Tag::PANEL, decorations);
-            if let Some(cursor) = laid.cursor {
-                cursors.push((view, cursor));
-            }
-            surfaces.push(laid.surface(view, role, rect, editor.view(view).scroll));
-        }
+        self.draw_panels(editor, placed, decorations, &mut surfaces, &mut cursors);
         let cursor_of = |cursors: &[(ViewId, Position)], view: ViewId| {
             cursors.iter().find(|(v, _)| *v == view).map(|(_, c)| *c)
         };
@@ -1032,6 +1056,7 @@ impl<M: Measure> Renderer<M> {
             if let Some(header) = header {
                 let row = self.status_row(&header, rect.x, rect.y, rect.width, Tag::PANE_HEADER);
                 laid.rows.insert(0, row);
+                editor.view_mut(view).rect = Some(rect);
             }
             if let Some(cursor) = laid.cursor {
                 cursors.push((view, cursor));
@@ -1108,6 +1133,7 @@ impl<M: Measure> Renderer<M> {
         decorations: &dyn Decorations,
     ) -> Laid {
         let mut laid = self.padded_rows(editor, view_id, room, line_numbers, ground, decorations);
+        editor.view_mut(view_id).rect = Some(room);
         if editor.view(view_id).cursor_hidden {
             laid.cursor = None;
         }
@@ -1148,7 +1174,13 @@ impl<M: Measure> Renderer<M> {
         let mut laid = self.text_rows(editor, view_id, inner, line_numbers, decorations);
         if left > 0 {
             let indent = " ".repeat(usize::from(left));
-            for row in laid.rows.iter_mut().filter(|r| !r.spans.is_empty()) {
+            // An empty row with a whole-row style, like a card's blank line,
+            // gets it too, or its style would reach into the margin.
+            for row in laid
+                .rows
+                .iter_mut()
+                .filter(|r| !r.spans.is_empty() || !r.tags.is_empty())
+            {
                 row.spans
                     .insert(0, Span::new(indent.clone(), smallvec![ground.clone()]));
             }
@@ -1161,7 +1193,7 @@ impl<M: Measure> Renderer<M> {
                 let used: usize = row
                     .spans
                     .iter()
-                    .map(|s| s.text.width() * usize::from(s.scale.max(1)))
+                    .map(|s| self.text_width(&s.text) * usize::from(s.scale.max(1)))
                     .sum();
                 if used < end {
                     row.spans
@@ -2670,7 +2702,11 @@ fn layout_panels(
         let mut y = screen.y;
         let all_rows = stack_rows(&column, screen.height, lines);
         for (i, (panel, rows)) in column.iter().zip(all_rows).enumerate() {
-            let head = head_rows(i, panel).min(rows);
+            // Squeezed past its title rows, a panel shows none: the title is drawn
+            // over its rect, which would be on the panel above.
+            let wanted = head_rows(i, panel);
+            let titled = rows >= wanted;
+            let head = if titled { wanted } else { 0 };
             let rect = Rect {
                 x,
                 y: y + head,
@@ -2681,7 +2717,11 @@ fn layout_panels(
             let options = &panel.options;
             let role = Role::Panel {
                 separator,
-                title: options.title.as_deref().map(str::to_owned),
+                title: options
+                    .title
+                    .as_deref()
+                    .filter(|_| titled)
+                    .map(str::to_owned),
                 label: options.label.as_deref().map(str::to_owned),
                 gap: head > 1,
             };

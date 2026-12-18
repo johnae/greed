@@ -1,5 +1,6 @@
 //! Keeping an account synced, and its rooms as the client lists them.
 
+use futures_util::StreamExt;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -34,6 +35,9 @@ const GATHER: Duration = Duration::from_millis(100);
 /// The most rooms `directory` lists.
 const LISTED: u32 = 50;
 
+/// How many pinned messages the Members panel asks for at once.
+const PINS_AT_ONCE: usize = 4;
+
 /// How long joining a room may take the server.
 const JOINING: Duration = Duration::from_secs(300);
 
@@ -48,10 +52,19 @@ impl Matrix {
     pub(crate) async fn members(&self, params: &RoomParams) -> Result<Members, Failure> {
         let room = self.room(params)?;
         let me = room.own_user_id().to_owned();
-        let joined = room
+        let mut joined = room
             .members(RoomMemberships::JOIN)
             .await
             .map_err(|e| Failure::new(format!("can't list who's in it: {e}")))?;
+        // You first, then those who run it, then by name, so which of a big
+        // room's members are given stays the same.
+        joined.sort_by_cached_key(|m| {
+            (
+                m.user_id() != me,
+                std::cmp::Reverse(m.power_level()),
+                m.name().to_lowercase(),
+            )
+        });
         let members = joined
             .iter()
             .take(MEMBERS_SHOWN)
@@ -59,7 +72,7 @@ impl Matrix {
                 id: member.user_id().to_string(),
                 name: member.name().to_string(),
                 presence: None,
-                role: match member.normalized_power_level() {
+                role: match member.power_level() {
                     UserPowerLevel::Infinite => Some("admin".to_string()),
                     UserPowerLevel::Int(n) if i64::from(n) >= 100 => Some("admin".to_string()),
                     UserPowerLevel::Int(n) if i64::from(n) >= 50 => Some("mod".to_string()),
@@ -68,18 +81,24 @@ impl Matrix {
                 me: member.user_id() == me,
             })
             .collect();
-        let mut pinned = Vec::new();
-        for id in pinned_ids(&room).await {
-            let Ok(event) = room.load_or_fetch_event(&id, None).await else {
-                continue;
-            };
-            if let Some(item) = crate::search::message(&room, event.raw(), &me).await {
-                pinned.push(PinnedMessage {
-                    event: id.to_string(),
-                    text: item.text,
-                });
-            }
-        }
+        // Each pin is a round trip unless it's stored, so they're asked
+        // together, a few at a time, in the order they were pinned.
+        let pinned = futures_util::stream::iter(pinned_ids(&room).await)
+            .map(|id| {
+                let (room, me) = (&room, &me);
+                async move {
+                    let event = room.load_or_fetch_event(&id, None).await.ok()?;
+                    let item = crate::search::message(room, event.raw(), me).await?;
+                    Some(PinnedMessage {
+                        event: id.to_string(),
+                        text: item.text,
+                    })
+                }
+            })
+            .buffered(PINS_AT_ONCE)
+            .filter_map(std::future::ready)
+            .collect::<Vec<_>>()
+            .await;
         Ok(Members {
             members,
             total: room.joined_members_count(),

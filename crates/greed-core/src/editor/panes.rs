@@ -108,7 +108,8 @@ impl TabView<'_> {
 }
 
 /// Whether `b` touches `a` on its `dir` side, across the line between them.
-/// Up and down it may also be two rows, the drawer's gap and title.
+/// Up and down there may be no line (panels stacked without titles) or two
+/// rows (the drawer's gap and title).
 fn beside(a: Rect, b: Rect, dir: Direction) -> bool {
     // In u32, so a rect at the screen's far edge doesn't overflow.
     let [ax, ay, aw, ah, bx, by, bw, bh] =
@@ -116,7 +117,7 @@ fn beside(a: Rect, b: Rect, dir: Direction) -> bool {
     let overlap = |a0: u32, a1: u32, b0: u32, b1: u32| a0.max(b0) < a1.min(b1);
     let across = overlap(ay, ay + ah, by, by + bh);
     let down = overlap(ax, ax + aw, bx, bx + bw);
-    let rows_between = |top_end: u32, bottom: u32| (1..=2).contains(&bottom.wrapping_sub(top_end));
+    let rows_between = |top_end: u32, bottom: u32| (0..=2).contains(&bottom.wrapping_sub(top_end));
     match dir {
         Direction::Right => across && bx == ax + aw + 1,
         Direction::Left => across && ax == bx + bw + 1,
@@ -338,13 +339,13 @@ impl Editor {
             .tabs
             .get(&tab.id)
             .map_or(&[][..], |state| &state.recent);
-        let from = self.find_view(view)?.area?;
+        let from = self.find_view(view)?.rect?;
         candidates
             .into_iter()
             .filter(|v| *v != view)
             .filter(|v| {
                 self.find_view(*v)
-                    .and_then(|v| v.area)
+                    .and_then(|v| v.rect)
                     .is_some_and(|area| beside(from, area, dir))
             })
             .max_by_key(|v| recent.iter().position(|r| r == v))
@@ -366,7 +367,7 @@ impl Editor {
     /// Moves panel `view`'s edge by the main view by `cells`, when `dir`
     /// points that way. False otherwise, or before it's drawn.
     fn resize_panel(&mut self, view: ViewId, dir: Direction, cells: i32) -> bool {
-        let Some(width) = self.find_view(view).and_then(|v| v.area).map(|a| a.width) else {
+        let Some(width) = self.find_view(view).and_then(|v| v.rect.map(|r| r.width)) else {
             return false;
         };
         let arrangement = self.shown_arrangement_mut();

@@ -9,6 +9,8 @@ local backend = chat.backend
 -- send goes in `sent`. Gives the way to send its notifications.
 -- What the fake service was asked, other than rooms: {method, params}.
 local asked: { { method: string, params: any } } = {}
+-- When set, the fake service can't say who's in a room.
+local members_down = false
 
 local function fake(sent: { any }?): (method: string, params: any) -> ()
 	table.clear(asked)
@@ -157,6 +159,9 @@ local function fake(sent: { any }?): (method: string, params: any) -> ()
 		end,
 		members = function(params: any): any
 			table.insert(asked, { method = "members", params = params })
+			if members_down then
+				return nil, "server down"
+			end
 			return {
 				members = {
 					{ id = "@anna:x", name = "Anna", presence = "online", me = true },
@@ -1525,7 +1530,7 @@ end)
 -- A Mattermost service with Town (read), Plans (unread) and a direct
 -- message with Bea, that finds Cid and starts a direct message with him;
 -- what it's asked goes in `asked`.
-local function people_service()
+local function people_service(): (method: string, params: any) -> ()
 	table.clear(asked)
 	backend.reset()
 	local function room(fields: { [string]: any }): { [string]: any }
@@ -1574,6 +1579,7 @@ local function people_service()
 		name = "Anna",
 		state = { state = "ready" },
 	})
+	return notify
 end
 
 test("chat-go lists every room, unread first, and opens the one picked", function(t)
@@ -1654,7 +1660,7 @@ test("chat opens the rooms as a sidebar outside the chat session too", function(
 end)
 
 test("with chat-status, the status line counts what's unread in your rooms", function(t)
-	people_service()
+	local notify = people_service()
 	t:buffer("|x")
 	local _, right = t:status()
 	assert(not string.find(right or "", "chat", 1, true), "off by default: " .. tostring(right))
@@ -1662,6 +1668,18 @@ test("with chat-status, the status line counts what's unread in your rooms", fun
 	t:wait(50)
 	_, right = t:status()
 	assert(string.find(right or "", "chat 2", 1, true), tostring(right))
+	notify("account.changed", {
+		id = "anna",
+		server = "https://mm.x",
+		name = "Anna",
+		state = { state = "logged-out" },
+	})
+	t:wait(50)
+	_, right = t:status()
+	assert(
+		not string.find(right or "", "chat", 1, true),
+		"logged out, not counted: " .. tostring(right)
+	)
 	greed.option.set("chat-status", false)
 end)
 
@@ -2644,13 +2662,66 @@ test("a wide window shows a room's members by itself, unless chat-members is off
 	open_plans(t, 140)
 	local wide = table.concat(t:screen(140, 24), "\n")
 	assert(string.find(wide, "ONLINE · 2", 1, true), wide)
+	local room_buffer = greed.view():buffer()
+	greed.view():show(greed.create_buffer("notes", "a file", {}))
+	t:wait(50)
+	local other = table.concat(t:screen(140, 24), "\n")
+	assert(not string.find(other, "ONLINE", 1, true), "a file in its pane closes it: " .. other)
+	greed.view():show(room_buffer)
+	t:wait(50)
+	local again = table.concat(t:screen(140, 24), "\n")
+	assert(string.find(again, "ONLINE · 2", 1, true), "and comes with the room: " .. again)
+	local panel: greed.View? = nil
+	for _, b in greed.buffers() do
+		if b:kind() == "chat-members" then
+			panel = b:views()[1]
+		end
+	end
+	assert(panel, "the panel"):close()
+	greed.view():show(greed.create_buffer("notes", "a file", {}))
+	t:wait(50)
+	greed.view():show(room_buffer)
+	t:wait(50)
+	local closed = table.concat(t:screen(140, 24), "\n")
+	assert(not string.find(closed, "ONLINE", 1, true), "closed by hand it stays closed: " .. closed)
+	t:keys("alt-m")
+	t:wait(50)
+	assert(string.find(table.concat(t:screen(140, 24), "\n"), "ONLINE", 1, true), "alt-m again")
+	greed.view():show(greed.create_buffer("notes", "a file", {}))
 	greed.run("chat-members")
+	t:wait(50)
+	greed.view():show(room_buffer)
+	t:wait(50)
+	local back = table.concat(t:screen(140, 24), "\n")
+	assert(string.find(back, "ONLINE", 1, true), "alt-m outside a room changes nothing: " .. back)
+	require("../members").close()
 	greed.option.set("chat-members", false)
 	fake()
 	open_plans(t, 140)
 	local shown = table.concat(t:screen(140, 24), "\n")
 	greed.option.set("chat-members", true)
 	assert(not string.find(shown, "ONLINE", 1, true), shown)
+end)
+
+test("the Members panel closes with the room's pane, and asks again once rooms come", function(t)
+	local notify = fake()
+	members_down = true
+	open_plans(t, 140)
+	members_down = false
+	local down = table.concat(t:screen(140, 24), "\n")
+	assert(string.find(down, "server down", 1, true), down)
+	notify("rooms.changed", { account = "@anna:x" })
+	local up = ""
+	t:wait_for(function(): boolean
+		up = table.concat(t:screen(140, 24), "\n")
+		return string.find(up, "ONLINE · 2", 1, true) ~= nil
+	end)
+	local pane = greed.view()
+	pane:split("right", greed.create_buffer("notes", "a file", {})):focus()
+	pane:close()
+	t:wait(50)
+	local closed = table.concat(t:screen(140, 24), "\n")
+	assert(not string.find(closed, "ONLINE", 1, true), "its pane closed, it closes: " .. closed)
 end)
 
 test("where no one's presence is known, the members are listed together, you first", function()

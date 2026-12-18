@@ -508,10 +508,14 @@ fn panel_head(
     for row in gap {
         put(row, x, w, &" ".repeat(w), blank, 1);
     }
+    // The title from the left, cut where the label starts, the label by the
+    // right edge, each a space in, by how wide they show.
     let label = label.unwrap_or_default();
-    let room = w.saturating_sub(label.width() + 2);
-    let row = format!(" {title:<room$}{label} ");
-    put(line, x, w, &format!("{row:<w$}"), style, 1);
+    put(line, x, w, &" ".repeat(w), style, 1);
+    let room = w.saturating_sub(label.width() + 2 + usize::from(!label.is_empty()));
+    put(line, x + 1, room, title, style, 1);
+    let at = w.saturating_sub(label.width() + 1);
+    put(line, x + at, w - at, label, style, 1);
 }
 
 /// Writes `text` into `line` from cell `x`, within `width` cells, `scale`
@@ -1040,5 +1044,41 @@ mod tests {
         );
         let shown: String = line[..used].iter().map(|c| c.text.as_str()).collect();
         assert_eq!(shown, "a␛]52;␇�␡é");
+    }
+
+    #[test]
+    fn a_panel_title_too_wide_is_cut_and_its_label_stays_by_the_edge() {
+        let line = || {
+            vec![
+                Cell {
+                    text: " ".into(),
+                    style: Style::default(),
+                    scale: 1,
+                };
+                12
+            ]
+        };
+        let text = |rows: &[Vec<Cell>]| -> String {
+            rows[0]
+                .iter()
+                .filter(|c| !c.text.is_empty())
+                .map(|c| c.text.as_str())
+                .collect()
+        };
+        let mut rows = vec![line()];
+        let plain = Style::default();
+        panel_head(
+            &mut rows,
+            0,
+            12,
+            "日本語のタイトル",
+            Some("9"),
+            plain,
+            plain,
+        );
+        assert_eq!(text(&rows), " 日本語の 9 ");
+        let mut rows = vec![line()];
+        panel_head(&mut rows, 0, 12, "Members", Some("21"), plain, plain);
+        assert_eq!(text(&rows), " Members 21 ");
     }
 }

@@ -57,17 +57,18 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 			and effects.lightness(bg) < 0.5
 		then effects.mix(text, { 255, 255, 255 }, 0.7)
 		else accent
-	-- A little of `color` over the background, for highlights that fade.
-	local function tint(color: string, amount: number): string
+	-- A little of `color` over the background, for highlights that fade;
+	-- `otherwise` where either isn't a color it can mix, like a name.
+	local function tint(color: string, amount: number, otherwise: string?): string
 		local over = effects.rgb(color)
-		return if bg and over then effects.mix(bg, over, amount) else p.selection
+		return if bg and over then effects.mix(bg, over, amount) else otherwise or p.selection
 	end
 	-- Text in steps from `fg` towards the background: muted for times and
 	-- what's beside a name, faint for headings over a list and what only
 	-- says what happened; and the hairline between areas.
-	local muted = p.muted or tint(p.fg, 0.6)
-	local faint = p.faint or tint(p.fg, 0.4)
-	local rule = p.rule or tint(p.fg, 0.2)
+	local muted = p.muted or tint(p.fg, 0.6, p.fg)
+	local faint = p.faint or tint(p.fg, 0.4, p.comment)
+	local rule = p.rule or tint(p.fg, 0.2, p.comment)
 	-- The status line's own shade, a step deeper than the background so it
 	-- stands apart from the panels beside it.
 	local dark = bg ~= nil and effects.lightness(bg) < 0.5

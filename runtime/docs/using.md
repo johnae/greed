@@ -3240,8 +3240,9 @@ into the background: muted text for times and what's beside a name
 (`ui.meta`), faint text for headings over a list (`ui.panel.title`,
 `ui.faint`), and a hairline between areas (`ui.rule`). A palette can give
 its own `muted`, `faint`, `rule` and `sunk` (the status line's background,
-a step deeper than the rest) colors instead, and `greed.theme.set`
-changes those names like any other.
+a step deeper than the rest) colors instead, and `greed.theme.set` changes
+the styles that use them (`ui.meta`, `ui.faint`, `ui.rule`,
+`ui.statusline`) like any other.
 
 A theme can come from a plugin too, like
 [zenbones](https://github.com/johnae/greed-zenbones). `theme.use` and the

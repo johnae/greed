@@ -263,6 +263,7 @@ impl Editor {
         seen.visible = None;
         seen.size = None;
         seen.area = None;
+        seen.rect = None;
         self.open_view(&seen)
     }
 

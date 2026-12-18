@@ -459,20 +459,34 @@ greed.option.define({
 -- line; counted while chat-status is on.
 local unread: { [string]: number } = {}
 
-local function count_unread(key: string)
-	local rooms = accounts.ask(key, "rooms")
-	if rooms then
-		local n = 0
-		for _, one in rooms do
-			n += one.unread or 0
-		end
-		unread[key] = n
-	end
+local function ready(key: string): boolean
+	local account = backend.accounts[key]
+	return account ~= nil and account.state.state == "ready"
 end
 
+local function count_unread(key: string)
+	local rooms = accounts.ask(key, "rooms")
+	-- Logged out while it asked, it isn't counted.
+	if rooms == nil or not ready(key) then
+		unread[key] = nil
+		return
+	end
+	local n = 0
+	for _, one in rooms do
+		n += one.unread or 0
+	end
+	unread[key] = n
+end
+
+-- Counts each ready account again, forgetting those gone or logged out.
 local function count_all()
-	for key, account in backend.accounts do
-		if account.state.state == "ready" then
+	for key in unread do
+		if not ready(key) then
+			unread[key] = nil
+		end
+	end
+	for key in backend.accounts do
+		if ready(key) then
 			greed.spawn(function()
 				count_unread(key)
 			end)

@@ -89,6 +89,7 @@ test("a kind's margin goes on the views showing it, and off when they show anoth
 	core.margin.set("test-page", { left = 3 })
 	local page = greed.create_buffer("test-page", "paged")
 	page:set_line_numbers(false)
+	page:set_kept(true)
 	greed.view():show(page)
 	local rows = t:draw(30, 4)
 	assert(string.find(rows[1], "^   paged"), rows[1])
@@ -96,4 +97,38 @@ test("a kind's margin goes on the views showing it, and off when they show anoth
 	greed.view():buffer():set_line_numbers(false)
 	rows = t:draw(30, 4)
 	assert(string.find(rows[1], "^plain"), rows[1])
+	-- A pane new from a split gets it too, the first time it's drawn.
+	local split = greed.view():split("down", page)
+	split:focus()
+	t:draw(30, 8)
+	rows = t:draw(30, 8)
+	local shown = table.concat(rows, "\n")
+	assert(string.find(shown, "\n   paged"), shown)
+end)
+
+test("a plugin's margin and header go with it, and the views lose them", function(t)
+	local dir = t:tempdir({
+		["plugin.toml"] = 'name = "pager"\n',
+		["init.luau"] = [[
+local core = require("@core")
+core.margin.set("test-paged", { left = 3 })
+core.header.kind("test-paged", function()
+	return { left = { { text = "PAGER" } } }
+end)
+]],
+	})
+	greed.plugin.load(dir)
+	local page = greed.create_buffer("test-paged", "paged")
+	page:set_line_numbers(false)
+	page:set_kept(true)
+	greed.view():show(page)
+	t:draw(30, 4)
+	local shown = table.concat(t:draw(30, 4), "\n")
+	assert(string.find(shown, "PAGER", 1, true), shown)
+	assert(string.find(shown, "\n   paged"), shown)
+	greed.plugin.unload("pager")
+	t:draw(30, 4)
+	shown = table.concat(t:draw(30, 4), "\n")
+	assert(not string.find(shown, "PAGER", 1, true), "its header goes: " .. shown)
+	assert(not string.find(shown, "   paged", 1, true), "and its margin: " .. shown)
 end)
