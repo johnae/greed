@@ -1549,6 +1549,13 @@ function M.cancel(s: Session)
 	session.cancel(s)
 end
 
+--- Says `text` in the transcript of `s`, dim, as Greed's own notes are;
+--- nothing goes to the agent.
+function M.note(s: Session, text: string)
+	table.insert(s.entries, { kind = "note", text = text })
+	changed(s)
+end
+
 --- Answers the question `s` waits on with its option `id`, from elsewhere;
 --- a rejection takes `note` along. False when there's no such question.
 M.choose = question.choose

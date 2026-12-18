@@ -123,7 +123,8 @@ end
 function M.account(): (string?, string?)
 	local id = option("remote-matrix-account")
 	if id == nil then
-		return nil, "set remote-matrix-account to the Matrix account Greed talks to you through"
+		return nil,
+			'set remote-matrix-account to the Matrix account Greed talks to you through, signed in with :chat-login: greed.option.set("remote-matrix-account", "@greed:example.org") in your init.luau'
 	end
 	return id, nil
 end
@@ -170,7 +171,8 @@ end
 local function make_room(name: string, topic: string): (string?, string?)
 	local you = user()
 	if you == nil then
-		return nil, "set remote-matrix-user to your Matrix id first"
+		return nil,
+			'set remote-matrix-user to your own Matrix id, the one you write from: greed.option.set("remote-matrix-user", "@you:example.org") in your init.luau'
 	end
 	local parent, problem = space(you)
 	if parent == nil then
@@ -668,7 +670,12 @@ greed.command({
 		end
 		greed.spawn(function()
 			local room, why = M.follow(s)
-			greed.echo(if room then `{s.name} is followed in Matrix now` else why or "")
+			if room then
+				greed.echo(`{s.name} is followed in Matrix now`)
+			else
+				-- In the transcript, where you typed /remote: an echo goes by unseen.
+				acp.note(s, `not followed in Matrix: {why or "it didn't work"}`)
+			end
 		end)
 	end,
 })

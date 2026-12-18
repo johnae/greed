@@ -319,6 +319,30 @@ test("/remote in an agent's box follows its session, in the machine's space", fu
 	acp.close(s)
 end)
 
+test("/remote without the accounts set says in the transcript what to set", function(t)
+	local made = service()
+	script({})
+	local s = assert(acp.start(GREED, t:tempdir({})))
+	acp.show(s)
+	t:wait(30)
+	-- Whose option is missing, and what the note then names.
+	for _, case in { { "remote-matrix-account", BOT }, { "remote-matrix-user", YOU } } do
+		local name, value = case[1], case[2]
+		greed.option.set(name, "")
+		table.clear(s.entries)
+		t:run("remote")
+		t:wait_for(function()
+			return #s.entries > 0
+		end)
+		local note = s.entries[1]
+		assert(note.kind == "note" and has(note.text, "not followed in Matrix"), note.text)
+		assert(has(note.text, `greed.option.set("{name}"`), note.text)
+		assert(remote.followed(s) == nil and #made == 0, "nothing followed")
+		greed.option.set(name, value)
+	end
+	acp.close(s)
+end)
+
 -- The last of `names` that starts with `start`.
 local function last_name(start: string): string?
 	for i = #names, 1, -1 do
