@@ -30,6 +30,8 @@ export type Palette = {
 	muted: string?,
 	faint: string?,
 	rule: string?,
+	--- The status line's background, a step deeper than `bg` by default.
+	sunk: string?,
 	--- The mode in the status line and the active tab; `blue` by default.
 	accent: string?,
 	--- Syntax roles, each with a hue by default.
@@ -66,6 +68,11 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 	local muted = p.muted or tint(p.fg, 0.6)
 	local faint = p.faint or tint(p.fg, 0.4)
 	local rule = p.rule or tint(p.fg, 0.2)
+	-- The status line's own shade, a step deeper than the background so it
+	-- stands apart from the panels beside it.
+	local dark = bg ~= nil and effects.lightness(bg) < 0.5
+	local sunk = p.sunk
+		or if bg then effects.mix(bg, { 0, 0, 0 }, if dark then 0.25 else 0.07) else p.bg_alt
 	local keyword = p.keyword or p.purple
 	local func = p.func or p.blue
 	local str = p.string or p.green
@@ -86,11 +93,11 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		["ui.gutter"] = { fg = p.gutter },
 		["ui.selection"] = { bg = p.selection },
 		["ui.cursor"] = { reverse = true },
-		["ui.statusline"] = { bg = p.bg_alt, fg = fg_alt },
+		["ui.statusline"] = { bg = sunk, fg = fg_alt },
 		["ui.statusline.mode"] = { bg = p.green, fg = p.bg, bold = true },
 		["ui.statusline.message"] = { fg = p.yellow },
 		["ui.statusline.warning"] = { fg = p.red, bold = true },
-		["ui.statusline.dim"] = { fg = p.comment },
+		["ui.statusline.dim"] = { fg = faint },
 		["ui.statusline.tab"] = { bg = accent, fg = p.bg },
 		["ui.statusline.tab.number"] = { bg = p.yellow, fg = p.bg, bold = true },
 		["ui.statusline.host"] = { bg = p.cyan, fg = p.bg },

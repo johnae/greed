@@ -3239,7 +3239,8 @@ From the palette Greed works out the quieter steps itself, mixing `fg`
 into the background: muted text for times and what's beside a name
 (`ui.meta`), faint text for headings over a list (`ui.panel.title`,
 `ui.faint`), and a hairline between areas (`ui.rule`). A palette can give
-its own `muted`, `faint` and `rule` colors instead, and `greed.theme.set`
+its own `muted`, `faint`, `rule` and `sunk` (the status line's background,
+a step deeper than the rest) colors instead, and `greed.theme.set`
 changes those names like any other.
 
 A theme can come from a plugin too, like
