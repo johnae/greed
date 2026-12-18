@@ -13,6 +13,7 @@ local search = require("@self/search")
 require("@self/select")
 local jump = require("@self/jump")
 local hints = require("@self/hints")
+local header = require("@self/header")
 local actions = require("@self/actions")
 require("@self/undo")
 require("@self/undo_files")
@@ -201,6 +202,8 @@ return {
 	jumps = jumps,
 	jump = jump,
 	hints = hints,
+	--- The row over each pane, with the pane-header option (header.luau).
+	header = header,
 	actions = actions,
 	autosave = autosave,
 	transient = transient,

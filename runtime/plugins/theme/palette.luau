@@ -96,6 +96,7 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		["ui.pane.border"] = { fg = p.gutter },
 		["ui.pane.inactive"] = {},
 		["ui.pane.header"] = { bg = p.bg_alt, fg = fg_alt },
+		["ui.pane.header.file"] = { bg = p.bg_alt, fg = p.fg, bold = true },
 		["ui.pane.label"] = { bg = p.yellow, fg = p.bg, bold = true },
 		["ui.tabline"] = { bg = p.bg_alt, fg = p.comment },
 		["ui.tabline.active"] = { bg = accent, fg = p.bg, bold = true },

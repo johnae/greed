@@ -40,3 +40,33 @@ test("under a header, a click on the text lands on the line drawn there", functi
 	t:mouse("release", 2, 2)
 	t:expect("first\nse|cond")
 end)
+
+test("with pane-header on, a pane shows its file's path; off by default", function(t)
+	local dir = t:tempdir({ ["a.txt"] = "alpha" })
+	greed.open(dir .. "/a.txt")
+	local rows = t:draw(60, 6)
+	assert(string.find(rows[1], "alpha", 1, true), "no header by default: " .. rows[1])
+	greed.option.set("pane-header", "path")
+	rows = t:draw(60, 6)
+	assert(string.find(rows[1], "a.txt", 1, true), rows[1])
+	assert(string.find(rows[2], "alpha", 1, true), rows[2])
+end)
+
+test("the header follows the buffer the pane shows", function(t)
+	local dir = t:tempdir({ ["a.txt"] = "a", ["b.txt"] = "b" })
+	greed.option.set("pane-header", "path")
+	greed.open(dir .. "/a.txt")
+	greed.open(dir .. "/b.txt")
+	local top = t:draw(60, 6)[1]
+	assert(string.find(top, "b.txt", 1, true) and not string.find(top, "a.txt", 1, true), top)
+end)
+
+test("a plugin's field after a | shows on the right", function(t)
+	require("@core").header.field("test-thing", function()
+		return { text = "[ok]" }
+	end)
+	t:buffer("|text")
+	greed.option.set("pane-header", '"left" | test-thing')
+	local top = t:draw(40, 6)[1]
+	assert(string.find(top, "^ left +%[ok%] $"), top)
+end)

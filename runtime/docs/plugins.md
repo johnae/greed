@@ -987,6 +987,10 @@ greed.tab.set_layout({
   "bold" } }, right = { { text = "[Accept all]", action = "proposal-accept-all" } } })`
   draws a row over a pane's text, laid out like the status line: a click
   on a segment runs its `action`. `view:set_header(nil)` takes it away.
+  The `pane-header` option uses it; add a field it can show with
+  `require("@core").header.field("name", function(view) return { text =
+  "[Accept all]", action = "proposal-accept-all" } end)`, returning a
+  segment, a list of them, or nil for nothing.
 - Multibuffers show excerpts of many files in one buffer, edited in place:
   `require("@multibuffer").open({ { path = path, from = 9, to = 12 } },
   { summary = "3 places" })` gives a buffer to show in a panel or float,

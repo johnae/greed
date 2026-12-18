@@ -2589,6 +2589,13 @@ true` it lists your open files while there's one tab, as `:bn` and `:bp`
 go through them, the one shown marked and a `●` on those not saved; click
 one to show it.
 
+`:set pane-header "path symbol"` puts a row over each pane saying what
+it shows: the file's place in its project and the functions and types the
+cursor is in. The option lists what the row shows, in its order; fields
+after a `|` go on the right, `"text in quotes"` shows as it is, and
+plugins add fields of their own. Empty, the default, leaves the row out.
+Theme keys: `ui.pane.header` and `ui.pane.header.file`.
+
 To act on a pane without moving to it first, `alt-p g` puts a number over
 each pane; type one to go there, and you're still in the pane mode, so
 `alt-p g 3 f` zooms the third pane and `alt-p g 3 x` closes it; `esc`
