@@ -761,9 +761,37 @@ local function shown_of(s: Session): Shown
 	return { buffer = buffer_of(s), name = s.name, terminal = terms[s.id] ~= nil }
 end
 
+-- A pane or panel showing another agent, as `where` says, for one to take
+-- its place as files do: the pane you're in, else one in the tab.
+local function agent_view(where: Placement): greed.View?
+	if where ~= "pane" and where ~= "panel" then
+		return nil
+	end
+	local function agent(view: greed.View): boolean
+		return by_buffer[view:buffer():id()] ~= nil and shown_as(view, where)
+	end
+	local here = greed.view()
+	if agent(here) then
+		return here
+	end
+	local panes = greed.tab.current().panes
+	for _, buffer in greed.buffers() do
+		if by_buffer[buffer:id()] == nil then
+			continue
+		end
+		for _, view in buffer:views() do
+			if agent(view) and (where == "panel" or table.find(panes, view)) then
+				return view
+			end
+		end
+	end
+	return nil
+end
+
 -- Shows `shown` as `where` says, moving it there from wherever else it
 -- shows, or where it shows already (a terminal in a pane if nowhere, a
--- transcript in a panel).
+-- transcript in a panel). In a pane or panel, it takes the place of an
+-- agent shown there; several placed together (`sizes`) each get their own.
 local function place(shown: Shown, where: Placement?, sizes: Sizes?): greed.View
 	local buffer = shown.buffer
 	local before = buffer:views()
@@ -778,7 +806,13 @@ local function place(shown: Shown, where: Placement?, sizes: Sizes?): greed.View
 	local fallback: Placement = if shown.terminal
 		then "pane"
 		else greed.option.get("agent-opens-in") :: any
-	local view = found or open_in(buffer, shown.name, where or fallback, sizes or {})
+	local target: Placement = where or fallback
+	local swap = if found == nil and sizes == nil then agent_view(target) else nil
+	if swap then
+		swap:show(buffer)
+		swap:set_title(pane_title(shown.name))
+	end
+	local view = found or swap or open_in(buffer, shown.name, target, sizes or {})
 	if found == nil then
 		-- Closing a view leaves the session running; the project's last
 		-- pane can't close, and goes on showing it.

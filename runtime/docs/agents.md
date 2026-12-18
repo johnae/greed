@@ -893,6 +893,11 @@ To have agents open somewhere else, set `agent-opens-in` in your
 greed.option.set("agent-opens-in", "float") -- panel, pane, tab or float
 ```
 
+In a panel or a pane, another agent takes the place of the one shown
+there, as files do, and that one goes on working; `space i l` brings it
+back. To see several side by side, mark them in the list and press `p`.
+Floats stack instead, one per agent.
+
 #### Setting up auto mode
 
 Auto mode lets commands that only look, build or test run by themselves,

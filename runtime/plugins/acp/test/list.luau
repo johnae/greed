@@ -296,6 +296,23 @@ test("agent-opens-in picks where a transcript opens when it isn't on screen", fu
 	close_all()
 end)
 
+test("a second session in a pane or panel takes the first one's place, as files do", function(t)
+	local dir = t:tempdir({})
+	local first = start(t, dir)
+	local second = start(t, dir)
+	for _, where in { "pane", "panel" } do
+		acp.show(first, where :: any)
+		local view = views_of(first)[1]
+		local panes = #greed.tab.current().panes
+		acp.show(second, where :: any)
+		assert(#views_of(first) == 0, `{where}: the first isn't shown`)
+		assert(views_of(second)[1] == view, `{where}: the second is in its view`)
+		assert(#greed.tab.current().panes <= panes, `{where}: no new pane`)
+		assert(first.status ~= "exited", `{where}: the first goes on running`)
+	end
+	close_all()
+end)
+
 test("a second session's float is added beside the first", function(t)
 	local dir = t:tempdir({})
 	local first = start(t, dir)
