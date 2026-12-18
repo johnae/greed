@@ -467,12 +467,16 @@ function M.item_node(
 		table.insert(parts, valued(ui.line(spans), item, false))
 	end
 	local notes: { core.UiSpan } = {}
-	for _, reaction in item.reactions do
+	-- Reactions as chips, a cell apart; yours raised.
+	for i, reaction in item.reactions do
+		if i > 1 then
+			table.insert(notes, ui.span(" "))
+		end
 		table.insert(
 			notes,
 			ui.span(
 				` {reaction.key} {reaction.count} `,
-				if reaction.mine then "function" else "comment"
+				if reaction.mine then "ui.chip.active" else "ui.chip"
 			)
 		)
 	end

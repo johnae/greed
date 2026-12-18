@@ -176,6 +176,16 @@ test("enter opens a room: its messages, kept up to date, and a box that sends", 
 	assert(string.find(text, "Bea", 1, true), text)
 	assert(string.find(text, "lunch at noon?", 1, true), text)
 	assert(string.find(text, "👍 2", 1, true), "its reactions: " .. text)
+	local chip = nil
+	for _, mark in room:decorations("chat") do
+		if mark.style == "ui.chip.active" then
+			chip = mark
+		end
+	end
+	assert(
+		chip and string.sub(text, chip.from + 1, chip.to) == " 👍 2 ",
+		"yours is a raised chip"
+	)
 
 	notify("timeline.changed", {
 		account = "@anna:x",
