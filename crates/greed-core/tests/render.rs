@@ -2887,3 +2887,31 @@ fn a_panels_background_reaches_its_edges_past_its_text() {
         }
     }
 }
+
+#[test]
+fn a_whole_row_style_stays_off_a_views_padding() {
+    use greed_core::{Mark, Padding};
+    let mut ed = editor("|one");
+    let view = ed.focus();
+    let buffer = ed.view(view).buffer;
+    ed.decorate(
+        buffer,
+        "card",
+        vec![Mark {
+            range: 0..3,
+            style: "card".into(),
+            line: true,
+            ..Mark::default()
+        }],
+    );
+    ed.set_padding(view, Padding { top: 0, left: 2 });
+    let f = frame(&mut ed, 12, 3);
+    let row = &screen_rows(&f)[0];
+    assert_eq!(row.tags.as_slice(), [Tag::from("card")]);
+    assert_eq!(row.spans[0].text, "  ");
+    assert_eq!(
+        row.spans[0].tags.as_slice(),
+        [Tag::TEXT],
+        "the margin is drawn as the pane's own text, over the card"
+    );
+}

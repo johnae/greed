@@ -807,7 +807,7 @@ impl<M: Measure> Renderer<M> {
         }
 
         for (view, rect, role) in placed {
-            let laid = self.view_rows(editor, view, rect, false, decorations);
+            let laid = self.view_rows(editor, view, rect, false, &Tag::PANEL, decorations);
             if let Some(cursor) = laid.cursor {
                 cursors.push((view, cursor));
             }
@@ -828,7 +828,7 @@ impl<M: Measure> Renderer<M> {
             let anchor = cursor_of(&cursors, float.return_to)
                 .or_else(|| cursor_of(&cursors, editor.focus()));
             let rect = place(&float.options, screen, anchor);
-            let laid = self.view_rows(editor, float.view, rect, false, decorations);
+            let laid = self.view_rows(editor, float.view, rect, false, &Tag::FLOAT, decorations);
             if let Some(cursor) = laid.cursor {
                 cursors.push((float.view, cursor));
             }
@@ -1028,7 +1028,7 @@ impl<M: Measure> Renderer<M> {
                 },
                 None => rect,
             };
-            let mut laid = self.view_rows(editor, view, text, numbers, decorations);
+            let mut laid = self.view_rows(editor, view, text, numbers, &Tag::TEXT, decorations);
             if let Some(header) = header {
                 let row = self.status_row(&header, rect.x, rect.y, rect.width, Tag::PANE_HEADER);
                 laid.rows.insert(0, row);
@@ -1096,29 +1096,33 @@ impl<M: Measure> Renderer<M> {
 
     /// Lays out one view to fill `room`, as [`Self::text_rows`] does, inside
     /// the padding the view asks for: empty rows above its text, and empty
-    /// cells left of it. A view with its cursor hidden has none on screen.
+    /// cells left of it, on `ground`, the surface's own look. A view with its
+    /// cursor hidden has none on screen.
     fn view_rows(
         &self,
         editor: &mut Editor,
         view_id: ViewId,
         room: Rect,
         line_numbers: bool,
+        ground: &Tag,
         decorations: &dyn Decorations,
     ) -> Laid {
-        let mut laid = self.padded_rows(editor, view_id, room, line_numbers, decorations);
+        let mut laid = self.padded_rows(editor, view_id, room, line_numbers, ground, decorations);
         if editor.view(view_id).cursor_hidden {
             laid.cursor = None;
         }
         laid
     }
 
-    /// [`Self::text_rows`] inside the view's padding.
+    /// [`Self::text_rows`] inside the view's padding. The padding is drawn on
+    /// `ground`, so a whole-row style (a card's background) stays off it.
     fn padded_rows(
         &self,
         editor: &mut Editor,
         view_id: ViewId,
         room: Rect,
         line_numbers: bool,
+        ground: &Tag,
         decorations: &dyn Decorations,
     ) -> Laid {
         let padding = editor.view(view_id).padding;
@@ -1145,7 +1149,7 @@ impl<M: Measure> Renderer<M> {
             let indent = " ".repeat(usize::from(left));
             for row in laid.rows.iter_mut().filter(|r| !r.spans.is_empty()) {
                 row.spans
-                    .insert(0, Span::new(indent.clone(), SmallVec::new()));
+                    .insert(0, Span::new(indent.clone(), smallvec![ground.clone()]));
             }
         }
         laid.rows

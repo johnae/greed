@@ -995,6 +995,11 @@ greed.tab.set_layout({
   `require("@core").header.kind("chat-room", function(view) return {
   left = { " # Plans" } } end)`; call `header.refresh(buffer)` when what
   it shows changes.
+- `require("@core").margin.set("chat-room", { top = 1, left = 2 })` gives
+  every view showing a buffer of that kind empty rows above its text and
+  cells left of it, as `view:set_padding` does, and takes them away when
+  the view shows something else. A whole-row style, like a card's
+  background, stays off the margin.
 - Multibuffers show excerpts of many files in one buffer, edited in place:
   `require("@multibuffer").open({ { path = path, from = 9, to = 12 } },
   { summary = "3 places" })` gives a buffer to show in a panel or float,

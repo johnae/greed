@@ -954,27 +954,8 @@ backend.on_reset(function()
 	end
 end)
 
--- The views given a room's margin, to take it away again when they show
--- something else.
-local margined: { [number]: boolean? } = {}
-
--- A room reads as a page of messages, with a margin on its left; showing
--- another buffer moves the cursor, which says so here.
-greed.on("selection.changed", function(event: greed.SelectionChanged)
-	local view = event.view
-	if not view:valid() then
-		return
-	end
-	local id = view:id()
-	local room = view:buffer():kind() == "chat-room"
-	if room ~= (margined[id] == true) then
-		view:set_padding(if room then { left = 2 } else nil)
-		margined[id] = if room then true else nil
-	end
-end)
-greed.on("view.closed", function(event: greed.ViewClosed)
-	margined[event.view] = nil
-end)
+-- A room reads as a page of messages, with room above and on its left.
+core.margin.set("chat-room", { top = 1, left = 2 })
 
 -- The card grows with what you write, and writing in a room's box says
 -- so, every few seconds while it goes on.

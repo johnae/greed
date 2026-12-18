@@ -118,7 +118,12 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		["ui.pane.header.file"] = { fg = p.fg, bold = true },
 		["ui.pane.label"] = { bg = p.yellow, fg = p.bg, bold = true },
 		-- A calm line of tabs, the current one raised.
-		["ui.tabline"] = { bg = p.bg, fg = p.comment },
+		["ui.tabline"] = {
+			bg = p.bg,
+			fg = p.comment,
+			underline_color = rule,
+			gui = { rule = true },
+		},
 		["ui.tabline.active"] = { bg = p.bg_high, fg = p.fg, bold = true, gui = { badge = true } },
 		["ui.menu.selected"] = { bg = p.selection, fg = p.fg, gui = { badge = true } },
 		["ui.menu.match"] = { fg = p.yellow, bold = true },

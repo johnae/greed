@@ -14,6 +14,7 @@ require("@self/select")
 local jump = require("@self/jump")
 local hints = require("@self/hints")
 local header = require("@self/header")
+local margin = require("@self/margin")
 local drawer = require("@self/drawer")
 local actions = require("@self/actions")
 require("@self/undo")
@@ -206,6 +207,8 @@ return {
 	hints = hints,
 	--- The row over each pane, with the pane-header option (header.luau).
 	header = header,
+	--- Margins for views by the kind of buffer they show (margin.luau).
+	margin = margin,
 	--- The panels space e opens on the left, one under the other (drawer.luau).
 	drawer = drawer,
 	actions = actions,
