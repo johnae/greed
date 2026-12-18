@@ -314,7 +314,9 @@ test(
 	function(t)
 		local dir = project(t)
 		local text = "M"
+		local asked = 0
 		local remove = core.file.marker("test-marks", function(root: string)
+			asked += 1
 			return {
 				[root .. "/notes.md"] = { text = text, style = "diff.delta" },
 				[root .. "/src/lib.rs"] = { text = "A", style = "diff.plus" },
@@ -336,10 +338,15 @@ test(
 		assert(string.match(row(1), "^ ▸ src/ +•$"), row(1))
 		text = "A"
 		greed.open(dir .. "/notes.md")
+		local before = asked
+		-- Saves close together are asked for once.
+		greed.view():buffer():save()
 		greed.view():buffer():save()
 		t:wait_for(function()
 			return string.find(row(2), "A$") ~= nil
 		end)
+		t:wait(600)
+		assert(asked == before + 1, `asked {asked - before} times`)
 		remove()
 	end
 )

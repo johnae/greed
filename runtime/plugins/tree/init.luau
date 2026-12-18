@@ -454,11 +454,27 @@ greed.option.define({
 })
 
 -- A save may change what's marked, as a file now differs from its commit.
+-- Asking takes a snapshot of jj's working copy (an operation in its log),
+-- so saves close together, as saving all or saving as you go, are asked
+-- for once, a moment after the last.
+local SAVES_SETTLE_MS = 500
+local saved_at: number? = nil
 greed.on("buffer.saved", function()
-	local t = shown()
-	if t then
-		remark(t)
+	local due = saved_at == nil
+	saved_at = greed.now()
+	if not due then
+		return
 	end
+	greed.spawn(function()
+		repeat
+			greed.sleep(SAVES_SETTLE_MS)
+		until greed.now() - (saved_at or 0) >= SAVES_SETTLE_MS
+		saved_at = nil
+		local t = shown()
+		if t then
+			remark(t)
+		end
+	end)
 end)
 
 greed.on("option.changed", function(event)
