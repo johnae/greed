@@ -2162,6 +2162,9 @@ greed.command({
 
 -- A click on a row opens or folds it, as enter does. A shell block's fence
 -- isn't one: its buttons are.
+-- A transcript reads as a page, with a little room around it.
+core.margin.set("agent-transcript", { top = 1, left = 1, right = 1 })
+
 core.mouse.claim("agent-transcript", function(event: greed.MouseEvent): boolean
 	local view, pos = event.view, event.pos
 	if

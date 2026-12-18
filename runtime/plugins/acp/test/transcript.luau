@@ -95,7 +95,10 @@ end
 test("you write in a card that says the model and the keys under it", function(t)
 	start(t)
 	assert(under() == "▎ Small · ready alt-enter sends · ctrl-c stops", under())
-	assert(string.find(squeeze(screen(t)), "\n▎ \n▎ \n▎ Small · ready", 1, true), screen(t))
+	assert(
+		string.find(squeeze(screen(t)), "\n ▎ \n ▎ \n ▎ Small · ready", 1, true),
+		screen(t)
+	)
 end)
 
 test("agent-box picks what the line under the box shows, and :agent-box toggles one", function(t)
@@ -162,10 +165,10 @@ end)
 test("the agent's turns end with its model, or its name, and how long they took", function(t)
 	local s = start(t)
 	send(t, s, "hello")
-	assert(string.find(screen(t), "  Hello there\n  Small · 0s", 1, true), screen(t))
+	assert(string.find(screen(t), "   Hello there\n   Small · 0s", 1, true), screen(t))
 	greed.option.set("agent-heading", "name")
 	t:wait(30)
-	assert(string.find(screen(t), "  Hello there\n  Fake · 0s", 1, true), screen(t))
+	assert(string.find(screen(t), "   Hello there\n   Fake · 0s", 1, true), screen(t))
 	greed.option.set("agent-heading", "none")
 	t:wait(30)
 	assert(not string.find(screen(t), "0s", 1, true), screen(t))
@@ -223,7 +226,10 @@ test("the card grows with what you write, a bar before each row", function(t)
 	start(t)
 	type_in(t, "h i enter t h e r e")
 	local drawn = squeeze(screen(t))
-	assert(string.find(drawn, "\n▎ \n▎ hi\n▎ there\n▎ Small · ready", 1, true), drawn)
+	assert(
+		string.find(drawn, "\n ▎ \n ▎ hi \n ▎ there \n ▎ Small · ready", 1, true),
+		drawn
+	)
 	-- Every row of the card, the line under it too, is on its background.
 	local rows = 0
 	for _, mark in greed.view():buffer():decorations("acp-live") do
@@ -267,7 +273,8 @@ test("your messages start with a › on a background; the agent's are plain", fu
 	local s = start(t)
 	send(t, s, "hello")
 	local drawn = screen(t)
-	assert(string.find(drawn, "› hello\n\n  Hello there\n  Small · ", 1, true), drawn)
+	assert(string.find(drawn, "\n › hello ", 1, true), drawn)
+	assert(string.find(drawn, "\n\n   Hello there\n   Small · ", 1, true), drawn)
 	local buffer = greed.view():buffer()
 	local yours, marked = 0, 0
 	for _, mark in buffer:decorations("acp") do
@@ -1723,7 +1730,7 @@ test("a short transcript sits at the bottom of its view, the box on the edge", f
 	local rows = t:draw(70, 16)
 	table.remove(rows)
 	assert(rows[1] == "", "empty above: " .. table.concat(rows, "\n"))
-	assert(string.find(rows[#rows], "^▎ Small · ready"), table.concat(rows, "\n"))
+	assert(string.find(rows[#rows], "^ ▎ Small · ready"), table.concat(rows, "\n"))
 end)
 
 test("a question shows the whole of what the call would do while it waits", function(t)
@@ -1745,8 +1752,9 @@ test("a question shows the whole of what the call would do while it waits", func
 	t:wait(30)
 	local drawn = screen(t, 80)
 	assert(string.find(drawn, "? Allow chat_send #ops?", 1, true), drawn)
-	assert(string.find(drawn, "    To ops\n", 1, true), drawn)
-	assert(string.find(drawn, "    > deploying now\n    > back in five", 1, true), drawn)
+	assert(string.find(drawn, "\n     To ops", 1, true), drawn)
+	assert(string.find(drawn, "\n     > deploying now", 1, true), drawn)
+	assert(string.find(drawn, "\n     > back in five", 1, true), drawn)
 	acp.choose(s, "no")
 	t:wait_for(function()
 		return chosen ~= nil

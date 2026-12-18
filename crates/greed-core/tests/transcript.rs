@@ -179,7 +179,7 @@ fn stream(label: &str) -> Seen {
 /// rows all have its bar, and the agent's answer above it.
 fn wrong_with(rows: &[String]) -> Option<String> {
     let card: Vec<usize> = (0..rows.len())
-        .filter(|&i| rows[i].starts_with('▎'))
+        .filter(|&i| rows[i].trim_start().starts_with('▎'))
         .collect();
     let (Some(&first), Some(&last)) = (card.first(), card.last()) else {
         return Some("no box".into());
@@ -192,7 +192,9 @@ fn wrong_with(rows: &[String]) -> Option<String> {
         return Some(format!("the box has {} rows", card.len()));
     }
     // The agent's answer streaming in, between your message and the box.
-    let asked = rows[..first].iter().rposition(|row| row.starts_with('›'))?;
+    let asked = rows[..first]
+        .iter()
+        .rposition(|row| row.trim_start().starts_with('›'))?;
     if rows[asked + 1..first]
         .iter()
         .all(|row| row.trim().is_empty())
