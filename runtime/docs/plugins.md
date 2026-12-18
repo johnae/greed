@@ -983,6 +983,10 @@ greed.tab.set_layout({
   `size()` is then the room inside, for centring what's in it.
   `view:hide_cursor(true)` draws no cursor or selection in one view, like
   a slide of text; `view:hide_cursor(false)` draws them again.
+- `view:set_header({ left = { "src", " › ", { text = "lexer.rs", style =
+  "bold" } }, right = { { text = "[Accept all]", action = "proposal-accept-all" } } })`
+  draws a row over a pane's text, laid out like the status line: a click
+  on a segment runs its `action`. `view:set_header(nil)` takes it away.
 - Multibuffers show excerpts of many files in one buffer, edited in place:
   `require("@multibuffer").open({ { path = path, from = 9, to = 12 } },
   { summary = "3 places" })` gives a buffer to show in a panel or float,

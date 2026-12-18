@@ -86,6 +86,9 @@ pub struct View {
     pub hidden_marks: Arc<[Arc<str>]>,
     /// Room left empty above and left of its text, like a slide's margin.
     pub padding: Padding,
+    /// A row a plugin set over its text while it's a pane, laid out like
+    /// the status line.
+    pub header: Option<Arc<crate::render::StatusLine>>,
     /// It draws no cursor or selection of its own, like a slide of text.
     pub cursor_hidden: bool,
     /// Where it was in each buffer it showed before, moved along with their
@@ -1034,6 +1037,16 @@ impl Editor {
         for client in self.clients.values_mut() {
             if let Some(view) = client.views.get_mut(&view) {
                 view.cursor_hidden = hidden;
+            }
+        }
+    }
+
+    /// Draws `header` over `view`'s text while it's a pane, or none, for
+    /// every client.
+    pub fn set_header(&mut self, view: ViewId, header: Option<&Arc<crate::render::StatusLine>>) {
+        for client in self.clients.values_mut() {
+            if let Some(view) = client.views.get_mut(&view) {
+                view.header = header.cloned();
             }
         }
     }
@@ -2408,6 +2421,7 @@ impl Editor {
             keys: Arc::default(),
             hidden_marks: Arc::default(),
             padding: Padding::default(),
+            header: None,
             cursor_hidden: false,
             left: HashMap::new(),
         })

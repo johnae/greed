@@ -430,6 +430,16 @@ impl BufferRef {
     }
 }
 
+/// A pane's header from what `view:set_header` was given.
+fn header(parts: Option<Table>) -> LuaResult<Option<std::sync::Arc<crate::render::StatusLine>>> {
+    parts
+        .map(|parts| {
+            super::api::status_parts(&parts, &crate::render::Tag::PANE_HEADER)
+                .map(std::sync::Arc::new)
+        })
+        .transpose()
+}
+
 /// The methods for showing part of a buffer: some of its lines
 /// (narrowing), and lines that don't wrap scrolled sideways.
 fn add_part_methods<M: UserDataMethods<ViewRef>>(methods: &mut M) {
@@ -461,6 +471,12 @@ fn add_part_methods<M: UserDataMethods<ViewRef>>(methods: &mut M) {
         state_mut(lua)
             .editor
             .hide_cursor(this.id, hidden.unwrap_or(true));
+        Ok(())
+    });
+    methods.add_method("set_header", |lua, this, parts: Option<Table>| {
+        this.with_view(lua, |_| Ok(()))?;
+        let header = header(parts)?;
+        state_mut(lua).editor.set_header(this.id, header.as_ref());
         Ok(())
     });
     methods.add_method("set_padding", |lua, this, padding: Option<Table>| {

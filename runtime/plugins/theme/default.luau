@@ -129,6 +129,7 @@ return {
 	["ui.panel.title"] = { bold = true },
 	["ui.pane.border"] = { fg = "bright-black" },
 	["ui.pane.inactive"] = {},
+	["ui.pane.header"] = { fg = "bright-black" },
 	["ui.pane.label"] = { bg = "yellow", fg = "black", bold = true },
 	["ui.tabline"] = { bg = "bright-black", fg = "white" },
 	["ui.tabline.active"] = { bg = "blue", fg = "black", bold = true },

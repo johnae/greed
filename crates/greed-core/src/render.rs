@@ -165,6 +165,8 @@ impl Tag {
     pub const PANE_BORDER: Tag = Tag::fixed("ui.pane.border");
     /// Under every row of a pane other than the active one.
     pub const PANE_INACTIVE: Tag = Tag::fixed("ui.pane.inactive");
+    /// The row a plugin set over a pane's text (`View::header`).
+    pub const PANE_HEADER: Tag = Tag::fixed("ui.pane.header");
     pub const TABLINE: Tag = Tag::fixed("ui.tabline");
     pub const TABLINE_ACTIVE: Tag = Tag::fixed("ui.tabline.active");
     /// A view's note on why what it shows doesn't fit it, like a terminal
@@ -781,7 +783,7 @@ impl<M: Measure> Renderer<M> {
                 width: size.width,
                 height: 1,
             };
-            let status = self.status_row(&status, usize::from(size.width), screen.height);
+            let status = self.status_row(&status, 0, screen.height, size.width, Tag::STATUS);
             surfaces.push(Surface::new(
                 SurfaceId::Status,
                 Role::Status,
@@ -1002,7 +1004,21 @@ impl<M: Measure> Renderer<M> {
         let mut cursors = Vec::new();
         for (view, rect) in panes {
             let numbers = editor.buffer(editor.view(view).buffer).line_numbers();
-            let laid = self.view_rows(editor, view, rect, numbers, decorations);
+            // A header takes the pane's top row, the text the rows under it.
+            let header = editor.view(view).header.clone().filter(|_| rect.height > 1);
+            let text = match header {
+                Some(_) => Rect {
+                    y: rect.y + 1,
+                    height: rect.height - 1,
+                    ..rect
+                },
+                None => rect,
+            };
+            let mut laid = self.view_rows(editor, view, text, numbers, decorations);
+            if let Some(header) = header {
+                let row = self.status_row(&header, rect.x, rect.y, rect.width, Tag::PANE_HEADER);
+                laid.rows.insert(0, row);
+            }
             if let Some(cursor) = laid.cursor {
                 cursors.push((view, cursor));
             }
@@ -2002,9 +2018,11 @@ impl<M: Measure> Renderer<M> {
         }
     }
 
-    /// Lays out a status line across `width` cells, on screen row `y`. If
-    /// it doesn't fit, the widest segments keep only their ends.
-    fn status_row(&self, status: &StatusLine, width: usize, y: u16) -> Row {
+    /// Lays out a status line across `width` cells from column `from` of
+    /// screen row `y`, the space between its sides in `fill`. If it doesn't
+    /// fit, the widest segments keep only their ends.
+    fn status_row(&self, status: &StatusLine, from: u16, y: u16, width: u16, fill: Tag) -> Row {
+        let width = usize::from(width);
         let widths = |spans: &[Span]| {
             spans
                 .iter()
@@ -2035,14 +2053,14 @@ impl<M: Measure> Renderer<M> {
         }
         let padding = width.saturating_sub(widths(&left) + widths(&right));
 
-        let gap = Span::new(" ".repeat(padding), smallvec![Tag::STATUS]);
+        let gap = Span::new(" ".repeat(padding), smallvec![fill]);
         let action = |i: usize| status.actions.get(i).cloned().flatten();
         let spans = (left.iter().enumerate().map(|(i, s)| (s, action(i))))
             .chain([(&gap, None)])
             .chain((right.iter().enumerate()).map(|(i, s)| (s, action(left.len() + i))));
         let mut row = Row::default();
         let mut found = self.status_actions.borrow_mut();
-        let mut x = 0;
+        let mut x = usize::from(from);
         let col = |x: usize| u16::try_from(x).unwrap_or(u16::MAX);
         for (s, action) in spans {
             let to = x + self.text_width(&s.text);

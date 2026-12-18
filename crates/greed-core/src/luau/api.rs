@@ -2190,23 +2190,36 @@ pub(super) fn status_line(
     ctx.set("width", width)?;
     let line: Table =
         super::capabilities::running_as(lua, Some(&owner), "the status line", || build.call(ctx))?;
-    let mut actions = Vec::new();
-    let left = segments(line.get("left")?, &mut actions)?;
-    let right = segments(line.get("right")?, &mut actions)?;
-    if actions.iter().all(Option::is_none) {
-        actions.clear();
-    }
     Ok(Some(StatusLine {
-        left,
-        right,
-        actions,
         message: message.is_some(),
+        ..status_parts(&line, &Tag::STATUS)?
     }))
 }
 
-/// The spans of a side of the status line, adding each one's action to
+/// A line like the status line from `{ left = segments, right = segments }`,
+/// each segment's spans tagged `tag` under its own style.
+pub(super) fn status_parts(line: &Table, tag: &Tag) -> LuaResult<StatusLine> {
+    let mut actions = Vec::new();
+    let left = segments(line.get("left")?, &mut actions, tag)?;
+    let right = segments(line.get("right")?, &mut actions, tag)?;
+    if actions.iter().all(Option::is_none) {
+        actions.clear();
+    }
+    Ok(StatusLine {
+        left,
+        right,
+        actions,
+        message: false,
+    })
+}
+
+/// The spans of a side of such a line, adding each one's action to
 /// `actions`.
-fn segments(list: Option<Table>, actions: &mut Vec<Option<Arc<str>>>) -> LuaResult<Vec<Span>> {
+fn segments(
+    list: Option<Table>,
+    actions: &mut Vec<Option<Arc<str>>>,
+    tag: &Tag,
+) -> LuaResult<Vec<Span>> {
     let Some(list) = list else {
         return Ok(Vec::new());
     };
@@ -2227,7 +2240,7 @@ fn segments(list: Option<Table>, actions: &mut Vec<Option<Arc<str>>>) -> LuaResu
                 }
             };
             actions.push(action.map(Into::into));
-            let mut tags = smallvec::smallvec![Tag::STATUS];
+            let mut tags = smallvec::smallvec![tag.clone()];
             if let Some(style) = style {
                 tags.push(Tag::from(style.as_str()));
             }
