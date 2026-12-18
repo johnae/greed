@@ -48,6 +48,11 @@ type List = {
 
 local list: List? = nil
 
+-- Each account's rooms as last heard, by "service id": what the list
+-- shows, and what a room's header and the unread count know of a room
+-- whether the list is open or not.
+local known_rooms: { [string]: { backend.Room } } = {}
+
 --- A server as the list names it: its address without the scheme or a
 --- slash at the end ("https://matrix.org/" is "matrix.org"), so it fits
 --- a sidebar.
@@ -279,10 +284,40 @@ local function fetch_rooms(o: List, key: string)
 	end
 end
 
--- Room `room_id` of account `account` as the list knows it, if it does.
+-- Accounts whose rooms a header is asking for.
+local asking_rooms: { [string]: boolean } = {}
+
+-- Asks for `account`'s rooms, for a room's header shown before the list
+-- was, and sets the headers again with them.
+local function learn_rooms(account: string)
+	if asking_rooms[account] then
+		return
+	end
+	asking_rooms[account] = true
+	greed.spawn(function()
+		local rooms = accounts.ask(account, "rooms")
+		asking_rooms[account] = nil
+		if rooms then
+			known_rooms[account] = rooms
+			for _, buffer in greed.buffers() do
+				if buffer:kind() == "chat-room" then
+					core.header.refresh(buffer)
+				end
+			end
+		end
+	end)
+end
+
+-- Room `room_id` of account `account` as last heard, if it was.
 local function listed_room(account: string, room_id: string): backend.Room?
-	local o = list
-	local rooms: { backend.Room } = if o then o.rooms[account] or {} else {}
+	if backend.accounts[account] == nil then
+		return nil
+	end
+	local rooms = known_rooms[account]
+	if rooms == nil then
+		learn_rooms(account)
+		return nil
+	end
 	for _, one in rooms do
 		if one.id == room_id then
 			return one
@@ -368,7 +403,8 @@ local function new_list(): List
 		end,
 		draw = false,
 	})
-	local made: List = { buffer = buffer, view = view, rooms = {}, encryption = {}, trouble = nil }
+	local made: List =
+		{ buffer = buffer, view = view, rooms = known_rooms, encryption = {}, trouble = nil }
 	o = made
 	list = o
 	view:redraw()
@@ -471,6 +507,7 @@ local function count_unread(key: string)
 		unread[key] = nil
 		return
 	end
+	known_rooms[key] = rooms
 	local n = 0
 	for _, one in rooms do
 		n += one.unread or 0
@@ -537,6 +574,9 @@ backend.on_rooms(function(key: string)
 		greed.spawn(function()
 			fetch_rooms(o, key)
 		end)
+	elseif known_rooms[key] then
+		-- Without the list, what's known is kept up to date for the rest.
+		learn_rooms(key)
 	end
 end)
 
@@ -610,10 +650,12 @@ function M.go_items(): { picker.Item }
 	local all: { backend.Room } = {}
 	local whose: { [backend.Room]: string } = {}
 	for _, key in keys do
-		local o = list
-		local rooms: { backend.Room }? = if o then o.rooms[key] else nil
+		local rooms: { backend.Room }? = known_rooms[key]
 		if rooms == nil then
 			rooms = accounts.ask(key, "rooms")
+			if rooms then
+				known_rooms[key] = rooms
+			end
 		end
 		local found: { backend.Room } = rooms or {}
 		for _, one in found do

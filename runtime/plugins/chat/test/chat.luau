@@ -1582,6 +1582,24 @@ local function people_service(): (method: string, params: any) -> ()
 	return notify
 end
 
+test("a room's header knows its topic without the list open", function(t)
+	fake()
+	t:buffer("|x")
+	local room = require("../room")
+	room.open("matrix @anna:x", "!plans:x", "Plans")
+	local said = ""
+	t:wait_for(function(): boolean
+		local header = core.header.build(greed.view())
+		said = ""
+		local segments: { greed.StatusSegment } = (header and header.left) or {}
+		for _, segment in segments do
+			said ..= if type(segment) == "string" then segment else segment.text
+		end
+		return string.find(said, "What we plan", 1, true) ~= nil
+	end)
+	assert(said == "  # Plans  What we plan, and when · e2e", said)
+end)
+
 test("chat-go lists every room, unread first, and opens the one picked", function(t)
 	people_service()
 	t:buffer("|x")
