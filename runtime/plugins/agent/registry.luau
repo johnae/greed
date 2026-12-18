@@ -31,8 +31,11 @@ export type Caller = {
 	--- `greed mcp` started for an agent of the editor's says.
 	agent_session: string?,
 	--- Whether the MCP client can ask its user itself (elicitation), as it
-	--- said when it connected.
+	--- said when it connected, and its name (`clientInfo`). Whether it may
+	--- (`asks_itself`) is up to you, once a connection (`agent-client-asks`).
 	elicits: boolean?,
+	client_name: string?,
+	asks_itself: boolean?,
 	--- What the user rejected of the agent's calls in its current prompt,
 	--- for eval's reviewer; Greed's own agent keeps it.
 	refused: { Refusal }?,
@@ -552,6 +555,36 @@ function M.asker(asker: Asker)
 	greed.plugin.cleanup(registry.put(askers, asker))
 end
 
+greed.option.define({
+	name = "agent-client-asks",
+	doc = 'Whether an MCP client that says it can ask you itself, like Claude Code in a terminal, asks you there about agents\' risky calls: "ask" (asks you in Greed first, once for each connection), "always" or "never" (always asked in Greed)',
+	default = "ask",
+	choices = { "ask", "always", "never" },
+})
+core.risk.option("agent-client-asks", "changes who may answer an agent's risky calls")
+
+-- Asks you in Greed whether `caller`'s client may ask you itself from now
+-- on, for as long as it's connected; whether you let it.
+local function let_ask_itself(caller: Caller): boolean
+	local name = caller.client_name or "An MCP client"
+	local action: any = {
+		kind = "mcp-client",
+		name = "let it ask you itself:",
+		says = function()
+			return "it says it can ask you about an agent's risky calls in its own window"
+		end,
+		shows = function()
+			return `**{name}** connected to Greed and says it can ask you itself, in its own `
+				.. "window, about what its agent wants to do. Let it, and it answers those questions "
+				.. "there for as long as it's connected; otherwise they're asked here.\n\n"
+				.. "If you didn't just start it or use it, say no: an agent that starts `greed mcp` "
+				.. "itself could answer its own questions."
+		end,
+	}
+	local target = { kind = "mcp-client", label = name, value = caller.connection }
+	return #core.actions.confirm(action, { target }, "agent") > 0
+end
+
 -- Asks the user about `question` where `caller`'s agent works: in its
 -- session in the editor, or in the MCP client itself when it can ask
 -- (elicitation), like Claude Code in a terminal. True or false for the
@@ -571,6 +604,17 @@ local function asked_where_it_works(caller: Caller, question: Question): boolean
 	end
 	local connection = caller.connection
 	if not caller.elicits or connection == nil then
+		return nil
+	end
+	-- Any program on the socket can say it asks its user, an agent's own
+	-- `greed mcp` too, and then answer itself: so only one you let.
+	local mode = greed.option.get("agent-client-asks")
+	if mode == "never" then
+		return nil
+	elseif caller.asks_itself == nil then
+		caller.asks_itself = mode == "always" or let_ask_itself(caller)
+	end
+	if not caller.asks_itself then
 		return nil
 	end
 	local answer = greed.control.request(connection, "elicitation/create", {
@@ -674,7 +718,12 @@ local methods: { [string]: (request: greed.ControlRequest) -> any } = {
 		local params = request.params
 		local capabilities = params and params.capabilities
 		if type(capabilities) == "table" and capabilities.elicitation ~= nil then
-			caller_of(request).elicits = true
+			local client = caller_of(request)
+			client.elicits = true
+			local info = params.clientInfo
+			if type(info) == "table" and type(info.name) == "string" then
+				client.client_name = core.text.clip(info.name, 60)
+			end
 		end
 		return {
 			protocolVersion = params and params.protocolVersion or "2025-06-18",

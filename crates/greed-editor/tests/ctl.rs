@@ -351,6 +351,12 @@ fn greed_mcp_asks_a_client_that_can_ask_its_user_through_it() {
     let project = world.project("mcp-elicit", &[("a.txt", "hello")]);
     let mut server = serve(&world, &project.join("a.txt"));
     world.wait_for("the session", running);
+    // Greed asks you first, once, whether a client may ask you itself (the
+    // agent plugin's tests cover that); "always" lets this one.
+    world.eval(
+        "mcp-elicit",
+        "require('@greed').option.set('agent-client-asks', 'always')",
+    );
 
     let mut command = Command::new(GREED);
     command

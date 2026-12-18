@@ -514,3 +514,39 @@ test("search_everywhere asks before reading mail or chat, once a project", funct
 	local chat = danger({ query = "plots in:chat" })
 	assert(chat and string.find(chat, "chat", 1, true), "chat still asks: " .. tostring(chat))
 end)
+
+test("a client that says it asks its user itself does so only once you let it", function()
+	-- What Greed asks you here: whether the client may ask, then the call.
+	-- Saying yes is covered with a real client in ctl.rs.
+	local confirm = core.actions.confirm
+	local asked_here: { string } = {}
+	core.actions.confirm = function(action: any, _targets: any): { any }
+		table.insert(asked_here, action.kind)
+		return {}
+	end
+	local function asked(caller: agent.Caller): string
+		table.clear(asked_here)
+		local result = agent.call(
+			"run_command",
+			{ name = "set", args = { "chat-agents-send=nowhere" } },
+			caller
+		)
+		assert(result.isError, "refused")
+		return table.concat(asked_here, " ")
+	end
+	local ok, err = pcall(function()
+		local client: agent.Caller =
+			{ kind = "socket", groups = {}, connection = 7, elicits = true }
+		assert(asked(client) == "mcp-client tool", "asks whether it may first")
+		assert(client.asks_itself == false)
+		assert(asked(client) == "tool", "only once a connection")
+		-- "never" asks here even for one you let.
+		greed.option.set("agent-client-asks", "never")
+		local let: agent.Caller =
+			{ kind = "socket", groups = {}, connection = 8, elicits = true, asks_itself = true }
+		assert(asked(let) == "tool", "never")
+	end)
+	greed.option.set("agent-client-asks", "ask")
+	core.actions.confirm = confirm
+	assert(ok, tostring(err))
+end)

@@ -231,6 +231,10 @@ from another agent is asked depends on where the agent runs:
 - An MCP client that can ask its own user (MCP elicitation, as Claude Code
   does) gets the question in its own UI, so Claude Code in a terminal asks
   you right there (and probably in its remote control on the web too).
+  Greed asks you first, once for each connection, whether that client may:
+  any program, an agent's own `greed mcp` too, can say it asks you and then
+  answer itself. `agent-client-asks` set to `always` skips that question,
+  `never` keeps every question in Greed.
 - Any other client's goes to a review page headed "An agent asks to ...",
   where `enter` runs it and `esc` doesn't.
 
