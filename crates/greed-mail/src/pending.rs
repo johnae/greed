@@ -50,6 +50,7 @@ pub async fn send<S: Changing>(
         for group in groups(&current) {
             let uids: Vec<u32> = group.iter().map(|p| p.uid).collect();
             let first = group[0];
+            store.sending(&ids(&group))?;
             let answer: Answer = match first.op.as_str() {
                 "+" | "-" => server.flag(&uids, &first.arg, first.op == "+").await?,
                 "label+" | "label-" => {

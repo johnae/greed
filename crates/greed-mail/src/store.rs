@@ -101,7 +101,8 @@ CREATE TABLE IF NOT EXISTS ahead (message INTEGER PRIMARY KEY);
 -- `expunge`. `uidvalidity` is the mailbox's when it was made: under
 -- another, `uid` means nothing. A message moved has a place in the
 -- mailbox it goes to at once, by the UID `-id`, until the sync finds it
--- there under its real one.
+-- there under its real one. `sending` is 1 once it's on its way to the
+-- server, when taking it back here would no longer stop it there.
 CREATE TABLE IF NOT EXISTS pending (
     id INTEGER PRIMARY KEY,
     message INTEGER NOT NULL,
@@ -109,7 +110,8 @@ CREATE TABLE IF NOT EXISTS pending (
     uid INTEGER NOT NULL,
     uidvalidity INTEGER,
     op TEXT NOT NULL,
-    arg TEXT NOT NULL DEFAULT ''
+    arg TEXT NOT NULL DEFAULT '',
+    sending INTEGER NOT NULL DEFAULT 0
 );
 -- Mail written here that its server hasn't taken yet: the message as it's
 -- sent and who it goes to, the message it answers (marked answered once
@@ -142,13 +144,17 @@ fn has_column(db: &Connection, schema: &str, table: &str, column: &str) -> Resul
 }
 
 /// Gives a store from before mail waited to be sent its outbox's `after`,
-/// and from before aliases its accounts' `aliases`.
+/// from before aliases its accounts' `aliases`, and from before undo knew
+/// what was on its way its pending changes' `sending`.
 fn add_after(db: &Connection) -> Result<(), Trouble> {
     if !has_column(db, "main", "outbox", "after")? {
         db.execute_batch("ALTER TABLE outbox ADD COLUMN after INTEGER NOT NULL DEFAULT 0")?;
     }
     if !has_column(db, "main", "accounts", "aliases")? {
         db.execute_batch("ALTER TABLE accounts ADD COLUMN aliases TEXT NOT NULL DEFAULT ''")?;
+    }
+    if !has_column(db, "main", "pending", "sending")? {
+        db.execute_batch("ALTER TABLE pending ADD COLUMN sending INTEGER NOT NULL DEFAULT 0")?;
     }
     Ok(())
 }
@@ -1201,25 +1207,28 @@ impl Store {
         match undo {
             Undo::Act(action) => self.act(id, action),
             Undo::Back { to } => {
-                let waiting: Vec<(i64, String)> = self
+                let waiting: Vec<(i64, String, bool)> = self
                     .db
                     .prepare(
-                        "SELECT id, arg FROM pending WHERE message = ?1 AND op = 'move' ORDER BY id",
+                        "SELECT id, arg, sending FROM pending
+                         WHERE message = ?1 AND op = 'move' ORDER BY id",
                     )?
-                    .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
                     .collect::<Result<_, _>>()?;
                 // The last change's moves, one from each folder it was in;
                 // those before it stay, as archiving under a trashing.
-                let newest = waiting.last().map(|(_, arg)| arg);
-                let last: Vec<i64> = waiting
+                let newest = waiting.last().map(|(_, arg, _)| arg);
+                let last: Vec<&(i64, String, bool)> = waiting
                     .iter()
                     .rev()
-                    .take_while(|(_, arg)| Some(arg) == newest)
-                    .map(|(pending, _)| *pending)
+                    .take_while(|(_, arg, _)| Some(arg) == newest)
                     .collect();
-                if last.is_empty() {
+                // One on its way may be on the server already: moved back
+                // there too, once the sync knows where it went.
+                if last.is_empty() || last.iter().any(|(_, _, sending)| *sending) {
                     self.act(id, &Action::Move { to: to.clone() })
                 } else {
+                    let last: Vec<i64> = last.iter().map(|(pending, _, _)| *pending).collect();
                     self.take_back(&last, false)?;
                     Ok(true)
                 }
@@ -1309,6 +1318,17 @@ impl Store {
             })?
             .collect::<Result<_, _>>()?;
         Ok(pending)
+    }
+
+    /// Notes that the changes `ids` are on their way to the server: from
+    /// now on, undoing one moves it back rather than taking it back.
+    pub fn sending(&mut self, ids: &[i64]) -> Result<(), Trouble> {
+        let tx = self.db.transaction()?;
+        for id in ids {
+            tx.execute("UPDATE pending SET sending = 1 WHERE id = ?1", [id])?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Notes that the server has the changes `ids`.
@@ -2336,6 +2356,45 @@ mod tests {
         let pending = store.pending(account).unwrap();
         assert_eq!(pending.len(), 1, "the archiving still waits: {pending:?}");
         assert_eq!(pending[0].arg, "Archive");
+    }
+
+    #[test]
+    fn undo_moves_back_a_move_already_on_its_way() {
+        let dir = temp("undo-sending");
+        let mut store = Store::open(&dir).unwrap();
+        let account = store.account("a", "a@example.com").unwrap();
+        let inbox = store.mailbox(account, "INBOX", Some("inbox")).unwrap();
+        let archive = store.mailbox(account, "Archive", Some("archive")).unwrap();
+        store
+            .put(account, inbox.id, &[mail(1, "a", &[], None)], 1, 1)
+            .unwrap();
+        let id = store.messages_of(&format!("m:{account}:pm:a")).unwrap()[0];
+        let back = store.undoing(id, &Action::Archive).unwrap().unwrap();
+        store.act(id, &Action::Archive).unwrap();
+        let moving: Vec<i64> = store
+            .pending(account)
+            .unwrap()
+            .iter()
+            .map(|p| p.id)
+            .collect();
+        store.sending(&moving).unwrap();
+        // Undone while the server makes it: it can't be taken back.
+        store.undo(id, &back).unwrap();
+        store.sent(&moving).unwrap();
+        store
+            .put(account, archive.id, &[mail(5, "a", &[], None)], 5, 5)
+            .unwrap();
+        let pending = store.pending(account).unwrap();
+        assert_eq!(pending.len(), 1, "{pending:?}");
+        assert_eq!(
+            (
+                pending[0].mailbox.as_str(),
+                pending[0].uid,
+                pending[0].arg.as_str()
+            ),
+            ("Archive", 5, "INBOX"),
+            "moved back from where it went"
+        );
     }
 
     #[test]
