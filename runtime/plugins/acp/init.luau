@@ -2435,6 +2435,9 @@ M.code = code
 
 --- Agents handing tasks to other agents (subagent.luau).
 M.subagent = require("@self/subagent")
+
+--- Timers and recurring checks Greed's own agent sets itself.
+M.background = require("@self/background")
 --- An agent's workspace changes as proposals on your files (review.luau).
 M.review = review
 M.subagent.offer(M)

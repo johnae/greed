@@ -184,7 +184,7 @@ type State = {
 
 --- The tool groups Greed's own agent has from the start, besides those
 --- the `agent-tool-groups` option gives every agent.
-M.GROUPS = { "subagents" }
+M.GROUPS = { "subagents", "background" }
 
 -- What the model hears of a call stopped as it ran, and of those after it.
 local STOPPED = "the user stopped the turn while this ran; it may have done part of its work"
@@ -1661,6 +1661,17 @@ local function compact_now(s: Session, state: State, tail: number?): (boolean, s
 	return true, nil
 end
 
+-- Shows what woke `s` as notes in its transcript; what the model hears of
+-- them.
+local function heard(s: Session, wakes: { session.Wake }): string
+	local words = {}
+	for _, wake in wakes do
+		table.insert(s.entries, { kind = "note", text = wake.note, wake = true })
+		table.insert(words, wake.word)
+	end
+	return table.concat(words, "\n\n")
+end
+
 -- Turns a prompt into an answer: the model's turns, and the tools it asks
 -- for between them, until it's done.
 local function prompt(
@@ -1668,7 +1679,8 @@ local function prompt(
 	text: string,
 	context: string?,
 	shown: string?,
-	images: { session.Attachment }?
+	images: { session.Attachment }?,
+	woke: { session.Wake }?
 ): (boolean, string?)
 	local state = states[s.id]
 	if s.status == "working" or s.status == "waiting" then
@@ -1676,7 +1688,13 @@ local function prompt(
 	end
 	state.cancelled = false
 	s.failed = nil
-	table.insert(s.entries, { kind = "user", text = shown or text, images = images })
+	if woke then
+		-- Nothing you said: what woke it shows as notes, and it hears them
+		-- as Greed's word.
+		text = `[From Greed, not the user: {heard(s, woke)}]`
+	else
+		table.insert(s.entries, { kind = "user", text = shown or text, images = images })
+	end
 	local fresh = session.fresh_context(s, context)
 	local sent = `<time>{os.date("%A %Y-%m-%d %H:%M %Z")}</time>`
 	local said = if fresh then `{sent}\n{fresh}\n\n{text}` else `{sent}\n{text}`
@@ -2074,6 +2092,13 @@ local function prompt(
 			table.insert(s.entries, { kind = "user", text = entry, images = pasted })
 			s.changed()
 		end
+		-- And what woke it from the background meanwhile, as Greed's word.
+		local meanwhile = session.take_wakes(s)
+		if meanwhile then
+			local last = state.said[#state.said]
+			last.text = `{last.text or ""}\n\n[Meanwhile, from Greed: {heard(s, meanwhile)}]`
+			s.changed()
+		end
 		keep(s, state, true)
 	end
 	if state.cancelled then
@@ -2126,7 +2151,23 @@ end
 
 local DRIVER: session.Driver = {
 	keeps = true,
-	prompt = prompt,
+	prompt = function(s, text, context, shown, images)
+		return prompt(s, text, context, shown, images)
+	end,
+	wake = function(s)
+		local woke = session.take_wakes(s)
+		if woke == nil then
+			return true, nil
+		end
+		local ok, err = prompt(s, "", nil, nil, nil, woke)
+		if not ok then
+			-- Busy after all: heard at its next step or turn instead.
+			local now = s.wakes or {}
+			table.move(now, 1, #now, #woke + 1, woke)
+			s.wakes = woke
+		end
+		return ok, err
+	end,
 	-- At once: the answer streaming in or the tool call running is left
 	-- behind, and the stream closed.
 	cancel = function(s)
@@ -2226,6 +2267,10 @@ function M.start(opts: {
 		run = 0,
 	}
 	states[s.id] = state
+	-- What its calls leave going on runs in the background, and wakes it.
+	state.caller.later = function(work)
+		session.later(s, work)
+	end
 	s.session_id = if kept then kept.id else new_id()
 	if kept then
 		table.insert(s.entries, { kind = "note", text = "taken up again" })

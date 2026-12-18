@@ -36,6 +36,23 @@ export type Caller = {
 	--- What the user rejected of the agent's calls in its current prompt,
 	--- for eval's reviewer; Greed's own agent keeps it.
 	refused: { Refusal }?,
+	--- Takes work a call leaves going on after it returns, like a command
+	--- still running: it shows as running in the background and the agent
+	--- is told when it ends. Only Greed's own agent has it.
+	later: ((work: Later) -> ())?,
+}
+
+--- Work a tool call leaves going on after it returns (`Caller.later`).
+export type Later = {
+	--- What it is, for the transcript: a command line, a task.
+	description: string,
+	--- "command", "helper", ...
+	kind: string?,
+	--- Waits for it to end. Gives what the agent is told then, whether it
+	--- went well, and a few words on how it ended for the transcript.
+	wait: () -> (string, boolean, string?),
+	--- Stops it, when it can be.
+	stop: (() -> ())?,
 }
 
 --- What a tool does beyond reading, named as ACP names tool kinds.

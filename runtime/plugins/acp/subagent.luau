@@ -120,8 +120,16 @@ end
 export type Done = { report: string, session: string, workspace: string?, note: string? }
 
 --- Who hands a task on: the session of Greed's agent whose call it is,
---- and that call's row in its transcript, which shows how it goes.
-export type From = { session: Session, row: session.Tool? }
+--- and that call's row in its transcript, which shows how it goes. A
+--- helper in the `background` isn't waited for: its caller's box doesn't
+--- count it and stopping its caller's turn leaves it be. `started` hears
+--- of the helper's session once there is one.
+export type From = {
+	session: Session,
+	row: session.Tool?,
+	background: boolean?,
+	started: ((helper: Session) -> ())?,
+}
 
 --- Hands `task` to a new session of `chosen` started through `sessions`,
 --- waits for it to finish and returns what it reported, with the session.
@@ -167,13 +175,16 @@ function M.run(
 			return nil, start_err
 		end
 		helper = s
+		if from and from.started then
+			from.started(s)
+		end
 		local limited = calls ~= nil and chosen.native == true
 		if limited then
 			native.limit(s, calls :: { [string]: number })
 		elseif reads_only then
 			native.read_only(s)
 		end
-		if caller then
+		if caller and not (from and from.background) then
 			local helpers = caller.helpers or {}
 			caller.helpers = helpers
 			table.insert(helpers, s)
@@ -218,6 +229,54 @@ function M.run(
 	return result, err
 end
 
+--- Hands `task` to a helper as `run` does, without waiting: it works in
+--- the background of `caller`, as a task whose row shows what it does,
+--- and its report wakes `caller` when it's done. The task's id and a note.
+function M.in_background(
+	sessions: Sessions,
+	chosen: agents.Agent,
+	task: string,
+	here: boolean?,
+	caller: Session?
+): { [string]: any }
+	if caller == nil or not session.wakes(caller) then
+		error("only Greed's own agent can leave a helper working in the background", 0)
+	end
+	local first = core.text.clip(session.first_line(task), 80)
+	local helper: Session? = nil
+	-- The task, once there is one: its row shows what the helper does.
+	local background: session.Task? = nil
+	local from: From = { session = caller, background = true }
+	from.started = function(s)
+		helper = s
+		from.row = if background then background.row else nil
+	end
+	local made = session.later(caller, {
+		description = `helper: {first}`,
+		kind = "helper",
+		stop = function()
+			if helper then
+				session.cancel(helper)
+			end
+		end,
+		wait = function()
+			local done, err = M.run(sessions, chosen, task, here, from)
+			if done == nil then
+				return `The helper you left working on "{first}" couldn't do it: {err}`, false, err
+			end
+			local note = if done.note then `\n\n({done.note})` else ""
+			return `The helper you left working on "{first}" ({done.session}) reported:\n\n{done.report}{note}`,
+				true,
+				"reported"
+		end,
+	})
+	background = made
+	return {
+		id = made.id,
+		note = "It works in the background; its report comes to you when it's done, so go on meanwhile",
+	}
+end
+
 --- Adds the `subagent` tool, starting agents through `sessions`.
 function M.offer(sessions: Sessions)
 	agent.tool({
@@ -245,6 +304,11 @@ function M.offer(sessions: Sessions)
 				description = "Work in the project itself; without it a Greed helper only reads, "
 					.. "and others get a workspace of their own",
 			},
+			background = {
+				type = "boolean",
+				description = "Don't wait for it: get an id at once and go on with other work; "
+					.. "its report comes to you when it's done (Greed's own agent only)",
+			},
 		}, { "task" }),
 		run = function(args)
 			local caller, row = native.calling()
@@ -258,6 +322,9 @@ function M.offer(sessions: Sessions)
 				local same = table.clone(chosen)
 				same.model = caller.model
 				chosen = same
+			end
+			if args.background then
+				return M.in_background(sessions, chosen, args.task, args.here, caller)
 			end
 			local from: From? = if caller then { session = caller, row = row } else nil
 			local done, err = M.run(sessions, chosen, args.task, args.here, from)

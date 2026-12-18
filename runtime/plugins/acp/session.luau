@@ -57,6 +57,8 @@ export type Task = {
 	ended: number?,
 	--- Its row in the transcript, for those the agent shows there.
 	row: Tool?,
+	--- How to stop it, for work Greed runs itself.
+	stop: (() -> ())?,
 }
 
 --- A question the agent waits on you for.
@@ -105,6 +107,8 @@ export type Entry = {
 	chosen: string?,
 	--- Your message's images ("user").
 	images: { Attachment }?,
+	--- A note saying what woke the agent from the background (`wake`).
+	wake: boolean?,
 }
 
 --- Where an agent works when it has a workspace of its own.
@@ -225,6 +229,9 @@ export type Session = {
 	--- task of a turn it works on without a prompt now, if any.
 	tasks: { Task }?,
 	unprompted: Task?,
+	--- What woke it from the background and it hasn't heard yet, oldest
+	--- first: it hears them at its next step, or in a turn of their own.
+	wakes: { Wake }?,
 }
 
 --- A slash command an agent offers: `/name`, what it does, and a hint for
@@ -259,7 +266,14 @@ export type Driver = {
 	--- Whether it keeps its sessions itself, as Greed's own agent does;
 	--- otherwise they're kept with the ACP agents' (saved.luau).
 	keeps: boolean?,
+	--- Starts a turn for what woke it (`Session.wakes`), taking them all,
+	--- and waits for the turn to end. Only Greed's own agent can be woken.
+	wake: ((session: Session) -> (boolean, string?))?,
 }
+
+--- Something that woke an agent from the background (`wake`): what the
+--- agent hears, and the note the transcript shows.
+export type Wake = { word: string, note: string }
 
 -- A terminal the agent asked for: a program and what it printed.
 type Term = {
@@ -569,6 +583,89 @@ local function unprompted_ended(session: Session)
 	end
 end
 
+--- What starting a task in the background takes (`start_task`): all but
+--- `description` optional.
+export type NewTask = {
+	id: string?,
+	name: string?,
+	kind: string?,
+	description: string,
+	output_file: string?,
+	--- Whether its row shows in the transcript; true unless false.
+	shown: boolean?,
+	--- How to stop it, for work Greed runs itself; without it, stopping
+	--- asks the agent.
+	stop: (() -> ())?,
+	can_stop: boolean?,
+}
+
+local next_task = 0
+
+--- Starts a task `session` keeps running in the background, as its agent
+--- says: a row in the transcript where it starts (unless `shown` is false)
+--- and the box counting it until it ends (`end_task`). A "turn" task is
+--- the agent working without a prompt.
+function M.start_task(session: Session, new: NewTask): Task
+	local tasks: { Task } = session.tasks or {}
+	session.tasks = tasks
+	next_task += 1
+	local task: Task = {
+		id = new.id or `greed-{next_task}`,
+		name = new.name or new.description,
+		kind = new.kind or "task",
+		description = new.description,
+		state = "running",
+		output_file = new.output_file,
+		can_stop = new.can_stop ~= false,
+		started = greed.now(),
+		stop = new.stop,
+	}
+	table.insert(tasks, task)
+	if task.kind == "turn" then
+		-- The agent works without a prompt: a command it left running
+		-- ended, or a wakeup it set fired.
+		session.unprompted = task
+		if session.status == "idle" then
+			session.status = "working"
+			session.since = task.started
+		end
+		session.doing = task.description
+	elseif new.shown ~= false then
+		local row = task_row(task)
+		task.row = row
+		session.tools[row.id] = row
+		table.insert(session.entries, { kind = "tool", tool = row })
+	end
+	session.changed()
+	return task
+end
+
+--- Ends `task` of `session` in `state` ("completed", "failed" or
+--- "stopped"), with what it came to when there's a `summary`: its row
+--- shows how it went and another says so at the bottom.
+function M.end_task(session: Session, task: Task, state: string, summary: string?)
+	if task.ended then
+		return
+	end
+	task.state = state
+	task.summary = summary or task.summary
+	task.ended = greed.now()
+	local row = task.row
+	if row then
+		task_row(task, row)
+		-- Said again at the bottom, where you're looking.
+		local again = task_row(task)
+		again.id ..= ":ended"
+		again.ended_row = true
+		session.tools[again.id] = again
+		table.insert(session.entries, { kind = "tool", tool = again })
+	end
+	if task.kind == "turn" then
+		unprompted_ended(session)
+	end
+	session.changed()
+end
+
 -- Applies an `async_task_*` update: what the agent left running in the
 -- background started, moved on or ended.
 local function task_update(session: Session, kind: string, u: any)
@@ -576,9 +673,8 @@ local function task_update(session: Session, kind: string, u: any)
 	if id == nil then
 		return
 	end
-	local tasks: { Task } = session.tasks or {}
-	session.tasks = tasks
 	local task: Task? = nil
+	local tasks: { Task } = session.tasks or {}
 	for _, one in tasks do
 		if one.id == id then
 			task = one
@@ -586,34 +682,16 @@ local function task_update(session: Session, kind: string, u: any)
 		end
 	end
 	if kind == "async_task_spawned" then
-		if task then
-			return
-		end
-		local made: Task = {
-			id = id,
-			name = some(u.name) or "background task",
-			kind = some(u.taskType) or "task",
-			description = some(u.description) or some(u.name) or "background task",
-			state = "running",
-			output_file = some(u.outputFilePath),
-			can_stop = u.canStop ~= false,
-			started = greed.now(),
-		}
-		table.insert(tasks, made)
-		if made.kind == "turn" then
-			-- The agent works without a prompt: a command it left running
-			-- ended, or a wakeup it set fired.
-			session.unprompted = made
-			if session.status == "idle" then
-				session.status = "working"
-				session.since = made.started
-			end
-			session.doing = made.description
-		elseif u.showInTranscript ~= false then
-			local row = task_row(made)
-			made.row = row
-			session.tools[row.id] = row
-			table.insert(session.entries, { kind = "tool", tool = row })
+		if task == nil then
+			M.start_task(session, {
+				id = id,
+				name = some(u.name),
+				kind = some(u.taskType),
+				description = some(u.description) or some(u.name) or "background task",
+				output_file = some(u.outputFilePath),
+				shown = u.showInTranscript ~= false,
+				can_stop = u.canStop ~= false,
+			})
 		end
 		return
 	end
@@ -623,39 +701,35 @@ local function task_update(session: Session, kind: string, u: any)
 	task.description = some(u.description) or task.description
 	task.summary = some(u.summary) or task.summary
 	task.output_file = some(u.outputFilePath) or task.output_file
-	if kind == "async_task_state_update" and some(u.state) then
-		task.state = u.state
-		if ENDED[task.state] and task.ended == nil then
-			task.ended = greed.now()
-			if task.row then
-				-- Said again at the bottom, where you're looking.
-				local again = task_row(task)
-				again.id ..= ":ended"
-				again.ended_row = true
-				session.tools[again.id] = again
-				table.insert(session.entries, { kind = "tool", tool = again })
-			end
-		end
+	local state = if kind == "async_task_state_update" then some(u.state) else nil
+	if state and ENDED[state] then
+		M.end_task(session, task, state)
+		return
+	elseif state then
+		task.state = state
 	end
 	if task.row then
 		task_row(task, task.row)
 	end
-	if task.kind == "turn" then
-		if task.ended then
-			unprompted_ended(session)
-		elseif session.unprompted == task then
-			session.doing = task.description
-		end
+	if task.kind == "turn" and session.unprompted == task then
+		session.doing = task.description
 	end
 end
 
 --- Stops `task`, which `session` left running in the background. False
---- and why when the agent can't. It waits for the agent.
+--- and why when it can't be. It may wait for the agent.
 function M.stop_task(session: Session, task: Task): (boolean, string?)
-	local conn = session.conn
 	if not task.can_stop or task.ended then
 		return false, "it can't be stopped"
-	elseif conn == nil or session.session_id == nil then
+	end
+	local stop = task.stop
+	if stop then
+		stop()
+		M.end_task(session, task, "stopped")
+		return true, nil
+	end
+	local conn = session.conn
+	if conn == nil or session.session_id == nil then
 		return false, "the agent isn't running"
 	end
 	local _, err = conn:request(
@@ -1712,7 +1786,92 @@ function M.prompt(
 		attach_first(session, images)
 		ok, err = prompt_once(session, queued, nil)
 	end
+	-- What woke it while it worked and it didn't hear yet.
+	M.drain_wakes(session)
 	return ok, err
+end
+
+--- Wakes `session` from the background: its agent hears `word` at its
+--- next step while it works, else in a turn of its own, started now; the
+--- transcript shows `note` where it heard it. Only Greed's own agent can
+--- be woken: check `wakes` first, as other agents never hear it.
+function M.wake(session: Session, word: string, note: string)
+	local wakes = session.wakes or {}
+	session.wakes = wakes
+	table.insert(wakes, { word = word, note = note })
+	session.changed()
+	M.drain_wakes(session)
+end
+
+--- Runs `work` in the background for `session`, as a task: when it ends,
+--- the agent is woken with what it says (unless you stopped it).
+function M.later(session: Session, work: agent.Later): Task
+	local task = M.start_task(session, {
+		description = work.description,
+		kind = work.kind,
+		stop = work.stop,
+		can_stop = work.stop ~= nil,
+	})
+	greed.spawn(function()
+		local ok, word, fine, how = pcall(work.wait)
+		if task.ended then
+			return
+		end
+		if not ok then
+			word, fine, how = `{task.description} failed: {word}`, false, tostring(word)
+		end
+		M.end_task(session, task, if fine then "completed" else "failed", how)
+		if session.status ~= "exited" then
+			local said = if how then `{task.description}: {how}` else task.description
+			M.wake(session, word, `⏰ {said}`)
+		end
+	end)
+	return task
+end
+
+--- Whether `session` can be woken from the background.
+function M.wakes(session: Session): boolean
+	local driver = session.driver
+	return driver ~= nil and driver.wake ~= nil
+end
+
+local function has_wakes(session: Session): boolean
+	return session.wakes ~= nil and #session.wakes > 0
+end
+
+--- What woke `session` that it hasn't heard yet, taken, oldest first.
+function M.take_wakes(session: Session): { Wake }?
+	local wakes = if has_wakes(session) then session.wakes else nil
+	session.wakes = nil
+	return wakes
+end
+
+-- The sessions starting turns for what woke them now, by id.
+local draining: { [number]: boolean } = {}
+
+--- Starts a turn for what woke `session`, if anything did and it rests;
+--- while it works, it hears them at its next step instead.
+function M.drain_wakes(session: Session)
+	local driver = session.driver
+	local wake = if driver then driver.wake else nil
+	if
+		wake == nil
+		or draining[session.id]
+		or session.status ~= "idle"
+		or not has_wakes(session)
+	then
+		return
+	end
+	draining[session.id] = true
+	greed.spawn(function()
+		while session.status == "idle" and has_wakes(session) do
+			local ok = wake(session)
+			if not ok then
+				break
+			end
+		end
+		draining[session.id] = nil
+	end)
 end
 
 --- Puts the agent in the mode `id`. False and why when it won't.

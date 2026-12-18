@@ -277,10 +277,13 @@ function M.posts(s: Session, skip: { [any]: boolean }, from_room: (entry: any) -
 					{ key = entry, turn = turn.key, text = plan(entry.items), notice = true }
 				)
 			elseif entry.kind == "note" and entry.text then
-				table.insert(
-					out,
-					{ key = entry, turn = turn.key, text = `_{entry.text}_`, notice = true }
-				)
+				-- What woke the agent goes in the room, where its answer follows.
+				table.insert(out, {
+					key = entry,
+					turn = if entry.wake then nil else turn.key,
+					text = `_{entry.text}_`,
+					notice = true,
+				})
 			end
 		end
 		table.insert(

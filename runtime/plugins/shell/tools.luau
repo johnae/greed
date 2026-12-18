@@ -212,11 +212,17 @@ return function(shells: Shells)
 			.. "get prints). `$ID` in a later command is block ID's output: `$ID | where COL = VALUE`, "
 			.. "`$ID | select A,B`, `$ID | sort COL` and `$ID | get items.0.name` (JSON) work on it, "
 			.. "and after a command's first word `$ID` is a file holding it (`diff $ID1 $ID2`). "
-			.. 'After `timeout_s` (default 60) it returns status "running" and the id, for shell_wait',
+			.. 'After `timeout_s` (default 60) it returns status "running" and the id, for shell_wait; '
+			.. "with `background` it returns at once. Greed's own agent is told when a command it "
+			.. "left running ends, so it can go on with other work meanwhile",
 		input = object({
 			command = { type = "string", description = "The command line to run" },
 			cwd = { type = "string", description = "The folder to run in, from the project's root" },
 			timeout_s = { type = "number" },
+			background = {
+				type = "boolean",
+				description = "Don't wait: return at once, and hear when it ends",
+			},
 			env = {
 				type = "object",
 				description = "Variables to set for it, NAME to value",
@@ -252,8 +258,34 @@ return function(shells: Shells)
 			if block == nil then
 				error("there's no command to run", 0)
 			end
-			wait(block, tonumber(args.timeout_s) or DEFAULT_TIMEOUT)
-			return describe(block, caller, true)
+			local timeout = if args.background
+				then 0
+				else tonumber(args.timeout_s) or DEFAULT_TIMEOUT
+			local done = wait(block, timeout)
+			local out = describe(block, caller, true)
+			local later = caller and caller.later
+			if not done and later then
+				later({
+					description = block.command,
+					kind = "command",
+					wait = function()
+						shells.wait(block)
+						local how = if block.signal
+							then `stopped by {block.signal}`
+							elseif block.code then `exit {block.code}`
+							else block.status
+						return `The command \`{block.command}\` you left running (block {block.uid}) ended: {how}. shell_read with id {block.uid} gives what it printed.`,
+							block.code == 0,
+							how
+					end,
+					stop = function()
+						shells.kill(block)
+					end,
+				})
+				out.note =
+					"It runs on in the background; you'll be told when it ends, so go on with other work"
+			end
+			return out
 		end,
 	})
 

@@ -112,7 +112,7 @@ fn ctl_runs_tools_with_arguments_as_pairs_or_json() {
     assert!(
         text(&wrong)
             .1
-            .contains("shell_run has no argument cmd; it takes command (required)"),
+            .contains("shell_run has no argument cmd; it takes background, command (required)"),
         "{:?}",
         text(&wrong)
     );

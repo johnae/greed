@@ -169,7 +169,7 @@ test("a tool called without what it needs, or with what it doesn't take, says so
 	assert(
 		string.find(
 			agent.as_text(missing),
-			"shell_run needs command; it takes command (required)",
+			"shell_run needs command; it takes background, command (required)",
 			1,
 			true
 		),

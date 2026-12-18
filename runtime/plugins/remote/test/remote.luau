@@ -198,6 +198,31 @@ test("render: an agent going on after its turn's end is working, not done", func
 	assert(string.find(done, "✓ done in 20", 1, true) == 1, done)
 end)
 
+test("render: what woke the agent shows in the room, other notes in the thread", function()
+	local s: any = {
+		status = "idle",
+		entries = {
+			{ kind = "user", text = "go" },
+			{ kind = "note", text = "following AGENTS.md" },
+			{ kind = "agent", text = "On it." },
+			{ kind = "turn", took = 1000 },
+			{ kind = "note", text = "⏰ check the deploy", wake = true },
+			{ kind = "agent", text = "The deploy is fine." },
+			{ kind = "turn", took = 2000 },
+		} :: { any },
+	}
+	local posts = remote.render.posts(s, {}, function()
+		return true
+	end)
+	local where: { [string]: string } = {}
+	for _, one in posts do
+		where[one.text] = if one.turn then "thread" else "room"
+	end
+	assert(where["_following AGENTS.md_"] == "thread")
+	assert(where["_⏰ check the deploy_"] == "room")
+	assert(where["The deploy is fine."] == "room")
+end)
+
 test("render: what's left running in the background shows on the status line", function()
 	local task =
 		{ id = "b1", description = "cargo test --workspace", kind = "task", state = "running" }

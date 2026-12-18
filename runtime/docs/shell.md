@@ -1225,6 +1225,11 @@ without taking your screen) with the `shell` [tool group](agents.md#tool-groups)
 | `shell_wait` | Wait for a block `shell_run` left running past its `timeout_s` |
 | `shell_kill` | Stop a block an agent ran |
 
+A command can also be left running: `shell_run` with `background` comes
+back at once, and one that runs past `timeout_s` keeps going. Greed's own
+agent is then told when it ends, so it can get on with other work
+meanwhile; see [Working in the background](agents.md#working-in-the-background).
+
 An agent's commands run through a pipe with their input closed, from the
 project's root unless they ask for a folder, in `sh` without its startup
 files. Their blocks are marked `◆`, and their `cd` and `export` show in

@@ -51,6 +51,7 @@ registry.group(
 export type Tool = registry.Tool
 export type Kind = registry.Kind
 export type Caller = registry.Caller
+export type Later = registry.Later
 export type Refusal = registry.Refusal
 export type Call = registry.Call
 export type Content = registry.Content

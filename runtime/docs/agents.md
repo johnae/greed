@@ -115,12 +115,14 @@ and which [tool groups](#tool-groups) it can switch on. The tools:
 | `plan_read`, `plan_write` | The plan you share (below): its checklist as you have it, and replacing it, which gives back the version to write with next |
 | `decisions`, `decision_read`, `decision_propose` | What was decided for the project, and proposing a decision for you to accept |
 | `memory_list`, `memory_propose` | Your standing preferences (below), and proposing one for you to accept |
-| `subagent` | Hand a task to a helper agent with an empty context and get its report; Greed's own agent has it from the start (below) |
+| `subagent` | Hand a task to a helper agent with an empty context and get its report; Greed's own agent has it from the start, and can leave the helper working in the background (below) |
+| `wake_in`, `wake_every` | Greed's own agent wakes itself later, or every so often, with a note to itself ([below](#working-in-the-background)) |
+| `background`, `background_stop` | What Greed's own agent has running in the background, and stopping one |
 | `blocks_list`, `blocks_run` | The runnable code blocks in a Markdown file, and running one, in files you trust and as you last ran it; the result is saved under the block |
 | `web_fetch` | Read a page as Markdown, or have a small model answer a question from it (below) |
 | `web_search` | Search the web, or the news, with the service you set up (below) |
 | `research` | Hand a question to a helper that searches and reads the web, and get its report with sources (below) |
-| `shell_run` | Run a command in the project's [shell](shell.md), where you see it marked ◆, and get back its id, exit code, output, errors, how long it took, the files and lines it names, its JSON and a table's first rows; one that runs past `timeout_s` comes back as running |
+| `shell_run` | Run a command in the project's [shell](shell.md), where you see it marked ◆, and get back its id, exit code, output, errors, how long it took, the files and lines it names, its JSON and a table's first rows; one that runs past `timeout_s` comes back as running, and with `background` it comes back at once. Greed's own agent is told when such a command ends |
 | `shell_read`, `shell_wait`, `shell_kill` | A shell block by id, or the latest one (yours too), waiting for one still running, and stopping one an agent ran |
 | `tools` | The groups of tools below, and switching one on |
 
@@ -144,6 +146,7 @@ groups an agent switches on with `tools`. Always offered: `focus`,
 | `blocks` | `blocks_list`, `blocks_run` |
 | `plugins` | `plugin_guide`, `plugin_try`, `plugin_install`, `debug_log` |
 | `subagents` | `subagent` |
+| `background` | `wake_in`, `wake_every`, `background`, `background_stop` |
 | `web` | `web_search`, `research` |
 | `shell` | `shell_run`, `shell_read`, `shell_wait`, `shell_kill` |
 | `mail` | `mail_search`, `mail_read`, `mail_show`, `mail_act` |
@@ -975,28 +978,86 @@ unset                   as the model's role says
 That's Mistral Large 4, which takes `none` and `high`; GLM 5 takes `low`,
 `high` and `max`. `e` in `:models` lists them the same way for a role.
 
-### Work left in the background
+### Working in the background
 
-Claude Code can leave a command, a monitor or a helper running after its
-turn and pick it up again when it's done. Greed shows that work, so a
-session that says it's done isn't quietly busy:
+An agent doesn't have to sit and wait for a slow command, a deploy or a
+helper's search. It can leave them running, do something else or end its
+turn, and be told when they're done. Greed shows what's running, so a
+session that looks done isn't quietly busy:
 
 ```text
-◕ 1 in background · cargo test --workspace · 2m 10s
+◕ 2 in background · cargo test --workspace · 2m 10s
 ```
 
 That's the line under the box once the turn is over, in place of
-"ready"; while the agent works it says `· 1 in background` after what it
-does. The transcript gets a row where the work started and another at the
-bottom when it ends, with how it went. When the agent goes on by itself
-afterwards, as Claude Code does once a command it left running ends, the
-session shows as working until it's done.
+"ready": how many things run, the newest and how long it's been going.
+While the agent works the line ends with `· 2 in background` instead.
+The transcript gets a row where each one starts and another at the
+bottom when it ends, with how it went.
 
-Each piece of work is an object (`space .` on the session, or `:inspect`):
-`show output` opens the file its output goes to, and `stop` stops it.
+When something ends, the agent hears about it and carries on by itself.
+The transcript shows what woke it as a note, like `⏰ check the deploy`,
+and then its answer. Nothing appears as if you wrote it.
 
-This relies on Claude's ACP adapter reporting the work, which it does
-from 0.114 on. Other agents don't say, so nothing shows for them.
+Each running thing is an object: `space .` on the session reaches them
+(or `:inspect`). `stop` stops one, and `show output` opens the output
+file when there is one. Stopping something doesn't wake the agent.
+
+#### Greed's own agent
+
+Greed's agent has these from the start (the `background` group):
+
+| Tool | What it does |
+|---|---|
+| `wake_in` | Wakes it after a number of seconds, up to a day, with a note to itself |
+| `wake_every` | Wakes it every so often (at least a minute apart), a number of times or until stopped |
+| `background` | Lists what it has running: timers, checks, commands and helpers |
+| `background_stop` | Stops one of them by id |
+
+Commands and helpers go to the background through their own tools.
+`shell_run` with `background` returns at once, and a command that runs
+past `timeout_s` keeps going in the background too. Either way the agent
+is told when it ends, with its exit code and the block id to read the
+output from. `subagent` with `background` hands the task to a helper
+without waiting; the helper's report wakes the agent when it's done.
+
+So you can say things like:
+
+- "Run the full test suite and fix the lint warnings meanwhile."
+- "Deploy to staging, then check in 10 minutes that the pods are healthy."
+- "Watch the CI pipeline every 5 minutes and tell me when it's green or
+  red. Stop after an hour."
+- "Have a helper survey how the plugins load while you look at the bug."
+
+If the agent is working when something ends, it hears about it at its
+next step, along with that step's tool result, instead of in a turn of
+its own.
+
+A few things to know:
+
+- Every wake is a turn, and turns cost tokens. A check every minute for
+  hours adds up, so ask for a sensible interval and a limit.
+- Timers and checks live in the running editor. Quitting Greed, or
+  closing the session, ends them, and they don't come back when you take
+  the session up again.
+- Waking only works for Greed's own agent. Through `greed mcp`, other
+  agents get an error from `wake_in` and the like, and `shell_run` there
+  just comes back as running, as it always did.
+
+#### Claude Code
+
+Claude Code does all this itself (background commands, monitors,
+helpers, wakeups), and its ACP adapter tells Greed about it from version
+0.114 on. That work shows the same way: on the line under the box, as
+rows, and as objects you can stop. When Claude goes on by itself after a
+command it left running ends, the session shows as working with the
+reason ("Background command finished") until it's done.
+
+#### In Matrix
+
+A followed session's room shows the same: the status line counts what
+runs in the background, also after the turn is done, and a line in the
+room says how each one ended. See [Remote](remote.md).
 
 ### The session list
 
@@ -1130,6 +1191,13 @@ the box's bottom line says `waiting for 2 helpers`. `enter` on the row (or
 `alt-up` to it from the box, then `enter`) shows the helper's transcript in
 a float, during and after; `esc` or `q` closes it. `ctrl-c` stops the
 helpers with the turn. When done, `tab` on the row unfolds its report.
+
+Greed's own agent can also leave a helper working (`background`) and go
+on with something else. The helper then shows as running in the
+background rather than in `waiting for 2 helpers`, its row still shows
+what it's doing, and `ctrl-c` leaves it be (`stop` on its object stops
+it). Its report wakes the agent when it's done; see
+[Working in the background](#working-in-the-background).
 
 To add an agent that isn't in the list, register it in `init.luau`. The
 first installed command is used; `model` is the model it starts with, when
