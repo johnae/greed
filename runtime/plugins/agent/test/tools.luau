@@ -140,6 +140,31 @@ test("open goes to a line, kept inside the file", function(t)
 	t:expect("one\ntwo\n|three")
 end)
 
+test("open puts the file in a split, a new tab or a float, at its line", function(t)
+	local dir = t:tempdir({ ["a.txt"] = "one\ntwo\nthree", ["b.txt"] = "b", ["c.txt"] = "c" })
+	t:buffer("|x")
+	local here = greed.view()
+	local panes = #greed.tab.current().panes
+	assert(
+		run("open", { path = dir .. "/a.txt", line = 2, where = "split" })
+			== `opened {dir}/a.txt in a split`
+	)
+	assert(#greed.tab.current().panes == panes + 1, "a new pane")
+	assert(greed.view() ~= here and here:buffer():text() == "x", "this pane keeps its file")
+	t:expect("one\n|two\nthree")
+
+	local tabs = #greed.tab.list()
+	run("open", { path = dir .. "/b.txt", where = "tab" })
+	assert(#greed.tab.list() == tabs + 1, "a new tab")
+	assert(greed.view():buffer():path() == dir .. "/b.txt")
+
+	run("open", { path = dir .. "/c.txt", where = "float" })
+	assert(
+		not greed.view():is_pane() and greed.view():buffer():path() == dir .. "/c.txt",
+		"a float"
+	)
+end)
+
 test("project and diagnostics answer about the editor", function(t)
 	local dir = t:tempdir({ [".git/HEAD"] = "", ["a.txt"] = "" })
 	greed.run("project", { args = { dir } })

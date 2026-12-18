@@ -92,7 +92,7 @@ and which [tool groups](#tool-groups) it can switch on. The tools:
 | `files` | The project's files, or those whose paths match a fuzzy query; or a folder's, in the project, your config or Greed's own plugins |
 | `outline` | A file's functions and types with their lines, from its syntax tree |
 | `syntax_query` | Run a tree-sitter query over a file and get what it matched |
-| `open` | Open a file for you, at a line |
+| `open` | Open a file for you, at a line, here or in a split, a new tab or a float |
 | `propose` | Propose edits to one or more files for you to review |
 | `rename` | Rename a name everywhere it's used, as the language server works it out, proposed for you to review |
 | `code_actions`, `code_action` | The language server's quick fixes and refactors for some lines, and proposing one; actions that would run a command in the server are refused, since they can't be shown first |
@@ -1378,4 +1378,7 @@ project only when you ask it to.
 
 ## Writing your own tools
 
-Any plugin can offer tools; see [Writing plugins](plugins.md#agents).
+Any plugin can offer tools, and so can your config: a tool you need is a
+few lines in `init.luau`, no change to Greed needed. See
+[Your config, a plugin, or Greed itself](plugins.md#your-config-a-plugin-or-greed-itself)
+for an example and [Writing plugins](plugins.md#agents) for the details.

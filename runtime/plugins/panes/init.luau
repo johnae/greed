@@ -892,7 +892,7 @@ greed.command({
 	end,
 })
 
--- Files, as things to act on: in a float, or in a pane beside this one.
+-- Files, as things to act on: in a float, a pane beside this one or a tab.
 core.actions.action({
 	kind = "file",
 	name = "float",
@@ -907,6 +907,14 @@ core.actions.action({
 	doc = "Open it in a new pane beside this one",
 	run = function(target)
 		M.focus(M.pane():split(longer_side(M.pane()), greed.load(target.value)))
+	end,
+})
+core.actions.action({
+	kind = "file",
+	name = "tab",
+	doc = "Open it in a new tab",
+	run = function(target)
+		greed.tab.new(greed.load(target.value))
 	end,
 })
 

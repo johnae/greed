@@ -17,6 +17,35 @@ decides what each one may reach ([capabilities](#capabilities), and
 types let Greed check a plugin against its API before it loads, which is
 also how a plugin an agent wrote is tried before you approve it.
 
+## Your config, a plugin, or Greed itself
+
+Most things you'd want to add don't need a change to Greed. Your config,
+`~/.config/greed/init.luau`, has the same API as a plugin, so a command, a
+key or an agent tool can go straight in there. Like this, a tool that
+shows the agent's text in a tab of its own:
+
+```luau
+local agent = require("@agent")
+local greed = require("@greed")
+
+agent.tool({
+	name = "show_in_tab",
+	description = "Show the user some Markdown in a new tab, read-only",
+	input = agent.schema.object({ text = { type = "string" } }, { "text" }),
+	run = function(args)
+		greed.tab.new(greed.create_buffer("text", args.text, { readonly = true, language = "markdown" }))
+		return "shown"
+	end,
+})
+```
+
+Save the config and agents get the tool in the same conversation. When it
+grows tests or a few files, move it to a plugin of its own in
+`~/.config/greed/plugins/NAME` (below), and when others might want it, put
+that folder in a git repository ([Sharing a plugin](#sharing-a-plugin)).
+Greed itself takes what most people would want, and the small primitives
+plugins can't do without.
+
 ## A plugin
 
 A plugin is a folder. Run in `~/.config/greed/plugins`, `greed new greet`

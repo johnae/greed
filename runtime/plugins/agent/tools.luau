@@ -262,12 +262,35 @@ agent.tool({
 
 agent.tool({
 	name = "open",
-	description = "Open a file in the editor for the user, optionally at a 1-based line",
-	input = object({ path = { type = "string" }, line = { type = "integer" } }, { "path" }),
+	description = "Open a file in the editor for the user, optionally at a 1-based line: "
+		.. "here (the default), or in a split, a new tab or a float",
+	input = object({
+		path = { type = "string" },
+		line = { type = "integer" },
+		where = { type = "string", enum = { "here", "split", "tab", "float" } },
+	}, { "path" }),
 	run = function(args)
+		local path = core.project.resolve(args.path)
+		local where: string = args.where or "here"
+		if where ~= "here" then
+			local target: core.Target = { kind = "file", label = args.path, value = path }
+			local found
+			for _, action in core.actions.for_kind("file", target) do
+				if action.name == where then
+					found = action
+					break
+				end
+			end
+			if found == nil then
+				error(`can't open in a {where}`, 0)
+			end
+			core.actions.run(found, target, "agent")
+		end
 		local line: number? = args.line
-		core.file.open_at(core.project.resolve(args.path), if line then line - 1 else nil)
-		return `opened {args.path}`
+		if where == "here" or line then
+			core.file.open_at(path, if line then line - 1 else nil)
+		end
+		return if where == "here" then `opened {args.path}` else `opened {args.path} in a {where}`
 	end,
 })
 
