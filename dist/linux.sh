@@ -56,12 +56,14 @@ fi
 # Laid out like /usr/local, so it unpacks into ~/.local or /usr/local.
 out=target/packages/$name
 rm -rf "$out"
-mkdir -p "$out/bin" "$out/share/applications" "$out/share/icons/hicolor/256x256/apps"
+mkdir -p "$out/bin" "$out/share/applications" \
+  "$out/share/icons/hicolor/256x256/apps" "$out/share/icons/hicolor/512x512/apps"
 # shellcheck disable=SC2086
 cp $bins "$out/bin/"
 # greed-link.desktop hands the browser's sign-in links back to greed's chat.
 cp dist/greed.desktop dist/greed-link.desktop "$out/share/applications/"
-cp site/assets/icon-256.png "$out/share/icons/hicolor/256x256/apps/greed.png"
+cp dist/icon/greed-app-256.png "$out/share/icons/hicolor/256x256/apps/greed.png"
+cp dist/icon/greed-app-512.png "$out/share/icons/hicolor/512x512/apps/greed.png"
 cp LICENSE README.md THIRD-PARTY.md "$out/"
 tar -C target/packages -czf "target/packages/$name.tar.gz" "$name"
 echo "target/packages/$name.tar.gz (needs $newest)"

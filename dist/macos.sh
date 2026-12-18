@@ -43,9 +43,10 @@ cp "${built[@]}" "$app/Contents/MacOS/"
 iconset=$out/greed.iconset
 mkdir -p "$iconset"
 # Each size iconutil wants, by the name it wants it under.
-for spec in 16:16x16 32:16x16@2x 32:32x32 64:32x32@2x 128:128x128 256:128x128@2x 256:256x256; do
+for spec in 16:16x16 32:16x16@2x 32:32x32 64:32x32@2x 128:128x128 256:128x128@2x 256:256x256 \
+  512:256x256@2x 512:512x512 1024:512x512@2x; do
   size=${spec%%:*}
-  sips -z "$size" "$size" site/assets/icon-256.png --out "$iconset/icon_${spec#*:}.png" >/dev/null
+  sips -z "$size" "$size" dist/icon/greed-app.png --out "$iconset/icon_${spec#*:}.png" >/dev/null
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/greed.icns"
 rm -rf "$iconset"
