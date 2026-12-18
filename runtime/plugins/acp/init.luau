@@ -98,6 +98,13 @@ greed.option.define({
 })
 
 greed.option.define({
+	name = "agent-opens-in",
+	doc = "Where an agent's transcript opens when it isn't on screen: a panel on the right, a pane, a tab or a float",
+	default = "panel",
+	choices = { "panel", "pane", "tab", "float" },
+})
+
+greed.option.define({
 	name = "agent-sessions-kept",
 	doc = "How many sessions with Greed's own agent are kept per repository to take up again; older ones are deleted",
 	default = 50,
@@ -687,7 +694,9 @@ local function place(shown: Shown, where: Placement?, sizes: Sizes?): greed.View
 		end
 	end
 	-- A terminal goes in a pane, as it started.
-	local fallback: Placement = if shown.terminal then "pane" else "panel"
+	local fallback: Placement = if shown.terminal
+		then "pane"
+		else greed.option.get("agent-opens-in") :: any
 	local view = found or open_in(buffer, shown.name, where or fallback, sizes or {})
 	if found == nil then
 		-- Closing a view leaves the session running; the project's last

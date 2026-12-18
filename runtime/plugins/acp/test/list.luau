@@ -248,6 +248,28 @@ test("the agent-show commands move the transcript too, and say so outside one", 
 	close_all()
 end)
 
+test("agent-opens-in picks where a transcript opens when it isn't on screen", function(t)
+	local dir = t:tempdir({})
+	local function opened(where: string): greed.View
+		greed.option.set("agent-opens-in", where)
+		local s = start(t, dir)
+		local views = views_of(s)
+		assert(#views == 1 and greed.view() == views[1], `{where}: one focused view`)
+		return views[1]
+	end
+	local panel = opened("panel")
+	assert(not panel:is_pane() and panel:float_spec() == nil, "a panel")
+	assert(opened("pane"):is_pane(), "a pane")
+	assert(opened("float"):float_spec() ~= nil, "a float")
+	opened("tab")
+	assert(
+		#greed.tab.list() == 2 and string.find(greed.tab.current().name or "", "^Fake") ~= nil,
+		"a tab"
+	)
+	greed.option.set("agent-opens-in", "panel")
+	close_all()
+end)
+
 test("a second session's float is added beside the first", function(t)
 	local dir = t:tempdir({})
 	local first = start(t, dir)

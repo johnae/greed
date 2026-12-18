@@ -877,6 +877,13 @@ The transcript is a buffer in a panel: move and copy in it as in any
 other. `:q` or `ctrl-w q` closes the panel while the agent goes on;
 `space i l` brings it back.
 
+To have agents open somewhere else, set `agent-opens-in` in your
+`init.luau`:
+
+```luau
+greed.option.set("agent-opens-in", "float") -- panel, pane, tab or float
+```
+
 #### Setting up auto mode
 
 Auto mode lets commands that only look, build or test run by themselves,
