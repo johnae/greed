@@ -2672,11 +2672,26 @@ fn layout_panels(
     (main, placed)
 }
 
-/// How many lines `view`'s buffer has; a newline ending it starts none.
+/// How many lines `view` shows of its buffer; a newline ending it starts
+/// none.
 fn text_lines(editor: &Editor, view: ViewId) -> u16 {
-    let text = editor.buffer(editor.view(view).buffer).text();
+    let view = editor.view(view);
+    let text = editor.buffer(view.buffer).text();
     let ends = text.len_chars() > 0 && text.char(text.len_chars() - 1) == '\n';
-    u16::try_from(text.len_lines() - usize::from(ends)).unwrap_or(u16::MAX)
+    let lines = text.len_lines() - usize::from(ends);
+    // Less those folds, narrowing and a filter hide, overlaps counted once.
+    let mut hidden = hidden_lines(editor, view);
+    hidden.sort_by_key(|r| r.start);
+    let (mut gone, mut covered) = (0, 0);
+    for range in hidden {
+        let start = range.start.max(covered);
+        let end = range.end.min(lines);
+        if end > start {
+            gone += end - start;
+            covered = end;
+        }
+    }
+    u16::try_from(lines - gone).unwrap_or(u16::MAX)
 }
 
 /// The rows above the `i`th panel of a column's own: its title's, and a

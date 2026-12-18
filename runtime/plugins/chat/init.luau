@@ -347,7 +347,8 @@ local function open_sidebar()
 		return
 	end
 	local o = if list and list.buffer:valid() then list else new_list()
-	local panel = core.drawer.panel(o.buffer, { title = "Chat", focus = false })
+	-- / searches messages here, so the drawer's filter stays out of it.
+	local panel = core.drawer.panel(o.buffer, { title = "Chat", focus = false, filter = false })
 	on_room(o, panel, nil)
 end
 

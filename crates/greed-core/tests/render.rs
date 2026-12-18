@@ -1395,6 +1395,17 @@ fn a_stack_fitting_more_than_the_screen_shares_it() {
     // taking the rows left over so the column is filled.
     assert_eq!(area(&mut ed, files), (1, 2));
     assert_eq!(area(&mut ed, agents), (5, 7));
+    // Filtered to one of its lines (the cursor's, which shows anyway), the
+    // tree takes that one.
+    let only_src = greed_core::line_filter::LineFilter::new(
+        "src",
+        greed_core::line_filter::Keep::Regex("src".into()),
+        0,
+    )
+    .unwrap();
+    ed.filter(files, Some(only_src));
+    assert_eq!(area(&mut ed, files), (1, 1));
+    ed.filter(files, None);
     // A long one takes what the agents leave.
     let long = "line\n".repeat(40);
     let long = ed.create_buffer("tree", &long);

@@ -5,6 +5,7 @@
 
 local greed = require("@greed")
 local registry = require("./registry")
+local search_box = require("./search_box")
 local text = require("./text")
 
 greed.option.define({
@@ -36,6 +37,14 @@ function M.section(name: string, section: Section)
 	greed.plugin.cleanup(registry.set(sections, name, section))
 end
 
+-- Each section's title as the drawer shows it, by its view's id, for a
+-- filter to go beside.
+local titles: { [number]: string } = {}
+
+greed.on("view.closed", function(event)
+	titles[event.view] = nil
+end)
+
 -- A section's title and label as the drawer shows them: in capitals, the
 -- label cut to leave the title room.
 local function heading(title: string?, label: string?): (string?, string?)
@@ -50,7 +59,8 @@ end
 --- Shows `buffer` in the drawer, under the sections open already, its
 --- `label` (like a count) at the right end of its title. With a `height`,
 --- it keeps that many rows while other sections are open; with `fit`, no
---- more than its lines.
+--- more than its lines. `/` in it filters it (`drawer-filter`), unless
+--- `filter` is false because `/` means something else there.
 function M.panel(
 	buffer: greed.Buffer,
 	spec: {
@@ -59,10 +69,11 @@ function M.panel(
 		focus: boolean?,
 		height: (number | string)?,
 		fit: boolean?,
+		filter: boolean?,
 	}
 ): greed.View
 	local title, label = heading(spec.title, spec.label)
-	return greed.panel(buffer, {
+	local view = greed.panel(buffer, {
 		side = "left",
 		width = M.WIDTH,
 		stack = "drawer",
@@ -72,6 +83,13 @@ function M.panel(
 		height = spec.height,
 		fit = spec.fit,
 	})
+	if title then
+		titles[view:id()] = title
+	end
+	if spec.filter ~= false then
+		view:set_keys({ ["/"] = "drawer-filter" })
+	end
+	return view
 end
 
 --- Changes the label at the right end of the drawer section `view`'s
@@ -152,6 +170,55 @@ greed.command({
 	name = "drawer-fold",
 	doc = "Fold the drawer's section you're in to its title, or unfold it",
 	run = M.fold,
+})
+
+--- Filters the section you're in as you type, keeping the lines with every
+--- word, the filter beside its title; esc shows every line again.
+function M.filter()
+	local view = greed.view()
+	local title = titles[view:id()]
+	if title == nil then
+		return
+	end
+	local typed = view:filter() or ""
+	local function show(text: string?)
+		typed = text or ""
+		local filter = if typed ~= "" then typed else nil
+		if filter then
+			-- The cursor's line would show anyway, so it goes to one kept.
+			local buffer = view:buffer()
+			local kept = buffer:kept_lines(filter)
+			local line = buffer:line_of(view:cursor())
+			if kept[1] and not table.find(kept, line) then
+				view:set_cursor(buffer:line_start(kept[1]))
+			end
+		end
+		view:set_filter(filter)
+		view:set_title(if filter then `{title}  / {filter}` else title)
+	end
+	search_box.open({
+		title = `Filter {string.lower(title)}`,
+		text = typed,
+		count = function(): (number?, string?)
+			if typed == "" then
+				return nil, nil
+			end
+			local buffer = view:buffer()
+			local kept = #buffer:kept_lines(typed)
+			return kept, `{kept} of {buffer:line_count()}`
+		end,
+		on_change = show,
+		on_submit = show,
+		on_cancel = function()
+			show(nil)
+		end,
+	})
+end
+
+greed.command({
+	name = "drawer-filter",
+	doc = "Filter the drawer's section you're in as you type",
+	run = M.filter,
 })
 
 greed.keymap.bind({ layer = "leader" }, { e = "drawer", E = "drawer-fold" })

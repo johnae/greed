@@ -1030,7 +1030,8 @@ greed.tab.set_layout({
   `view:set_label` changes it. The drawer is such a stack: add a part of
   your own with `core.drawer.section(name, { open = ..., view = ... })`,
   show it with `core.drawer.panel(buffer, { title = "Rooms", label =
-  "4" })`, which writes both in capitals, and the `drawer` option can
+  "4" })`, which writes both in capitals and lets `/` filter it (`filter =
+  false` when `/` means something else there), and the `drawer` option can
   name it. The file tree shows marks plugins give by the right edge, as
   vcs does changed files: `core.file.marker("mine", function(root)
   return { [root .. "/TODO.md"] = { text = "!", style = "diff.delta" } }
