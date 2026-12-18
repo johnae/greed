@@ -212,7 +212,7 @@ local function render_list(o: List): core.UiNode
 				table.insert(listed, { account = key, room = one, under = space ~= nil })
 			end
 		end
-		table.insert(parts, ui.list(listed, room_spans, { meta = room_counts }))
+		table.insert(parts, ui.list(listed, room_spans, { meta = room_counts, cut = true }))
 		table.insert(parts, ui.gap())
 	end
 	return ui.column(parts)

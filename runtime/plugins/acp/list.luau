@@ -161,6 +161,7 @@ local function render_narrow(o: Open): core.UiNode
 			ui.span(" " .. row.title),
 		}
 	end, {
+		cut = true,
 		-- How far it's come while it works, otherwise how it is.
 		meta = function(row: Row): { core.UiSpan }
 			local working = row.status == "working"

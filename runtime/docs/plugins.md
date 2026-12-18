@@ -1199,7 +1199,8 @@ greed.tab.set_layout({
   pressed and marks row `n` as a menu's selected one, for a list whose
   cursor is elsewhere, like a picker's under its query; `meta = f` puts
   what `f(item)` gives against the right edge, as `ui.spread(left, right)`
-  does for one line. With
+  does for one line, and `cut = true` cuts a row too long for the width
+  instead of wrapping it, as the drawer's rows are. With
   `ui.mount(..., { key = function(value) return value.id end })` each
   cursor stays on its item as the lines change places. A span's `tag` is
   found with `view:spots(tag)`, and its `line` styles its whole line.

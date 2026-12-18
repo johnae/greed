@@ -111,6 +111,7 @@ local function draw(t: Tree): core.UiNode
 			ui.span(name, if node.dir then "ui.tree.directory" else nil),
 		}
 	end, {
+		cut = true,
 		meta = function(node: Node): { core.UiSpan }
 			local mark = t.marks[node.path]
 			return if mark then { ui.span(mark.text, mark.style) } else {}

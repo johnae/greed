@@ -127,7 +127,7 @@ ends.
 | `ui.button(label, on_press)` | A button |
 | `ui.field(label, value, on_change)` | A value shown in a box; pressing asks for a new one |
 | `ui.toggle(label, on, on_change)` | A check box |
-| `ui.list(items, spans, { open, current })` | An item a line; pressing one calls `open` |
+| `ui.list(items, spans, { open, current, meta, cut })` | An item a line; pressing one calls `open`, `cut` keeps each to one line |
 | `ui.grid(rows, { gap })` | Columns lined up without borders |
 | `ui.table({ columns, rows, on_open })` | A table with borders |
 | `ui.keyed(key, version, build)` | A part drawn again only when its version changes |

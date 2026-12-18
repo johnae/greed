@@ -1928,6 +1928,12 @@ test(
 			said ..= if type(segment) == "string" then segment else segment.text
 		end
 		assert(said == " # Plans  What we plan, and when · e2e", said)
+		local rows = t:draw(100, 20)
+		local drawn = false
+		for _, row in rows do
+			drawn = drawn or string.find(row, "# Plans  What we plan", 1, true) ~= nil
+		end
+		assert(drawn, "the header is drawn:\n" .. table.concat(rows, "\n"))
 		assert(panel:valid() and panel:buffer():kind() == "chat", "the sidebar stays")
 		t:run("chat-close")
 		assert(greed.view() == panel, "back to the sidebar")

@@ -2849,3 +2849,41 @@ fn a_scene_is_placed_over_its_text_only_while_every_line_of_it_shows() {
         "a line between its lines"
     );
 }
+
+#[test]
+fn a_panels_background_reaches_its_edges_past_its_text() {
+    use greed_core::render::grid::compose;
+    use greed_core::theme::{Color, Entry, Medium, Style};
+    use greed_core::{Extent, PanelOptions, Side};
+    let mut ed = editor("hello|");
+    let shade = Color::Rgb(1, 2, 3);
+    ed.theme_mut().set(
+        "ui.panel",
+        Entry::new(Style {
+            bg: Some(shade),
+            ..Style::default()
+        }),
+    );
+    let tree = ed.create_buffer("tree", "src/");
+    ed.panel(
+        tree,
+        PanelOptions {
+            side: Side::Left,
+            width: Extent::Cells(8),
+            title: None,
+            focus: false,
+            stack: None,
+            height: None,
+            fit: false,
+            folded: false,
+            label: None,
+        },
+    );
+    let f = frame(&mut ed, 20, 4);
+    let grid = compose(&f, Medium::Tui);
+    for (y, row) in grid.iter().take(3).enumerate() {
+        for (x, cell) in row.iter().take(7).enumerate() {
+            assert_eq!(cell.style.bg, Some(shade), "cell {x},{y}: {:?}", cell.text);
+        }
+    }
+}

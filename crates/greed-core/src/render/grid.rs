@@ -128,6 +128,8 @@ fn compose_layers(frame: &Frame, medium: Medium, scaled: bool, floats: bool) -> 
                     let style = panel.patch(&look(&Tag::PANEL_TITLE));
                     panel_head(rows, x, w, title, label.as_deref(), panel, style);
                 }
+                // Its background to the edges, under the text and past it.
+                fill(&mut grid, r, panel);
                 put_rows(&mut grid, surface, cropped, panel, false, paint);
             }
             Role::Float {
@@ -146,9 +148,7 @@ fn compose_layers(frame: &Frame, medium: Medium, scaled: bool, floats: bool) -> 
                 put_rows(&mut grid, surface, cropped, body, false, paint);
             }
             Role::Float { border: false, .. } => {
-                for line in grid.iter_mut().skip(y).take(h) {
-                    put(line, x, w, &" ".repeat(w), body, 1);
-                }
+                fill(&mut grid, r, body);
                 put_rows(&mut grid, surface, cropped, body, false, paint);
             }
         }
@@ -687,6 +687,18 @@ fn spread_scaled(grid: &mut [Vec<Cell>], rows: Range<usize>, cols: Range<usize>)
             }
             x += wide;
         }
+    }
+}
+
+/// Paints `rect` blank in `style`, as a surface's background.
+fn fill(grid: &mut [Vec<Cell>], rect: Rect, style: Style) {
+    let (x, w) = (usize::from(rect.x), usize::from(rect.width));
+    for line in grid
+        .iter_mut()
+        .skip(usize::from(rect.y))
+        .take(usize::from(rect.height))
+    {
+        put(line, x, w, &" ".repeat(w), style, 1);
     }
 }
 

@@ -2651,6 +2651,7 @@ local function searches_node(): core.UiNode
 			ui.list(items, function(item: Account): { core.UiSpan }
 				return { item.dot, ui.span(" " .. item.account) }
 			end, {
+				cut = true,
 				meta = function(item: Account): { core.UiSpan }
 					return { item.doing }
 				end,

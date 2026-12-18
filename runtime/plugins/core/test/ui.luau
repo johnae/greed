@@ -662,3 +662,14 @@ test("spread puts its right part a cell in from the edge, cutting the left to fi
 	local bare = ui.spread({ ui.span("lexer.rs") }, {})
 	assert(text(bare.lay(14)[1]) == "lexer.rs", "nothing on the right, nothing added")
 end)
+
+test("a list with cut keeps each item on one line, cut at the width", function()
+	local function spans(name: string): { core.UiSpan }
+		return { ui.span(name) }
+	end
+	local long = "a room with a name far too long"
+	local cut = ui.list({ long, "short" }, spans, { cut = true }).lay(10)
+	assert(#cut == 2 and cut[1][1].text == "a room wi…", cut[1][1].text)
+	local wrapped = ui.list({ long }, spans).lay(10)
+	assert(wrapped[1][1].text == long, "without cut it's whole, for the view to wrap")
+end)

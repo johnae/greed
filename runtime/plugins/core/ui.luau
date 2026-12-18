@@ -759,15 +759,23 @@ end
 --- with a press of its own. The `current` one (by index) is marked as a
 --- menu marks its selected row, for a list whose cursor is somewhere
 --- else, like in a picker's query. With `meta`, what it gives for an item
---- sits against the right edge, as `spread` puts it.
+--- sits against the right edge, as `spread` puts it. With `cut`, a line
+--- too long for the width is cut there, as a sidebar's rows are; else the
+--- view wraps it.
 function M.list<T>(
 	items: { T },
 	spans: (item: T) -> { Span },
-	opts: { open: ((item: T) -> ())?, current: number?, meta: ((item: T) -> { Span })? }?
+	opts: {
+		open: ((item: T) -> ())?,
+		current: number?,
+		meta: ((item: T) -> { Span })?,
+		cut: boolean?,
+	}?
 ): Node
 	local open = opts and opts.open
 	local current = opts and opts.current
 	local meta = opts and opts.meta
+	local cut = opts ~= nil and opts.cut == true
 	local lines: { Node } = {}
 	for i, item in items do
 		local parts = spans(item)
@@ -788,7 +796,17 @@ function M.list<T>(
 			end
 			parts[1].line = "ui.menu.selected"
 		end
-		table.insert(lines, if #right > 0 then M.spread(parts, right) else M.line(parts))
+		if line_width(right) > 0 then
+			table.insert(lines, M.spread(parts, right))
+		elseif cut then
+			table.insert(lines, {
+				lay = function(cells: number): { Line }
+					return { fit(parts, cells) }
+				end,
+			})
+		else
+			table.insert(lines, M.line(parts))
+		end
 	end
 	return M.column(lines)
 end
