@@ -1886,6 +1886,10 @@ greed.command({
 	end,
 })
 
+--- How long `continue_in_claude` waits for the session here to stop, in
+--- milliseconds.
+M.STOPPING = 5000
+
 --- Goes on with `s`, a session of Claude Code over ACP, in Claude Code
 --- itself in a terminal (`claude --resume`). The session here stops first,
 --- so one conversation has one Claude Code writing it; it stays in the
@@ -1901,7 +1905,17 @@ function M.continue_in_claude(s: Session): (boolean, string?)
 	if s.status == "working" or s.status == "waiting" then
 		return false, "it's working; stop it first (ctrl-c)"
 	end
+	local conn = s.conn
 	M.stop(s)
+	-- Until it's gone, it may still write the conversation.
+	local waited = 0
+	while conn and conn:alive() and waited < M.STOPPING do
+		greed.sleep(50)
+		waited += 50
+	end
+	if conn and conn:alive() then
+		return false, "the session here hasn't stopped yet; try again in a moment"
+	end
 	local ws = s.workspace
 	if ws then
 		local _, err = in_terminal(s.root, ws, { "--resume", id }, M.title(s))
