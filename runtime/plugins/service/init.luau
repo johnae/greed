@@ -95,6 +95,12 @@ function M.session(): string?
 	return greed.session.current()
 end
 
+--- The service whose owner this session is, if it's one, like "mail".
+function M.here(): string?
+	local here = M.session()
+	return if here then string.match(here, "^(.+)%.service$") else nil
+end
+
 --- Starts the session `session` in the background unless it runs. Tests
 --- put theirs in its place.
 function M.start(session: string): (boolean?, string?)
@@ -668,8 +674,7 @@ end
 
 -- Owners that start with Greed, from any session but a service's.
 greed.on("editor.started", function()
-	local here = M.session()
-	if not here or string.find(here, "%.service$") then
+	if M.session() == nil or M.here() then
 		return
 	end
 	for name in defined do

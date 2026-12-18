@@ -1,3 +1,3 @@
 name = "acp"
-requires = ["core", "picker", "statusline", "vcs", "agent", "models", "panes", "markdown", "terminal"]
+requires = ["core", "picker", "statusline", "vcs", "agent", "models", "panes", "markdown", "terminal", "service"]
 capabilities = ["proc", "fs.read", "fs.write", "plugins", "eval", "net", "secrets:brave", "secrets:exa", "secrets:tavily"]

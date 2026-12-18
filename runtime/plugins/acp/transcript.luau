@@ -30,6 +30,7 @@
 local greed = require("@greed")
 local core = require("@core")
 local markdown = require("@markdown")
+local service = require("@service")
 local session = require("./session")
 local question = require("./question")
 local code = require("./code")
@@ -665,7 +666,8 @@ greed.option.define({
 
 greed.option.define({
 	name = "agent-title",
-	doc = "What the line above an agent's transcript says, in its order: agent, model, folder (in ~/where), "
+	doc = "What the line above an agent's transcript says, in its order: agent, model, folder (in ~/where, or in mail for an "
+		.. "agent in the mail service's own session), "
 		.. 'workspace, fields added with acp.box_field and "text in quotes"; empty for no line',
 	default = "agent folder workspace",
 })
@@ -732,13 +734,28 @@ local function name_in(list: { session.Mode }, id: string?): string?
 	return nil
 end
 
+-- Where an agent works from, as its title says: the service, in the
+-- folder of the service whose session this is (a path of Greed's own data
+-- that says little), else the folder from ~.
+local function where(root: string): string
+	local here = service.here()
+	if here then
+		local tail = `/services/{here}`
+		local path = string.gsub(root, "\\", "/")
+		if string.sub(path, -#tail) == tail then
+			return here
+		end
+	end
+	return core.project.tilde(root)
+end
+
 --- The line above the transcript of `s`, as `agent-title` says: "" for
 --- none.
 function M.title(s: Session): string
 	local text: { [string]: string? } = {
 		agent = s.named or s.name,
 		model = name_in(s.models, s.model),
-		folder = `in {core.project.tilde(s.root)}`,
+		folder = `in {where(s.root)}`,
 		workspace = if s.workspace then `(workspace {s.workspace.name})` else nil,
 	}
 	local shown: { string } = {}

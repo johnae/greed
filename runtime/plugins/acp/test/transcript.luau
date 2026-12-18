@@ -193,6 +193,27 @@ test("the line above the transcript says what agent-title asks, or nothing", fun
 	greed.option.set("agent-title", "agent folder workspace")
 end)
 
+test("in a service's session, an agent in its folder says the service", function(t)
+	local services = require("@service")
+	local was = services.session
+	services.session = function(): string?
+		return "mail.service"
+	end
+	local root = t:tempdir({ ["services/mail/.keep"] = "" }) .. "/services/mail"
+	local s = assert(acp.start(FAKE, root))
+	assert(string.find(transcript.title(s), "Fake in mail", 1, true), transcript.title(s))
+	local elsewhere = assert(acp.start(FAKE, t:tempdir({})))
+	assert(
+		not string.find(transcript.title(elsewhere), "in mail", 1, true),
+		"another folder shows as it is"
+	)
+	services.session = was
+	assert(
+		not string.find(transcript.title(s), "in mail", 1, true),
+		"in any other session, the folder"
+	)
+end)
+
 test("agent-pane-title off shows agents in floats without a title", function(t)
 	-- The title the float showing a new session gets.
 	local function titled(): string?
