@@ -972,6 +972,10 @@ In the file tree:
 | `r` | Read the disk again |
 | `q` | Close the tree |
 
+Changed files have their letter by the right edge, `M` for changed and `A`
+for new, as jj or git see them since the last commit, and a folder with
+such files in it has a dot. It's read again when you save or press `r`.
+
 Without the tree, `:file-rename NAME` renames the file you're in (a path
 moves it, from the project's root), and `:file-delete` deletes it once you
 press `y`. `:set tree-icons nerd` shows an icon by each name (see

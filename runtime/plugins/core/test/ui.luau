@@ -647,3 +647,18 @@ test("an input card puts a bar and a background on every row, a line under it", 
 	rows = t:draw(12, 5)
 	assert(rows[3] and not string.find(rows[4] or "", "it", 1, true), table.concat(rows, "|"))
 end)
+
+test("spread puts its right part a cell in from the edge, cutting the left to fit", function()
+	local function text(line: { core.UiSpan }): string
+		local out = ""
+		for _, span in line do
+			out ..= span.text
+		end
+		return out
+	end
+	local row = ui.spread({ ui.span("lexer.rs", nil) }, { ui.span("M", "diff.delta") })
+	assert(text(row.lay(14)[1]) == "lexer.rs    M", text(row.lay(14)[1]))
+	assert(text(row.lay(8)[1]) == "lexe… M", text(row.lay(8)[1]))
+	local bare = ui.spread({ ui.span("lexer.rs") }, {})
+	assert(text(bare.lay(14)[1]) == "lexer.rs", "nothing on the right, nothing added")
+end)

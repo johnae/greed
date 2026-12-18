@@ -34,6 +34,8 @@ type Tree = {
 	drawn: core.UiView,
 	-- The file shown when the tree was last outside focus, as an absolute path.
 	open: string?,
+	-- What the file markers last gave, by full path.
+	marks: { [string]: core.FileMark },
 }
 
 -- Each project has its own tree, in its own panel.
@@ -99,7 +101,7 @@ local function draw(t: Tree): core.UiNode
 			else "▸ "
 		local name = node.name .. (if node.dir then "/" else "")
 		local guides: core.UiSpan = {
-			text = string.rep("│ ", node.depth),
+			text = " " .. string.rep("│ ", node.depth),
 			style = if node.depth > 0 then "ui.tree.guide" else nil,
 			line = if node.path == t.open then "ui.tree.open" else nil,
 		}
@@ -108,6 +110,31 @@ local function draw(t: Tree): core.UiNode
 			ui.span(icon),
 			ui.span(name, if node.dir then "ui.tree.directory" else nil),
 		}
+	end, {
+		meta = function(node: Node): { core.UiSpan }
+			local mark = t.marks[node.path]
+			return if mark then { ui.span(mark.text, mark.style) } else {}
+		end,
+	})
+end
+
+-- Asks the file markers (`core.file.marker`) again what to mark in `t`,
+-- and draws it when they've answered; they may wait, on a program say.
+local function remark(t: Tree)
+	greed.spawn(function()
+		local marks = core.file.marks(t.root)
+		-- A folder with marked files in it gets a dot, folded or not.
+		for path, mark in table.clone(marks) do
+			local folder = string.match(path, "^(.*)/[^/]*$")
+			while folder and #folder > #t.root and marks[folder] == nil do
+				marks[folder] = { text = "•", style = mark.style }
+				folder = string.match(folder, "^(.*)/[^/]*$")
+			end
+		end
+		t.marks = marks
+		if trees[greed.project.current().id] == t then
+			t.drawn:redraw()
+		end
 	end)
 end
 
@@ -173,6 +200,7 @@ function M.open(root: string?)
 		expanded = {},
 		nodes = {},
 		open = open,
+		marks = {},
 		drawn = ui.mount(
 			buffer,
 			function()
@@ -191,6 +219,7 @@ function M.open(root: string?)
 	}
 	trees[greed.project.current().id] = t
 	render(t)
+	remark(t)
 end
 
 --- Opens the tree on the project, if it isn't open, with the folders
@@ -292,6 +321,7 @@ greed.command({
 		local t = shown()
 		if t then
 			render(t)
+			remark(t)
 		end
 	end,
 })
@@ -405,6 +435,14 @@ greed.option.define({
 	default = "none",
 	choices = { "none", "nerd" },
 })
+
+-- A save may change what's marked, as a file now differs from its commit.
+greed.on("buffer.saved", function()
+	local t = shown()
+	if t then
+		remark(t)
+	end
+end)
 
 greed.on("option.changed", function(event)
 	if event.name == "tree-icons" then

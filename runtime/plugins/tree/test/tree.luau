@@ -26,13 +26,13 @@ test("space e opens the tree in a panel, folders first", function(t)
 	t:keys("space e")
 	assert(greed.view():buffer():kind() == "tree", "focused")
 	local dir = "src"
-	assert(lines()[1] == "▸ " .. dir .. "/", lines()[1])
+	assert(lines()[1] == " ▸ " .. dir .. "/", lines()[1])
 	-- Typing in it is refused.
 	assert(not pcall(function()
 		t:keys("i z")
 	end), "typing fails")
 	t:keys("esc")
-	assert(lines()[1] == "▸ " .. dir .. "/", "nothing typed")
+	assert(lines()[1] == " ▸ " .. dir .. "/", "nothing typed")
 end)
 
 test("enter unfolds and folds a folder, h folds from inside it", function(t)
@@ -40,12 +40,12 @@ test("enter unfolds and folds a folder, h folds from inside it", function(t)
 	t:keys("space e")
 	local dir = "src"
 	t:keys("enter")
-	assert(lines()[1] == "▾ " .. dir .. "/", lines()[1])
-	assert(lines()[2] == "│   lib.rs" and lines()[3] == "│   main.rs", lines()[2])
+	assert(lines()[1] == " ▾ " .. dir .. "/", lines()[1])
+	assert(lines()[2] == " │   lib.rs" and lines()[3] == " │   main.rs", lines()[2])
 	t:keys("j h")
-	assert(lines()[1] == "▸ " .. dir .. "/", "h folds the parent")
+	assert(lines()[1] == " ▸ " .. dir .. "/", "h folds the parent")
 	t:keys("enter enter")
-	assert(lines()[1] == "▸ " .. dir .. "/", "enter folds it again")
+	assert(lines()[1] == " ▸ " .. dir .. "/", "enter folds it again")
 end)
 
 test("space e moves back to the tree, and closes it from inside", function(t)
@@ -163,12 +163,12 @@ end
 test("enter on a file opens it in the main view, and the tree marks it", function(t)
 	project(t)
 	t:keys("space e")
-	assert(table.concat(lines(), "|") == "▸ src/|  notes.md", "hidden files are left out")
+	assert(table.concat(lines(), "|") == " ▸ src/|   notes.md", "hidden files are left out")
 	t:keys("j enter")
 	local path = greed.view():buffer():path() or ""
 	assert(greed.view():buffer():kind() == "file" and string.sub(path, -8) == "notes.md", path)
 	t:keys("space e")
-	assert(marked_open() == "  notes.md", tostring(marked_open()))
+	assert(marked_open() == "   notes.md", tostring(marked_open()))
 	t:keys("q")
 end)
 
@@ -176,7 +176,7 @@ test("the tree marks the file you came from", function(t)
 	local dir = project(t)
 	greed.open(dir .. "/notes.md")
 	t:keys("space e")
-	assert(marked_open() == "  notes.md", tostring(marked_open()))
+	assert(marked_open() == "   notes.md", tostring(marked_open()))
 	t:keys("q")
 end)
 
@@ -208,9 +208,9 @@ test("a click opens a file or folds a folder, and the row under the mouse lights
 	local hover = greed.view():buffer():decorations("tree-hover")
 	assert(#hover == 1 and hover[1].line, "the row under the mouse")
 	t:mouse("press", col, row)
-	assert(lines()[1] == "▾ src/", `a click unfolds it: {lines()[1]}`)
+	assert(lines()[1] == " ▾ src/", `a click unfolds it: {lines()[1]}`)
 	t:mouse("press", col, row)
-	assert(lines()[1] == "▸ src/", "and folds it")
+	assert(lines()[1] == " ▸ src/", "and folds it")
 	col, row = cell(t, 2)
 	t:mouse("press", col, row)
 	local path = greed.view():buffer():path() or ""
@@ -231,11 +231,11 @@ test("with tree-icons set to nerd, Nerd Font icons show by each name", function(
 	project(t)
 	greed.option.set("tree-icons", "nerd")
 	greed.run("tree")
-	assert(lines()[1] == "\u{f07b} src/", lines()[1])
-	assert(lines()[2] == "\u{e609} notes.md", lines()[2])
+	assert(lines()[1] == " \u{f07b} src/", lines()[1])
+	assert(lines()[2] == " \u{e609} notes.md", lines()[2])
 	t:keys("enter")
-	assert(lines()[1] == "\u{f07c} src/", "an open folder")
-	assert(lines()[2] == "│ \u{e7a8} lib.rs", lines()[2])
+	assert(lines()[1] == " \u{f07c} src/", "an open folder")
+	assert(lines()[2] == " │ \u{e7a8} lib.rs", lines()[2])
 end)
 
 test(
@@ -294,3 +294,38 @@ test("reveal in tree opens the folders a file is in, with the cursor on it", fun
 	local here = buffer:line_text(buffer:line_of(greed.view():cursor()))
 	assert(string.find(here, "lib.rs", 1, true), here)
 end)
+
+test(
+	"plugins mark files by the right edge, their folders with a dot, asked again on a save",
+	function(t)
+		local dir = project(t)
+		local text = "M"
+		local remove = core.file.marker("test-marks", function(root: string)
+			return {
+				[root .. "/notes.md"] = { text = text, style = "diff.delta" },
+				[root .. "/src/lib.rs"] = { text = "A", style = "diff.plus" },
+			}
+		end)
+		t:keys("space e")
+		local tree = greed.view()
+		local function row(n: number): string
+			return string.split(tree:buffer():text(), "\n")[n] or ""
+		end
+		t:wait_for(function()
+			return string.find(row(2), "M$") ~= nil
+		end)
+		assert(string.match(row(2), "^   notes%.md +M$"), row(2))
+		t:draw(80, 20)
+		local width = greed.text.width(row(2))
+		assert(width == assert(tree:area()).width - 1, `a cell in from the edge: {width}`)
+		-- A folded folder with a marked file in it gets a dot.
+		assert(string.match(row(1), "^ ▸ src/ +•$"), row(1))
+		text = "A"
+		greed.open(dir .. "/notes.md")
+		greed.view():buffer():save()
+		t:wait_for(function()
+			return string.find(row(2), "A$") ~= nil
+		end)
+		remove()
+	end
+)

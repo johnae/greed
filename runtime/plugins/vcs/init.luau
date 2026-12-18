@@ -482,30 +482,70 @@ end
 
 -- Every change since the last commit, in one multibuffer -------------------
 
--- The files changed since the last commit in `repo`, by path from its
--- root; deleted ones are left out, having nothing to show.
-local function changed_files(repo: Repo): { string }
-	local files = {}
+-- How each file changed in `repo` since the last commit, by path from its
+-- root: its letter (M, A, D, R, C; a file git doesn't know is A), and
+-- whether all of it is staged, with git.
+type FileState = { path: string, kind: string, staged: boolean }
+local function file_states(repo: Repo): { FileState }
+	local out: { FileState } = {}
 	if repo.kind == "jj" then
 		for line in string.gmatch(vcs(repo, { "diff", "--summary" }, true) or "", "[^\n]+") do
 			local kind, path = string.match(line, "^(%a) (.+)$")
-			if kind and path and kind ~= "D" then
+			if kind and path then
 				-- A rename shows as "R dir/{old => new}"; the file is the new name.
-				table.insert(files, (string.gsub(path, "{[^}]* => ([^}]*)}", "%1")))
+				path = string.gsub(path, "{[^}]* => ([^}]*)}", "%1")
+				table.insert(out, { path = path, kind = kind, staged = false })
 			end
 		end
 	else
 		for line in string.gmatch(vcs(repo, { "status", "--porcelain", "-uall" }) or "", "[^\n]+") do
-			-- The second column is the file against what's staged.
-			local unstaged, path = string.sub(line, 2, 2), string.sub(line, 4)
-			if unstaged ~= " " and unstaged ~= "D" then
-				table.insert(files, string.match(path, " %-> (.+)$") or path)
-			end
+			-- The first column is what's staged, the second the file against it.
+			local index, tree, path =
+				string.sub(line, 1, 1), string.sub(line, 2, 2), string.sub(line, 4)
+			local kind = if tree == " " then index elseif tree == "?" then "A" else tree
+			path = string.match(path, " %-> (.+)$") or path
+			table.insert(out, { path = path, kind = kind, staged = tree == " " })
+		end
+	end
+	return out
+end
+
+-- The files changed since the last commit in `repo`, by path from its
+-- root, with git what's not staged; deleted ones are left out, having
+-- nothing to show.
+local function changed_files(repo: Repo): { string }
+	local files = {}
+	for _, state in file_states(repo) do
+		if state.kind ~= "D" and not state.staged then
+			table.insert(files, state.path)
 		end
 	end
 	table.sort(files)
 	return files
 end
+
+-- The tree marks the files changed since the last commit by their letter.
+-- It asks without being able to run programs, so this vouches for reading
+-- the status, and only that.
+local MARK_STYLES = { M = "diff.delta", R = "diff.delta", A = "diff.plus", C = "diff.plus" }
+local function marks_in(root: string): { [string]: core.FileMark }
+	local marks: { [string]: core.FileMark } = {}
+	local repo = repo_of(root .. "/.")
+	if repo == nil then
+		return marks
+	end
+	for _, state in file_states(repo) do
+		if state.kind ~= "D" then
+			marks[`{repo.root}/{state.path}`] =
+				{ text = state.kind, style = MARK_STYLES[state.kind] }
+		end
+	end
+	return marks
+end
+
+core.file.marker("vcs", function(root: string): { [string]: core.FileMark }
+	return greed.vouch(marks_in, root)
+end)
 
 -- `n` of `word`, with an "s" for more than one.
 local function count(n: number, word: string): string

@@ -234,6 +234,28 @@ test("changed_files lists the files changed since the last commit", function(t)
 	assert(#files == 1 and string.match(files[1], "/b%.txt$"), table.concat(files, ", "))
 end)
 
+test("the file tree marks changed files M and new ones A", function(t)
+	local dir = t:repo("git", { ["a.txt"] = "a\n", ["b.txt"] = "b\n" })
+	greed.fs.write(dir .. "/b.txt", "B\n")
+	greed.fs.write(dir .. "/c.txt", "c\n")
+	greed.run("project", { args = { dir } })
+	greed.run("tree")
+	local tree = greed.view():buffer()
+	local function row(name: string): string
+		for _, line in string.split(tree:text(), "\n") do
+			if string.find(line, name, 1, true) then
+				return line
+			end
+		end
+		return ""
+	end
+	t:wait_for(function()
+		return string.find(row("c.txt"), "A$") ~= nil
+	end)
+	assert(string.find(row("b.txt"), "M$"), row("b.txt"))
+	assert(string.find(row("a.txt"), "a%.txt$"), row("a.txt"))
+end)
+
 -- What git has staged, as a diff.
 local function staged_diff(dir: string): string
 	local done = greed.process.run({ "git", "diff", "--cached" }, { cwd = dir })

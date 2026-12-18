@@ -290,6 +290,30 @@ local function line_width(line: Line): number
 	return n
 end
 
+--- `left`, with `right` against the right edge a cell in from it, as a
+--- file's change or a session's progress sit in the drawer. `left` is cut
+--- to leave room; the padding takes the first span's value.
+function M.spread(left: { Span }, right: { Span }): Node
+	return {
+		lay = function(cells: number): { Line }
+			local meta = line_width(right)
+			if meta == 0 then
+				return { table.clone(left) }
+			end
+			local out = fit(left, cells - meta - 2)
+			local first = left[1]
+			table.insert(out, {
+				text = string.rep(" ", math.max(cells - 1 - meta - line_width(out), 1)),
+				value = first and first.value,
+			})
+			for _, span in right do
+				table.insert(out, table.clone(span))
+			end
+			return { out }
+		end,
+	}
+end
+
 --- `children` side by side, `gap` cells apart, sharing the width evenly
 --- unless `widths` says how wide each is (the last taking what's left), or
 --- with `fit` each as wide as it is, as a row of buttons.
@@ -734,22 +758,27 @@ end
 --- value. Pressing a line calls `open` with its item, except on a span
 --- with a press of its own. The `current` one (by index) is marked as a
 --- menu marks its selected row, for a list whose cursor is somewhere
---- else, like in a picker's query.
+--- else, like in a picker's query. With `meta`, what it gives for an item
+--- sits against the right edge, as `spread` puts it.
 function M.list<T>(
 	items: { T },
 	spans: (item: T) -> { Span },
-	opts: { open: ((item: T) -> ())?, current: number? }?
+	opts: { open: ((item: T) -> ())?, current: number?, meta: ((item: T) -> { Span })? }?
 ): Node
 	local open = opts and opts.open
 	local current = opts and opts.current
+	local meta = opts and opts.meta
 	local lines: { Node } = {}
 	for i, item in items do
 		local parts = spans(item)
-		for _, span in parts do
-			span.value = item
-			if open and span.press == nil then
-				span.press = function()
-					open(item)
+		local right = if meta then meta(item) else {}
+		for _, list in { parts, right } do
+			for _, span in list do
+				span.value = item
+				if open and span.press == nil then
+					span.press = function()
+						open(item)
+					end
 				end
 			end
 		end
@@ -759,7 +788,7 @@ function M.list<T>(
 			end
 			parts[1].line = "ui.menu.selected"
 		end
-		table.insert(lines, M.line(parts))
+		table.insert(lines, if #right > 0 then M.spread(parts, right) else M.line(parts))
 	end
 	return M.column(lines)
 end

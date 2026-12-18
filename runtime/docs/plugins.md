@@ -1031,7 +1031,10 @@ greed.tab.set_layout({
   your own with `core.drawer.section(name, { open = ..., view = ... })`,
   show it with `core.drawer.panel(buffer, { title = "Rooms", label =
   "4" })`, which writes both in capitals, and the `drawer` option can
-  name it. For text to read,
+  name it. The file tree shows marks plugins give by the right edge, as
+  vcs does changed files: `core.file.marker("mine", function(root)
+  return { [root .. "/TODO.md"] = { text = "!", style = "diff.delta" } }
+  end)`, asked again on a save. For text to read,
   `core.floats.show_text(title, text, { kind = "my-info" })` opens a
   read-only float that `esc` or `q` closes, replacing the one before of
   that kind; `anchor = "cursor"` with a `width` and `height` opens it
@@ -1189,7 +1192,9 @@ greed.tab.set_layout({
   `pos`;
   `ui.list(items, spans, { open = f, current = n })` opens an item when
   pressed and marks row `n` as a menu's selected one, for a list whose
-  cursor is elsewhere, like a picker's under its query. With
+  cursor is elsewhere, like a picker's under its query; `meta = f` puts
+  what `f(item)` gives against the right edge, as `ui.spread(left, right)`
+  does for one line. With
   `ui.mount(..., { key = function(value) return value.id end })` each
   cursor stays on its item as the lines change places. A span's `tag` is
   found with `view:spots(tag)`, and its `line` styles its whole line.

@@ -86,6 +86,40 @@ function M.before_save(name: string, hook: Hook)
 	greed.plugin.cleanup(registry.set(before_save, name, hook))
 end
 
+--- A mark by a file where files are listed, like a changed file's "M" in
+--- the tree.
+export type Mark = { text: string, style: string? }
+
+-- What each plugin marks files with: the marks under a root, by full path.
+local markers: { [string]: (root: string) -> { [string]: Mark } } = {}
+
+--- Lets a plugin mark files, like vcs marks changed ones: `fill(root)`
+--- gives the marks of files under `root` by full path, and may wait.
+--- Returns what takes it away again, which happens anyway when the plugin
+--- goes.
+function M.marker(name: string, fill: (root: string) -> { [string]: Mark }): () -> ()
+	local remove = registry.set(markers, name, fill)
+	greed.plugin.cleanup(remove)
+	return remove
+end
+
+--- Every marker's marks for the files under `root`, by full path. It
+--- waits for markers that do; one failing is left out.
+function M.marks(root: string): { [string]: Mark }
+	local marks = {}
+	for name, fill in markers do
+		local ok, got = pcall(fill, root)
+		if ok then
+			for path, mark in got do
+				marks[path] = mark
+			end
+		else
+			greed.debug.log("file marker", name, got)
+		end
+	end
+	return marks
+end
+
 -- Writes `buffer` to its file, or `path`, after the hooks.
 local function write(buffer: greed.Buffer, path: string?, how: Saving)
 	registry.tell(before_save, buffer, how)

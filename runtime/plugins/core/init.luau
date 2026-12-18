@@ -127,6 +127,7 @@ export type UiTab = ui.Tab
 export type RecallWalk = recall.Walk
 --- A float being typed in, from `floats.typing`.
 export type TypingFloat = floats.Typing
+export type FileMark = file.Mark
 --- A Markdown table's cells, columns and lines (tables.luau).
 export type TableCell = tables.Cell
 export type TableGrid = tables.Grid
