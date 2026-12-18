@@ -27,8 +27,9 @@ local SYSTEM = "Write a title of at most six words for this conversation between
 -- How much of the conversation the model reads.
 local MOST = 4000
 
--- The sessions a title was asked for, by id: once is enough.
-local asked: { [number]: boolean } = {}
+-- The sessions a title was asked for: once is enough. Kept only while
+-- the session is.
+local asked: { [Session]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
 -- What was said in `s` so far, at most `MOST` bytes, nil before an answer.
 local function said(s: Session): string?
@@ -54,14 +55,14 @@ end
 --- Asks for a title for `s` when it has none and none was asked for yet;
 --- `done` runs once it's set as `s.about`.
 function M.name(s: Session, done: () -> ())
-	if s.named or s.about or asked[s.id] or greed.option.get("agent-titles") == false then
+	if s.named or s.about or asked[s] or greed.option.get("agent-titles") == false then
 		return
 	end
 	local text = said(s)
 	if text == nil then
 		return
 	end
-	asked[s.id] = true
+	asked[s] = true
 	greed.spawn(function()
 		local answer = models.ask(M.ROLE, {
 			system = SYSTEM,

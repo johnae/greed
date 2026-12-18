@@ -3029,6 +3029,7 @@ test("a subagent call starts Greed's agent as a helper with the parent's model",
 	local helper = helper_of(s)
 	assert(helper.agent == "greed", helper.agent)
 	assert(helper.workspace == nil and helper.root == dir, "in the project")
+	assert(helper.about == "find the thing", "named after its task, not by a model")
 	local row = s.tools.c1
 	assert(row.status == "completed", tostring(row.status))
 	assert(row.helper == helper.session_id, "the row knows its helper")

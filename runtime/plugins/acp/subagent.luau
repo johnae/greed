@@ -175,6 +175,8 @@ function M.run(
 			return nil, start_err
 		end
 		helper = s
+		-- Called after its task, so no model is asked to name it.
+		s.about = core.text.clip(session.first_line(task), 60)
 		if from and from.started then
 			from.started(s)
 		end
