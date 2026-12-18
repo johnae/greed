@@ -671,6 +671,15 @@ agent asks before an edit, the row already holds the change (`-1 +1 · tab
 shows the change`), shown in the theme's diff colours. Commands are coloured
 as shell, and a change as the language of the file it changes.
 
+Three or more finished tool calls in a row fold to one line, like `✓ 6 steps
+· read 3 · ran 2 · 1 edit ▸`, so a long turn reads as what the agent said.
+`tab` opens it and folds it again. Set `agent-fold-steps` to how many in a
+row fold, or to `0` to see every call:
+
+```luau
+greed.option.set("agent-fold-steps", 5)
+```
+
 `up` on the box's first line brings back earlier messages, `down` on its
 last line comes forward; with something typed, only messages starting with
 it, as at a shell's prompt.

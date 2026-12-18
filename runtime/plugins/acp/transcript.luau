@@ -449,6 +449,105 @@ local function part(lines: (cells: number) -> { Said }): core.UiNode
 	}
 end
 
+--- The id of the folded run of steps starting at entry `index`, which tab
+--- opens like a tool call (`steps_of` gives the index back).
+function M.steps_id(index: number): string
+	return `steps:{index}`
+end
+
+function M.steps_of(id: string): number?
+	return tonumber(string.match(id, "^steps:(%d+)$"))
+end
+
+-- Whether entry `index` of `s` can fold into a run of steps: a tool call
+-- that's done and shut, or a thought between them that's no longer coming.
+local function foldable(s: Session, index: number): boolean
+	local e = s.entries[index] :: any
+	if e.kind == "thought" then
+		return index < #s.entries and not e.open
+	end
+	local tool = if e.kind == "tool" then e.tool else nil
+	return tool ~= nil
+		and (tool.status == "completed" or tool.status == "failed")
+		and not tool.open
+		and tool.helper == nil
+end
+
+-- The last entry of the run of steps from `first`, and how many tool calls
+-- it holds; it ends on a tool call.
+local function run_from(s: Session, first: number): (number, number)
+	local last, calls = first, 0
+	local i = first
+	while i <= #s.entries and foldable(s, i) do
+		if (s.entries[i] :: any).kind == "tool" then
+			last, calls = i, calls + 1
+		end
+		i += 1
+	end
+	return last, calls
+end
+
+-- What a kind of tool call adds up to, as words for how many.
+local DID: { [string]: (n: number) -> string } = {
+	read = function(n)
+		return `read {n}`
+	end,
+	edit = function(n)
+		return if n == 1 then "1 edit" else `{n} edits`
+	end,
+	execute = function(n)
+		return `ran {n}`
+	end,
+	search = function(n)
+		return if n == 1 then "1 search" else `{n} searches`
+	end,
+	fetch = function(n)
+		return `fetched {n}`
+	end,
+}
+local DID_ORDER = { "read", "search", "edit", "execute", "fetch" }
+
+-- The line a folded run of steps, entries `first` to `last` of `s`, shows
+-- as: how many and of what, and whether any failed.
+local function steps_line(s: Session, first: number, last: number): string
+	local count, failed, by_kind, other = 0, 0, {} :: { [string]: number }, 0
+	for i = first, last do
+		local e = s.entries[i] :: any
+		if e.kind == "tool" then
+			count += 1
+			if e.tool.status == "failed" then
+				failed += 1
+			end
+			local kind = e.tool.kind or ""
+			if DID[kind] then
+				by_kind[kind] = (by_kind[kind] or 0) + 1
+			else
+				other += 1
+			end
+		end
+	end
+	local parts = { `{if failed > 0 then GLYPH.failed else GLYPH.completed} {count} steps` }
+	for _, kind in DID_ORDER do
+		local n = by_kind[kind]
+		if n then
+			table.insert(parts, DID[kind](n))
+		end
+	end
+	if other > 0 then
+		table.insert(parts, `{other} other`)
+	end
+	if failed > 0 then
+		table.insert(parts, `{failed} failed`)
+	end
+	return `  {table.concat(parts, " · ")} ▸`
+end
+
+greed.option.define({
+	name = "agent-fold-steps",
+	doc = "Runs of at least this many finished tool calls in a row fold to one line in an agent's transcript, which tab opens; 0 never folds",
+	default = 3,
+})
+
 -- The history of `s`: its title, then each entry a part of its own, so
 -- only the one that changed is drawn again, then what you sent while it
 -- worked.
@@ -469,8 +568,45 @@ local function history(s: Session): { core.UiNode }
 	-- The agent's headings say this, so a change draws its entries again.
 	local said = M.speaker(s)
 	local speaker: ("user" | "agent")? = nil
+	local fold_at = tonumber(greed.option.get("agent-fold-steps")) or 0
+	-- The entries a folded run of steps covers are drawn by its line.
+	local folded_to = 0
 	for index, entry in s.entries do
 		local e = entry :: any
+		if index <= folded_to then
+			continue
+		end
+		if fold_at > 0 and e.kind == "tool" and foldable(s, index) then
+			local last, calls = run_from(s, index)
+			if calls >= fold_at then
+				-- Opened, the line folds it again and each step follows as
+				-- usual; folded, the line stands for them all.
+				local open = e.steps_open
+				local before: ("user" | "agent")? = speaker
+				local text = if open then `  ▾ {calls} steps` else steps_line(s, index, last)
+				local key = if open then `steps:{index}:{said}` else `entry:{index}:{said}`
+				local v = if open
+					then `{e}|{before}|open|{calls}`
+					else `{e}|{before}|{last}|{s.entries[last]}|{text}`
+				table.insert(
+					parts,
+					ui.keyed(key, v, function()
+						return part(function()
+							local out: Lines = { lines = {}, speaker = before }
+							heading(out, "agent")
+							local line = add(out, text, "agent.hint")
+							line.value = { tool = M.steps_id(index), row = M.steps_id(index) }
+							return out.lines
+						end)
+					end, { any_width = true })
+				)
+				speaker = "agent"
+				if not open then
+					folded_to = last
+					continue
+				end
+			end
+		end
 		if e.kind == "thought" and (not thoughts or not string.find(e.text or "", "%S")) then
 			continue
 		end

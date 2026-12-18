@@ -1532,7 +1532,7 @@ greed.command({
 
 greed.command({
 	name = "agent-fold",
-	doc = "Show all of the output of the tool call or the thought under the cursor, or fold it again",
+	doc = "Show all of the output of the tool call or the thought under the cursor, or the steps folded there, or fold it again",
 	run = function(ctx)
 		local s = by_buffer[ctx.buffer:id()]
 		if s == nil then
@@ -1541,6 +1541,18 @@ greed.command({
 		local cursor = ctx.buffer:line_of(ctx.view:cursor())
 		local id = transcript.tool_at(ctx.buffer, cursor)
 		local thought = id and transcript.thought_of(id)
+		local steps = id and transcript.steps_of(id)
+		if steps then
+			-- A run of steps folded to one line, or opened.
+			local first: any = s.entries[steps]
+			first.steps_open = not first.steps_open
+			transcript.render(ctx.buffer, s)
+			local line = transcript.line_of_tool(ctx.buffer, id :: string)
+			if line then
+				ctx.view:set_cursor(ctx.buffer:line_start(line))
+			end
+			return
+		end
 		local folded: any = if thought then s.entries[thought] elseif id then s.tools[id] else nil
 		if id == nil or folded == nil then
 			return
@@ -2273,7 +2285,8 @@ slash.complete(M.of)
 
 -- Thoughts, the box's top and the turns' headings change in every
 -- transcript as their options say.
-local REDRAWN_BY = { "agent-thoughts", "agent-box", "agent-heading", "agent-title" }
+local REDRAWN_BY =
+	{ "agent-thoughts", "agent-box", "agent-heading", "agent-title", "agent-fold-steps" }
 greed.on("option.changed", function(event: greed.OptionChanged)
 	if table.find(REDRAWN_BY, event.name) then
 		for _, s in sessions do

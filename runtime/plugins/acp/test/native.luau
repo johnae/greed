@@ -3786,3 +3786,48 @@ test("/rename names a session where it shows, kept when it's taken up again", fu
 	assert(again.named == nil and acp.title(again) == "what is this", "back to what it was asked")
 	acp.close(again)
 end)
+
+test("a run of finished tool calls folds to one line, which tab opens and folds again", function(t)
+	local function reading(id: string, path: string): any
+		return {
+			text = "",
+			calls = { { id = id, name = "read", input = { path = path } } },
+			stop = "tools",
+		}
+	end
+	script({
+		reading("c1", "a.txt"),
+		reading("c2", "b.txt"),
+		reading("c3", "a.txt"),
+		{ text = "Read them.", calls = {}, stop = "done" },
+	})
+	local s = assert(acp.start(GREED, t:tempdir({ ["a.txt"] = "a\n", ["b.txt"] = "b\n" })))
+	acp.show(s)
+	local view = greed.view()
+	t:wait_for(function()
+		return s.status == "idle"
+	end)
+	assert(acp.send(s, "read them") == nil)
+	t:wait_for(function()
+		return s.status == "idle" and #s.entries > 4
+	end)
+	t:wait(50)
+	local text = view:buffer():text()
+	assert(string.find(text, "✓ 3 steps · read 3 ▸", 1, true), text)
+	assert(not string.find(text, "Read b.txt", 1, true), "folded: " .. text)
+	local at = (string.find(text, "3 steps", 1, true) :: number) - 1
+	view:set_cursor(at)
+	greed.run("agent-fold")
+	text = view:buffer():text()
+	assert(string.find(text, "▾ 3 steps", 1, true) and string.find(text, "b.txt", 1, true), text)
+	greed.run("agent-fold")
+	text = view:buffer():text()
+	assert(string.find(text, "✓ 3 steps · read 3 ▸", 1, true), "folded again: " .. text)
+	-- Fewer in a row than the option asks are left as they are.
+	greed.option.set("agent-fold-steps", 4)
+	t:wait(50)
+	text = view:buffer():text()
+	assert(not string.find(text, "3 steps", 1, true), "under the option's count: " .. text)
+	greed.option.set("agent-fold-steps", 3)
+	acp.close(s)
+end)
