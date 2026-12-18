@@ -368,10 +368,11 @@ impl Editor {
             return false;
         };
         let arrangement = self.shown_arrangement_mut();
-        let Some(panel) = arrangement.panels.iter_mut().find(|p| p.view == view) else {
+        let Some(panel) = arrangement.panels.iter().find(|p| p.view == view) else {
             return false;
         };
-        let inward = match panel.options.side {
+        let (side, stack) = (panel.options.side, panel.options.stack.clone());
+        let inward = match side {
             Side::Left => Direction::Right,
             Side::Right => Direction::Left,
         };
@@ -381,7 +382,14 @@ impl Editor {
         let width = i32::from(width)
             .saturating_add(cells)
             .clamp(1, i32::from(u16::MAX));
-        panel.options.width = Extent::Cells(u16::try_from(width).unwrap_or(1));
+        let width = Extent::Cells(u16::try_from(width).unwrap_or(1));
+        // A stack's panels share their column, so they all take the width.
+        for panel in &mut arrangement.panels {
+            let together = stack.is_some() && panel.options.stack == stack;
+            if panel.view == view || (together && panel.options.side == side) {
+                panel.options.width = width;
+            }
+        }
         true
     }
 

@@ -2583,21 +2583,37 @@ impl Rect {
     }
 }
 
-/// Where panels go: each one takes its width from its side of `screen`,
-/// plus a column for the line between it and the main view, and a row for
-/// its title if it has one. Returns the main view's area and, for each
-/// panel shown, its view, where its rows go and its role.
+/// Where panels go: each column takes its width from its side of `screen`,
+/// plus a column for the line between it and the main view. A column holds
+/// one panel, or a stack's panels one under the other; each panel has a
+/// row for its title if it has one. Returns the main view's area and, for
+/// each panel shown, its view, where its rows go and its role.
 fn layout_panels(panels: &[Panel], screen: Rect) -> (Rect, Vec<(ViewId, Rect, Role)>) {
+    let mut columns: Vec<Vec<&Panel>> = Vec::new();
+    for panel in panels {
+        let options = &panel.options;
+        let stacked = options.stack.as_ref().and_then(|stack| {
+            columns.iter_mut().find(|column| {
+                column[0].options.side == options.side
+                    && column[0].options.stack.as_ref() == Some(stack)
+            })
+        });
+        match stacked {
+            Some(column) => column.push(panel),
+            None => columns.push(vec![panel]),
+        }
+    }
     let mut left = screen.x;
     let mut right = screen.x + screen.width;
     let mut placed = Vec::new();
-    for panel in panels {
+    for column in columns {
+        let first = column[0];
         let room = (right - left).saturating_sub(MIN_MAIN_WIDTH + 1);
-        let width = panel.options.width.resolve(screen.width).min(room);
+        let width = first.options.width.resolve(screen.width).min(room);
         if width == 0 {
             continue;
         }
-        let (x, separator) = match panel.options.side {
+        let (x, separator) = match first.options.side {
             Side::Left => {
                 let x = left;
                 left += width + 1;
@@ -2608,18 +2624,22 @@ fn layout_panels(panels: &[Panel], screen: Rect) -> (Rect, Vec<(ViewId, Rect, Ro
                 (right + 1, right)
             }
         };
-        let title_rows = u16::from(panel.options.title.is_some());
-        let rect = Rect {
-            x,
-            y: screen.y + title_rows,
-            width,
-            height: screen.height.saturating_sub(title_rows),
-        };
-        let role = Role::Panel {
-            separator,
-            title: panel.options.title.as_deref().map(str::to_owned),
-        };
-        placed.push((panel.view, rect, role));
+        let mut y = screen.y;
+        for (panel, rows) in column.iter().zip(stack_rows(&column, screen.height)) {
+            let title_rows = u16::from(panel.options.title.is_some()).min(rows);
+            let rect = Rect {
+                x,
+                y: y + title_rows,
+                width,
+                height: rows - title_rows,
+            };
+            y += rows;
+            let role = Role::Panel {
+                separator,
+                title: panel.options.title.as_deref().map(str::to_owned),
+            };
+            placed.push((panel.view, rect, role));
+        }
     }
     let main = Rect {
         x: left,
@@ -2628,6 +2648,42 @@ fn layout_panels(panels: &[Panel], screen: Rect) -> (Rect, Vec<(ViewId, Rect, Ro
         height: screen.height,
     };
     (main, placed)
+}
+
+/// The rows each panel of a column takes out of `total`, its title's
+/// included, top to bottom. A panel alone takes them all; in a stack, those
+/// with a height take theirs and the rest share what's left.
+fn stack_rows(column: &[&Panel], total: u16) -> Vec<u16> {
+    let fixed = |panel: &Panel| {
+        panel
+            .options
+            .height
+            .filter(|_| column.len() > 1)
+            .map(|height| {
+                u16::from(panel.options.title.is_some()).saturating_add(height.resolve(total))
+            })
+    };
+    let fixed_rows = column
+        .iter()
+        .filter_map(|p| fixed(p))
+        .fold(0, u16::saturating_add);
+    let mut spare = total.saturating_sub(fixed_rows);
+    let mut sharing = column.iter().filter(|p| fixed(p).is_none()).count();
+    let mut left = total;
+    column
+        .iter()
+        .map(|panel| {
+            let rows = fixed(panel).unwrap_or_else(|| {
+                let part = spare / u16::try_from(sharing).unwrap_or(1).max(1);
+                spare -= part;
+                sharing = sharing.saturating_sub(1);
+                part
+            });
+            let rows = rows.min(left);
+            left -= rows;
+            rows
+        })
+        .collect()
 }
 
 /// Where a floating view's rows go within `area`, leaving a cell around them

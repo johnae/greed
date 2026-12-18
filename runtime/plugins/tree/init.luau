@@ -1,6 +1,7 @@
--- A file tree in a side panel. `space e` opens it (or moves to it, or closes
--- it if you're in it). In the tree: enter or l opens a file or folds a
--- folder, h folds the folder you're in, r reads the disk again, q closes;
+-- A file tree in a side panel, the drawer's `files` section. `space e`
+-- opens the drawer (or moves to it, or closes it if you're in it). In the
+-- tree: enter or l opens a file or folds a folder, h folds the folder
+-- you're in, r reads the disk again, q closes;
 -- a makes a file (or a folder, ending in /), R renames, d deletes (to the
 -- trash, where there is one); e shows the folder on the cursor as a buffer
 -- to edit many names at once (the folders plugin). Hidden and ignored files
@@ -159,7 +160,7 @@ function M.open(root: string?)
 	local open = greed.view():buffer():path()
 	local buffer = greed.create_buffer("tree", "", { readonly = true })
 	local title = if root then core.project.tilde(dir) else "Files"
-	local view = greed.panel(buffer, { title = title, width = 32 })
+	local view = core.drawer.panel(buffer, { title = title })
 	local t: Tree
 	t = {
 		view = view,
@@ -449,7 +450,21 @@ greed.on("mouse", function(event: greed.MouseEvent)
 	end
 end)
 
-greed.keymap.bind({ layer = "leader" }, { e = "tree" })
+core.drawer.section("files", {
+	open = function()
+		local t = shown()
+		if t then
+			render(t)
+		else
+			M.open()
+		end
+	end,
+	view = function(): greed.View?
+		local t = shown()
+		return t and t.view
+	end,
+})
+
 greed.keymap.bind({ kind = "tree" }, {
 	enter = "tree-open",
 	l = "tree-open",

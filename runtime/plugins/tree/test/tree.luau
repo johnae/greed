@@ -1,5 +1,6 @@
 local test = require("@greed/test")
 local greed = require("@greed")
+local core = require("@core")
 
 -- The tree's lines.
 local function lines(): { string }
@@ -57,6 +58,52 @@ test("space e moves back to the tree, and closes it from inside", function(t)
 	t:keys("space e")
 	assert(greed.view():buffer():kind() ~= "tree", "space e in the tree closes it")
 end)
+
+test(
+	"with drawer set to files and another section, space e opens both, one under the other",
+	function(t)
+		project(t)
+		-- A section of the test's own, so this needs no other plugin.
+		local notes: greed.View? = nil
+		core.drawer.section("test-notes", {
+			open = function()
+				if notes == nil or not notes:valid() then
+					local buffer = greed.create_buffer("test-notes", "a note", { readonly = true })
+					notes =
+						core.drawer.panel(buffer, { title = "Notes", height = 3, focus = false })
+				end
+			end,
+			view = function(): greed.View?
+				return if notes and notes:valid() then notes else nil
+			end,
+		})
+		greed.option.set("drawer", "files test-notes")
+		t:keys("space e")
+		assert(greed.view():buffer():kind() == "tree", "the first section is focused")
+		local rows = t:screen(60, 16)
+		local function row_of(text: string): number?
+			for i, row in rows do
+				if string.find(row, text, 1, true) == 1 then
+					return i
+				end
+			end
+			return nil
+		end
+		local files, below = row_of("Files"), row_of("Notes")
+		assert(files == 1, table.concat(rows, "\n"))
+		assert(below and below > 3, table.concat(rows, "\n"))
+		assert(string.find(rows[below + 1], "a note", 1, true), rows[below + 1])
+		-- alt-j and alt-k (the panes plugin) move between them.
+		local down = greed.view():neighbor("down")
+		assert(down and down:buffer():kind() == "test-notes", "the notes are below")
+		assert(down:neighbor("up") == greed.view(), "and the tree above")
+		-- Both close from inside either.
+		t:keys("space e")
+		rows = t:screen(60, 16)
+		assert(row_of("Files") == nil and row_of("Notes") == nil, rows[1])
+		greed.option.set("drawer", "files")
+	end
+)
 
 test("each project has its own tree, rooted in the project", function(t)
 	local dir = t:tempdir({ [".git/HEAD"] = "", ["inside.txt"] = "" })

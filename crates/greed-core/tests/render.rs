@@ -1222,6 +1222,8 @@ fn panels_take_room_from_the_main_view() {
             width: Extent::Cells(8),
             title: Some("Files".into()),
             focus: false,
+            stack: None,
+            height: None,
         },
     );
     let f = frame(&mut ed, 30, 5);
@@ -1259,6 +1261,46 @@ fn panels_take_room_from_the_main_view() {
 }
 
 #[test]
+fn panels_in_a_stack_share_a_column() {
+    use greed_core::{Extent, PanelOptions, Side};
+    let mut ed = editor("hello|");
+    let stacked = |title: &str, width, height| PanelOptions {
+        side: Side::Left,
+        width: Extent::Cells(width),
+        title: Some(title.into()),
+        focus: false,
+        stack: Some("drawer".into()),
+        height,
+    };
+    let tree = ed.create_buffer("tree", "src/");
+    let files = ed.panel(tree, stacked("Files", 8, None));
+    let list = ed.create_buffer("agents", "lexer");
+    let agents = ed.panel(list, stacked("Agents", 20, Some(Extent::Cells(3))));
+    let f = frame(&mut ed, 30, 10);
+    let area = |view| {
+        let p = panels(&f)
+            .into_iter()
+            .find(|p| p.id == SurfaceId::View(view))
+            .unwrap();
+        (p.rect.x, p.rect.y, p.rect.width, p.rect.height)
+    };
+    // Nine rows above the status line: Agents takes its title and three,
+    // Files the rest, in the first one's width.
+    assert_eq!(area(files), (0, 1, 8, 4));
+    assert_eq!(area(agents), (0, 6, 8, 3));
+    assert_eq!(main_rect(&f).x, 9);
+    // Resizing either one resizes the column.
+    assert!(ed.resize_pane(agents, greed_core::layout::Direction::Right, 2));
+    let f = frame(&mut ed, 30, 10);
+    assert_eq!(main_rect(&f).x, 11);
+    // Alone, a panel takes the whole height, whatever its height says.
+    assert!(ed.close(files));
+    let f = frame(&mut ed, 30, 10);
+    let p = panels(&f)[0];
+    assert_eq!((p.rect.y, p.rect.width, p.rect.height), (1, 10, 8));
+}
+
+#[test]
 fn right_panels_sit_after_the_main_view() {
     use greed_core::{Extent, PanelOptions, Side};
     let mut ed = editor("|x");
@@ -1270,6 +1312,8 @@ fn right_panels_sit_after_the_main_view() {
             width: Extent::percent(25),
             title: None,
             focus: true,
+            stack: None,
+            height: None,
         },
     );
     let f = frame(&mut ed, 40, 4);

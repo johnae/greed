@@ -78,9 +78,15 @@ local TITLE_WIDTH = 40
 -- The most of why a session failed that a line shows, in characters.
 local REASON_WIDTH = 50
 
+-- The most of a title the drawer's narrow list shows, in characters.
+local DRAWER_TITLE_WIDTH = 20
+
 type Open = {
 	view: core.UiView,
-	float: greed.View,
+	--- Where it's shown: the float, or a panel in the drawer, where the
+	--- list is narrow, a session a line with its status.
+	shown: greed.View,
+	drawer: boolean,
 	--- The project it lists the repository's sessions for.
 	root: string,
 	marked: { [string]: boolean },
@@ -88,7 +94,9 @@ type Open = {
 	ticking: boolean,
 }
 
-local open: Open? = nil
+-- The lists open, by their buffers' ids: the float and those in drawers.
+local opens: { [number]: Open } = {}
+local floating: Open? = nil
 local source: (root: string) -> { Row } = function()
 	return {}
 end
@@ -117,9 +125,44 @@ local function matches(cells: { string }, filter: string): boolean
 	return string.find(text, string.lower(filter), 1, true) ~= nil
 end
 
+-- The drawer's list: a line for each session, its title and status.
+local function render_narrow(o: Open): core.UiNode
+	local lines: { core.UiGridRow } = {}
+	for _, row in source(o.root) do
+		local status = STATUS[row.status] or row.status
+		if not matches({ row.agent, row.title, status }, o.filter) then
+			continue
+		end
+		local marked = o.marked[row.key]
+		local working = row.status == "working"
+		table.insert(lines, {
+			value = row,
+			line = if marked then "ui.selection" else nil,
+			cells = {
+				{
+					{
+						text = if working then "●" elseif marked then "*" else " ",
+						style = STATUS_STYLE[row.status],
+						tag = if working then "spin" else nil,
+					},
+					ui.span(core.text.clip(row.title, DRAWER_TITLE_WIDTH)),
+				},
+				{ ui.span(if working then "" else status, "comment") },
+			},
+		})
+	end
+	if #lines == 0 then
+		return ui.line({ ui.span("No sessions yet", "comment") })
+	end
+	return ui.grid(lines)
+end
+
 -- The list as widgets: its heading, the keys, and a line for each session
 -- the filter lets through, the row as its value.
 local function render(o: Open): core.UiNode
+	if o.drawer then
+		return render_narrow(o)
+	end
 	local heading: { core.UiSpan } = { ui.span("Agent sessions", "markup.heading") }
 	if o.filter ~= "" then
 		table.insert(heading, ui.span(`   / {o.filter}`))
@@ -171,6 +214,11 @@ local function render(o: Open): core.UiNode
 	return ui.column({ ui.line(heading), ui.line({ ui.span(HINTS, "comment") }), ui.gap(), body })
 end
 
+-- Whether `o` is still open.
+local function live(o: Open): boolean
+	return opens[o.view.buffer:id()] == o
+end
+
 -- Spins the working rows' marks while there are any and effects are on.
 local function tick(o: Open)
 	if o.ticking then
@@ -178,7 +226,7 @@ local function tick(o: Open)
 	end
 	o.ticking = true
 	greed.spawn(function()
-		while open == o and #o.view:spots("spin") > 0 and core.effects.enabled() do
+		while live(o) and #o.view:spots("spin") > 0 and core.effects.enabled() do
 			local frame = transcript.spinner_frame(greed.now())
 			local marks: { greed.Mark } = {}
 			for _, spot in o.view:spots("spin") do
@@ -196,7 +244,7 @@ local function tick(o: Open)
 			greed.sleep(transcript.FRAME_MS)
 		end
 		o.ticking = false
-		if open == o then
+		if live(o) then
 			pcall(function()
 				o.view.buffer:decorate("agents-spin", {})
 			end)
@@ -204,61 +252,64 @@ local function tick(o: Open)
 	end)
 end
 
---- Redraws the list, if it's open.
+--- Redraws the lists open.
 function M.render()
-	local o = open
-	if o == nil then
-		return
+	for id, o in opens do
+		if o.view.buffer:valid() then
+			o.view:redraw()
+			tick(o)
+		else
+			opens[id] = nil
+		end
 	end
-	if not o.view.buffer:valid() then
-		open = nil
-		return
-	end
-	o.view:redraw()
-	tick(o)
 end
 
---- Whether `buffer` is the list.
+--- Whether `buffer` is a list, in its float or a drawer.
 function M.is(buffer: greed.Buffer): boolean
-	return open ~= nil and open.view.buffer == buffer
+	return opens[buffer:id()] ~= nil
 end
 
---- The folder the open list is for, if it's open.
-function M.root(): string?
-	return if open then open.root else nil
+--- The folder the list in `buffer` is for, if it's one.
+function M.root(buffer: greed.Buffer): string?
+	local o = opens[buffer:id()]
+	return if o then o.root else nil
 end
 
---- Closes the list.
-function M.close()
-	local o = open
-	open = nil
-	if o and o.float:valid() then
-		o.float:close()
+--- Closes the list's float, or only if it shows `buffer` when given;
+--- whether it did. Lists in drawers stay.
+function M.close(buffer: greed.Buffer?): boolean
+	local o = floating
+	if o == nil or (buffer and o.view.buffer ~= buffer) then
+		return false
 	end
+	floating = nil
+	opens[o.view.buffer:id()] = nil
+	if o.shown:valid() then
+		o.shown:close()
+	end
+	return true
 end
 
 -- Puts the cursor on the list's first session.
 local function to_first(o: Open)
 	local buffer = o.view.buffer
-	o.float:set_cursor(buffer:line_start(math.min(3, buffer:line_count() - 1)))
+	local first = if o.drawer then 0 else 3
+	o.shown:set_cursor(buffer:line_start(math.min(first, buffer:line_count() - 1)))
 end
 
---- Opens the list in a floating view, in place of one open already, and
---- puts the cursor on its first session.
-function M.open(root: string)
-	M.close()
+-- A list of `root`'s sessions in a new buffer, shown by `show`.
+local function list(root: string, drawer: boolean, show: (greed.Buffer) -> greed.View): Open
 	local buffer = greed.create_buffer("agents", "", { readonly = true })
 	buffer:set_line_numbers(false)
-	local float = greed.float(buffer, { title = "Agent sessions", width = "90%", height = "60%" })
 	local o: Open = {
-		float = float,
+		shown = show(buffer),
+		drawer = drawer,
 		root = root,
 		marked = {},
 		filter = "",
 		ticking = false,
 		view = nil :: any,
 	}
-	open = o
 	o.view = ui.mount(buffer, function()
 		return render(o)
 	end, {}, {
@@ -266,14 +317,33 @@ function M.open(root: string)
 			return row.key
 		end,
 	})
+	opens[buffer:id()] = o
 	to_first(o)
 	tick(o)
+	return o
+end
+
+--- Opens the list in a floating view, in place of one open already, and
+--- puts the cursor on its first session.
+function M.open(root: string)
+	M.close()
+	floating = list(root, false, function(buffer)
+		return greed.float(buffer, { title = "Agent sessions", width = "90%", height = "60%" })
+	end)
+end
+
+--- Opens a narrow list in the drawer, under what's open there, and
+--- returns its view.
+function M.open_drawer(root: string): greed.View
+	return list(root, true, function(buffer)
+		return core.drawer.panel(buffer, { title = "Agents", height = 8, focus = false })
+	end).shown
 end
 
 --- The row under the cursor in the list.
 function M.at_cursor(ctx: greed.Context): Row?
-	local o = open
-	if o == nil or o.view.buffer ~= ctx.buffer then
+	local o = opens[ctx.buffer:id()]
+	if o == nil then
 		return nil
 	end
 	return o.view:value_at(ctx.view:cursor())
@@ -281,8 +351,8 @@ end
 
 --- The marked rows, in the order shown, or the one under the cursor.
 function M.chosen(ctx: greed.Context): { Row }
-	local o = open
-	if o == nil or o.view.buffer ~= ctx.buffer then
+	local o = opens[ctx.buffer:id()]
+	if o == nil then
 		return {}
 	end
 	local out: { Row } = {}
@@ -300,7 +370,7 @@ end
 
 --- Marks the row under the cursor, or unmarks it, and moves to the next.
 function M.mark(ctx: greed.Context)
-	local o = open
+	local o = opens[ctx.buffer:id()]
 	local row = M.at_cursor(ctx)
 	if o == nil or row == nil then
 		return
@@ -315,8 +385,8 @@ end
 
 --- Asks for text to narrow the list to the sessions that have it, as it's
 --- typed; esc puts back the filter there was.
-function M.filter()
-	local o = open
+function M.filter(ctx: greed.Context)
+	local o = opens[ctx.buffer:id()]
 	if o == nil then
 		return
 	end
@@ -338,8 +408,20 @@ function M.filter()
 end
 
 greed.on("buffer.closed", function(event: greed.BufferClosed)
-	if open and open.view.buffer:id() == event.id then
-		open = nil
+	if floating and floating.view.buffer:id() == event.id then
+		floating = nil
+	end
+	opens[event.id] = nil
+end)
+
+greed.on("view.closed", function(event)
+	for id, o in opens do
+		if o.shown:id() == event.view then
+			opens[id] = nil
+			if floating == o then
+				floating = nil
+			end
+		end
 	end
 end)
 

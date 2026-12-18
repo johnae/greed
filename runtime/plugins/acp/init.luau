@@ -1155,9 +1155,7 @@ end
 -- Closes the list when `ctx` is in it, for a command that shows something
 -- else.
 local function leave_list(ctx: greed.Context)
-	if list.is(ctx.buffer) then
-		list.close()
-	end
+	list.close(ctx.buffer)
 end
 
 -- Commands -------------------------------------------------------------------
@@ -1295,12 +1293,29 @@ greed.command({
 
 -- Opens the list, or closes it from inside.
 local function toggle_list(ctx: greed.Context)
-	if list.is(ctx.buffer) then
-		list.close()
-	else
+	if not list.close(ctx.buffer) then
 		M.list()
 	end
 end
+
+-- The narrow list in each project's drawer.
+local drawers: { [number]: greed.View } = {}
+
+local function drawer_view(): greed.View?
+	local view = drawers[greed.project.current().id]
+	return if view and view:valid() then view else nil
+end
+
+core.drawer.section("agents", {
+	open = function()
+		if drawer_view() then
+			list.render()
+		else
+			drawers[greed.project.current().id] = list.open_drawer(core.project.root())
+		end
+	end,
+	view = drawer_view,
+})
 
 greed.command({
 	name = "agent-list",
@@ -1415,7 +1430,7 @@ greed.command({
 	name = "agents-resume-here",
 	doc = "Take up Greed's own sessions marked in the list, or the one under the cursor, in this workspace",
 	run = function(ctx)
-		resume_chosen(ctx, list.root())
+		resume_chosen(ctx, list.root(ctx.buffer))
 	end,
 })
 

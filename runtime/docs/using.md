@@ -862,7 +862,7 @@ commit in `git log`), `space .` has `mentioned-elsewhere`, which opens
 | `space space` | Switch to anything: files, shells, terminals and other buffers, and your other sessions and the agents in them on every machine you reach, each saying what it is. `@shell` (or `@sh`) keeps one kind, `@modified` those with unsaved changes, `@shown` those in a pane, `@agent` or `@session` those, `@waiting` the agents waiting for you and a machine's name (`@eris`, `@here`) what's there; the preview shows a shell or terminal at its end. `enter` goes there, `ctrl-a` lists what can be done to it (answer or stop an agent where it runs), and for a buffer `ctrl-v` opens it beside, `ctrl-s` below and `ctrl-f` in a float |
 | `space j` | Pick a place from the jumplist |
 | `space y` `space p` `space R` | Copy, paste and replace, as in Helix (copies always go to the clipboard here) |
-| `space e` | File tree in a side panel |
+| `space e` | The drawer: the file tree in a side panel, and what else the `drawer` option lists |
 | `space -` | This file's folder as text to edit: rename, make, move and delete files (see the file tree, below) |
 | `:w` `:w PATH` | Save, or save as; an untitled buffer asks where to save it. Into a folder that isn't there it refuses; `:w!` makes the folder and saves |
 | `:wa` (`:write-all`) | Save every file with unsaved changes; `:wa!` makes missing folders too |
@@ -943,6 +943,18 @@ shot pods              save the screen as pods.png
 The frames go in `frames` under the output folder, numbered, to make a
 video of with ffmpeg: `ffmpeg -framerate 30 -i frames/%05d.png -pix_fmt
 yuv420p demo.mp4`.
+
+`space e` opens the drawer on the left: the file tree, unless you say
+otherwise. The `drawer` option lists what it shows, top to bottom, all
+in one column that opens and closes together:
+
+```luau
+greed.option.set("drawer", "files agents")
+```
+
+`agents` is the [session list](agents.md#the-session-list), narrow. From
+inside the drawer, `space e` closes it; `alt-j` and `alt-k` move between
+its parts.
 
 In the file tree:
 

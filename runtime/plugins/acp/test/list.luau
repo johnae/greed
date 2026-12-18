@@ -100,6 +100,32 @@ test(
 	end
 )
 
+test("the drawer's agents section lists the sessions narrowly, with the list's keys", function(t)
+	local dir = t:tempdir({ [".git/HEAD"] = "", ["a.txt"] = "a\n" })
+	greed.run("project", { args = { dir } })
+	local first = start(t, dir)
+	send(t, first, "usage")
+	greed.option.set("drawer", "agents")
+	greed.run("drawer")
+	local drawer = greed.view()
+	assert(drawer:buffer():kind() == "agents", drawer:buffer():kind())
+	local lines = string.split(drawer:buffer():text(), "\n")
+	assert(string.find(lines[1], "^ usage  idle$"), lines[1])
+	-- The whole list opens from it, and closing that leaves the drawer.
+	t:keys("space i l")
+	assert(greed.view() ~= drawer and greed.view():buffer():kind() == "agents", "the float")
+	t:keys("q")
+	assert(drawer:valid(), "the drawer stays")
+	-- enter shows the session and leaves the drawer open.
+	drawer:focus()
+	t:keys("enter")
+	assert(greed.view():buffer():kind() == "agent-transcript", greed.view():buffer():kind())
+	assert(drawer:valid(), "still open")
+	drawer:close()
+	greed.option.set("drawer", "files")
+	close_all()
+end)
+
 test("a working session spins in the list with effects on, and stays still without", function(t)
 	local dir = t:tempdir({})
 	local s = start(t, dir)

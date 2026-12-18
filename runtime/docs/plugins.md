@@ -1020,7 +1020,13 @@ greed.tab.set_layout({
   lines stay in the buffer.
 - Floats show a buffer over the main view, and panels beside it:
   `greed.float(buffer, { title = "Info", width = "60%" })`,
-  `greed.panel(buffer, { side = "right", width = 40 })`. For text to read,
+  `greed.panel(buffer, { side = "right", width = 40 })`. Panels on one
+  side naming the same `stack` share a column, each under the one before,
+  in the first one's width; `height = 8` keeps a panel at 8 rows while
+  others share the rest. The drawer is such a stack: add a part of your
+  own with `core.drawer.section(name, { open = ..., view = ... })`, show
+  it with `core.drawer.panel(buffer, { title = "Rooms" })`, and the
+  `drawer` option can name it. For text to read,
   `core.floats.show_text(title, text, { kind = "my-info" })` opens a
   read-only float that `esc` or `q` closes, replacing the one before of
   that kind; `anchor = "cursor"` with a `width` and `height` opens it

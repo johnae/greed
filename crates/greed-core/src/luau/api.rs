@@ -1789,9 +1789,9 @@ fn workspace_functions(lua: &Lua, greed: &Table, owner: &PluginId) -> LuaResult<
     Ok(())
 }
 
-/// `greed.panel(buffer, { side, width, title, focus })`: a view beside the
-/// main one. It's on the left, 30 cells wide and focused unless the spec says
-/// otherwise.
+/// `greed.panel(buffer, { side, width, title, focus, stack, height })`: a
+/// view beside the main one. It's on the left, 30 cells wide and focused
+/// unless the spec says otherwise.
 fn panel_function(lua: &Lua, owner: &PluginId) -> LuaResult<Function> {
     let owner = owner.clone();
     lua.create_function(
@@ -1801,6 +1801,8 @@ fn panel_function(lua: &Lua, owner: &PluginId) -> LuaResult<Function> {
                 width: Extent::Cells(30),
                 title: None,
                 focus: true,
+                stack: None,
+                height: None,
             };
             if let Some(spec) = spec {
                 options.side = match spec.get::<Option<String>>("side")?.as_deref() {
@@ -1815,6 +1817,8 @@ fn panel_function(lua: &Lua, owner: &PluginId) -> LuaResult<Function> {
                 options.width = extent(spec.get("width")?)?.unwrap_or(options.width);
                 options.title = spec.get::<Option<String>>("title")?.map(Into::into);
                 options.focus = spec.get::<Option<bool>>("focus")?.unwrap_or(options.focus);
+                options.stack = spec.get::<Option<String>>("stack")?.map(Into::into);
+                options.height = extent(spec.get("height")?)?;
             }
             // Checked last: reading the spec can run Luau that closes it.
             buffer.with_buffer(lua, |_| Ok(()))?;

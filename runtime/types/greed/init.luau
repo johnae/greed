@@ -2198,7 +2198,7 @@ export type Greed = {
 	--- Shows `buffer` in a panel beside the main view, which gives up the
 	--- room. Defaults: the left side, 30 cells wide, focused. Close it with
 	--- `view:close()`.
-	panel: (buffer: Buffer, spec: { side: ("left" | "right")?, width: (number | string)?, title: string?, focus: boolean? }?) -> View,
+	panel: (buffer: Buffer, spec: { side: ("left" | "right")?, width: (number | string)?, title: string?, focus: boolean?, stack: string?, height: (number | string)? }?) -> View,
 	--- Every open buffer.
 	buffers: () -> { Buffer },
 	--- The buffer with id `id` (`buffer:id()`), or nil when it's closed.

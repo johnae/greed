@@ -1133,6 +1133,10 @@ or `d` don't apply.
 | `ctrl-c` | Stop its turn |
 | `q`, `esc` | Close the list |
 
+The same list fits in the drawer on the left, narrower, with the same keys:
+`:set drawer "files agents"` and `space e` shows the file tree with the
+sessions under it, each with its title and state.
+
 A session taken up from another workspace works in the folder it ran in.
 To carry on with one of Greed's own sessions where you are now, take it up
 with `h`; from then on it's kept as this workspace's. Other agents, like

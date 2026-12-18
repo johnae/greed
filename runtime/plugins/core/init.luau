@@ -14,6 +14,7 @@ require("@self/select")
 local jump = require("@self/jump")
 local hints = require("@self/hints")
 local header = require("@self/header")
+local drawer = require("@self/drawer")
 local actions = require("@self/actions")
 require("@self/undo")
 require("@self/undo_files")
@@ -204,6 +205,8 @@ return {
 	hints = hints,
 	--- The row over each pane, with the pane-header option (header.luau).
 	header = header,
+	--- The panels space e opens on the left, one under the other (drawer.luau).
+	drawer = drawer,
 	actions = actions,
 	autosave = autosave,
 	transient = transient,

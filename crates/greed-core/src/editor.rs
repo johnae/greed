@@ -291,6 +291,12 @@ pub struct PanelOptions {
     pub title: Option<Arc<str>>,
     /// Whether the view takes focus when it's shown.
     pub focus: bool,
+    /// Panels on the same side naming the same stack share one column,
+    /// the first one's width, each under the one before.
+    pub stack: Option<Arc<str>>,
+    /// In a stack, how many rows it shows under its title; those without
+    /// share what's left.
+    pub height: Option<Extent>,
 }
 
 /// A view beside the main one, which gives up the room.
