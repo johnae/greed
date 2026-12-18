@@ -3273,6 +3273,7 @@ as `╭╮╰╯` in the terminal. These fields are for the window only:
 | `shadow` | Floats with a soft shadow |
 | `badge` | The style's background as a small box with rounded corners, like a key cap (motion hints and buttons use it) |
 | `rule` | A hairline along the bottom of the row, in `underline_color` or else the text's color (pane headers use it) |
+| `card` | Rows of this background, stacked, drawn as one box with rounded corners (input boxes use it) |
 | `hover` | Light up what's under the mouse (buttons, fields, choices, tabs) |
 | `checkbox = "empty"` or `"checked"` | A checkbox over the text (todo boxes use it) |
 | `checkbox = "choice"` or `"chosen"` | A round button (Markdown choices use it) |

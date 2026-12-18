@@ -207,7 +207,7 @@ return {
 	["ui.multibuffer.note"] = { fg = "bright-black", italic = true },
 
 	-- The box you write in, in an agent or a chat room, and the line under it.
-	["ui.input"] = { bg = "black" },
+	["ui.input"] = { bg = "black", gui = { card = true } },
 	["ui.input.bar"] = { fg = "blue" },
 	["ui.input.hint"] = { fg = "bright-black" },
 

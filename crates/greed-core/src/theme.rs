@@ -209,6 +209,11 @@ pub struct Style {
     /// Terminals don't draw one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule: Option<bool>,
+    /// For rows in the window, like an input box: rows of this background
+    /// stacked on each other drawn as one box with rounded corners.
+    /// Terminals draw plain rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<bool>,
     /// For something pressable in the window, like a button: lit up while
     /// the mouse is over it, which the window draws by itself. Terminals
     /// don't.
@@ -242,6 +247,7 @@ impl Style {
             shadow: over.shadow.or(self.shadow),
             badge: over.badge.or(self.badge),
             rule: over.rule.or(self.rule),
+            card: over.card.or(self.card),
             hover: over.hover.or(self.hover),
             checkbox: over.checkbox.or(self.checkbox),
             font: over.font.or(self.font),

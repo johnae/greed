@@ -90,6 +90,8 @@ pub struct Look {
     pub font: Option<u16>,
     /// The background drawn as a badge.
     pub badge: bool,
+    /// Stacked rows of its background drawn as one rounded box.
+    pub card: bool,
     /// A hairline along the bottom of its cells, in this color.
     pub rule: Option<Rgba>,
     /// Drawn as a checkbox over its cells, in place of its text.
@@ -124,6 +126,7 @@ pub fn look(style: &Style, palette: &Palette) -> Look {
             _ => None,
         },
         badge: style.badge == Some(true),
+        card: style.card == Some(true),
         rule: (style.rule == Some(true)).then_some(line),
         checkbox: style.checkbox,
     }

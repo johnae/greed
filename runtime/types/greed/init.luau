@@ -1967,6 +1967,8 @@ export type Style = {
 	badge: boolean?,
 	--- For a row in the window, like a pane's header: a hairline along the bottom of its cells, in its underline color or else its text's. Terminals don't draw one.
 	rule: boolean?,
+	--- For rows in the window, like an input box: rows of this background stacked on each other drawn as one box with rounded corners. Terminals draw plain rows.
+	card: boolean?,
 	--- For something pressable in the window, like a button: lit up while the mouse is over it, drawn by the window itself. Terminals don't.
 	hover: boolean?,
 	--- In the window, drawn as a control over the cells of its text: a checkbox ("empty" or "checked", for todos) or a choice ("choice" or "chosen"). Terminals show the text.

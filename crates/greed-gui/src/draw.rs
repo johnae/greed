@@ -1071,8 +1071,28 @@ fn backgrounds(
     out: &mut Vec<Instance>,
 ) {
     let titled = pass == Pass::Floats { border: false };
+    // Cards as left, width, color, top and bottom: a run in the next row at
+    // the same place and color makes one taller. They go under the rest of
+    // the pass, so a cell of another color in one, like the cursor's, shows.
+    let mut cards: Vec<(f32, f32, Rgba, f32, f32)> = Vec::new();
+    let start = out.len();
     for (y, row) in looks.iter().enumerate() {
         let top = y as f32 * ch;
+        let carded = carded(row, |x| pass.draws(regions[y][x]).is_some());
+        let mut x = 0;
+        for same in carded.chunk_by(|a, b| a == b) {
+            if let Some(bg) = same[0] {
+                let (left, w) = columns.span(y, x, x + same.len());
+                match cards
+                    .iter_mut()
+                    .find(|c| (c.0, c.1, c.2, c.4) == (left, w, bg, top))
+                {
+                    Some(card) => card.4 = top + ch,
+                    None => cards.push((left, w, bg, top, top + ch)),
+                }
+            }
+            x += same.len();
+        }
         let bgs: Vec<Option<(Rgba, Shape, usize)>> = row
             .iter()
             .zip(&regions[y])
@@ -1080,6 +1100,7 @@ fn backgrounds(
             .map(|(x, (l, &r))| {
                 let height = heights[y].get(x).copied().unwrap_or(1);
                 match pass.draws(r) {
+                    _ if carded[x] == Some(l.bg) => None,
                     Some(always) if height > 0 && (always || l.bg != background) => {
                         let shape = if l.badge {
                             Shape::Badge
@@ -1117,6 +1138,57 @@ fn backgrounds(
             }
         }
     }
+    out.splice(
+        start..start,
+        cards.into_iter().map(|(left, w, bg, top, bottom)| {
+            let h = bottom - top;
+            rounded(
+                left,
+                top,
+                w,
+                h,
+                (ch * 0.4).min(w / 2.0).min(h / 2.0),
+                0.0,
+                bg,
+            )
+        }),
+    );
+}
+
+/// The color of the card each cell of `row` is in, if any. A card is a run
+/// of cells whose style asks for one, in the color most of them have, and
+/// the cells of that color either side, like text put in over its rows
+/// with a style of its own.
+fn carded(row: &[Look], drawn: impl Fn(usize) -> bool) -> Vec<Option<Rgba>> {
+    let card: Vec<bool> = (0..row.len()).map(|x| row[x].card && drawn(x)).collect();
+    let mut carded = vec![None; row.len()];
+    let mut x = 0;
+    for run in card.chunk_by(|a, b| a == b) {
+        let (from, to) = (x, x + run.len());
+        x = to;
+        if !run[0] {
+            continue;
+        }
+        let mut counts: Vec<(Rgba, usize)> = Vec::new();
+        for l in &row[from..to] {
+            match counts.iter_mut().find(|c| c.0 == l.bg) {
+                Some(c) => c.1 += 1,
+                None => counts.push((l.bg, 1)),
+            }
+        }
+        let bg = counts.iter().max_by_key(|c| c.1).map(|c| c.0);
+        // Its ends in other colors, like a margin, stay out; inside, like
+        // the cursor, they're drawn over it.
+        let ours = |x: &usize| Some(row[*x].bg) == bg;
+        let (Some(first), Some(last)) = ((from..to).find(ours), (from..to).rfind(ours)) else {
+            continue;
+        };
+        let joins = |x: &usize| ours(x) && drawn(*x);
+        let left = (0..first).rev().take_while(joins).count();
+        let right = (last + 1..row.len()).take_while(joins).count();
+        carded[first - left..=last + right].fill(bg);
+    }
+    carded
 }
 
 /// Under the border cells of rounded floats, whose box goes through their
@@ -1320,6 +1392,59 @@ mod tests {
     }
 
     #[test]
+    fn card_rows_stacked_on_each_other_are_one_rounded_box() {
+        let mut fonts = Fonts::new(None, 15.0);
+        let mut atlas = Atlas::new(1024);
+        let palette = Palette::default();
+        let (cw, ch) = (fonts.cell_w, fonts.cell_h);
+        let shade = Some(greed_core::theme::Color::Rgb(40, 40, 60));
+        let mut drawn = |card: Option<bool>| {
+            let style = Style {
+                bg: shade,
+                card,
+                ..Style::default()
+            };
+            let mut grid = vec![cells("          "); 5];
+            for row in &mut grid[1..4] {
+                for cell in &mut row[2..8] {
+                    cell.style = style;
+                }
+                // A bar put in before it, of its color but no card of its own.
+                row[1].style.bg = shade;
+                // A margin after it, of the row's style but its own color.
+                row[8].style = Style {
+                    bg: Some(greed_core::theme::Color::Rgb(10, 10, 10)),
+                    ..style
+                };
+            }
+            // Something of another color in it, like the cursor.
+            grid[2][5].style.bg = Some(greed_core::theme::Color::Rgb(200, 200, 200));
+            build(
+                &grid,
+                None,
+                &Chrome::default(),
+                &mut fonts,
+                &mut atlas,
+                &palette,
+            )
+            .unwrap()
+            .instances
+        };
+        let instances = drawn(Some(true));
+        let rounded: Vec<_> = instances.iter().filter(|i| i.kind == ROUND).collect();
+        assert_eq!(rounded.len(), 1, "{rounded:?}");
+        assert_eq!(rounded[0].pos, [cw, ch]);
+        assert_eq!(rounded[0].size, [7.0 * cw, 3.0 * ch]);
+        let card = instances.iter().position(|i| i.kind == ROUND).unwrap();
+        let inside = instances
+            .iter()
+            .position(|i| i.kind == RECT && i.pos == [5.0 * cw, 2.0 * ch])
+            .expect("the cell of another color");
+        assert!(card < inside, "drawn over the card");
+        assert!(!drawn(None).iter().any(|i| i.kind == ROUND));
+    }
+
+    #[test]
     fn what_an_input_method_composes_goes_in_at_the_cursor_underlined_pushing_the_rest_along() {
         let mut grid = vec![cells("ab cd    ")];
         let at = Position { col: 3, row: 0 };
@@ -1346,6 +1471,7 @@ mod tests {
             prose: false,
             font: None,
             badge: false,
+            card: false,
             rule: None,
             checkbox: None,
         };
