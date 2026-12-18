@@ -28,6 +28,12 @@ room is marked read as you look at it, who's writing shows under the
 messages, and on Matrix "seen by" says who has read up to where.
 `:chat` shows the same sidebar in any other session.
 
+Theme keys: `message.author` (who wrote it), `message.author.you` (you),
+`message.time`, `message.quote` (the line a reply answers), `message.day`
+(the line between days), `message.new` (where you stopped reading) and
+`message.meta` (edited, sending, seen by). Those without a look of their own
+take `message`'s.
+
 ## Going to a room or a person
 
 `alt-g` in the list or a room (or `space M g`, `:chat-go` anywhere) lists

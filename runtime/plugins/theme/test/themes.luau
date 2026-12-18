@@ -26,6 +26,16 @@ test("every theme Greed comes with styles the editor's own names", function()
 	theme.use("default")
 end)
 
+test("every theme styles messages, their authors and where you stopped reading", function()
+	for _, name in theme.list() do
+		theme.use(name)
+		for _, style in { "message", "message.author", "message.author.you", "message.new" } do
+			assert(greed.theme.get(style), `{name} has no {style}`)
+		end
+	end
+	theme.use("default")
+end)
+
 test("a picker's current line and selections stand out from floats, even raised ones", function()
 	for _, name in theme.list() do
 		theme.use(name)

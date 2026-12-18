@@ -164,6 +164,12 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		["markdown.image"] = { fg = p.purple, italic = true },
 		["ui.multibuffer.file"] = { fg = p.blue, bold = true },
 		["ui.multibuffer.note"] = { fg = p.comment, italic = true },
+		-- Messages in chat and agent threads. What isn't named here (time,
+		-- quote, day, meta) falls back to `message`.
+		message = { fg = p.comment, italic = true },
+		["message.author"] = { fg = keyword },
+		["message.author.you"] = { fg = func },
+		["message.new"] = { fg = p.yellow },
 		["agent.you"] = { bg = p.bg_high },
 		["agent.you.bar"] = { fg = p.blue },
 		["agent.box"] = { fg = p.gutter },

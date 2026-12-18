@@ -371,19 +371,19 @@ function M.item_node(
 ): core.UiNode?
 	if item.kind == "day" then
 		return ui.line({
-			ui.span(`── {os.date("%A %d %B", item.at // 1000)} ──`, "comment"),
+			ui.span(`── {os.date("%A %d %B", item.at // 1000)} ──`, "message.day"),
 		})
 	elseif item.kind == "read_marker" then
-		return ui.line({ ui.span("── new ──", "diagnostic.warning") })
+		return ui.line({ ui.span("── new ──", "message.new") })
 	elseif item.kind == "start" then
-		return ui.line({ ui.span("The start of the room", "comment") })
+		return ui.line({ ui.span("The start of the room", "message.day") })
 	elseif item.kind == "change" or item.kind == "call" then
 		local what = if item.kind == "call"
 			then `{item.sender.name} started a call{if item.link
 				then " · enter joins it in the browser"
 				else ""}`
 			else item.text
-		return valued(ui.text(`{M.when(item.at)}  {what}`, "comment"), item, false)
+		return valued(ui.text(`{M.when(item.at)}  {what}`, "message.meta"), item, false)
 	end
 	local parts: { core.UiNode } = {}
 	-- The sender over a run of their messages, as chat clients show it.
@@ -401,8 +401,11 @@ function M.item_node(
 			parts,
 			valued(
 				ui.line({
-					ui.span(item.sender.name, if item.mine then "function" else "keyword"),
-					ui.span(`  {M.when(item.at)}`, "comment"),
+					ui.span(
+						item.sender.name,
+						if item.mine then "message.author.you" else "message.author"
+					),
+					ui.span(`  {M.when(item.at)}`, "message.time"),
 				}),
 				item,
 				false
@@ -416,7 +419,11 @@ function M.item_node(
 			else "a message further back"
 		table.insert(
 			parts,
-			valued(ui.line({ ui.span(`↳ {core.text.clip(quoted, 80)}`, "comment") }), item, false)
+			valued(
+				ui.line({ ui.span(`↳ {core.text.clip(quoted, 80)}`, "message.quote") }),
+				item,
+				false
+			)
 		)
 	end
 	local media = item.media
@@ -459,7 +466,7 @@ function M.item_node(
 		)
 	end
 	if item.edited then
-		table.insert(notes, ui.span(" (edited)", "comment"))
+		table.insert(notes, ui.span(" (edited)", "message.meta"))
 	end
 	if item.replies > 0 and not in_thread then
 		local replies = if item.replies == 1 then "1 reply" else `{item.replies} replies`
@@ -471,7 +478,7 @@ function M.item_node(
 			notes,
 			ui.span(
 				if failed then ` not sent: {item.sending.why}` else " sending…",
-				if failed then "diagnostic.error" else "comment"
+				if failed then "diagnostic.error" else "message.meta"
 			)
 		)
 	end
@@ -481,7 +488,7 @@ function M.item_node(
 		for _, person in readers do
 			table.insert(names, person.name)
 		end
-		table.insert(notes, ui.span(` seen by {table.concat(names, ", ")}`, "comment"))
+		table.insert(notes, ui.span(` seen by {table.concat(names, ", ")}`, "message.meta"))
 	end
 	if #notes > 0 then
 		table.insert(parts, valued(ui.line(notes), item, false))
