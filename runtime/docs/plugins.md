@@ -987,6 +987,9 @@ greed.tab.set_layout({
   "bold" } }, right = { { text = "[Accept all]", action = "proposal-accept-all" } } })`
   draws a row over a pane's text, laid out like the status line: a click
   on a segment runs its `action`. `view:set_header(nil)` takes it away.
+  Give a client's id as a second argument to set it for that client only,
+  for a header that depends on its cursor; `greed.client.as(id, fn)` runs
+  `fn` as that client, so `view:cursor()` is its cursor.
   The `pane-header` option uses it; add a field it can show with
   `require("@core").header.field("name", function(view) return { text =
   "[Accept all]", action = "proposal-accept-all" } end)`, returning a

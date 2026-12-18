@@ -1059,9 +1059,17 @@ impl Editor {
     }
 
     /// Draws `header` over `view`'s text while it's a pane, or none, for
-    /// every client.
-    pub fn set_header(&mut self, view: ViewId, header: Option<&Arc<crate::render::StatusLine>>) {
-        for client in self.clients.values_mut() {
+    /// client `only`, or every client.
+    pub fn set_header(
+        &mut self,
+        view: ViewId,
+        header: Option<&Arc<crate::render::StatusLine>>,
+        only: Option<ClientId>,
+    ) {
+        for (id, client) in &mut self.clients {
+            if only.is_some_and(|only| only != *id) {
+                continue;
+            }
             if let Some(view) = client.views.get_mut(&view) {
                 view.header = header.cloned();
             }

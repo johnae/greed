@@ -1303,6 +1303,19 @@ fn client_module(lua: &Lua) -> LuaResult<Table> {
         lua.create_function(|lua, NoArgs| Ok(state(lua).editor.client().0))?,
     )?;
     client.set(
+        "as",
+        lua.create_function(|lua, (id, f): (u32, Function)| {
+            let id = ClientId(id);
+            if state(lua).editor.client_state(id).is_none() {
+                return Err(mlua::Error::runtime(format!("there is no client {}", id.0)));
+            }
+            let outer = state_mut(lua).editor.act_as(id);
+            let result = f.call::<mlua::MultiValue>(());
+            state_mut(lua).editor.act_as(outer);
+            result
+        })?,
+    )?;
+    client.set(
         "set_layout",
         lua.create_function(|lua, (layout, id): (String, Option<u32>)| {
             let layout = ClientLayout::parse(&layout).ok_or_else(|| {

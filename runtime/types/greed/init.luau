@@ -357,8 +357,8 @@ export type View = {
 	set_keys: (self: View, keys: { [string]: string }?) -> (),
 	--- Leaves the marks in these namespaces out of what this view draws, e.g. `{ "lsp" }` for slides without the problems' squiggles; other views of the buffer still draw them. Replaces the list it had; nil or empty draws them all again.
 	hide_marks: (self: View, namespaces: { string }?) -> (),
-	--- Draws a row over its text while it's a pane, laid out like the status line (`left` and `right` segments, a click on one running its `action`) on "ui.pane.header"; nil takes it away. Every client sees it.
-	set_header: (self: View, parts: StatusParts?) -> (),
+	--- Draws a row over its text while it's a pane, laid out like the status line (`left` and `right` segments, a click on one running its `action`) on "ui.pane.header"; nil takes it away. Every client sees it, or only client `client`, for a header that differs between them.
+	set_header: (self: View, parts: StatusParts?, client: number?) -> (),
 	--- Leaves rows empty above its text and cells empty either side of it, e.g. `{ top = 4, left = 8 }` for a slide's margin; `size()` is then the room inside. A whole-row style, like a card's background, stays off it. Nil takes it away.
 	set_padding: (self: View, padding: { top: number?, left: number?, right: number? }?) -> (),
 	--- Draws no cursor or selection of its own in this view (`false` draws them again), like a slide of text; the cursor is still there and moves.
@@ -1552,6 +1552,8 @@ export type Client = {
 	current: () -> ClientInfo,
 	--- The id of the client the running code acts for: `current().id`, without building the rest. For keeping what each client has open apart, like a picker of its own.
 	id: () -> number,
+	--- Runs `f` acting for client `id`, as it would for something that client did: views, cursors and options are that client's. For building what differs between clients, like a pane header with the symbol at each one's cursor. `f` mustn't wait. Errors without such a client.
+	as: (id: number, f: () -> ...any) -> ...any,
 	--- Every client, in the order they attached.
 	list: () -> { ClientInfo },
 	--- Sends a notification to your desktop through a client: `client` (an id from `list`), or the one used last; a terminal shows it with its notification escape (OSC 9, or OSC 777 in foot and urxvt) and a bell, while it isn't focused. Without a client attached it goes nowhere.

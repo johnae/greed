@@ -631,7 +631,7 @@ fn a_click_on_a_float_over_a_header_button_goes_to_the_float() {
         actions: vec![Some("accept".into())],
         message: false,
     };
-    ed.set_header(pane, Some(&std::sync::Arc::new(header)));
+    ed.set_header(pane, Some(&std::sync::Arc::new(header)), None);
     let renderer = Renderer::new(CellWidth);
     let size = Size {
         width: 20,

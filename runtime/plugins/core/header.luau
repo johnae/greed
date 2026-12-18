@@ -129,21 +129,44 @@ function M.build(view: greed.View): greed.StatusParts?
 	return { left = sides[1], right = sides[2] }
 end
 
--- What each pane's header was last set to, so it's set again only when it
--- changes.
-local shown: { [number]: string } = {}
+-- What each pane's header was last set to for each client, by view and
+-- client, so it's set again only when it changes.
+local shown: { [number]: { [number]: string } } = {}
 
-local function refresh(view: greed.View)
+-- Sets `view`'s header for the client acting now, its cursor being that
+-- client's.
+local function refresh_for(view: greed.View, client: number)
+	local parts = M.build(view)
+	local key = if parts then greed.json.encode(parts) else ""
+	local by_client = shown[view:id()]
+	if by_client == nil then
+		by_client = {}
+		shown[view:id()] = by_client
+	end
+	if (by_client[client] or "") == key then
+		return
+	end
+	by_client[client] = key
+	view:set_header(parts, client)
+end
+
+-- Sets `view`'s header for `client`, or for each client, as each has its
+-- own cursor in it.
+local function refresh(view: greed.View, client: number?)
 	if not view:valid() or not view:is_pane() then
 		return
 	end
-	local parts = M.build(view)
-	local key = if parts then greed.json.encode(parts) else ""
-	if (shown[view:id()] or "") == key then
+	if client then
+		refresh_for(view, client)
 		return
 	end
-	shown[view:id()] = key
-	view:set_header(parts)
+	for _, info in greed.client.list() do
+		greed.client.as(info.id, function()
+			if view:valid() then
+				refresh_for(view, info.id)
+			end
+		end)
+	end
 end
 
 --- Sets the headers of the panes showing `buffer` again, for a field whose
@@ -164,7 +187,7 @@ end
 
 -- A cursor moving changes the symbol, and showing another buffer the path.
 greed.on("selection.changed", function(event: greed.SelectionChanged)
-	refresh(event.view)
+	refresh(event.view, event.client)
 end)
 greed.on("buffer.changed", function(event: greed.BufferChanged)
 	M.refresh(event.buffer)
@@ -174,6 +197,11 @@ greed.on("pane.opened", function(event: greed.PaneOpened)
 end)
 greed.on("view.closed", function(event: greed.ViewClosed)
 	shown[event.view] = nil
+end)
+greed.on("client.detached", function(event: greed.ClientDetached)
+	for _, by_client in shown do
+		by_client[event.client] = nil
+	end
 end)
 greed.on("option.changed", function(event: greed.OptionChanged)
 	if event.name == "pane-header" then

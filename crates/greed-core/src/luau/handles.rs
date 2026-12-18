@@ -488,12 +488,18 @@ fn add_part_methods<M: UserDataMethods<ViewRef>>(methods: &mut M) {
             .hide_cursor(this.id, hidden.unwrap_or(true));
         Ok(())
     });
-    methods.add_method("set_header", |lua, this, parts: Option<Table>| {
-        this.with_view(lua, |_| Ok(()))?;
-        let header = header(parts)?;
-        state_mut(lua).editor.set_header(this.id, header.as_ref());
-        Ok(())
-    });
+    methods.add_method(
+        "set_header",
+        |lua, this, (parts, client): (Option<Table>, Option<u32>)| {
+            this.with_view(lua, |_| Ok(()))?;
+            let header = header(parts)?;
+            let client = client.map(greed_text::ClientId);
+            state_mut(lua)
+                .editor
+                .set_header(this.id, header.as_ref(), client);
+            Ok(())
+        },
+    );
     methods.add_method("set_padding", |lua, this, padding: Option<Table>| {
         this.with_view(lua, |_| Ok(()))?;
         let padding = padding_from(padding.as_ref())?;

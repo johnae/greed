@@ -132,3 +132,19 @@ end)
 	assert(not string.find(shown, "PAGER", 1, true), "its header goes: " .. shown)
 	assert(not string.find(shown, "   paged", 1, true), "and its margin: " .. shown)
 end)
+
+test("each client's header shows what's at its own cursor", function(t)
+	require("@core").header.field("test-at", function(view)
+		return { text = `at {view:cursor()}` }
+	end)
+	t:buffer("|hello world")
+	greed.option.set("pane-header", "test-at")
+	local second = t:client()
+	second:keys("w")
+	t:keys("l")
+	local mine = t:draw(40, 6)[1]
+	local theirs = second:draw(40, 6)[1]
+	greed.option.set("pane-header", "")
+	assert(string.find(mine, "at 1", 1, true), mine)
+	assert(string.find(theirs, "at 6", 1, true), theirs)
+end)
