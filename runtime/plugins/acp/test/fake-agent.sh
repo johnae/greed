@@ -29,6 +29,7 @@
 #   background   leaves the tests running in the background and answers; when
 #                they pass it goes on by itself, as Claude's adapter says
 #   lingers      leaves a task running in the background until it's stopped
+#   unended      goes on by itself after answering and never says it ended
 #   quit         exits
 
 cwd=""
@@ -295,6 +296,12 @@ while IFS= read -r line; do
 				sleep 0.3
 				update '{"sessionUpdate":"async_task_state_update","asyncTaskId":"turn1","state":"completed"}'
 			fi
+			;;
+		unended*)
+			say "Done."
+			turn_done "$id" end_turn
+			update '{"sessionUpdate":"async_task_spawned","asyncTaskId":"turn2","name":"Claude is working","taskType":"turn","description":"Checking","showInTranscript":false,"canStop":true}'
+			say "Checked."
 			;;
 		lingers*)
 			update '{"sessionUpdate":"async_task_spawned","asyncTaskId":"b2","name":"watch","taskType":"task","description":"tail -f the log","showInTranscript":true,"canStop":true}'

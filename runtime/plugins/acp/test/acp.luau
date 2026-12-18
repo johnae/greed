@@ -1004,3 +1004,27 @@ test("an agent that doesn't take messages mid-turn gets them once its turn ends"
 	end)
 	acp.close(s)
 end)
+
+test("a turn the agent went on with by itself ends when it falls quiet, said or not", function(t)
+	local session = require("../session")
+	local quiet = session.QUIET_TURN
+	session.QUIET_TURN = 200
+	local s = assert(acp.start(FAKE, t:tempdir({})))
+	t:wait_for(function()
+		return s.status == "idle"
+	end)
+	assert(acp.send(s, "unended") == nil)
+	t:wait_for(function()
+		for _, entry in s.entries do
+			if entry.kind == "agent" and entry.text == "Checked." then
+				return true
+			end
+		end
+		return false
+	end)
+	t:wait_for(function()
+		return s.status == "idle" and s.unprompted == nil
+	end)
+	session.QUIET_TURN = quiet
+	acp.close(s)
+end)

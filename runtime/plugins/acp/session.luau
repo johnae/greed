@@ -604,6 +604,10 @@ export type NewTask = {
 
 local next_task = 0
 
+-- Ends a turn the agent started on its own if it falls quiet without
+-- saying it ended (below).
+local watch_turn: (session: Session, task: Task) -> ()
+
 --- Starts a task `session` keeps running in the background, as its agent
 --- says: a row in the transcript where it starts (unless `shown` is false)
 --- and the box counting it until it ends (`end_task`). A "turn" task is
@@ -641,6 +645,7 @@ function M.start_task(session: Session, new: NewTask): Task
 			session.since = task.started
 		end
 		session.doing = task.description
+		watch_turn(session, task)
 	elseif new.shown ~= false then
 		local row = task_row(task)
 		task.row = row
@@ -887,6 +892,26 @@ local function tool_open(session: Session): boolean
 		end
 	end
 	return false
+end
+
+--- How long a turn the agent started on its own may be quiet, no tool
+--- call open, before it counts as ended though the agent never said so.
+M.QUIET_TURN = 120000
+
+watch_turn = function(session: Session, task: Task)
+	greed.spawn(function()
+		while task.ended == nil and session.status ~= "exited" do
+			greed.sleep(math.min(1000, M.QUIET_TURN))
+			local since = math.max(session.heard or 0, task.started)
+			if
+				task.ended == nil
+				and greed.now() - since >= M.QUIET_TURN
+				and not tool_open(session)
+			then
+				M.end_task(session, task, "completed", "fell quiet")
+			end
+		end
+	end)
 end
 
 -- Output from an agent no prompt waits on, as when a message joined its
