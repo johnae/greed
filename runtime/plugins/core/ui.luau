@@ -314,6 +314,25 @@ function M.spread(left: { Span }, right: { Span }): Node
 	}
 end
 
+--- A line across the width in "ui.rule", with `label` in the middle in
+--- `style`, as a day starts in a chat room.
+function M.rule(label: string?, style: string?): Node
+	return {
+		lay = function(cells: number): { Line }
+			local text = if label and label ~= "" then ` {clip(label, cells - 4)} ` else ""
+			local rest = cells - width(text)
+			local left = rest // 2
+			return {
+				{
+					{ text = string.rep("─", left), style = "ui.rule" },
+					{ text = text, style = style },
+					{ text = string.rep("─", rest - left), style = "ui.rule" },
+				},
+			}
+		end,
+	}
+end
+
 --- `children` side by side, `gap` cells apart, sharing the width evenly
 --- unless `widths` says how wide each is (the last taking what's left), or
 --- with `fit` each as wide as it is, as a row of buttons.
@@ -461,14 +480,16 @@ end
 --- in the card under the last, `cells` wide. Nothing is drawn on the
 --- right, so a view narrower than `cells` cuts the card without breaking
 --- it. The bar and the line are empty ranges, so `accent` stays off what's
---- written.
+--- written. With `empty`, an empty box says it in "ui.input.hint", like
+--- "Message #plans…".
 function M.input_card(
 	buffer: greed.Buffer,
 	first: number,
 	cells: number,
 	style: string,
 	accent: string,
-	under: greed.MarkLine?
+	under: greed.MarkLine?,
+	empty: string?
 ): { greed.Mark }
 	local marks: { greed.Mark } = {}
 	local count = buffer:line_count()
@@ -480,6 +501,10 @@ function M.input_card(
 			marks,
 			{ from = from, to = from, style = accent, text = "▎ ", wrapped = true }
 		)
+	end
+	local start = buffer:line_start(first)
+	if empty and buffer:len() == start then
+		table.insert(marks, { from = start, to = start, style = "ui.input.hint", text = empty })
 	end
 	if under then
 		local pieces: { any } = { { text = "▎ ", style = accent } }

@@ -138,6 +138,12 @@ function M.when(at: number): string
 	return os.date("%b %d %H:%M", seconds) :: string
 end
 
+-- When something was said, in a room, where a line over each day says
+-- which: the time alone.
+local function clock(at: number): string
+	return os.date("%H:%M", at // 1000) :: string
+end
+
 -- `node`'s lines, each standing for `item`; `body` when they're its text.
 local function valued(node: core.UiNode, item: backend.Item, body: boolean): core.UiNode
 	local value: Line = { item = item, body = body }
@@ -384,9 +390,8 @@ function M.item_node(
 	answered: { name: string, text: string }?
 ): core.UiNode?
 	if item.kind == "day" then
-		return ui.line({
-			ui.span(`── {os.date("%A %d %B", item.at // 1000)} ──`, "message.day"),
-		})
+		local day = core.dates.day(os.date("%Y-%m-%d", item.at // 1000) :: string)
+		return ui.rule(string.upper(string.sub(day, 1, 1)) .. string.sub(day, 2), "message.day")
 	elseif item.kind == "read_marker" then
 		return ui.line({ ui.span("── new ──", "message.new") })
 	elseif item.kind == "start" then
@@ -397,7 +402,7 @@ function M.item_node(
 				then " · enter joins it in the browser"
 				else ""}`
 			else item.text
-		return valued(ui.text(`{M.when(item.at)}  {what}`, "message.meta"), item, false)
+		return valued(ui.text(`{clock(item.at)}  {what}`, "message.meta"), item, false)
 	end
 	local parts: { core.UiNode } = {}
 	-- The sender over a run of their messages, as chat clients show it.
@@ -416,7 +421,7 @@ function M.item_node(
 			valued(
 				ui.line({
 					ui.span(item.sender.name, M.author_style(item.sender, item.mine)),
-					ui.span(`  {M.when(item.at)}`, "message.time"),
+					ui.span(`  {clock(item.at)}`, "message.time"),
 				}),
 				item,
 				false
@@ -467,25 +472,25 @@ function M.item_node(
 		table.insert(parts, valued(ui.line(spans), item, false))
 	end
 	local notes: { core.UiSpan } = {}
-	-- Reactions as chips, a cell apart; yours raised.
-	for i, reaction in item.reactions do
-		if i > 1 then
+	-- Chips a cell apart: the reactions, yours raised, then the replies.
+	local function chip(text: string, style: string)
+		if #notes > 0 then
 			table.insert(notes, ui.span(" "))
 		end
-		table.insert(
-			notes,
-			ui.span(
-				` {reaction.key} {reaction.count} `,
-				if reaction.mine then "ui.chip.active" else "ui.chip"
-			)
+		table.insert(notes, ui.span(` {text} `, style))
+	end
+	for _, reaction in item.reactions do
+		chip(
+			`{reaction.key} {reaction.count}`,
+			if reaction.mine then "ui.chip.active" else "ui.chip"
 		)
+	end
+	if item.replies > 0 and not in_thread then
+		chip(if item.replies == 1 then "↳ 1 reply" else `↳ {item.replies} replies`, "ui.chip")
+		table.insert(notes, ui.span(" alt-t", "ui.faint"))
 	end
 	if item.edited then
 		table.insert(notes, ui.span(" (edited)", "message.meta"))
-	end
-	if item.replies > 0 and not in_thread then
-		local replies = if item.replies == 1 then "1 reply" else `{item.replies} replies`
-		table.insert(notes, ui.span(` ↳ {replies} (alt-t)`, "markdown.link"))
 	end
 	if item.sending then
 		local failed = item.sending.state == "failed"
@@ -644,7 +649,29 @@ local function render(r: Open): core.UiNode
 			by_event[item.event] = item
 		end
 	end
+	-- What a run of changes in a row says (joined, named the room, ...),
+	-- shown as one faint line however many there are.
+	local run: { string }? = nil
 	for _, item in r.items do
+		if item.kind == "change" then
+			if run then
+				table.insert(run, item.text)
+			else
+				local said = { item.text }
+				run = said
+				local at = clock(item.at)
+				local line: core.UiNode = {
+					lay = function(cells: number): { core.UiLine }
+						local text = core.text.clip(`{at}  {table.concat(said, " · ")}`, cells - 1)
+						return { { ui.span(text, "message.meta") } }
+					end,
+				}
+				table.insert(parts, valued(line, item, false))
+			end
+			previous = item
+			continue
+		end
+		run = nil
 		local node = M.item_node(
 			item,
 			previous,
@@ -679,7 +706,15 @@ local function card(r: Open)
 	local under: greed.MarkLine = { { text = hint, style = "ui.input.hint" } }
 	buffer:decorate(
 		"chat-card",
-		ui.input_card(buffer, first, ui.width(buffer) - 1, "ui.input", "ui.input.bar", under)
+		ui.input_card(
+			buffer,
+			first,
+			ui.width(buffer) - 1,
+			"ui.input",
+			"ui.input.bar",
+			under,
+			if r.thread then "Reply in the thread…" else `Message {r.name}…`
+		)
 	)
 end
 
@@ -917,6 +952,28 @@ backend.on_reset(function()
 	if next(open) ~= nil then
 		report()
 	end
+end)
+
+-- The views given a room's margin, to take it away again when they show
+-- something else.
+local margined: { [number]: boolean? } = {}
+
+-- A room reads as a page of messages, with a margin on its left; showing
+-- another buffer moves the cursor, which says so here.
+greed.on("selection.changed", function(event: greed.SelectionChanged)
+	local view = event.view
+	if not view:valid() then
+		return
+	end
+	local id = view:id()
+	local room = view:buffer():kind() == "chat-room"
+	if room ~= (margined[id] == true) then
+		view:set_padding(if room then { left = 2 } else nil)
+		margined[id] = if room then true else nil
+	end
+end)
+greed.on("view.closed", function(event: greed.ViewClosed)
+	margined[event.view] = nil
 end)
 
 -- The card grows with what you write, and writing in a room's box says

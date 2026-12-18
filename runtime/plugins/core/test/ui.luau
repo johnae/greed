@@ -673,3 +673,12 @@ test("a list with cut keeps each item on one line, cut at the width", function()
 	local wrapped = ui.list({ long }, spans).lay(10)
 	assert(wrapped[1][1].text == long, "without cut it's whole, for the view to wrap")
 end)
+
+test("a rule goes across the width, its label in the middle", function()
+	local line = ui.rule("Today", "message.day").lay(20)[1]
+	local text = line[1].text .. line[2].text .. line[3].text
+	assert(text == "────── Today ───────", text)
+	assert(line[1].style == "ui.rule" and line[2].style == "message.day")
+	local bare = ui.rule().lay(5)[1]
+	assert(bare[1].text .. bare[2].text .. bare[3].text == "─────")
+end)

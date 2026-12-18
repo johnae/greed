@@ -168,6 +168,24 @@ local function room_counts(listed: Listed): { core.UiSpan }
 	}
 end
 
+-- The sidebar's title, as the drawer has it.
+local ROOMS = "Rooms"
+
+-- The panel showing the list of rooms, if one does (set below).
+local sidebar: () -> greed.View?
+
+-- A line like a search box over the rooms, which opens chat-go.
+local function jump_line(): core.UiNode
+	local function go()
+		greed.run("chat-go")
+	end
+	return ui.line({
+		{ text = " ", press = go },
+		{ text = " jump to…  ", style = "ui.chip", press = go },
+		{ text = "  alt-g", style = "ui.faint", press = go },
+	})
+end
+
 local function render_list(o: List): core.UiNode
 	local parts: { core.UiNode } = {}
 	if o.trouble then
@@ -180,6 +198,20 @@ local function render_list(o: List): core.UiNode
 	table.sort(keys)
 	if #keys == 0 then
 		table.insert(parts, ui.text("No accounts yet: :chat-login signs in.", "ui.meta"))
+	end
+	-- The accounts' count by the sidebar's title.
+	local panel = sidebar()
+	if panel then
+		local n = #keys
+		core.drawer.label(
+			panel,
+			ROOMS,
+			if n > 0 then `{n} {if n == 1 then "account" else "accounts"}` else nil
+		)
+	end
+	if #keys > 0 then
+		table.insert(parts, jump_line())
+		table.insert(parts, ui.gap())
 	end
 	for _, key in keys do
 		local account = backend.accounts[key]
@@ -268,7 +300,7 @@ core.header.kind("chat-room", function(view: greed.View): greed.StatusParts?
 	end
 	local found = listed_room(r.account, r.room)
 	local left: { greed.StatusSegment } = {
-		" ",
+		"  ", -- in line with the room's margin
 		{
 			text = `{if found then M.marker(found) else "#"} {r.name}`,
 			style = "ui.pane.header.file",
@@ -380,8 +412,7 @@ function M.list()
 	end
 end
 
--- The panel showing the list of rooms, if one does.
-local function sidebar(): greed.View?
+sidebar = function(): greed.View?
 	local o = list
 	if o == nil or not o.buffer:valid() then
 		return nil
@@ -401,7 +432,7 @@ local function open_sidebar()
 	end
 	local o = if list and list.buffer:valid() then list else new_list()
 	-- / searches messages here, so the drawer's filter stays out of it.
-	local panel = core.drawer.panel(o.buffer, { title = "Chat", focus = false, filter = false })
+	local panel = core.drawer.panel(o.buffer, { title = ROOMS, focus = false, filter = false })
 	on_room(o, panel, nil)
 end
 

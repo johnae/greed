@@ -26,6 +26,28 @@ local function fake(sent: { any }?): (method: string, params: any) -> ()
 			mine = false,
 		},
 		{
+			id = "c1",
+			kind = "change",
+			at = 1792660000000,
+			sender = { id = "@bea:x", name = "Bea" },
+			text = "Bea joined",
+			replies = 0,
+			reactions = {},
+			edited = false,
+			mine = false,
+		},
+		{
+			id = "c2",
+			kind = "change",
+			at = 1792660000000,
+			sender = { id = "@bea:x", name = "Bea" },
+			text = "Bea named the room",
+			replies = 0,
+			reactions = {},
+			edited = false,
+			mine = false,
+		},
+		{
 			id = "1",
 			event = "$1",
 			kind = "message",
@@ -175,6 +197,11 @@ test("enter opens a room: its messages, kept up to date, and a box that sends", 
 	local text = room:text()
 	assert(string.find(text, "Bea", 1, true), text)
 	assert(string.find(text, "lunch at noon?", 1, true), text)
+	assert(
+		string.find(text, "\n%d%d:%d%d  Bea joined · Bea named the room\n"),
+		"changes in a row on one line: " .. text
+	)
+	assert(string.find(text, "─ 22 Oct ─", 1, true), "a rule over the day: " .. text)
 	assert(string.find(text, "👍 2", 1, true), "its reactions: " .. text)
 	local chip = nil
 	for _, mark in room:decorations("chat") do
@@ -186,6 +213,24 @@ test("enter opens a room: its messages, kept up to date, and a box that sends", 
 		chip and string.sub(text, chip.from + 1, chip.to) == " 👍 2 ",
 		"yours is a raised chip"
 	)
+	local replies = false
+	for _, mark in room:decorations("chat") do
+		replies = replies
+			or (
+				mark.style == "ui.chip"
+				and string.sub(text, mark.from + 1, mark.to) == " ↳ 2 replies "
+			)
+	end
+	assert(replies, "the replies are a chip too")
+	local function placeholder(): boolean
+		for _, mark in room:decorations("chat-card") do
+			if mark.text == "Message Plans…" then
+				return true
+			end
+		end
+		return false
+	end
+	assert(placeholder(), "an empty box says where it goes")
 
 	notify("timeline.changed", {
 		account = "@anna:x",
@@ -215,6 +260,7 @@ test("enter opens a room: its messages, kept up to date, and a box that sends", 
 
 	t:keys("i")
 	t:type("noon works")
+	assert(not placeholder(), "gone once you write")
 	t:keys("enter")
 	t:wait(50)
 	assert(#sent == 1 and sent[1].text == "noon works", "it was sent")
@@ -1914,6 +1960,8 @@ test(
 		t:wait(50)
 		local panel = greed.view()
 		assert(panel:buffer():kind() == "chat" and not panel:is_pane(), "the list is a panel")
+		local top = table.concat(t:screen(100, 20), "\n")
+		assert(string.find(top, " ROOMS +1 ACCOUNT "), top)
 		t:keys("enter") -- Plans
 		t:wait(50)
 		local main = greed.view()
@@ -1927,19 +1975,32 @@ test(
 		for _, segment in segments do
 			said ..= if type(segment) == "string" then segment else segment.text
 		end
-		assert(said == " # Plans  What we plan, and when · e2e", said)
+		assert(said == "  # Plans  What we plan, and when · e2e", said)
 		local rows = t:draw(100, 20)
 		local drawn = false
 		for _, row in rows do
 			drawn = drawn or string.find(row, "# Plans  What we plan", 1, true) ~= nil
 		end
 		assert(drawn, "the header is drawn:\n" .. table.concat(rows, "\n"))
+		assert(
+			string.find(table.concat(rows, "\n"), "\n  lunch at noon?", 1, true),
+			"a margin on the left:\n" .. table.concat(rows, "\n")
+		)
+		assert(string.find(panel:buffer():text(), "jump to…  ", 1, true), "a line to jump from")
 		assert(panel:valid() and panel:buffer():kind() == "chat", "the sidebar stays")
 		t:run("chat-close")
 		assert(greed.view() == panel, "back to the sidebar")
 		assert(main:buffer():kind() == "chat-room", "the room stays beside it")
 		chat.sidebar()
 		assert(greed.view() == panel, "one sidebar")
+		local scratch = greed.create_buffer("scratch", "plain text")
+		scratch:set_line_numbers(false)
+		main:show(scratch)
+		local after = t:draw(100, 20)
+		assert(
+			string.find(table.concat(after, "\n"), "plain text", 1, true) == 1,
+			"no margin for a file: " .. after[1]
+		)
 		panel:close()
 	end
 )
@@ -2033,7 +2094,7 @@ test("open as text shows a message in a buffer of its own", function(t)
 	t:keys("enter")
 	t:wait(50)
 	local r = assert(chat.rooms.of(greed.view():buffer()))
-	local item = r.items[2]
+	local item = r.items[4]
 	for _, action in core.actions.for_kind("chat-message") do
 		if action.name == "open as text" then
 			core.actions.run(

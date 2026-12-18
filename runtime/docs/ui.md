@@ -123,6 +123,7 @@ ends.
 | `ui.column(nodes)` | Nodes one under another |
 | `ui.row(nodes)` | Nodes side by side |
 | `ui.gap()` | An empty line |
+| `ui.rule(label?, style?)` | A line across the width (`ui.rule`), its label in the middle, as a day in a chat room |
 | `ui.box(title, node, style?)` | A node in a border with a title |
 | `ui.button(label, on_press)` | A button |
 | `ui.field(label, value, on_change)` | A value shown in a box; pressing asks for a new one |

@@ -30,13 +30,18 @@ room is marked read as you look at it, who's writing shows under the
 messages, and on Matrix "seen by" says who has read up to where.
 `:chat` shows the same sidebar in any other session.
 
+Over the rooms, `jump to…` (or `alt-g`) goes to any room by name, and the
+title says how many accounts you have. In a room a line across marks each
+day, things happening in a row (joined, named the room, changed the topic)
+share one faint line, and replies are a chip beside the reactions.
+
 Each person's name has one of five colours, picked by who they are, the
 same in every room. Theme keys: `message.author.1` to `.5` (those
 colours, falling back to `message.author`), `message.author.you` (you),
 `message.time`, `message.quote` (the line a reply answers), `message.day`
 (the line between days), `message.new` (where you stopped reading) and
 `message.meta` (edited, sending, seen by). Those without a look of their own
-take `message`'s. Reactions are chips under the message, `ui.chip`, and
+take `message`'s. Reactions and replies are chips under the message, `ui.chip`, and
 `ui.chip.active` for those you gave.
 The box you write in is drawn like an agent's: `ui.input`,
 `ui.input.bar` and `ui.input.hint` (the line under it).
