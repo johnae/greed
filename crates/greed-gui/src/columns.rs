@@ -117,13 +117,20 @@ fn flow(row: &[Cell], looks: &[Look], snaps: &[bool], fonts: &mut Fonts) -> Vec<
     // How far left of its column the flow has put the next cell: never
     // right of it, and none at all on the grid.
     let mut shift: f32 = 0.0;
+    // Past the row's last character only blanks follow, like the padding
+    // of a line's background, kept on the grid where their background
+    // changes so it reaches as far as the server drew it.
+    let tail = row
+        .iter()
+        .rposition(|c| !c.text.trim().is_empty())
+        .map_or(0, |last| last + 1);
     let mut col = 0;
     while col < row.len() {
-        if snaps[col] {
+        if snaps[col] || col > tail && looks[col].bg != looks[col - 1].bg {
             shift = 0.0;
         }
         let x = col as f32 * cw - shift;
-        if !looks[col].prose || row[col].text.is_empty() {
+        if col >= tail || !looks[col].prose || row[col].text.is_empty() {
             xs[col] = x;
             col += 1;
             continue;
@@ -133,7 +140,8 @@ fn flow(row: &[Cell], looks: &[Look], snaps: &[bool], fonts: &mut Fonts) -> Vec<
         let style = style_of(&row[col], &looks[col]);
         let end = (col + 1..row.len())
             .find(|&c| {
-                snaps[c]
+                c >= tail
+                    || snaps[c]
                     || !row[c].text.is_empty()
                         && (!looks[c].prose || style_of(&row[c], &looks[c]) != style)
             })
@@ -286,6 +294,31 @@ mod tests {
         );
         assert!(!hidden[..16].iter().any(|&h| h), "only cells after it");
         assert!(hidden[16..].iter().any(|&h| !h), "the rest shows beside it");
+    }
+
+    #[test]
+    fn a_background_after_the_text_reaches_as_far_as_its_cells() {
+        let mut fonts = Fonts::new(None, 16.0);
+        let cw = fonts.cell_w;
+        // Prose on a card's background to cell 20, then the margin beside it.
+        let (mut row, mut looks) = cells("jjjjjjjjjj          ", Some(Font::Prose));
+        let (margin, mut margin_looks) = cells("    ", None);
+        for look in &mut margin_looks {
+            look.bg = [1.0, 0.0, 0.0, 1.0];
+        }
+        row.extend(margin);
+        looks.extend(margin_looks);
+        let snaps = vec![false; row.len()];
+        let columns = lay_out(&[row], &[looks], &[snaps], &mut fonts);
+        assert!(
+            columns.x(0, 10) < 10.0 * cw,
+            "the cursor goes right after the text"
+        );
+        assert_eq!(
+            columns.x(0, 20),
+            20.0 * cw,
+            "the margin starts where it did"
+        );
     }
 
     #[test]
