@@ -1585,7 +1585,7 @@ end
 test("a room's header knows its topic without the list open", function(t)
 	fake()
 	t:buffer("|x")
-	local room = require("../room")
+	local room = chat.rooms
 	room.open("matrix @anna:x", "!plans:x", "Plans")
 	local said = ""
 	t:wait_for(function(): boolean
@@ -2712,7 +2712,7 @@ test("a wide window shows a room's members by itself, unless chat-members is off
 	t:wait(50)
 	local back = table.concat(t:screen(140, 24), "\n")
 	assert(string.find(back, "ONLINE", 1, true), "alt-m outside a room changes nothing: " .. back)
-	require("../members").close()
+	chat.members.close()
 	greed.option.set("chat-members", false)
 	fake()
 	open_plans(t, 140)
@@ -2750,17 +2750,17 @@ test("each project has a Members panel of its own", function(t)
 	assert(string.find(shown, "ONLINE · 2", 1, true), shown)
 	greed.project.switch(greed.project.open(t:tempdir({ ["a.txt"] = "a" })))
 	t:buffer("|x")
-	local room = require("../room")
+	local room = chat.rooms
 	room.open("matrix @anna:x", "!plans:x", "Plans")
 	t:wait(50)
 	local other = table.concat(t:screen(140, 24), "\n")
 	assert(string.find(other, "ONLINE · 2", 1, true), "the other project's own: " .. other)
-	require("../members").close()
+	chat.members.close()
 	greed.project.switch(before)
 	t:wait(50)
 	local back = table.concat(t:screen(140, 24), "\n")
 	assert(string.find(back, "ONLINE · 2", 1, true), "the first keeps its own: " .. back)
-	require("../members").close()
+	chat.members.close()
 end)
 
 test("where no one's presence is known, the members are listed together, you first", function()

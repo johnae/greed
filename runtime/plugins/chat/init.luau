@@ -34,6 +34,7 @@ M.alerts = alerts
 M.search = search
 M.index = index
 M.join = join
+M.members = members
 
 -- The list of rooms, while it's open.
 type List = {
