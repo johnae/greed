@@ -314,10 +314,14 @@ end
 local function plain(entry: session.Entry): any
 	local tool = entry.tool
 	local permission = entry.permission
+	-- What runs in the background now doesn't when the session is taken up.
+	local cut_off = tool and tool.background and tool.status == "in_progress"
 	return {
 		kind = entry.kind,
 		text = entry.text,
 		items = entry.items,
+		wake = entry.wake,
+		notify = entry.notify,
 		chosen = if permission then entry.chosen or "cancelled" else nil,
 		permission = if permission
 			then { title = permission.title, kind = permission.kind }
@@ -327,11 +331,13 @@ local function plain(entry: session.Entry): any
 				id = tool.id,
 				title = tool.title,
 				kind = tool.kind,
-				status = tool.status,
+				status = if cut_off then "failed" else tool.status,
 				locations = tool.locations,
-				detail = tool.detail,
+				detail = if cut_off then { "ended with the session" } else tool.detail,
 				output = bounded(tool.output),
 				helper = tool.helper,
+				background = tool.background,
+				ended_row = tool.ended_row,
 			}
 			else nil,
 	}

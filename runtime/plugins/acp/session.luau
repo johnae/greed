@@ -611,9 +611,17 @@ local next_task = 0
 function M.start_task(session: Session, new: NewTask): Task
 	local tasks: { Task } = session.tasks or {}
 	session.tasks = tasks
-	next_task += 1
+	-- Not one a session taken up again already has.
+	local function fresh(): string
+		local id
+		repeat
+			next_task += 1
+			id = `greed-{next_task}`
+		until session.tools[`task:{id}`] == nil
+		return id
+	end
 	local task: Task = {
-		id = new.id or `greed-{next_task}`,
+		id = new.id or fresh(),
 		name = new.name or new.description,
 		kind = new.kind or "task",
 		description = new.description,

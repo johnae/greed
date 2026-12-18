@@ -351,3 +351,31 @@ test("closing the session stops what it left running", function(t)
 	t:wait(50)
 	assert(#asked == 3, "nothing woke it")
 end)
+
+test("a session taken up again shows its background rows as they were, ids its own", function(t)
+	local asked = script({
+		calling("wake_in", { seconds = 60, why = "look later" }),
+		says("Set."),
+		calling("wake_in", { seconds = 60, why = "look again" }),
+		says("Set again."),
+	})
+	local s = start(t, "set one")
+	t:wait_for(function()
+		return #asked == 2 and s.status == "idle"
+	end)
+	local first = acp.running_tasks(s)[1]
+	acp.stop(s)
+	local again = assert(acp.resume(acp.saved(s.root)[1]))
+	local row = again.tools[`task:{first.id}`]
+	assert(row and row.background and row.status == "failed", "the row is kept, stopped")
+	greed.spawn(function()
+		acp.prompt(again, "and another")
+	end)
+	t:wait_for(function()
+		return #asked == 4 and again.status == "idle"
+	end)
+	local second = acp.running_tasks(again)[1]
+	assert(second and second.id ~= first.id, "an id of its own")
+	acp.close(again)
+	acp.close(s)
+end)
