@@ -819,6 +819,9 @@ fn lines_under(
                 let under = (top + baseline + thickness).min(top + bottom - thickness);
                 instances.push(rect(left, under, w, thickness, color));
             }
+            if let Some(color) = l.rule {
+                instances.push(rect(left, top + bottom - thickness, w, thickness, color));
+            }
             if l.strikethrough {
                 let middle = top + (baseline * 0.65).round();
                 instances.push(rect(left, middle, w, thickness, l.fg));
@@ -1343,6 +1346,7 @@ mod tests {
             prose: false,
             font: None,
             badge: false,
+            rule: None,
             checkbox: None,
         };
         let (edge, inside, cursor) = (

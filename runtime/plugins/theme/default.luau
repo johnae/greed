@@ -129,6 +129,8 @@ return {
 	["ui.health.missing"] = { fg = "bright-black" },
 	["ui.panel.border"] = { fg = "bright-black" },
 	["ui.panel.title"] = { fg = "bright-black" },
+	["ui.faint"] = { fg = "bright-black" },
+	["ui.rule"] = { fg = "bright-black" },
 	-- What sits by the right edge of a line, like a session's status.
 	["ui.meta"] = { fg = "bright-black" },
 	["ui.state.ok"] = { fg = "green" },
@@ -220,6 +222,10 @@ return {
 	["message.author.4"] = { fg = "yellow" },
 	["message.author.5"] = { fg = "red" },
 	["message.new"] = { fg = "yellow" },
+	["message.time"] = { fg = "bright-black" },
+	["message.quote"] = { fg = "bright-black" },
+	["message.day"] = { fg = "bright-black" },
+	["message.meta"] = { fg = "bright-black" },
 
 	-- An agent's transcript: your messages' background and bar, the agent's
 	-- bar, the box you write in, tool calls and the status, and the row

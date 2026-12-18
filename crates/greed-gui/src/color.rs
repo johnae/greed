@@ -90,6 +90,8 @@ pub struct Look {
     pub font: Option<u16>,
     /// The background drawn as a badge.
     pub badge: bool,
+    /// A hairline along the bottom of its cells, in this color.
+    pub rule: Option<Rgba>,
     /// Drawn as a checkbox over its cells, in place of its text.
     pub checkbox: Option<Checkbox>,
 }
@@ -106,19 +108,15 @@ pub fn look(style: &Style, palette: &Palette) -> Look {
             fg[i] = f32::midpoint(fg[i], bg[i]);
         }
     }
+    let line = style
+        .underline_color
+        .map_or(fg, |c| palette.resolve(Some(c), palette.fg));
     Look {
         fg,
         bg,
         bold: style.bold == Some(true),
         italic: style.italic == Some(true),
-        underline: style.underline.map(|kind| {
-            (
-                kind,
-                style
-                    .underline_color
-                    .map_or(fg, |c| palette.resolve(Some(c), palette.fg)),
-            )
-        }),
+        underline: style.underline.map(|kind| (kind, line)),
         strikethrough: style.strikethrough == Some(true),
         prose: style.font == Some(Font::Prose),
         font: match style.font {
@@ -126,6 +124,7 @@ pub fn look(style: &Style, palette: &Palette) -> Look {
             _ => None,
         },
         badge: style.badge == Some(true),
+        rule: (style.rule == Some(true)).then_some(line),
         checkbox: style.checkbox,
     }
 }
@@ -161,6 +160,23 @@ mod tests {
         let l = look(&style, &palette);
         assert_eq!(l.fg, rgba(palette.ansi[9]));
         assert_eq!(l.bg, [1.0, 0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn a_rule_takes_the_underline_color_else_the_texts() {
+        let palette = Palette::default();
+        let ruled = Style {
+            fg: Some(Color::Rgb(255, 0, 0)),
+            rule: Some(true),
+            ..Style::default()
+        };
+        assert_eq!(look(&ruled, &palette).rule, Some([1.0, 0.0, 0.0, 1.0]));
+        let colored = Style {
+            underline_color: Some(Color::Rgb(0, 0, 255)),
+            ..ruled
+        };
+        assert_eq!(look(&colored, &palette).rule, Some([0.0, 0.0, 1.0, 1.0]));
+        assert_eq!(look(&Style::default(), &palette).rule, None);
     }
 
     /// How far apart two colors are in brightness, as WCAG measures it: 1

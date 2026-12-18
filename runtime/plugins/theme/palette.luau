@@ -25,6 +25,11 @@ export type Palette = {
 	cyan: string,
 	blue: string,
 	purple: string,
+	--- Quieter steps of text and the hairline between areas, mixed from
+	--- `fg` and `bg` by default.
+	muted: string?,
+	faint: string?,
+	rule: string?,
 	--- The mode in the status line and the active tab; `blue` by default.
 	accent: string?,
 	--- Syntax roles, each with a hue by default.
@@ -55,6 +60,12 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		local over = effects.rgb(color)
 		return if bg and over then effects.mix(bg, over, amount) else p.selection
 	end
+	-- Text in steps from `fg` towards the background: muted for times and
+	-- what's beside a name, faint for headings over a list and what only
+	-- says what happened; and the hairline between areas.
+	local muted = p.muted or tint(p.fg, 0.6)
+	local faint = p.faint or tint(p.fg, 0.4)
+	local rule = p.rule or tint(p.fg, 0.2)
 	local keyword = p.keyword or p.purple
 	local func = p.func or p.blue
 	local str = p.string or p.green
@@ -91,17 +102,20 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		["ui.screen.note"] = { fg = p.comment, italic = true },
 		["ui.float.attention"] = { bg = p.bg_alt, fg = p.yellow, bold = true },
 		["ui.panel"] = { bg = p.bg_alt, fg = p.fg },
-		["ui.panel.border"] = { fg = p.gutter },
-		["ui.panel.title"] = { fg = p.comment },
-		["ui.meta"] = { fg = p.comment },
+		["ui.panel.border"] = { fg = rule },
+		["ui.panel.title"] = { fg = faint },
+		["ui.meta"] = { fg = muted },
+		["ui.faint"] = { fg = faint },
+		["ui.rule"] = { fg = rule },
 		-- How something stands, as a dot beside it: fine, busy, in trouble.
 		["ui.state.ok"] = { fg = p.green },
 		["ui.state.busy"] = { fg = p.yellow },
 		["ui.state.trouble"] = { fg = p.red },
-		["ui.pane.border"] = { fg = p.gutter },
+		["ui.pane.border"] = { fg = rule },
 		["ui.pane.inactive"] = {},
-		["ui.pane.header"] = { bg = p.bg_alt, fg = fg_alt },
-		["ui.pane.header.file"] = { bg = p.bg_alt, fg = p.fg, bold = true },
+		-- A bar over a pane, a hairline under it.
+		["ui.pane.header"] = { fg = muted, underline_color = rule, gui = { rule = true } },
+		["ui.pane.header.file"] = { fg = p.fg, bold = true },
 		["ui.pane.label"] = { bg = p.yellow, fg = p.bg, bold = true },
 		-- A calm line of tabs, the current one raised.
 		["ui.tabline"] = { bg = p.bg, fg = p.comment },
@@ -177,7 +191,7 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		-- The box you write in, in an agent or a chat room, and the line under it.
 		["ui.input"] = { bg = p.bg_high },
 		["ui.input.bar"] = { fg = p.blue },
-		["ui.input.hint"] = { fg = p.comment },
+		["ui.input.hint"] = { fg = faint },
 		-- Messages in chat and agent threads. What isn't named here (time,
 		-- quote, day, meta) falls back to `message`.
 		message = { fg = p.comment, italic = true },
@@ -191,6 +205,10 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		["message.author.4"] = { fg = p.yellow },
 		["message.author.5"] = { fg = p.orange or p.red },
 		["message.new"] = { fg = p.yellow },
+		["message.time"] = { fg = muted },
+		["message.quote"] = { fg = muted },
+		["message.day"] = { fg = faint },
+		["message.meta"] = { fg = faint },
 		["agent.you"] = { bg = p.bg_high },
 		["agent.you.bar"] = { fg = p.blue },
 		["agent.box"] = { fg = p.gutter },

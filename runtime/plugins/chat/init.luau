@@ -153,7 +153,7 @@ local function room_spans(listed: Listed): { core.UiSpan }
 	local strong = one.unread > 0 or one.kind == "space"
 	return {
 		ui.span(if listed.under then "   " else " "),
-		ui.span(M.marker(one), "comment"),
+		ui.span(M.marker(one), "ui.meta"),
 		ui.span(M.presence(one.presence)),
 		ui.span(" " .. one.name, if strong then "keyword" else nil),
 	}
@@ -179,7 +179,7 @@ local function render_list(o: List): core.UiNode
 	end
 	table.sort(keys)
 	if #keys == 0 then
-		table.insert(parts, ui.text("No accounts yet: :chat-login signs in.", "comment"))
+		table.insert(parts, ui.text("No accounts yet: :chat-login signs in.", "ui.meta"))
 	end
 	for _, key in keys do
 		local account = backend.accounts[key]
@@ -194,7 +194,7 @@ local function render_list(o: List): core.UiNode
 			parts,
 			ui.line({
 				ui.span(" " .. string.upper(`{account.service} · {where}`), "ui.panel.title"),
-				ui.span(said, if state == "trouble" then "diagnostic.error" else "comment"),
+				ui.span(said, if state == "trouble" then "diagnostic.error" else "ui.faint"),
 			})
 		)
 		local unverified = o.encryption[key]
@@ -285,7 +285,7 @@ core.header.kind("chat-room", function(view: greed.View): greed.StatusParts?
 		table.insert(about, "e2e")
 	end
 	if #about > 0 then
-		table.insert(left, { text = "  " .. table.concat(about, " · "), style = "comment" })
+		table.insert(left, { text = "  " .. table.concat(about, " · "), style = "ui.meta" })
 	end
 	return { left = left }
 end)

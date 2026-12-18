@@ -3235,6 +3235,13 @@ theme.define("mine", {
 })
 ```
 
+From the palette Greed works out the quieter steps itself, mixing `fg`
+into the background: muted text for times and what's beside a name
+(`ui.meta`), faint text for headings over a list (`ui.panel.title`,
+`ui.faint`), and a hairline between areas (`ui.rule`). A palette can give
+its own `muted`, `faint` and `rule` colors instead, and `greed.theme.set`
+changes those names like any other.
+
 A theme can come from a plugin too, like
 [zenbones](https://github.com/johnae/greed-zenbones). `theme.use` and the
 theme you picked last wait for it: the one in use stays until the plugin
@@ -3264,6 +3271,7 @@ as `╭╮╰╯` in the terminal. These fields are for the window only:
 |---|---|
 | `shadow` | Floats with a soft shadow |
 | `badge` | The style's background as a small box with rounded corners, like a key cap (motion hints and buttons use it) |
+| `rule` | A hairline along the bottom of the row, in `underline_color` or else the text's color (pane headers use it) |
 | `hover` | Light up what's under the mouse (buttons, fields, choices, tabs) |
 | `checkbox = "empty"` or `"checked"` | A checkbox over the text (todo boxes use it) |
 | `checkbox = "choice"` or `"chosen"` | A round button (Markdown choices use it) |
