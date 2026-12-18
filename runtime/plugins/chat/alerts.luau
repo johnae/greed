@@ -17,7 +17,8 @@ local M = {}
 
 greed.option.define({
 	name = "chat-alerts",
-	doc = "Which new messages tell you: mentions and direct messages, all the service notifies of, or none",
+	doc = 'Which new messages tell you: "mentions" (and direct messages), "all" the service '
+		.. 'notifies of, or "off"',
 	default = "mentions",
 	choices = { "mentions", "all", "off" },
 })

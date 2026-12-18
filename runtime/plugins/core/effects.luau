@@ -61,7 +61,8 @@ greed.option.define({
 
 greed.option.define({
 	name = "effects-dim",
-	doc = "Dim the text of the panes you're not in",
+	doc = "Dim the text of the panes you're not in, so the one your keys go to stands out; "
+		.. "works with pane-focus or on its own",
 	default = false,
 })
 

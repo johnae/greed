@@ -79,7 +79,8 @@ greed.command({
 
 greed.option.define({
 	name = "bufferline",
-	doc = "Show the open files in the tab line while there's one tab: never, always, or with two or more open",
+	doc = 'Show the open files in the tab line while there\'s one tab: "never", "always", '
+		.. 'or "multiple" (once two or more are open)',
 	choices = { "never", "always", "multiple" },
 	default = "never",
 })

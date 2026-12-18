@@ -194,7 +194,8 @@ Save never replaces an existing config; it shows what to add instead, and
 
 **Not now**, `esc`, `q` or closing the page writes nothing. Either way the
 page doesn't come back by itself; `:setup` opens it again, or goes to it if
-it's open.
+it's open. `:set setup-first-start false` in a config keeps it from showing
+at all, say on a machine you set up from a script.
 
 `:tutor` teaches the keys of the style you picked, with lines to practise
 on in each lesson (each says done once you get it right), then shows the
@@ -996,7 +997,8 @@ while it's still in the first to copy it. `:w` lists what it will do and
 does it once you press `y`, for every folder buffer at once, and
 `:folder-undo` takes it all back. In a folder's buffer, `enter` opens the
 file or folder on the line and `-` goes up; opening a folder from the
-file picker or `:open` shows it this way too.
+file picker or `:open` shows it this way too. Hidden files and folders stay
+out of it unless you `:set folder-hidden true`.
 
 When a file changes on disk, from another program or an agent, its buffer
 loads the change as an edit you can undo with `u`. A buffer with unsaved
@@ -1244,7 +1246,8 @@ friendly-snippets work as they are: choices, variables and transforms
 included. Your own go in one file per
 language in the `snippets` folder of your config, like
 `~/.config/greed/snippets/rust.json`, and a project's in
-`.greed/snippets/`. `all.json` is for every language, and a
+`.greed/snippets/`; `snippets-folder` points yours somewhere else, like a
+folder you share between machines. `all.json` is for every language, and a
 `.code-snippets` file may give each snippet a `scope`, like `"rust,go"`.
 
 ```json
@@ -2936,7 +2939,8 @@ Greed is up, what's missing is fetched in the background into the data
 folder (or now, with `:plugins-sync`) and loads like your own, asking for
 your approval if it wants capabilities. Each is pinned to a commit in
 `plugins.lock` next to your config, so another machine with the same
-config and lock file gets the same ones; commit it with your config.
+config and lock file gets the same ones; commit it with your config
+(`plugins-lock` names another file for it).
 `:plugins-update` (or `:plugins-update NAME`) moves them to the latest of
 the branch or tag they follow, asking again if an update wants more.
 To stop using one, take its line out of your config and run

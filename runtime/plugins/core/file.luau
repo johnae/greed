@@ -259,7 +259,9 @@ greed.option.define({
 
 greed.option.define({
 	name = "on-quit-remote",
-	doc = "Like on-quit, when you're attached over greed ssh",
+	doc = "What :q on the last project does to the session when you're attached over greed ssh: "
+		.. '"auto", "end" or "keep", as for on-quit; "keep" by default, so the session goes on '
+		.. "running on that machine",
 	default = "keep",
 	choices = { "auto", "end", "keep" },
 })

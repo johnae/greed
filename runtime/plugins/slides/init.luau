@@ -144,7 +144,7 @@ greed.option.define({
 })
 greed.option.define({
 	name = "slides-margin",
-	doc = "Cells left empty above and left of a slide",
+	doc = "How many cells are left empty above and left of a slide",
 	default = 2,
 })
 
