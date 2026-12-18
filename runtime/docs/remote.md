@@ -60,6 +60,11 @@ In a session's room:
 | 👎 or ❌ on a question | Says no |
 | A message while it asks | Says no, with what to do instead |
 
+"Always" means what the agent offers: Claude Code's "always allow" is for
+that kind of call for the rest of the session. A question with no such
+choice, like a risky call through Greed's own tools, takes 🚀 as allowing
+it once. The question in the room lists the reactions it takes.
+
 Writing in the project's room starts a new session of Greed's own agent in
 that project, followed in a room of its own, with your message as its first.
 
