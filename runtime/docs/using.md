@@ -3193,8 +3193,9 @@ one the same way. The theme you pick is remembered for next time, unless
 your `init.luau` sets one with `theme.use`, which runs later and wins.
 
 Greed comes with `default` (your terminal's 16 colors, so it follows your
-terminal's palette), `nord`, `nord-light`, `dracula`, `catppuccin-mocha`,
-`catppuccin-macchiato`, `catppuccin-frappe`, `catppuccin-latte`, `gruvbox`,
+terminal's palette), `greed` (its own, dark with a gold accent), `nord`,
+`nord-light`, `dracula`, `catppuccin-mocha`, `catppuccin-macchiato`,
+`catppuccin-frappe`, `catppuccin-latte`, `gruvbox`,
 `gruvbox-light`, `onedark`, `tokyonight`, `tokyonight-storm`,
 `solarized-dark`, `solarized-light`, `rose-pine`, `rose-pine-dawn`,
 `kanagawa`, `everforest` and `monokai`.

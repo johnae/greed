@@ -1,5 +1,6 @@
 -- The themes that come with Greed, as palettes. Each follows its upstream
--- colors; the names match what Helix and other editors call them.
+-- colors; the names match what Helix and other editors call them. `greed`
+-- is Greed's own.
 
 local palette = require("./palette")
 
@@ -124,6 +125,26 @@ local function with(base: { [string]: string }, changes: { [string]: string }): 
 end
 
 local M: { [string]: Palette } = {
+	-- Greed's own: a dark one with a warm gold accent.
+	greed = {
+		bg = "#0f1012",
+		bg_alt = "#131417",
+		bg_high = "#1c1f23",
+		selection = "#2a3442",
+		fg = "#d9d7d1",
+		fg_alt = "#8c9099",
+		comment = "#878c95",
+		gutter = "#5f646c",
+		red = "#e0787a",
+		orange = "#e8a066",
+		yellow = "#e5b454",
+		green = "#7fbf7f",
+		cyan = "#7ac0c0",
+		blue = "#7aa7e0",
+		purple = "#c49ae6",
+		accent = "#e5b454",
+		type = "#e8c08a",
+	},
 	nord = {
 		bg = "#2e3440",
 		bg_alt = "#3b4252",
