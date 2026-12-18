@@ -1573,6 +1573,14 @@ test("chat opens the rooms as a sidebar outside the chat session too", function(
 	local panel = greed.view()
 	assert(panel:buffer():kind() == "chat" and not panel:is_pane(), "a panel shows the rooms")
 	panel:close()
+	-- It's the drawer's chat section too.
+	greed.option.set("drawer", "chat")
+	t:run("drawer")
+	t:wait(50)
+	assert(greed.view():buffer():kind() == "chat", "space e shows the rooms")
+	t:run("drawer")
+	assert(greed.view():buffer():kind() ~= "chat", "and closes them")
+	greed.option.set("drawer", "files")
 end)
 
 test("enter on an invite: n says no, y joins", function(t)

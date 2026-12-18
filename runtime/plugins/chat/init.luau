@@ -340,18 +340,28 @@ local function sidebar(): greed.View?
 	return nil
 end
 
---- The list of rooms as a sidebar, a panel on the left, with the rooms
---- opening in the main view beside it; the one there already is focused.
-function M.sidebar()
-	local shown = sidebar()
-	if shown then
-		shown:focus()
+-- Opens the sidebar if it isn't open, without moving to it.
+local function open_sidebar()
+	if sidebar() then
 		return
 	end
 	local o = if list and list.buffer:valid() then list else new_list()
-	local panel = greed.panel(o.buffer, { side = "left", width = 34, title = "Chat" })
+	local panel = core.drawer.panel(o.buffer, { title = "Chat", focus = false })
 	on_room(o, panel, nil)
 end
+
+--- The list of rooms as a sidebar, a panel on the left, with the rooms
+--- opening in the main view beside it; the one there already is focused.
+--- It's the drawer's `chat` section, so it shares the drawer's column.
+function M.sidebar()
+	open_sidebar()
+	local shown = sidebar()
+	if shown then
+		shown:focus()
+	end
+end
+
+core.drawer.section("chat", { open = open_sidebar, view = sidebar })
 
 backend.on_rooms(function(key: string)
 	local o = list

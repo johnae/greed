@@ -103,6 +103,10 @@ goes back to the list; `alt-f` hides it and shows it again like the tab's
 other floats, and `:chat` brings it back showing the rooms. In a room,
 `esc` then `q` goes back to them too.
 
+The sidebar is part of the [drawer](using.md), in the same column as the
+file tree: `:set drawer "files chat"` and `space e` opens both, the rooms
+under the files.
+
 ## Signing in
 
 `:chat-login` asks for the service and the server (`matrix.org`,
