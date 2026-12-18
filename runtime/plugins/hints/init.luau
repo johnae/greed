@@ -92,6 +92,40 @@ local function describe(keys: string, command: string?, docs: { [string]: string
 	return doc
 end
 
+-- Every command's doc, by name, as last listed: listing them all is most
+-- of what showing the hints after a key costs, and they change only as
+-- plugins come and go.
+local docs_known: { [string]: string }? = nil
+
+local function forget_docs()
+	docs_known = nil
+end
+greed.on("plugin.loaded", forget_docs)
+greed.on("plugin.unloaded", forget_docs)
+
+-- The docs of the commands `nexts` run, listed again if one is new.
+local function command_docs(nexts: { { key: string, command: string? } }): { [string]: string }
+	local known = docs_known
+	if known then
+		local complete = true
+		for _, next in nexts do
+			if next.command and known[next.command] == nil then
+				complete = false
+				break
+			end
+		end
+		if complete then
+			return known
+		end
+	end
+	local listed: { [string]: string } = {}
+	for _, command in greed.commands() do
+		listed[command.name] = command.doc or ""
+	end
+	docs_known = listed
+	return listed
+end
+
 --- Shows the keys that can follow `keys` (the mode's own keys for "") and
 --- what each does, at the bottom, under `title`. Returns whether there was
 --- anything to show.
@@ -101,10 +135,7 @@ function M.show(keys: string, title: string): boolean
 	if #nexts == 0 then
 		return false
 	end
-	local docs = {}
-	for _, command in greed.commands() do
-		docs[command.name] = command.doc
-	end
+	local docs = command_docs(nexts)
 	-- Descriptions start in one column, after the longest key name.
 	local width = 8
 	for _, next in nexts do
