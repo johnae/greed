@@ -94,6 +94,10 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		["ui.panel.border"] = { fg = p.gutter },
 		["ui.panel.title"] = { fg = p.comment },
 		["ui.meta"] = { fg = p.comment },
+		-- How something stands, as a dot beside it: fine, busy, in trouble.
+		["ui.state.ok"] = { fg = p.green },
+		["ui.state.busy"] = { fg = p.yellow },
+		["ui.state.trouble"] = { fg = p.red },
 		["ui.pane.border"] = { fg = p.gutter },
 		["ui.pane.inactive"] = {},
 		["ui.pane.header"] = { bg = p.bg_alt, fg = fg_alt },

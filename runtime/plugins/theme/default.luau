@@ -131,6 +131,9 @@ return {
 	["ui.panel.title"] = { fg = "bright-black" },
 	-- What sits by the right edge of a line, like a session's status.
 	["ui.meta"] = { fg = "bright-black" },
+	["ui.state.ok"] = { fg = "green" },
+	["ui.state.busy"] = { fg = "yellow" },
+	["ui.state.trouble"] = { fg = "red" },
 	["ui.pane.border"] = { fg = "bright-black" },
 	["ui.pane.inactive"] = {},
 	["ui.pane.header"] = { fg = "bright-black" },

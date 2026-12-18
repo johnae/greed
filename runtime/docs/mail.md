@@ -206,8 +206,11 @@ message on its own.
 
 The saved searches can sit in the [drawer](using.md) on the left too,
 with their unread counts: `:set drawer "mail"` (or `"files mail"`) and
-`space e`; `enter` or a click shows one. `:set mail-beside true` reads
-threads in a pane beside the list in the mail session, each new one in
+`space e`; `enter` or a click shows one. Under them are your accounts, each
+with a dot for how its sync stands: green when it's all in, yellow while
+it syncs (how far by the edge) or waits on its password, red in trouble.
+`:set mail-beside true` reads threads in a pane
+beside the list in the mail session, each new one in
 the last one's place, and `q` closes it. A list that narrow (under 72
 columns) shows a line a mail: who, the subject, and the date by the right
 edge. `:set mail-status true` shows how many unread messages your first

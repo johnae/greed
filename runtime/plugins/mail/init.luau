@@ -427,12 +427,10 @@ function M.busy_node(): core.UiNode?
 	return if #bars > 0 then ui.column(bars) else nil
 end
 
--- Drawn again as what greed-mail is busy with changes.
+-- Drawn again as what greed-mail is busy with changes, the list and the
+-- drawers' accounts.
 backend.on_busy(function()
-	local o = open
-	if o and o.buffer:valid() then
-		o.view:redraw()
-	end
+	counted()
 end)
 
 -- Runs the list's query again, as the mail changed or it was typed; as
@@ -2603,8 +2601,29 @@ local function go_search(query: string)
 	back(shown)
 end
 
+-- The accounts' names for the drawer, asked for as it opens.
+local account_names: { string } = {}
+
+-- An account's dot and what it's doing, by how its sync stands: in, still
+-- coming (how much of how much), waiting on its password, or in trouble.
+local function account_state(name: string): (core.UiSpan, core.UiSpan)
+	local busy = backend.busy
+	local syncing = busy.syncing[name]
+	if busy.trouble[name] then
+		return ui.span("●", "ui.state.trouble"), ui.span("trouble", "ui.state.trouble")
+	elseif busy.waiting[name] then
+		return ui.span("●", "ui.state.busy"), ui.span("locked?", "ui.state.busy")
+	elseif syncing then
+		local much = if syncing.of then `{syncing.messages}/{syncing.of}` else `{syncing.messages}`
+		return ui.span("●", "ui.state.busy"), ui.span(much, "ui.meta")
+	end
+	return ui.span("●", "ui.state.ok"), ui.span("", "ui.meta")
+end
+
+type Account = { account: string, dot: core.UiSpan, doing: core.UiSpan }
+
 -- The drawer's narrow list of saved searches, each with its unread count,
--- the one the list shows marked.
+-- the one the list shows marked; then the accounts, with how each syncs.
 local function searches_node(): core.UiNode
 	local shown = open
 	local rows: { core.UiGridRow } = {}
@@ -2618,7 +2637,27 @@ local function searches_node(): core.UiNode
 			},
 		})
 	end
-	return ui.grid(rows)
+	local parts: { core.UiNode } = { ui.grid(rows) }
+	if #account_names > 0 then
+		table.insert(parts, ui.gap())
+		table.insert(parts, ui.text("ACCOUNTS", "ui.panel.title"))
+		local items: { Account } = {}
+		for _, name in account_names do
+			local dot, doing = account_state(name)
+			table.insert(items, { account = name, dot = dot, doing = doing })
+		end
+		table.insert(
+			parts,
+			ui.list(items, function(item: Account): { core.UiSpan }
+				return { item.dot, ui.span(" " .. item.account) }
+			end, {
+				meta = function(item: Account): { core.UiSpan }
+					return { item.doing }
+				end,
+			})
+		)
+	end
+	return ui.column(parts)
 end
 
 core.drawer.section("mail", {
@@ -2633,6 +2672,14 @@ core.drawer.section("mail", {
 		buffer:set_line_numbers(false)
 		local window = core.drawer.panel(buffer, { title = "Mail", fit = true, focus = false })
 		drawers[project] = { window = window, view = ui.mount(buffer, searches_node) }
+		greed.spawn(function()
+			local names: { string } = {}
+			for _, account in backend.get().accounts() do
+				table.insert(names, account.name)
+			end
+			account_names = names
+			counted()
+		end)
 		count()
 	end,
 	view = function(): greed.View?
@@ -2669,8 +2716,9 @@ greed.command({
 	doc = "Show what the saved search under the cursor in the drawer finds",
 	run = function(ctx)
 		local d = drawers[greed.project.current().id]
+		-- A saved search's query; an account's line has a table.
 		local query = d and d.view:value_at(ctx.view:cursor())
-		if query then
+		if type(query) == "string" then
 			go_search(query)
 		end
 	end,
