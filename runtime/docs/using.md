@@ -551,6 +551,10 @@ line, so the line marked 5 below is `5 j` away. `hybrid` also shows the
 cursor's line's own number, like Helix's `relative`, and `absolute` goes
 back.
 
+![Two panes with relative line numbers, counting out from the cursor's line in the right one](https://github.com/johnae/greed/releases/download/media/looks-line-numbers-relative.png)
+
+![The same with hybrid line numbers: the cursor's line shows its own number, 12](https://github.com/johnae/greed/releases/download/media/looks-line-numbers-hybrid.png)
+
 The view keeps 5 lines in sight above and below the cursor as it follows
 it, so you see what's coming. Paging, `g t` `g b`, `z j` `z k` and the
 mouse wheel keep the cursor out of those lines too. It's Vim's and
@@ -1686,6 +1690,10 @@ The window draws big headings big and sets text in a proportional font
 (code and tables stay monospaced). Terminals other than kitty show
 headings at the normal size.
 
+![A note with the Markdown look: a big heading, prose in the proportional font and shell blocks on their own background](https://github.com/johnae/greed/releases/download/media/looks-markdown.png)
+
+![The same note with markdown-look off, as written: the heading's # and the fences show](https://github.com/johnae/greed/releases/download/media/looks-markdown-plain.png)
+
 | | |
 |---|---|
 | `:set markdown-look false` | Turn the look off everywhere |
@@ -2615,12 +2623,16 @@ go through them, the one shown marked and a `●` on those not saved; click
 one to show it. `multiple` shows the row only once two or more files are
 open.
 
+![The open files listed in the tab line, the one shown marked](https://github.com/johnae/greed/releases/download/media/looks-bufferline.png)
+
 `:set pane-header "path symbol"` puts a row over each pane saying what
 it shows: the file's place in its project and the functions and types the
 cursor is in. The option lists what the row shows, in its order; fields
 after a `|` go on the right, `"text in quotes"` shows as it is, and
 plugins add fields of their own. Empty, the default, leaves the row out.
 Theme keys: `ui.pane.header` and `ui.pane.header.file`.
+
+![A row over each pane with its file's place in the project; the right one, where the keys go, also says the cursor is in Order › total_cents](https://github.com/johnae/greed/releases/download/media/looks-pane-header.png)
 
 To act on a pane without moving to it first, `alt-p g` puts a number over
 each pane; type one to go there, and you're still in the pane mode, so
@@ -3089,6 +3101,18 @@ option.set("statusline-pills", true)
 option.set("effects", true)
 ```
 
+How the options change the status line, top to bottom: pills (with
+rounded ends), `statusline-caps "none"`, pills off, and
+`statusline-mode full`:
+
+![The status line with the mode and session as pills with rounded ends](https://github.com/johnae/greed/releases/download/media/looks-statusline-pills.png)
+
+![The same with square ends](https://github.com/johnae/greed/releases/download/media/looks-statusline-caps-none.png)
+
+![Without pills: the mode on its color, square, and the session as plain text](https://github.com/johnae/greed/releases/download/media/looks-statusline-plain.png)
+
+![With the mode spelled out: NORMAL](https://github.com/johnae/greed/releases/download/media/looks-statusline-full.png)
+
 The wave's letters glow towards the theme's `ui.glow` color: brighter text
 in a dark theme, the accent in a light one. Effects need a theme with
 `#rrggbb` colors, so the default 16-color theme has none.
@@ -3106,6 +3130,8 @@ while what you type goes into the box and faint while it doesn't, like
 when you're reading the transcript in normal mode. Typing in the
 transcript always goes into the box.
 
+![Two panes, the keys in the right one: the line between them in the accent, and the left pane's cursor a hollow box](https://github.com/johnae/greed/releases/download/media/looks-pane-focus-always.png)
+
 `pane-focus` says when the frame shows: `always` (the default), `moving`
 for only a moment after you move, or `off`. `effects-focus` turns off the
 light when you move:
@@ -3119,6 +3145,13 @@ option.set("effects-focus", false)
 The styles are `ui.pane.border.active`, `ui.pane.header.active`,
 `ui.panel.title.active`, `ui.cursor.inactive` and `ui.input.bar.idle`;
 the light uses `ui.pane.focus`.
+
+`pane-focus` off leaves the line between them plain, and `effects-dim`
+dims the panes you're not in instead, or as well:
+
+![The same two panes with pane-focus off: the line between them plain](https://github.com/johnae/greed/releases/download/media/looks-pane-focus-off.png)
+
+![With effects-dim: the left pane's text dimmed](https://github.com/johnae/greed/releases/download/media/looks-effects-dim.png)
 
 ### Highlights that show what changed
 

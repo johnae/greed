@@ -1,0 +1,96 @@
+# Pictures for "How Greed looks" in the docs: what the options that change
+# the look do, one picture per value. Two panes, the keys in the right one.
+size 1100 560
+hide
+keys :
+type open src/worker.rs
+keys enter
+wait 0.4
+wait-for ATTEMPTS
+keys :
+type pane-split-right
+keys enter
+wait 0.4
+keys :
+type open src/orders.rs
+keys enter
+wait 0.4
+wait 0.8
+show
+wait 0.5
+shot looks-pane-focus-always
+keys :
+type set pane-focus off
+keys enter
+wait 0.4
+wait 0.5
+shot looks-pane-focus-off
+keys :
+type set effects-dim true
+keys enter
+wait 0.4
+wait 0.5
+shot looks-effects-dim
+keys :
+type set effects-dim false
+keys enter
+wait 0.4
+keys :
+type set pane-focus always
+keys enter
+wait 0.4
+keys :
+type set bufferline always
+keys enter
+wait 0.4
+wait 0.5
+shot looks-bufferline
+keys :
+type set bufferline never
+keys enter
+wait 0.4
+keys 1 2 g g
+wait 0.3
+keys :
+type set line-numbers relative
+keys enter
+wait 0.4
+wait 0.5
+shot looks-line-numbers-relative
+keys :
+type set line-numbers hybrid
+keys enter
+wait 0.4
+wait 0.5
+shot looks-line-numbers-hybrid
+keys :
+type set line-numbers absolute
+keys enter
+wait 0.4
+keys 2 5 g g
+wait 0.3
+keys :
+type set pane-header path symbol
+keys enter
+wait 0.4
+wait 0.6
+shot looks-pane-header
+keys :
+type open notes.md
+keys enter
+wait 0.4
+wait 0.8
+keys g g
+wait 0.4
+shot looks-markdown
+keys :
+type set markdown-look false
+keys enter
+wait 0.4
+wait 0.6
+shot looks-markdown-plain
+keys :
+type set markdown-look true
+keys enter
+wait 0.4
+wait 0.5

@@ -1,0 +1,35 @@
+# Pictures of the status line for "How Greed looks" in the docs: pills,
+# their ends and the mode's name. The demo profile has pills on.
+size 1100 120
+hide
+keys :
+type open src/worker.rs
+keys enter
+wait 0.4
+wait 1.5
+show
+wait 0.5
+shot looks-statusline-pills
+keys :
+type set statusline-caps none
+keys enter
+wait 0.4
+wait 0.5
+shot looks-statusline-caps-none
+keys :
+type set statusline-caps round
+keys enter
+wait 0.4
+keys :
+type set statusline-pills false
+keys enter
+wait 0.4
+wait 0.5
+shot looks-statusline-plain
+keys :
+type set statusline-mode full
+keys enter
+wait 0.4
+wait 0.5
+shot looks-statusline-full
+wait 0.3
