@@ -315,16 +315,20 @@ end)
 -- What's unusual about the file, and only that: Windows line breaks,
 -- indented with tabs where its language indents with spaces (or the other
 -- way round), or read-only, e.g. "CRLF · read-only".
-M.add("right", "file-settings", function(ctx)
-	local buffer = ctx.buffer
-	local parts = {}
-	local lines = buffer:line_count()
-	if lines > 1 and buffer:char_at(buffer:line_end(0)) == "\r" then
-		table.insert(parts, "CRLF")
+-- How the first 200 lines of each buffer start, counted once a version, as
+-- the line is built every frame.
+local starts: { [number]: { version: number, tabs: number, spaces: number } } = {}
+greed.on("buffer.closed", function(event: greed.BufferClosed)
+	starts[event.id] = nil
+end)
+
+local function line_starts(buffer: greed.Buffer): (number, number)
+	local known = starts[buffer:id()]
+	if known and known.version == buffer:version() then
+		return known.tabs, known.spaces
 	end
-	-- How the first 200 lines start.
 	local tabs, spaces = 0, 0
-	for n = 0, math.min(lines, 200) - 1 do
+	for n = 0, math.min(buffer:line_count(), 200) - 1 do
 		local first = buffer:char_at(buffer:line_start(n))
 		if first == "\t" then
 			tabs += 1
@@ -332,6 +336,17 @@ M.add("right", "file-settings", function(ctx)
 			spaces += 1
 		end
 	end
+	starts[buffer:id()] = { version = buffer:version(), tabs = tabs, spaces = spaces }
+	return tabs, spaces
+end
+
+M.add("right", "file-settings", function(ctx)
+	local buffer = ctx.buffer
+	local parts = {}
+	if buffer:line_count() > 1 and buffer:char_at(buffer:line_end(0)) == "\r" then
+		table.insert(parts, "CRLF")
+	end
+	local tabs, spaces = line_starts(buffer)
 	local unit = core.indent.unit(buffer)
 	if tabs > spaces and unit ~= "\t" then
 		table.insert(parts, "tabs")
