@@ -207,24 +207,185 @@ function M.plugins(): string
 	return table.concat(out, "\n") .. "\n"
 end
 
---- The page of every option, with its default and the plugin it's from.
+-- A set of names, for the areas below.
+local function set(names: { string }): { [string]: boolean }
+	local out = {}
+	for _, name in names do
+		out[name] = true
+	end
+	return out
+end
+
+type Area = {
+	title: string,
+	about: string,
+	names: { [string]: boolean }?,
+	owners: { [string]: boolean }?,
+}
+
+-- The options page's sections, in order: an option goes in the first that
+-- names it or its plugin, and those of no area under "Other plugins".
+local AREAS: { Area } = {
+	{
+		title = "How it looks",
+		about = "What you see: lines and frames, the status and tab lines, effects, and the window's fonts.",
+		names = set({
+			"bufferline",
+			"color-swatches",
+			"diagnostic-messages",
+			"effects",
+			"effects-changes",
+			"effects-dim",
+			"effects-focus",
+			"effects-jumps",
+			"gui-font",
+			"gui-font-prose",
+			"gui-font-size",
+			"gui-smooth-scroll",
+			"indent-guides",
+			"line-numbers",
+			"markdown-look",
+			"markup-reveal",
+			"pane-focus",
+			"pane-header",
+			"rulers",
+			"scene-drawing",
+			"statusline-caps",
+			"statusline-mode",
+			"statusline-pills",
+			"tree-icons",
+			"vcs-signs",
+		}),
+	},
+	{
+		title = "Files, projects and sessions",
+		about = "Saving and reloading, trusting a project, and what happens to a session when you quit.",
+		names = set({
+			"auto-reload",
+			"auto-save",
+			"auto-save-delay",
+			"link-opener",
+			"on-quit",
+			"on-quit-remote",
+			"project-trust",
+			"session-idle-hours",
+			"ssh-agent-confirm",
+			"ssh-agent-confirm-hosts",
+			"trash",
+			"undo-files",
+			"watch-interval",
+		}),
+		owners = set({
+			"folders",
+			"git-plugins",
+			"hub",
+			"languages",
+			"restore",
+			"service",
+			"setup",
+		}),
+	},
+	{
+		title = "Panes and layout",
+		about = "The drawer, panes and floats.",
+		names = set({ "drawer" }),
+		owners = set({ "panes" }),
+	},
+	{
+		title = "Editing",
+		about = "Keys, searching, indenting, completion and formatting.",
+		owners = set({
+			"core",
+			"lsp",
+			"format",
+			"snippets",
+			"cmdline",
+			"flash",
+			"todo-comments",
+			"guides",
+		}),
+	},
+	{
+		title = "Agents",
+		about = "Agents in Greed and over MCP, the models they use, and web research.",
+		owners = set({ "acp", "agent", "models", "assist", "pipe" }),
+	},
+	{
+		title = "The shell and terminals",
+		about = "The Greed shell, terminals, and what shows in their blocks.",
+		owners = set({
+			"shell",
+			"terminal",
+			"blocks",
+			"chart",
+			"board",
+			"data",
+			"prometheus",
+			"scene",
+			"slides",
+		}),
+	},
+	{
+		title = "Chat, mail and notes",
+		about = "Chat, mail, Hoard's notes and todos, and agents in Matrix rooms.",
+		owners = set({ "chat", "mail", "notes", "hoard", "remote" }),
+	},
+}
+
+-- The area `option` goes in, if any.
+local function area_of(option: greed.OptionInfo): Area?
+	for _, area in AREAS do
+		local names, owners = area.names, area.owners
+		if (names and names[option.name]) or (owners and owners[option.owner]) then
+			return area
+		end
+	end
+	return nil
+end
+
+--- The page of every option, with its default and the plugin it's from,
+--- by area.
 function M.options(): string
 	local out = {
 		"# Options",
 		"",
-		'Set any of these in your `init.luau`, e.g. `require("@greed").option.set("motion-hints", true)`, or while the editor runs with `:set motion-hints true`.',
-		"",
-		"| Option | Default | Plugin | What it does |",
-		"|---|---|---|---|",
+		'Set any of these in your `init.luau`, e.g. `require("@greed").option.set("motion-hints", true)`, or while the editor runs with `:set motion-hints true`. `space h o` describes one: its value, default and what set it.',
 	}
+	local by_area: { [Area]: { greed.OptionInfo } } = {}
+	local others: { greed.OptionInfo } = {}
 	for _, option in greed.option.list() do
-		table.insert(
-			out,
-			`| \`{option.name}\` | \`{cell(literal(option.default))}\` | {option.owner} | {cell(
-				option.doc
-			)} |`
-		)
+		local area = area_of(option)
+		if area then
+			by_area[area] = by_area[area] or {}
+			table.insert(by_area[area], option)
+		else
+			table.insert(others, option)
+		end
 	end
+	local function section(title: string, about: string, options: { greed.OptionInfo }?)
+		if options == nil or #options == 0 then
+			return
+		end
+		table.insert(out, "")
+		table.insert(out, `## {title}`)
+		table.insert(out, "")
+		table.insert(out, about)
+		table.insert(out, "")
+		table.insert(out, "| Option | Default | Plugin | What it does |")
+		table.insert(out, "|---|---|---|---|")
+		for _, option in options do
+			table.insert(
+				out,
+				`| \`{option.name}\` | \`{cell(literal(option.default))}\` | {option.owner} | {cell(
+					option.doc
+				)} |`
+			)
+		end
+	end
+	for _, area in AREAS do
+		section(area.title, area.about, by_area[area])
+	end
+	section("Other plugins", "Options of the other plugins loaded, yours included.", others)
 	return table.concat(out, "\n") .. "\n"
 end
 
