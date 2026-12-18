@@ -176,6 +176,8 @@ export type Session = {
 	--- Your messages in its turn not answered yet: more than one when an
 	--- agent that takes them mid-turn got one while it worked.
 	prompting: number?,
+	--- When the agent last sent something it sends only while working.
+	heard: number?,
 	--- You stopped its turn (ctrl-c), until the next prompt.
 	cancelled: boolean?,
 	--- The helpers (subagent.luau) working on tasks it handed them now:
@@ -585,6 +587,63 @@ local function update(session: Session, u: any)
 	end
 end
 
+-- What an agent sends only while it works.
+local WORKING_UPDATES = {
+	agent_message_chunk = true,
+	agent_thought_chunk = true,
+	tool_call = true,
+}
+
+--- How long an agent that went on working after its prompt was answered
+--- may be quiet, no tool call open, before it counts as done.
+M.QUIET_DONE = 5000
+
+-- Whether a tool call since the last turn ended hasn't finished.
+local function tool_open(session: Session): boolean
+	for i = #session.entries, 1, -1 do
+		local entry = session.entries[i]
+		if entry.kind == "turn" then
+			return false
+		end
+		local tool = entry.tool
+		if tool and tool.status ~= "completed" and tool.status ~= "failed" then
+			return true
+		end
+	end
+	return false
+end
+
+-- Output from an agent no prompt waits on, as when a message joined its
+-- turn and the turn's answer came before its work was done: it's working
+-- until it falls quiet with no tool call open.
+local function went_on(session: Session, u: any)
+	if not WORKING_UPDATES[u.sessionUpdate] then
+		return
+	end
+	session.heard = greed.now()
+	if session.status ~= "idle" or (session.prompting or 0) > 0 or session.cancelled then
+		return
+	end
+	session.status = "working"
+	session.since = session.heard
+	session.doing = session.doing or "working"
+	greed.spawn(function()
+		while (session.status :: Status) == "working" and (session.prompting or 0) == 0 do
+			greed.sleep(math.min(1000, M.QUIET_DONE))
+			local quiet = greed.now() - (session.heard or 0) >= M.QUIET_DONE
+			if quiet and not tool_open(session) and (session.prompting or 0) == 0 then
+				if (session.status :: Status) == "working" then
+					session.status = "idle"
+					session.tool = nil
+					M.end_turn(session)
+					session.changed()
+				end
+				return
+			end
+		end
+	end)
+end
+
 -- What answers the agent's requests and notifications, by method. A
 -- request's handler returns the result, or nil and an error message.
 type Handlers = { [string]: (params: any) -> (any, string?) }
@@ -598,6 +657,7 @@ local function handlers(session: Session): Handlers
 	h["session/update"] = function(params: any): (any, string?)
 		if not session.quiet then
 			update(session, params.update)
+			went_on(session, params.update)
 		end
 		session.changed()
 		return nil

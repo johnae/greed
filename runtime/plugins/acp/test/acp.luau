@@ -805,6 +805,35 @@ test("a message sent while an agent that takes them mid-turn works goes to it at
 	acp.close(s)
 end)
 
+test(
+	"an agent going on after its prompt was answered shows working until it falls quiet",
+	function(t)
+		local session = require("../session")
+		local before = session.QUIET_DONE
+		session.QUIET_DONE = 300
+		local s = assert(acp.start(FAKE, t:tempdir({})))
+		t:wait_for(function()
+			return s.status == "idle"
+		end)
+		assert(acp.send(s, "after") == nil)
+		t:wait_for(function()
+			return s.entries[#s.entries].kind == "agent"
+		end)
+		local status: string = s.status
+		assert(status == "working", `{status} while it still says something`)
+		t:wait_for(function()
+			return s.status == "idle"
+		end)
+		local kinds: { string } = {}
+		for _, entry in s.entries do
+			table.insert(kinds, entry.kind)
+		end
+		assert(table.concat(kinds, " ") == "user turn agent turn", table.concat(kinds, " "))
+		session.QUIET_DONE = before
+		acp.close(s)
+	end
+)
+
 test("an agent that doesn't take messages mid-turn gets them once its turn ends", function(t)
 	local s = assert(acp.start(FAKE, t:tempdir({})))
 	t:wait_for(function()

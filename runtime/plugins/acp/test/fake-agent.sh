@@ -10,6 +10,7 @@
 #   wait         says nothing until it's cancelled
 #   busy         runs a tool call until it's cancelled
 #   slow         answers after half a second
+#   after        answers the prompt, then goes on saying something
 #   hold         works until a second prompt comes, which it takes into the turn
 #   plan         reports a plan and a tool call that fails
 #   context      says whether editor context came with the prompt
@@ -163,6 +164,11 @@ while IFS= read -r line; do
 					;;
 				esac
 			done
+			;;
+		after*)
+			turn_done "$id" end_turn
+			sleep 0.3
+			say "Still at it."
 			;;
 		slow*)
 			sleep 0.5
