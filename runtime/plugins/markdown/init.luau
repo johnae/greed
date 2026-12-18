@@ -182,76 +182,97 @@ end
 
 local visible: (text: string, reading: boolean) -> string
 
+-- Emphasis, longest markers first, so ** isn't read as two *. A line
+-- without a kind's character is skipped without trying its pattern.
+local EMPHASIS: { { char: string, size: number, style: string, pattern: string } } = {}
+for _, kind in
+	{
+		{ char = "*", marker = "%*%*", size = 2, style = "markdown.bold" },
+		{ char = "_", marker = "__", size = 2, style = "markdown.bold" },
+		{ char = "~", marker = "~~", size = 2, style = "markdown.strike" },
+		{ char = "*", marker = "%*", size = 1, style = "markdown.italic" },
+		{ char = "_", marker = "_", size = 1, style = "markdown.italic" },
+	}
+do
+	table.insert(EMPHASIS, {
+		char = kind.char,
+		size = kind.size,
+		style = kind.style,
+		pattern = `(){kind.marker}([^%s].-){kind.marker}()`,
+	})
+end
+
 -- Inline markup in `line`: code spans first, then images and links, then
 -- emphasis.
 local function inline(line: Line)
 	local text = line.text
-	for from, to in string.gmatch(text, "()`[^`]+`()") do
-		local first, last = from :: number, (to :: number) - 1
-		hide(line, first, first)
-		paint(line, first + 1, last - 1, "markdown.code")
-		hide(line, last, last)
-		table.insert(line.taken, { first, last })
-	end
-	-- An image amid text shows its description.
-	for from, alt, to in string.gmatch(text, "()!%[([^%]]*)%]%([^%)]*%)()") do
-		local first, last = from :: number, (to :: number) - 1
-		if free(line, first, last) then
-			local alt_end = first + 1 + #(alt :: string)
-			hide(line, first, first + 1)
-			paint(line, first + 2, alt_end, "markdown.image")
-			hide(line, alt_end + 1, last)
+	if string.find(text, "`", 1, true) then
+		for from, to in string.gmatch(text, "()`[^`]+`()") do
+			local first, last = from :: number, (to :: number) - 1
+			hide(line, first, first)
+			paint(line, first + 1, last - 1, "markdown.code")
+			hide(line, last, last)
 			table.insert(line.taken, { first, last })
 		end
 	end
-	for from, label, target, to in string.gmatch(text, "()%[([^%]]+)%]%(([^%)]*)%)()") do
-		local first, last = from :: number, (to :: number) - 1
-		if string.match(target :: string, "^field:") or string.match(target :: string, "^run:") then
-			-- A field, which values.luau draws, or a command button, which
-			-- the blocks plugin does.
-			table.insert(line.taken, { first, last })
-		elseif around(line, first, last, first + 1, first + #(label :: string)) then
-			local label_end = first + #(label :: string)
-			if line.reading then
-				table.insert(line.out, {
-					from = line.at + first - 1,
-					to = line.at + last,
-					style = "markdown.link",
-					text = visible(label :: string, true),
-					conceal = true,
-					reveal = line.shows,
-					action = "markdown-follow",
-				})
-			else
-				hide(line, first, first)
-				paint(line, first + 1, label_end, "markdown.link")
-				hide(line, label_end + 1, last)
+	if string.find(text, "[", 1, true) then
+		-- An image amid text shows its description.
+		for from, alt, to in string.gmatch(text, "()!%[([^%]]*)%]%([^%)]*%)()") do
+			local first, last = from :: number, (to :: number) - 1
+			if free(line, first, last) then
+				local alt_end = first + 1 + #(alt :: string)
+				hide(line, first, first + 1)
+				paint(line, first + 2, alt_end, "markdown.image")
+				hide(line, alt_end + 1, last)
+				table.insert(line.taken, { first, last })
 			end
-			table.insert(line.taken, { first, last })
+		end
+		for from, label, target, to in string.gmatch(text, "()%[([^%]]+)%]%(([^%)]*)%)()") do
+			local first, last = from :: number, (to :: number) - 1
+			if
+				string.match(target :: string, "^field:") or string.match(target :: string, "^run:")
+			then
+				-- A field, which values.luau draws, or a command button, which
+				-- the blocks plugin does.
+				table.insert(line.taken, { first, last })
+			elseif around(line, first, last, first + 1, first + #(label :: string)) then
+				local label_end = first + #(label :: string)
+				if line.reading then
+					table.insert(line.out, {
+						from = line.at + first - 1,
+						to = line.at + last,
+						style = "markdown.link",
+						text = visible(label :: string, true),
+						conceal = true,
+						reveal = line.shows,
+						action = "markdown-follow",
+					})
+				else
+					hide(line, first, first)
+					paint(line, first + 1, label_end, "markdown.link")
+					hide(line, label_end + 1, last)
+				end
+				table.insert(line.taken, { first, last })
+			end
 		end
 	end
-	-- Longest markers first, so ** isn't read as two *.
-	local kinds: { { marker: string, size: number, style: string } } = {
-		{ marker = "%*%*", size = 2, style = "markdown.bold" },
-		{ marker = "__", size = 2, style = "markdown.bold" },
-		{ marker = "~~", size = 2, style = "markdown.strike" },
-		{ marker = "%*", size = 1, style = "markdown.italic" },
-		{ marker = "_", size = 1, style = "markdown.italic" },
-	}
-	for _, kind in kinds do
-		local marker, size, style = kind.marker, kind.size, kind.style
-		local pattern = `(){marker}([^%s].-){marker}()`
+	for _, kind in EMPHASIS do
+		if not string.find(text, kind.char, 1, true) then
+			continue
+		end
+		local size, style, pattern = kind.size, kind.style, kind.pattern
 		local start = 1
 		while true do
-			local from, inner, to = string.match(string.sub(text, start), pattern)
+			local from, inner, to = string.match(text, pattern, start)
 			if from == nil then
 				break
 			end
-			local first = start + (tonumber(from) :: number) - 1
-			local last = start + (tonumber(to) :: number) - 2
+			local first = tonumber(from) :: number
+			local last = (tonumber(to) :: number) - 1
 			local body = inner :: string
 			-- `_` inside words (snake_case) isn't emphasis.
-			local word = marker == "_"
+			local word = size == 1
+				and kind.char == "_"
 				and string.match(string.sub(text, first - 1, first - 1), "%w") ~= nil
 			if
 				around(line, first, last, first + size, last - size)
