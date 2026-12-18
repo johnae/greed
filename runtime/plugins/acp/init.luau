@@ -54,6 +54,22 @@ export type Session = session.Session
 export type Tool = session.Tool
 export type Task = session.Task
 
+-- While a chat command runs for a session from elsewhere (`M.slash`), the
+-- session it's for and what it says, which goes back there rather than to
+-- the status line.
+local remote_for: Session? = nil
+local remote_said: { string }? = nil
+
+-- Says `text` where whoever asked will see it.
+local function say(text: string)
+	local said = remote_said
+	if said then
+		table.insert(said, text)
+	else
+		greed.echo(text)
+	end
+end
+
 local M = {}
 
 export type Agent = agents.Agent
@@ -462,7 +478,7 @@ local function launch(
 			if session.ready(s) and s.model ~= model then
 				local ok, err = session.set_model(s, model)
 				if not ok then
-					greed.echo(`{s.name} can't use the model {model}: {err}`)
+					say(`{s.name} can't use the model {model}: {err}`)
 				end
 			end
 		end)
@@ -889,6 +905,62 @@ function M.slash_command(c: slash.Command)
 	greed.plugin.cleanup(core.registry.put(slash.COMMANDS, c))
 end
 
+-- The chat commands that make sense from elsewhere, like a chat room
+-- following a session: those that change the session, nothing that
+-- opens something in the editor.
+local FROM_ELSEWHERE = { "model", "effort", "mode", "auto", "compact", "rename" }
+
+--- The chat commands `s` has that `M.slash` runs, as `/name hint: doc`
+--- lines, for saying what there is.
+function M.slash_help(s: Session): string
+	local lines: { string } = {}
+	for _, name in FROM_ELSEWHERE do
+		local c = slash.find(s, `/{name}`)
+		if c then
+			local hint = if c.hint then ` {c.hint}` else ""
+			table.insert(lines, `/{c.name}{hint}: {c.doc}`)
+		end
+	end
+	return table.concat(lines, "\n")
+end
+
+--- Runs `text` for `s` if it's one of its chat commands that make sense
+--- from elsewhere (`/model opus`, `/effort high`), as a chat room following
+--- `s` does with what you write: true and what it said, a command without
+--- what it takes saying what there is to pick. False for any other text,
+--- which goes to the agent. It waits until the command has finished.
+function M.slash(s: Session, text: string): (boolean, string?)
+	local c, arg = slash.find(s, text)
+	if c == nil then
+		return false, nil
+	end
+	if not table.find(FROM_ELSEWHERE, c.name) then
+		return true, `/{c.name} works in Greed itself`
+	end
+	if arg == nil and c.choices == nil and c.hint then
+		return true, `/{c.name} {c.hint}`
+	end
+	local said: { string } = {}
+	remote_for, remote_said = s, said
+	local ok, err = pcall(function()
+		greed.run(c.command, { args = if arg then { arg } else {}, wait = true })
+	end)
+	remote_for, remote_said = nil, nil
+	if not ok then
+		return true, `/{c.name} failed: {err}`
+	end
+	if #said == 0 and arg then
+		-- What it's set to now, where it says.
+		local choices: { slash.Choice } = if c.choices then c.choices(s) else {}
+		for _, choice in choices do
+			if choice.now then
+				table.insert(said, `{c.name}: {choice.label}`)
+			end
+		end
+	end
+	return true, if #said > 0 then table.concat(said, "\n") else `/{c.name} done`
+end
+
 --- Calls `listener` with each session that changed, a moment after a burst
 --- of changes settles. It goes when the plugin that added it does.
 function M.on_changed(listener: (s: Session) -> ())
@@ -1151,13 +1223,13 @@ end
 -- The session `ctx` is about: the transcript it's in, or the list's line.
 -- A line of an agent in a terminal has none, and says what it takes.
 local function current(ctx: greed.Context): Session?
-	local s = by_buffer[ctx.buffer:id()]
+	local s = remote_for or by_buffer[ctx.buffer:id()]
 	if s then
 		return s
 	end
 	local row = list.at_cursor(ctx)
 	if row and row.terminal then
-		greed.echo(`{row.agent} runs in a terminal: enter and p t w s show it, x closes it`)
+		say(`{row.agent} runs in a terminal: enter and p t w s show it, x closes it`)
 	end
 	return row and row.session
 end
@@ -1181,7 +1253,7 @@ local function chosen_shown(ctx: greed.Context): { Shown }
 		if taken then
 			table.insert(out, shown_of(taken))
 		else
-			greed.echo(`can't take up {row.agent}: {err}`)
+			say(`can't take up {row.agent}: {err}`)
 		end
 	end
 	return out
@@ -1219,7 +1291,7 @@ greed.command({
 		if name then
 			chosen = agents.named(name)
 			if chosen == nil then
-				greed.echo(`no agent called {name}`)
+				say(`no agent called {name}`)
 				return
 			end
 		else
@@ -1244,7 +1316,7 @@ greed.command({
 		end
 		local agent = chosen :: Agent
 		if agents.command_of(agent) == nil then
-			greed.echo(agents.missing(agent))
+			say(agents.missing(agent))
 			return
 		end
 		-- One named outright works in the project, and outside a repository
@@ -1262,7 +1334,7 @@ greed.command({
 		end
 		local s, err = M.start(agent, core.project.root(), own)
 		if s == nil then
-			greed.echo(err :: string)
+			say(err :: string)
 			return
 		end
 		M.show(s)
@@ -1288,7 +1360,7 @@ greed.command({
 		leave_list(ctx)
 		local s, err = M.claude_in_workspace(core.project.root(), ctx.values.prompt)
 		if s == nil then
-			greed.echo(err :: string)
+			say(err :: string)
 		end
 	end,
 })
@@ -1369,7 +1441,7 @@ local function show_in(where: Placement?): (ctx: greed.Context) -> ()
 		local several = chosen_shown(ctx)
 		if #several == 0 then
 			if not in_list then
-				greed.echo("no session here; space i l lists them")
+				say("no session here; space i l lists them")
 			end
 			return
 		end
@@ -1420,12 +1492,12 @@ greed.command({
 	doc = "Move the session's transcript to a pane, a tab, a float or a panel: the next key says which",
 	run = function(ctx)
 		if current(ctx) == nil and not list.is(ctx.buffer) then
-			greed.echo("no session here; space i l lists them")
+			say("no session here; space i l lists them")
 			return
 		end
-		greed.echo("move to: p pane · t tab · w float · s side panel")
+		say("move to: p pane · t tab · w float · s side panel")
 		local command = MOVES[greed.next_key()]
-		greed.echo("")
+		say("")
 		if command then
 			greed.run(command)
 		end
@@ -1444,11 +1516,11 @@ local function resume_chosen(ctx: greed.Context, here: string?)
 		if s then
 			taken += 1
 		else
-			greed.echo(`can't take up {row.agent}{if here then " here" else ""}: {err}`)
+			say(`can't take up {row.agent}{if here then " here" else ""}: {err}`)
 		end
 	end
 	if taken > 0 then
-		greed.echo(`took up {taken} session{if taken == 1 then "" else "s"}`)
+		say(`took up {taken} session{if taken == 1 then "" else "s"}`)
 	end
 	list.render()
 end
@@ -1490,7 +1562,7 @@ end
 function M.resume_picked(view: greed.View, s: Session?, query: string?)
 	local entries = M.saved((s and s.root) or core.project.root())
 	if #entries == 0 then
-		greed.echo("no saved sessions to take up here")
+		say("no saved sessions to take up here")
 		return
 	end
 	local now = os.time()
@@ -1504,7 +1576,7 @@ function M.resume_picked(view: greed.View, s: Session?, query: string?)
 	picker.pick("Take up a session", items, function(chosen)
 		local again, err = M.resume(chosen.value)
 		if again == nil then
-			greed.echo(`can't take it up: {err}`)
+			say(`can't take it up: {err}`)
 			return
 		end
 		if view:valid() then
@@ -1549,9 +1621,9 @@ core.images.taker("agent-transcript", function(png, ctx)
 	local ok, err = session.attach(s, png)
 	if ok then
 		local count = #(s.attached or {})
-		greed.echo(`image {count} goes with your next message; alt-x drops them`)
+		say(`image {count} goes with your next message; alt-x drops them`)
 	else
-		greed.echo(err or "couldn't attach the image")
+		say(err or "couldn't attach the image")
 	end
 end)
 
@@ -1561,7 +1633,7 @@ greed.command({
 	run = function(ctx)
 		local s = by_buffer[ctx.buffer:id()]
 		if s == nil or s.attached == nil then
-			greed.echo("no images to drop")
+			say("no images to drop")
 			return
 		end
 		session.drop_images(s)
@@ -1595,7 +1667,7 @@ local function deliver(s: Session, text: string, taken: () -> (), context: boole
 	greed.spawn(function()
 		local ok, err = session.prompt(s, text, about)
 		if not ok then
-			greed.echo(err :: string)
+			say(err :: string)
 		end
 	end)
 	return nil
@@ -1662,7 +1734,7 @@ greed.command({
 		end
 		local text = core.text.trim(transcript.prompt(ctx.buffer))
 		if text == "" and s.attached == nil and s.queued == nil then
-			greed.echo("write a message in the box first")
+			say("write a message in the box first")
 			return
 		end
 		-- One of Greed's chat commands runs here; any other /word goes on.
@@ -1682,7 +1754,7 @@ greed.command({
 			transcript.clear_prompt(ctx.buffer)
 		end, true)
 		if problem then
-			greed.echo(problem)
+			say(problem)
 		end
 	end,
 })
@@ -1734,6 +1806,15 @@ local function pick(s: Session, name: string, title: string): string?
 	local command = slash.find(s, `/{name}`)
 	local listing = command and command.choices
 	local choices: { slash.Choice } = if listing then listing(s) else {}
+	-- Asked from elsewhere, there's no picker: it says what there is.
+	if remote_said then
+		local lines = { `{title}, with /{name} and one of:` }
+		for _, choice in choices do
+			table.insert(lines, `- {choice.value}{if choice.now then " (now)" else ""}`)
+		end
+		say(table.concat(lines, "\n"))
+		return nil
+	end
 	local items = {}
 	for _, choice in choices do
 		local about = if choice.doc then `: {choice.doc}` else ""
@@ -1757,7 +1838,7 @@ local function named_in(list: { session.Mode }, named: string, what: string): se
 	for _, item in list do
 		table.insert(names, item.name)
 	end
-	greed.echo(`there's no {what} called {named}; there's {table.concat(names, ", ")}`)
+	say(`there's no {what} called {named}; there's {table.concat(names, ", ")}`)
 	return nil
 end
 
@@ -1765,7 +1846,7 @@ end
 local function switch(s: Session, set: (Session, string) -> (boolean, string?), id: string)
 	local ok, err = set(s, id)
 	if not ok then
-		greed.echo(`can't: {err}`)
+		say(`can't: {err}`)
 	end
 end
 
@@ -1776,10 +1857,10 @@ greed.command({
 	run = function(ctx)
 		local s = current(ctx)
 		if s == nil then
-			greed.echo(NO_SESSION)
+			say(NO_SESSION)
 			return
 		end
-		greed.echo(
+		say(
 			if auto.switch(s)
 				then `{s.name}: auto, asking you only what Greed can't tell is safe; new sessions too`
 				else `{s.name}: manual, asking you every time; new sessions too`
@@ -1795,10 +1876,10 @@ greed.command({
 	run = function(ctx)
 		local s = current(ctx)
 		if s == nil then
-			greed.echo(NO_SESSION)
+			say(NO_SESSION)
 			return
 		elseif #s.modes == 0 then
-			greed.echo(`{s.name} has no modes to pick from`)
+			say(`{s.name} has no modes to pick from`)
 			return
 		end
 		local named = ctx.args[1] or pick(s, "mode", "Mode")
@@ -1821,12 +1902,12 @@ greed.command({
 	run = function(ctx)
 		local s = current(ctx)
 		if s == nil then
-			greed.echo(NO_SESSION)
+			say(NO_SESSION)
 			return
 		end
 		local own = native.drives(s)
 		if #s.models == 0 and not own then
-			greed.echo(`{s.name} has no models to pick from`)
+			say(`{s.name} has no models to pick from`)
 			return
 		end
 		local named = ctx.args[1] or pick(s, "model", "Model")
@@ -1835,7 +1916,7 @@ greed.command({
 		elseif own and named == slash.ANOTHER_MODEL then
 			local said = native.pick_model(s)
 			if said then
-				greed.echo(said)
+				say(said)
 			end
 			return
 		end
@@ -1855,7 +1936,7 @@ greed.command({
 	run = function(ctx)
 		local s = current(ctx)
 		if s == nil then
-			greed.echo(NO_SESSION)
+			say(NO_SESSION)
 			return
 		end
 		local name = if #ctx.args > 0 then table.concat(ctx.args, " ") else nil
@@ -1866,7 +1947,7 @@ greed.command({
 			end
 		end
 		M.rename(s, name)
-		greed.echo(
+		say(
 			if s.named
 				then `it's called {s.named} now`
 				else "named by what it was asked first again"
@@ -1881,10 +1962,10 @@ greed.command({
 	run = function(ctx)
 		local s = current(ctx)
 		if s == nil then
-			greed.echo(NO_SESSION)
+			say(NO_SESSION)
 			return
 		elseif not native.drives(s) then
-			greed.echo(`{s.name} sets its own effort; only Greed's own agent's is set here`)
+			say(`{s.name} sets its own effort; only Greed's own agent's is set here`)
 			return
 		end
 		local wanted = ctx.args[1] or pick(s, "effort", "Effort for this session")
@@ -1897,13 +1978,13 @@ greed.command({
 			table.insert(efforts, known)
 		end
 		if wanted ~= "unset" and not table.find(efforts, wanted) then
-			greed.echo(`{wanted} isn't an effort: {table.concat(efforts, ", ")} or unset`)
+			say(`{wanted} isn't an effort: {table.concat(efforts, ", ")} or unset`)
 			return
 		end
 		s.effort = if wanted == "unset" then nil else wanted
 		local set, sent = native.effort(s)
 		local as = if sent and sent ~= set then ` (sent as {sent})` else ""
-		greed.echo(`effort {set or "unset"}{as} for this session; :models e sets the role's`)
+		say(`effort {set or "unset"}{as} for this session; :models e sets the role's`)
 		changed(s)
 	end,
 })
@@ -1914,7 +1995,7 @@ greed.command({
 	run = function()
 		local shown = greed.option.get("agent-thoughts") ~= false
 		greed.option.set("agent-thoughts", not shown)
-		greed.echo(if shown then "thoughts hidden" else "thoughts shown, folded: tab unfolds one")
+		say(if shown then "thoughts hidden" else "thoughts shown, folded: tab unfolds one")
 	end,
 })
 
@@ -1929,7 +2010,7 @@ greed.command({
 		leave_list(ctx)
 		local fork, err = M.fork(s)
 		if fork == nil then
-			greed.echo(`can't fork: {err}`)
+			say(`can't fork: {err}`)
 			return
 		end
 		M.show(fork)
@@ -1986,7 +2067,7 @@ greed.command({
 		leave_list(ctx)
 		local ok, err = M.continue_in_claude(s)
 		if not ok then
-			greed.echo(`can't continue it in Claude Code: {err}`)
+			say(`can't continue it in Claude Code: {err}`)
 		end
 	end,
 })
@@ -2000,7 +2081,7 @@ greed.command({
 			return
 		end
 		local ok, err = M.compact(s)
-		greed.echo(if ok then "compacted the conversation" else `can't compact: {err}`)
+		say(if ok then "compacted the conversation" else `can't compact: {err}`)
 	end,
 })
 
@@ -2068,7 +2149,7 @@ local function open_row(ctx: greed.Context, s: Session): boolean
 		end
 		return true
 	elseif named then
-		greed.echo("that helper's session isn't running any more; space i l lists the kept ones")
+		say("that helper's session isn't running any more; space i l lists the kept ones")
 		return true
 	end
 	local row = transcript.row_at(ctx.buffer, ctx.buffer:line_of(ctx.view:cursor()))
@@ -2092,7 +2173,7 @@ greed.command({
 			if #core.buttons.at(ctx.buffer, ctx.view:cursor()) > 0 then
 				greed.run("press-button")
 			else
-				greed.echo("no question waiting")
+				say("no question waiting")
 			end
 			return
 		end
@@ -2114,7 +2195,7 @@ greed.command({
 	doc = "In a transcript, highlight the row above to open with enter or fold with tab: from the box, the newest",
 	run = function(ctx)
 		if by_buffer[ctx.buffer:id()] and not transcript.pick(ctx.view, -1) then
-			greed.echo("no row here to open")
+			say("no row here to open")
 		end
 	end,
 })
@@ -2196,7 +2277,7 @@ local function code_here(ctx: greed.Context): code.Code?
 		then transcript.code_at(ctx.buffer, ctx.view:cursor())
 		else nil
 	if found == nil then
-		greed.echo("there's no shell code here")
+		say("there's no shell code here")
 	end
 	return found
 end
@@ -2247,7 +2328,7 @@ greed.command({
 				true
 			)
 			if problem then
-				greed.echo(problem)
+				say(problem)
 			end
 		end
 	end,
@@ -2274,7 +2355,7 @@ greed.command({
 		end
 		local text, err = workspaces.changes(s)
 		if text == nil then
-			greed.echo(err :: string)
+			say(err :: string)
 			return
 		end
 		local buffer =
@@ -2293,7 +2374,7 @@ greed.command({
 			return
 		end
 		local ok, err = M.bring(s)
-		greed.echo(if ok then `brought in what {s.name} changed` else `can't: {err}`)
+		say(if ok then `brought in what {s.name} changed` else `can't: {err}`)
 	end,
 })
 
@@ -2307,15 +2388,15 @@ greed.command({
 		end
 		local reviewed, err = review.review(s)
 		if reviewed == nil then
-			greed.echo(`can't: {err}`)
+			say(`can't: {err}`)
 			return
 		end
 		local left = #reviewed.left
 		local note = if left > 0 then `; left out changes to {left} files, d shows them` else ""
 		if reviewed.decided == nil then
-			greed.echo(`nothing to review{note}`)
+			say(`nothing to review{note}`)
 		elseif left > 0 then
-			greed.echo(`reviewed what {s.name} changed{note}`)
+			say(`reviewed what {s.name} changed{note}`)
 		end
 	end,
 })
@@ -2338,9 +2419,9 @@ greed.command({
 			return
 		elseif running or workspace then
 			local also = if workspace then " and remove their workspaces" else ""
-			greed.echo(`close {table.concat(names, ", ")}{also}? y/n`)
+			say(`close {table.concat(names, ", ")}{also}? y/n`)
 			local yes = greed.next_key() == "y"
-			greed.echo("")
+			say("")
 			if not yes then
 				return
 			end
@@ -2465,9 +2546,7 @@ local function recall(ctx: greed.Context, step: number)
 	end
 	local found = core.recall.step(walk, step)
 	if found == nil then
-		greed.echo(
-			if typed == "" then "no earlier message" else `no earlier message starting {typed}`
-		)
+		say(if typed == "" then "no earlier message" else `no earlier message starting {typed}`)
 		return
 	end
 	transcript.set_prompt(buffer, found, view)
@@ -2702,7 +2781,7 @@ core.actions.action({
 		greed.spawn(function()
 			local ok, why = session.stop_task(target.value.session, target.value.task)
 			if not ok then
-				greed.echo(`couldn't stop it: {why}`)
+				say(`couldn't stop it: {why}`)
 			end
 		end)
 	end,
@@ -2785,7 +2864,7 @@ core.actions.action({
 	run = function(target)
 		local ok, err = M.continue_in_claude(target.value)
 		if not ok then
-			greed.echo(`can't continue it in Claude Code: {err}`)
+			say(`can't continue it in Claude Code: {err}`)
 		end
 	end,
 })

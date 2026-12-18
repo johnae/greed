@@ -55,10 +55,19 @@ In a session's room:
 | Any message | Goes to the agent, as if you typed it in its box |
 | An image, with or without a caption | Goes to the agent as if you pasted it there, with the caption as your message |
 | `stop`, or 🛑 on any message | Stops what the agent is doing |
+| `!model opus`, `!effort high`, `!mode plan` | Switches the session's model, effort or mode, as `/model` and the others do in its box |
+| `!model` (without one) | Lists what there is to pick |
+| `!help` | Lists the commands that work from the room |
 | 👍 or ✅ on a question | Allows it once |
 | 🚀 on a question | Always allows it |
 | 👎 or ❌ on a question | Says no |
 | A message while it asks | Says no, with what to do instead |
+
+Commands start with `!` because Matrix apps keep `/` for their own (Element
+asks before sending an unknown one; if you send it anyway, it works too).
+`!auto`, `!compact` and `!rename NAME` work as well. Those that open
+something in Greed, like `/resume`, don't; the room says so. A `!word` that
+isn't one of them goes to the agent as you wrote it.
 
 "Always" means what the agent offers: Claude Code's "always allow" is for
 that kind of call for the rest of the session. A question with no such

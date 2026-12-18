@@ -498,13 +498,34 @@ local function heard(said: any)
 			return
 		end
 	end
-	table.insert(l.sent, { text = text :: string, event = said.event })
-	local problem = acp.send(s, text)
-	if problem then
-		table.remove(l.sent)
-		post(l.room, `Can't send that: {problem}`, true)
+	local function send()
+		table.insert(l.sent, { text = text :: string, event = said.event })
+		local problem = acp.send(s, text)
+		if problem then
+			table.remove(l.sent)
+			post(l.room, `Can't send that: {problem}`, true)
+		end
+		flush(l)
 	end
-	flush(l)
+	-- One of the session's chat commands, like /model opus. Matrix apps
+	-- take a leading / for their own commands, so ! does the same
+	-- (!model opus), and !help says what there is. Any other word goes to
+	-- the agent as written.
+	local word = if image then nil else string.match(text, "^[!/](%a.*)$")
+	if word == nil then
+		send()
+	elseif string.lower(word) == "help" then
+		post(l.room, `You can write:\n{acp.slash_help(s)}\n\n(with ! or /)`, true)
+	else
+		greed.spawn(function()
+			local ran, reply = acp.slash(s, "/" .. word)
+			if ran then
+				post(l.room, reply or "", true)
+			else
+				send()
+			end
+		end)
+	end
 end
 
 -- The option kind each reaction picks: those questions show, and a few more.
