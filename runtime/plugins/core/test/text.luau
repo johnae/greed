@@ -94,3 +94,11 @@ test("a count reads with its thousands apart", function()
 	assert(text.count(1234567) == "1,234,567")
 	assert(text.count(-4200) == "-4,200")
 end)
+
+test("an option's fields come in order and once each, | and quoted text too", function()
+	local fields = text.fields('path symbol "hi there" | path proposals')
+	assert(
+		table.concat(fields, ",") == 'path,symbol,"hi there",|,proposals',
+		table.concat(fields, ",")
+	)
+end)

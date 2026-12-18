@@ -555,4 +555,21 @@ function M.percent_decode(text: string): string
 	)
 end
 
+--- The words of an option like `agent-title` or `pane-header`, in its
+--- order and each once: field names, `|`, and text in double quotes.
+function M.fields(spec: string): { string }
+	local fields = {}
+	local at = 1
+	while at <= #spec do
+		local word = string.match(spec, '^"[^"]*"', at)
+			or string.match(spec, "^[%w%-]+", at)
+			or string.match(spec, "^|", at)
+		if word and not table.find(fields, word) then
+			table.insert(fields, word)
+		end
+		at += if word then #word else 1
+	end
+	return fields
+end
+
 return M

@@ -701,17 +701,7 @@ end
 --- The words of `option` (`agent-box` unless given), in its order: field
 --- names, and text in double quotes shown as it is.
 function M.box_fields(option: string?): { string }
-	local spec = tostring(greed.option.get(option or "agent-box") or "")
-	local fields = {}
-	local at = 1
-	while at <= #spec do
-		local word = string.match(spec, '^"[^"]*"', at) or string.match(spec, "^[%w%-]+", at)
-		if word and not table.find(fields, word) then
-			table.insert(fields, word)
-		end
-		at += if word then #word else 1
-	end
-	return fields
+	return core.text.fields(tostring(greed.option.get(option or "agent-box") or ""))
 end
 
 -- What `field` says for `s`: a quoted text as it is, a field added with
