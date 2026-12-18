@@ -210,6 +210,11 @@ return {
 	message = { fg = "bright-black", italic = true },
 	["message.author"] = { fg = "magenta" },
 	["message.author.you"] = { fg = "blue" },
+	["message.author.1"] = { fg = "magenta" },
+	["message.author.2"] = { fg = "cyan" },
+	["message.author.3"] = { fg = "green" },
+	["message.author.4"] = { fg = "yellow" },
+	["message.author.5"] = { fg = "red" },
 	["message.new"] = { fg = "yellow" },
 
 	-- An agent's transcript: your messages' background and bar, the agent's

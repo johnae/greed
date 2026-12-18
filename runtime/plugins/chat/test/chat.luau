@@ -2475,3 +2475,26 @@ test("asking before an agent sends shows where it goes and the whole message", f
 		end
 	end
 end)
+
+test("each author gets one of the theme's author colours, the same everywhere", function()
+	local room = require("../room")
+	local ann = room.author_style({ id = "@ann:example.org", name = "Ann" }, false)
+	assert(string.match(ann, "^message%.author%.[1-5]$"), ann)
+	assert(
+		room.author_style({ id = "@ann:example.org", name = "Ann B" }, false) == ann,
+		"by id, not name"
+	)
+	assert(
+		room.author_style({ id = "@ann:example.org", name = "Ann" }, true) == "message.author.you"
+	)
+	-- Ten people don't all land on one colour.
+	local seen: { [string]: boolean } = {}
+	for i = 1, 10 do
+		seen[room.author_style({ id = `@person{i}:example.org`, name = "" }, false)] = true
+	end
+	local colours = 0
+	for _ in seen do
+		colours += 1
+	end
+	assert(colours >= 3, `{colours} colours for ten people`)
+end)

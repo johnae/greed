@@ -177,6 +177,13 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		message = { fg = p.comment, italic = true },
 		["message.author"] = { fg = keyword },
 		["message.author.you"] = { fg = func },
+		-- Other people, each one of these picked by who they are, so a busy
+		-- room is easier to follow.
+		["message.author.1"] = { fg = keyword },
+		["message.author.2"] = { fg = p.cyan },
+		["message.author.3"] = { fg = p.green },
+		["message.author.4"] = { fg = p.yellow },
+		["message.author.5"] = { fg = p.orange or p.red },
 		["message.new"] = { fg = p.yellow },
 		["agent.you"] = { bg = p.bg_high },
 		["agent.you.bar"] = { fg = p.blue },

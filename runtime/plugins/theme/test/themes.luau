@@ -29,7 +29,9 @@ end)
 test("every theme styles messages, their authors and where you stopped reading", function()
 	for _, name in theme.list() do
 		theme.use(name)
-		for _, style in { "message", "message.author", "message.author.you", "message.new" } do
+		for _, style in
+			{ "message", "message.author", "message.author.you", "message.author.1", "message.new" }
+		do
 			assert(greed.theme.get(style), `{name} has no {style}`)
 		end
 	end

@@ -28,7 +28,9 @@ room is marked read as you look at it, who's writing shows under the
 messages, and on Matrix "seen by" says who has read up to where.
 `:chat` shows the same sidebar in any other session.
 
-Theme keys: `message.author` (who wrote it), `message.author.you` (you),
+Each person's name has one of five colours, picked by who they are, the
+same in every room. Theme keys: `message.author.1` to `.5` (those
+colours, falling back to `message.author`), `message.author.you` (you),
 `message.time`, `message.quote` (the line a reply answers), `message.day`
 (the line between days), `message.new` (where you stopped reading) and
 `message.meta` (edited, sending, seen by). Those without a look of their own

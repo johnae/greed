@@ -115,6 +115,20 @@ local function report()
 	end)
 end
 
+-- How many author colours a theme has (`message.author.1` and on).
+local AUTHOR_COLOURS = 5
+
+--- The style a message's author is shown in: yours, or one of the theme's
+--- author colours picked by who they are, the same in every room.
+function M.author_style(sender: { id: string, name: string }, mine: boolean?): string
+	if mine then
+		return "message.author.you"
+	end
+	local who = if sender.id ~= "" then sender.id else sender.name
+	local hash = tonumber(string.sub(greed.hash.sha256(who), 1, 8), 16) or 0
+	return `message.author.{hash % AUTHOR_COLOURS + 1}`
+end
+
 --- A message's time of day, or its day too when it isn't today's.
 function M.when(at: number): string
 	local seconds = at // 1000
@@ -401,10 +415,7 @@ function M.item_node(
 			parts,
 			valued(
 				ui.line({
-					ui.span(
-						item.sender.name,
-						if item.mine then "message.author.you" else "message.author"
-					),
+					ui.span(item.sender.name, M.author_style(item.sender, item.mine)),
 					ui.span(`  {M.when(item.at)}`, "message.time"),
 				}),
 				item,
