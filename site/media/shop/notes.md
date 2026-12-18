@@ -8,7 +8,7 @@ cat /proc/loadavg | chart
 
 The pods that aren't running:
 
-```shell id=pods
+```shell id=pods safe=true
 kubectl get pods
 ```
 

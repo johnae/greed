@@ -25,7 +25,7 @@ type demo
 keys enter
 wait-for Garden club
 wait 12
-keys j
+keys j j j
 wait 0.3
 show
 wait 0.6

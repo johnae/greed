@@ -250,7 +250,9 @@ for name in "${names[@]}"; do
   cleanup
   if command -v ffmpeg >/dev/null; then
     fps=$(awk '$1 == "fps" { print $2 }' "$media/$name.demo")
-    ffmpeg -y -loglevel error -framerate "${fps:-30}" -i "$out/frames/%05d.png" \
+    # Without the libraries Greed's window needs, which may not suit
+    # ffmpeg's own (as from a dev shell).
+    env -u LD_LIBRARY_PATH ffmpeg -y -loglevel error -framerate "${fps:-30}" -i "$out/frames/%05d.png" \
       -c:v libx264 -pix_fmt yuv420p -crf 20 -movflags +faststart "$out/$name.mp4"
     echo "  $out/$name.mp4"
   else
