@@ -1570,8 +1570,8 @@ function M.send(s: Session, text: string): string?
 end
 
 --- Attaches an image (PNG, JPEG or GIF bytes) to what's sent to `s` next,
---- as pasting it in the transcript does. False and why when it isn't an
---- image.
+--- as pasting it in the transcript does, scaled down when it's big. False
+--- and why when it isn't an image. It waits like greed.sleep.
 M.attach = session.attach
 
 --- What `s` left running in the background now, oldest first.

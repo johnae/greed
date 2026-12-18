@@ -55,6 +55,8 @@ pub enum Output {
     Index(Result<super::index::Done, greed_index::index::Trouble>),
     /// What a sikt program found in many texts (`rows_many`).
     Sikt(super::sikt::Many),
+    /// An image read and scaled to fit (`greed.image.fit`), or why not.
+    Fitted(Result<crate::image::Image, String>),
 }
 
 /// A finished job, to pass to [`crate::luau::Host::finish_job`].
@@ -276,6 +278,9 @@ pub(super) fn finish(lua: &Lua, done: Done) -> LuaResult<()> {
         }
         Output::Index(done_with) => {
             tasks::deliver(lua, done.token, super::index::to_lua(lua, done_with)?)
+        }
+        Output::Fitted(fitted) => {
+            tasks::deliver(lua, done.token, super::images::fitted_to_lua(lua, fitted)?)
         }
     }
 }

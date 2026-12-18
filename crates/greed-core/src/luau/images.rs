@@ -5,6 +5,7 @@ use std::sync::Arc;
 use mlua::{IntoLuaMulti, Lua, Table, Value};
 
 use super::arity::NoArgs;
+use super::jobs::{self, Output};
 use super::{state, state_mut};
 use crate::image::{Image, ImageId};
 use crate::registry::PluginId;
@@ -29,6 +30,24 @@ fn keep(
     }
 }
 
+/// What `greed.image.fit` gives back: the PNG and its size, or nil and why
+/// not.
+pub(super) fn fitted_to_lua(
+    lua: &Lua,
+    fitted: Result<Image, String>,
+) -> LuaResult<mlua::MultiValue> {
+    match fitted {
+        Ok(image) => {
+            let t = lua.create_table()?;
+            t.set("png", lua.create_string(&*image.png)?)?;
+            t.set("width", image.width)?;
+            t.set("height", image.height)?;
+            t.into_lua_multi(lua)
+        }
+        Err(why) => (Value::Nil, why).into_lua_multi(lua),
+    }
+}
+
 pub(super) fn module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
     let image = lua.create_table()?;
     let o = owner.clone();
@@ -49,6 +68,13 @@ pub(super) fn module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
             keep(lua, &o, Image::from_file_bytes(&bytes.as_bytes()))
         })?,
     )?;
+    let fit = lua.create_function(|lua, (bytes, longest): (mlua::LuaString, u32)| {
+        let bytes = bytes.as_bytes().to_vec();
+        Ok(jobs::start(lua, "greed.image.fit".to_owned(), move || {
+            Output::Fitted(Image::fitted(&bytes, longest).map_err(|err| err.to_string()))
+        }))
+    })?;
+    image.set("fit", jobs::waiting(lua, "greed.image.fit", fit)?)?;
     image.set(
         "size",
         lua.create_function(|lua, id: u64| {

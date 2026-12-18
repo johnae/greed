@@ -75,6 +75,24 @@ impl Image {
         Self::from_rgba(&decoded.into_rgba8())
     }
 
+    /// An image from the bytes of a PNG, JPEG or GIF file, scaled down to
+    /// at most `longest` pixels along either side when it's bigger, as a
+    /// phone's photo for a model that reads it.
+    pub fn fitted(bytes: &[u8], longest: u32) -> Result<Self, Error> {
+        let format = image::guess_format(bytes).map_err(|e| Error::Decode(e.to_string()))?;
+        let (width, height) = image::ImageReader::with_format(Cursor::new(bytes), format)
+            .into_dimensions()
+            .map_err(|e| Error::Decode(e.to_string()))?;
+        let longest = longest.max(1);
+        if width.max(height) <= longest {
+            return Self::from_file_bytes(bytes);
+        }
+        let decoded = image::load_from_memory_with_format(bytes, format)
+            .map_err(|e| Error::Decode(e.to_string()))?;
+        let scaled = decoded.resize(longest, longest, image::imageops::FilterType::Triangle);
+        Self::from_rgba(&scaled.into_rgba8())
+    }
+
     /// An image from raw pixels, `channels` (3 or 4) bytes each.
     pub fn from_pixels(width: u32, height: u32, channels: u8, data: &[u8]) -> Result<Self, Error> {
         check(width, height)?;
@@ -171,6 +189,17 @@ mod tests {
             "too few bytes"
         );
         assert!(Image::from_file_bytes(b"not an image").is_err());
+    }
+
+    #[test]
+    fn a_big_image_is_fitted_and_a_small_one_kept() {
+        let big = Image::from_pixels(400, 200, 3, &vec![90; 400 * 200 * 3]).unwrap();
+        let fitted = Image::fitted(&big.png, 100).unwrap();
+        assert_eq!((fitted.width, fitted.height), (100, 50));
+        let kept = Image::fitted(&big.png, 1000).unwrap();
+        assert_eq!((kept.width, kept.height), (400, 200));
+        assert_eq!(kept.png, big.png, "a PNG that fits stays as it was");
+        assert!(Image::fitted(b"not an image", 100).is_err());
     }
 
     #[test]

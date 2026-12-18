@@ -1046,6 +1046,8 @@ export type Images = {
 	load: (path: string) -> (number?, string?),
 	--- The same, from the file's bytes.
 	decode: (bytes: string) -> (number?, string?),
+	--- Reads a PNG, JPEG or GIF file's bytes in the background and scales the image down to at most `longest` pixels along either side, as a phone's photo for a model: its PNG and size, or nil and why not. It waits like greed.sleep, so only in commands, event handlers and greed.spawn.
+	fit: (bytes: string, longest: number) -> ({ png: string, width: number, height: number }?, string?),
 	--- Its width and height in pixels.
 	size: (id: number) -> (number?, number?),
 	--- Its bytes as a PNG, whatever it was read from, like a JPEG photo; nil for an image another plugin keeps.

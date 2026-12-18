@@ -1556,18 +1556,20 @@ function M.check(session: Session): string?
 	return session.problem
 end
 
+--- The most pixels along either side of an image sent to an agent: models
+--- scale bigger ones down anyway, and a phone's photo as a PNG is huge.
+M.IMAGE_SIDE = 1568
+
 --- Attaches the image `bytes` (a PNG, JPEG or GIF) to `session`'s next
---- prompt, as a PNG. It's kept in the cache folder too, so an agent that
---- can't see images can still use the file. False and why when it isn't
---- an image.
+--- prompt, as a PNG no bigger than `IMAGE_SIDE`. It's kept in the cache
+--- folder too, so an agent that can't see images can still use the file.
+--- False and why when it isn't an image. It waits like greed.sleep.
 function M.attach(session: Session, bytes: string): (boolean, string?)
-	local id, why = greed.image.decode(bytes)
-	if id == nil then
+	local image, why = greed.image.fit(bytes, M.IMAGE_SIDE)
+	if image == nil then
 		return false, why or "that isn't an image"
 	end
-	local width, height = greed.image.size(id)
-	local png = greed.image.png(id) or bytes
-	greed.image.forget(id)
+	local png, width, height = image.png, image.width, image.height
 	local attached = session.attached or {}
 	local dirs = greed.fs.dirs()
 	local cache = dirs.cache or dirs.data or "."
