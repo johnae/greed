@@ -22,7 +22,8 @@ pub struct Hit {
     pub y: u16,
     pub tab: Option<TabId>,
     /// On a floating view's border, which part: "top" (where the title
-    /// is), "bottom", "left", "right", or a corner like "bottom-right".
+    /// is), "bottom", "left", "right", or a corner like "bottom-right"; on
+    /// a panel's title, "top".
     pub border: Option<&'static str>,
     /// On the line between a pane or panel (`view`) and its neighbor, the
     /// side of `view` it's on: "right" or "down" for panes, the side
@@ -126,16 +127,32 @@ impl<M: Measure> Renderer<M> {
             .floats()
             .into_iter()
             .rev()
-            .map(|f| (f.view, Some(&f.options)))
-            .chain(editor.panels().iter().map(|p| (p.view, None)))
-            .chain(panes.into_iter().map(|v| (v, None)));
-        for (view_id, float) in candidates {
+            .map(|f| (f.view, Some(&f.options), false))
+            .chain(
+                editor
+                    .panels()
+                    .iter()
+                    .map(|p| (p.view, None, p.options.title.is_some())),
+            )
+            .chain(panes.into_iter().map(|v| (v, None, false)));
+        for (view_id, float, titled) in candidates {
             let Some(view) = editor.find_view(view_id) else {
                 continue;
             };
             let (Some(area), Some((_, cols))) = (view.area, view.size) else {
                 continue;
             };
+            // A panel's title is the row above its area.
+            if titled
+                && area.y.checked_sub(1) == Some(row)
+                && (area.x..area.x + area.width).contains(&col)
+            {
+                return Hit {
+                    view: Some(view_id),
+                    border: Some("top"),
+                    ..Hit::default()
+                };
+            }
             if !inside(area, col, row) {
                 // A float's border is part of it, for moving and resizing it.
                 if let Some(options) = float.filter(|o| o.border)

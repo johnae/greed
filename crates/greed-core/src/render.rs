@@ -766,7 +766,7 @@ impl<M: Measure> Renderer<M> {
             width: size.width,
             height: size.height.saturating_sub(u16::from(status_shown)),
         };
-        let (area, placed) = layout_panels(editor.panels(), screen);
+        let (area, placed) = layout_panels(editor.panels(), screen, &|v| text_lines(editor, v));
         let mut surfaces = Vec::new();
         // Each view's cursor on screen, as views are laid out.
         let (lines, mut cursors) = self.panes(editor, area, decorations, &mut surfaces);
@@ -2588,7 +2588,11 @@ impl Rect {
 /// one panel, or a stack's panels one under the other; each panel has a
 /// row for its title if it has one. Returns the main view's area and, for
 /// each panel shown, its view, where its rows go and its role.
-fn layout_panels(panels: &[Panel], screen: Rect) -> (Rect, Vec<(ViewId, Rect, Role)>) {
+fn layout_panels(
+    panels: &[Panel],
+    screen: Rect,
+    lines: &dyn Fn(ViewId) -> u16,
+) -> (Rect, Vec<(ViewId, Rect, Role)>) {
     let mut columns: Vec<Vec<&Panel>> = Vec::new();
     for panel in panels {
         let options = &panel.options;
@@ -2625,7 +2629,7 @@ fn layout_panels(panels: &[Panel], screen: Rect) -> (Rect, Vec<(ViewId, Rect, Ro
             }
         };
         let mut y = screen.y;
-        for (panel, rows) in column.iter().zip(stack_rows(&column, screen.height)) {
+        for (panel, rows) in column.iter().zip(stack_rows(&column, screen.height, lines)) {
             let title_rows = u16::from(panel.options.title.is_some()).min(rows);
             let rect = Rect {
                 x,
@@ -2650,30 +2654,46 @@ fn layout_panels(panels: &[Panel], screen: Rect) -> (Rect, Vec<(ViewId, Rect, Ro
     (main, placed)
 }
 
+/// How many lines `view`'s buffer has; a newline ending it starts none.
+fn text_lines(editor: &Editor, view: ViewId) -> u16 {
+    let text = editor.buffer(editor.view(view).buffer).text();
+    let ends = text.len_chars() > 0 && text.char(text.len_chars() - 1) == '\n';
+    u16::try_from(text.len_lines() - usize::from(ends)).unwrap_or(u16::MAX)
+}
+
 /// The rows each panel of a column takes out of `total`, its title's
-/// included, top to bottom. A panel alone takes them all; in a stack, those
-/// with a height take theirs and the rest share what's left.
-fn stack_rows(column: &[&Panel], total: u16) -> Vec<u16> {
+/// included, top to bottom. A panel alone takes them all. In a stack, a
+/// folded one takes its title; one with a height, or fitting its `lines`,
+/// takes that; the rest share what's left.
+fn stack_rows(column: &[&Panel], total: u16, lines: &dyn Fn(ViewId) -> u16) -> Vec<u16> {
     let fixed = |panel: &Panel| {
-        panel
-            .options
-            .height
-            .filter(|_| column.len() > 1)
-            .map(|height| {
-                u16::from(panel.options.title.is_some()).saturating_add(height.resolve(total))
-            })
+        let options = &panel.options;
+        if column.len() < 2 {
+            return None;
+        }
+        let title = u16::from(options.title.is_some());
+        let fit = options.fit.then(|| lines(panel.view));
+        let rows = match (options.folded, options.height, fit) {
+            (true, _, _) => 0,
+            (false, Some(height), fit) => height.resolve(total).min(fit.unwrap_or(u16::MAX)),
+            (false, None, Some(fit)) => fit,
+            (false, None, None) => return None,
+        };
+        Some(title.saturating_add(rows))
     };
-    let fixed_rows = column
+    let wanted: Vec<Option<u16>> = column.iter().map(|p| fixed(p)).collect();
+    let fixed_rows = wanted
         .iter()
-        .filter_map(|p| fixed(p))
+        .flatten()
+        .copied()
         .fold(0, u16::saturating_add);
     let mut spare = total.saturating_sub(fixed_rows);
-    let mut sharing = column.iter().filter(|p| fixed(p).is_none()).count();
+    let mut sharing = wanted.iter().filter(|w| w.is_none()).count();
     let mut left = total;
-    column
-        .iter()
-        .map(|panel| {
-            let rows = fixed(panel).unwrap_or_else(|| {
+    wanted
+        .into_iter()
+        .map(|rows| {
+            let rows = rows.unwrap_or_else(|| {
                 let part = spare / u16::try_from(sharing).unwrap_or(1).max(1);
                 spare -= part;
                 sharing = sharing.saturating_sub(1);

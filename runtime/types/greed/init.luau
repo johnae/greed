@@ -392,6 +392,10 @@ export type View = {
 	configure: (self: View, spec: FloatSpec) -> boolean,
 	--- Gives a panel or floating view the title `title`, nil or "" for none; false if it's neither.
 	set_title: (self: View, title: string?) -> boolean,
+	--- Folds a panel in a stack to its title row, or unfolds it; false if it isn't a panel.
+	set_folded: (self: View, folded: boolean) -> boolean,
+	--- Whether it's a panel folded to its title.
+	folded: (self: View) -> boolean,
 	--- Brings a floating view in front of the other floats; false if it isn't floating.
 	raise: (self: View) -> boolean,
 	--- How a floating view is shown, as `greed.float` takes it; nil if it isn't floating.
@@ -1390,7 +1394,7 @@ export type MouseEvent = {
 	y: number?,
 	--- The tab whose name it's over, in the tab line.
 	tab: number?,
-	--- On a floating view's border (with `view` set), which part: "top" (the title's), "bottom", "left", "right", or a corner like "bottom-right".
+	--- On a floating view's border (with `view` set), which part: "top" (the title's), "bottom", "left", "right", or a corner like "bottom-right"; on a panel's title, "top".
 	border: ("top" | "bottom" | "left" | "right" | "top-left" | "top-right" | "bottom-left" | "bottom-right")?,
 	--- On the line between a pane or panel (`view`) and its neighbor, the side of `view` it's on: "right" or "down" for panes, the side by the main view for panels. Dragging it resizes `view` with `resize`.
 	edge: ("left" | "right" | "down")?,
@@ -2198,7 +2202,7 @@ export type Greed = {
 	--- Shows `buffer` in a panel beside the main view, which gives up the
 	--- room. Defaults: the left side, 30 cells wide, focused. Close it with
 	--- `view:close()`.
-	panel: (buffer: Buffer, spec: { side: ("left" | "right")?, width: (number | string)?, title: string?, focus: boolean?, stack: string?, height: (number | string)? }?) -> View,
+	panel: (buffer: Buffer, spec: { side: ("left" | "right")?, width: (number | string)?, title: string?, focus: boolean?, stack: string?, height: (number | string)?, fit: boolean? }?) -> View,
 	--- Every open buffer.
 	buffers: () -> { Buffer },
 	--- The buffer with id `id` (`buffer:id()`), or nil when it's closed.

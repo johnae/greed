@@ -563,6 +563,15 @@ fn add_float_methods<M: UserDataMethods<ViewRef>>(methods: &mut M) {
         let title = title.filter(|t| !t.is_empty()).map(std::sync::Arc::from);
         Ok(state_mut(lua).editor.set_title(this.id, title))
     });
+    methods.add_method("set_folded", |lua, this, folded: bool| {
+        this.with_view(lua, |_| Ok(()))?;
+        Ok(state_mut(lua).editor.set_folded(this.id, folded))
+    });
+    methods.add_method("folded", |lua, this, NoArgs| {
+        let editor = &state(lua).editor;
+        let panel = editor.panels().iter().find(|p| p.view == this.id);
+        Ok(panel.is_some_and(|p| p.options.folded))
+    });
     methods.add_method("raise", |lua, this, NoArgs| {
         Ok(state_mut(lua).editor.raise_float(this.id))
     });

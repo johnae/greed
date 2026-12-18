@@ -97,6 +97,18 @@ test(
 		local down = greed.view():neighbor("down")
 		assert(down and down:buffer():kind() == "test-notes", "the notes are below")
 		assert(down:neighbor("up") == greed.view(), "and the tree above")
+		-- space E folds the section you're in to its title and moves on;
+		-- a click on the title unfolds it.
+		down:focus()
+		t:keys("space E")
+		assert(down:folded(), "folded")
+		assert(greed.view():buffer():kind() == "tree", "on to the tree")
+		rows = t:screen(60, 16)
+		local title = row_of("Notes")
+		assert(title == 15, table.concat(rows, "\n"))
+		assert(not string.find(table.concat(rows, "\n"), "a note", 1, true), "only its title")
+		t:mouse("press", 2, 14)
+		assert(not down:folded(), "the click unfolds it")
 		-- Both close from inside either.
 		t:keys("space e")
 		rows = t:screen(60, 16)

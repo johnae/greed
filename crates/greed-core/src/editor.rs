@@ -297,6 +297,11 @@ pub struct PanelOptions {
     /// In a stack, how many rows it shows under its title; those without
     /// share what's left.
     pub height: Option<Extent>,
+    /// In a stack, no more rows than its buffer has lines, up to `height`
+    /// if it has one.
+    pub fit: bool,
+    /// In a stack, only its title shows.
+    pub folded: bool,
 }
 
 /// A view beside the main one, which gives up the room.
@@ -1382,6 +1387,17 @@ impl Editor {
             found = true;
         }
         found
+    }
+
+    /// Folds panel `view` to its title, or unfolds it. False if it isn't a
+    /// panel.
+    pub fn set_folded(&mut self, view: ViewId, folded: bool) -> bool {
+        let panel = self
+            .shown_arrangement_mut()
+            .panels
+            .iter_mut()
+            .find(|p| p.view == view);
+        panel.map(|p| p.options.folded = folded).is_some()
     }
 
     /// Panels, outermost first on each side.

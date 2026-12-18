@@ -336,7 +336,10 @@ end
 --- returns its view.
 function M.open_drawer(root: string): greed.View
 	return list(root, true, function(buffer)
-		return core.drawer.panel(buffer, { title = "Agents", height = 8, focus = false })
+		return core.drawer.panel(
+			buffer,
+			{ title = "Agents", height = 8, fit = true, focus = false }
+		)
 	end).shown
 end
 

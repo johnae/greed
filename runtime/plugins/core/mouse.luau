@@ -177,6 +177,16 @@ local function handle(event: greed.MouseEvent, view: greed.View)
 			return
 		end
 	end
+	-- A panel's title folds it to the title or unfolds it, in a stack.
+	if
+		event.kind == "press"
+		and event.button == "left"
+		and event.border == "top"
+		and view:float_spec() == nil
+	then
+		view:set_folded(not view:folded())
+		return
+	end
 	local claim = claims[view:buffer():kind()]
 	if claim and claim(event) then
 		return

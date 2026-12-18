@@ -446,6 +446,8 @@ fn closing_a_float_gives_focus_back_to_the_view_that_had_it() {
             focus: true,
             stack: None,
             height: None,
+            fit: false,
+            folded: false,
         },
     );
     let prompt = ed.create_buffer("prompt", "");
@@ -905,6 +907,8 @@ fn panel_options() -> greed_core::PanelOptions {
         focus: false,
         stack: None,
         height: None,
+        fit: false,
+        folded: false,
     }
 }
 

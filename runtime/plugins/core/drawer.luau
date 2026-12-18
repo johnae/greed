@@ -37,10 +37,11 @@ function M.section(name: string, section: Section)
 end
 
 --- Shows `buffer` in the drawer, under the sections open already. With a
---- `height`, it keeps that many rows while other sections are open.
+--- `height`, it keeps that many rows while other sections are open; with
+--- `fit`, no more than its lines.
 function M.panel(
 	buffer: greed.Buffer,
-	spec: { title: string?, focus: boolean?, height: (number | string)? }
+	spec: { title: string?, focus: boolean?, height: (number | string)?, fit: boolean? }
 ): greed.View
 	return greed.panel(buffer, {
 		side = "left",
@@ -49,6 +50,7 @@ function M.panel(
 		title = spec.title,
 		focus = spec.focus,
 		height = spec.height,
+		fit = spec.fit,
 	})
 end
 
@@ -95,6 +97,36 @@ greed.command({
 	run = M.toggle,
 })
 
-greed.keymap.bind({ layer = "leader" }, { e = "drawer" })
+--- Folds the section you're in to its title, moving to the next one open,
+--- or unfolds it.
+function M.fold()
+	local all = listed()
+	local focus = greed.view()
+	for i, section in all do
+		if section.view() == focus then
+			local folded = not focus:folded()
+			focus:set_folded(folded)
+			if not folded then
+				return
+			end
+			for step = 1, #all - 1 do
+				local other = all[(i - 1 + step) % #all + 1].view()
+				if other and not other:folded() then
+					other:focus()
+					return
+				end
+			end
+			return
+		end
+	end
+end
+
+greed.command({
+	name = "drawer-fold",
+	doc = "Fold the drawer's section you're in to its title, or unfold it",
+	run = M.fold,
+})
+
+greed.keymap.bind({ layer = "leader" }, { e = "drawer", E = "drawer-fold" })
 
 return M

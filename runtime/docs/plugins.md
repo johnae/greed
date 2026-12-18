@@ -1023,7 +1023,9 @@ greed.tab.set_layout({
   `greed.panel(buffer, { side = "right", width = 40 })`. Panels on one
   side naming the same `stack` share a column, each under the one before,
   in the first one's width; `height = 8` keeps a panel at 8 rows while
-  others share the rest. The drawer is such a stack: add a part of your
+  others share the rest, `fit = true` gives it no more rows than its
+  buffer has lines, and `view:set_folded(true)` (or a click on its title)
+  shows only its title. The drawer is such a stack: add a part of your
   own with `core.drawer.section(name, { open = ..., view = ... })`, show
   it with `core.drawer.panel(buffer, { title = "Rooms" })`, and the
   `drawer` option can name it. For text to read,
