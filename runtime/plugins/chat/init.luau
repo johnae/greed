@@ -14,6 +14,7 @@ local greed = require("@greed")
 local core = require("@core")
 local picker = require("@picker")
 local panes = require("@panes")
+local statusline = require("@statusline")
 local backend = require("@self/backend")
 local accounts = require("@self/accounts")
 local encryption = require("@self/encryption")
@@ -362,6 +363,74 @@ function M.sidebar()
 end
 
 core.drawer.section("chat", { open = open_sidebar, view = sidebar })
+
+greed.option.define({
+	name = "chat-status",
+	doc = "Whether the status line shows how many messages are unread in your rooms",
+	default = false,
+})
+
+-- Unread messages in each account's rooms, by account key, for the status
+-- line; counted while chat-status is on.
+local unread: { [string]: number } = {}
+
+local function count_unread(key: string)
+	local rooms = accounts.ask(key, "rooms")
+	if rooms then
+		local n = 0
+		for _, one in rooms do
+			n += one.unread or 0
+		end
+		unread[key] = n
+	end
+end
+
+local function count_all()
+	for key, account in backend.accounts do
+		if account.state.state == "ready" then
+			greed.spawn(function()
+				count_unread(key)
+			end)
+		end
+	end
+end
+
+local function status_on(): boolean
+	return greed.option.get("chat-status") == true
+end
+
+greed.on("option.changed", function(event: greed.OptionChanged)
+	if event.name == "chat-status" and event.value == true then
+		count_all()
+	end
+end)
+
+backend.on_rooms(function(key: string)
+	if status_on() then
+		greed.spawn(function()
+			count_unread(key)
+		end)
+	end
+end)
+
+backend.on_accounts(function()
+	if status_on() then
+		count_all()
+	end
+end)
+
+statusline.add("right", "chat", function()
+	if not status_on() then
+		return nil
+	end
+	local n = 0
+	for _, count in unread do
+		n += count
+	end
+	return if n > 0
+		then { text = `chat {n}`, style = "ui.statusline.message", action = "chat" }
+		else nil
+end, "position")
 
 backend.on_rooms(function(key: string)
 	local o = list

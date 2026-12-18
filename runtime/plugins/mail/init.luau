@@ -14,6 +14,7 @@ local greed = require("@greed")
 local core = require("@core")
 local notes = require("@notes")
 local panes = require("@panes")
+local statusline = require("@statusline")
 local backend = require("@self/backend")
 
 local ui = core.ui
@@ -1103,6 +1104,8 @@ backend.on_changed(function()
 	local o = open
 	if o and o.buffer:valid() then
 		refresh(o)
+	elseif greed.option.get("mail-status") == true or next(drawers) then
+		count()
 	end
 	local r = reading
 	if r and r.buffer:valid() then
@@ -2611,6 +2614,29 @@ core.drawer.section("mail", {
 		return if d and d.window:valid() then d.window else nil
 	end,
 })
+
+greed.option.define({
+	name = "mail-status",
+	doc = "Whether the status line shows how many unread messages the first saved search finds",
+	default = false,
+})
+
+greed.on("option.changed", function(event: greed.OptionChanged)
+	if event.name == "mail-status" and event.value == true then
+		count()
+	end
+end)
+
+statusline.add("right", "mail", function()
+	local first = M.searches[1]
+	if greed.option.get("mail-status") ~= true or first == nil then
+		return nil
+	end
+	local n = unread_count(first.query)
+	return if n ~= ""
+		then { text = `mail {n}`, style = "ui.statusline.message", action = "mail" }
+		else nil
+end, "position")
 
 greed.command({
 	name = "mail-search-open",

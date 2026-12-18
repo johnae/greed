@@ -511,6 +511,21 @@ test("the drawer's mail section lists the saved searches; enter shows one", func
 	greed.option.set("drawer", "files")
 end)
 
+test(
+	"with mail-status, the status line counts the inbox's unread; off, it says nothing",
+	function(t)
+		fake()
+		t:buffer("|x")
+		local _, right = t:status()
+		assert(not string.find(right or "", "mail", 1, true), "off by default: " .. tostring(right))
+		greed.option.set("mail-status", true)
+		t:wait(50)
+		_, right = t:status()
+		assert(string.find(right or "", "mail 1", 1, true), tostring(right))
+		greed.option.set("mail-status", false)
+	end
+)
+
 test("reading a thread in the mail session marks it read", function(t)
 	fake()
 	in_the_mail_session(function()

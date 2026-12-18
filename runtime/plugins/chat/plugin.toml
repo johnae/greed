@@ -1,5 +1,5 @@
 name = "chat"
-requires = ["core", "picker", "markdown", "panes", "service"]
+requires = ["core", "picker", "markdown", "panes", "service", "statusline"]
 # It runs greed-matrix and greed-mattermost, which keep your chat accounts
 # connected (proc), looking for them beside greed (fs.read), keeps their
 # sign-ins in the keyring (secrets), and keeps the files messages carry in

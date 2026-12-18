@@ -105,7 +105,9 @@ other floats, and `:chat` brings it back showing the rooms. In a room,
 
 The sidebar is part of the [drawer](using.md), in the same column as the
 file tree: `:set drawer "files chat"` and `space e` opens both, the rooms
-under the files.
+under the files. `:set chat-status true` shows how many messages are
+unread in your rooms in the status line (`chat 5`); click it for the
+rooms.
 
 ## Signing in
 

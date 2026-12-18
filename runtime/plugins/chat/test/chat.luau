@@ -1583,6 +1583,18 @@ test("chat opens the rooms as a sidebar outside the chat session too", function(
 	greed.option.set("drawer", "files")
 end)
 
+test("with chat-status, the status line counts what's unread in your rooms", function(t)
+	people_service()
+	t:buffer("|x")
+	local _, right = t:status()
+	assert(not string.find(right or "", "chat", 1, true), "off by default: " .. tostring(right))
+	greed.option.set("chat-status", true)
+	t:wait(50)
+	_, right = t:status()
+	assert(string.find(right or "", "chat 2", 1, true), tostring(right))
+	greed.option.set("chat-status", false)
+end)
+
 test("enter on an invite: n says no, y joins", function(t)
 	joining({ id = "!plans:x", name = "Plans", kind = "invite" })
 	t:buffer("|x")
