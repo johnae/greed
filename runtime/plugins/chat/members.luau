@@ -48,7 +48,9 @@ local view: core.UiView? = nil
 -- Set off by alt-m, on again by it.
 local hidden = false
 
-local function dot(presence: string?): core.UiSpan
+--- A dot for whether someone's around: green online, amber away or busy,
+--- faint when offline or not known.
+function M.dot(presence: string?): core.UiSpan
 	if presence == "online" then
 		return ui.span("● ", "ui.state.ok")
 	elseif presence == "away" or presence == "dnd" then
@@ -58,7 +60,7 @@ local function dot(presence: string?): core.UiSpan
 end
 
 local function member_spans(m: Member): { core.UiSpan }
-	return { ui.span(" "), dot(m.presence), ui.span(if m.me then "you" else m.name) }
+	return { ui.span(" "), M.dot(m.presence), ui.span(if m.me then "you" else m.name) }
 end
 
 local function member_meta(m: Member): { core.UiSpan }

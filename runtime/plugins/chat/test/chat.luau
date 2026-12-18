@@ -2676,3 +2676,10 @@ test("where no one's presence is known, the members are listed together, you fir
 	assert(string.find(text, "^ MEMBERS\n +○ you\n +○ Anna\n +○ bea"), text)
 	assert(not string.find(text, "PINNED", 1, true), text)
 end)
+
+test("presence reads as the Members panel's dots, nothing where it isn't known", function()
+	assert(chat.presence("online") == " ●", chat.presence("online"))
+	assert(chat.presence("dnd") == " ◐", chat.presence("dnd"))
+	assert(chat.presence("offline") == " ○", chat.presence("offline"))
+	assert(chat.presence(nil) == "")
+end)

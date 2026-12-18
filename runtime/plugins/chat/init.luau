@@ -70,17 +70,13 @@ function M.marker(room: backend.Room): string
 	return "#"
 end
 
---- A dot for whether someone's around: green online, amber away or busy,
---- dim when they're offline or it isn't known.
+--- Someone's presence as the Members panel's dot, for plain text: nothing
+--- when it isn't known.
 function M.presence(presence: string?): string
-	if presence == "online" then
-		return " 🟢"
-	elseif presence == "away" or presence == "dnd" then
-		return " 🟡"
-	elseif presence == "offline" then
-		return " ⚪"
+	if presence == nil then
+		return ""
 	end
-	return ""
+	return " " .. string.gsub(members.dot(presence).text, " $", "")
 end
 
 --- Opens room `room` of account `key` in `window`.
@@ -148,15 +144,18 @@ end
 -- A room as the list has it: its account, and whether it's under a space.
 type Listed = { account: string, room: backend.Room, under: boolean }
 
--- A room's line in the list, its name indented under a space's.
+-- A room's line in the list, its name indented under a space's; a direct
+-- message's marker is the other person's presence, where it's known.
 local function room_spans(listed: Listed): { core.UiSpan }
 	local one = listed.room
 	local strong = one.unread > 0 or one.kind == "space"
+	local marker = if one.presence
+		then members.dot(one.presence)
+		else ui.span(M.marker(one) .. " ", "ui.meta")
 	return {
 		ui.span(if listed.under then "   " else " "),
-		ui.span(M.marker(one), "ui.meta"),
-		ui.span(M.presence(one.presence)),
-		ui.span(" " .. one.name, if strong then "keyword" else nil),
+		marker,
+		ui.span(one.name, if strong then "keyword" else nil),
 	}
 end
 
