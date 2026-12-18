@@ -48,6 +48,7 @@ return {
 		fg = "bright-white",
 		gui = { badge = true, hover = true },
 	},
+	["ui.chip"] = { bg = "bright-black", fg = "bright-white", gui = { badge = true } },
 	["ui.signature.parameter"] = { fg = "yellow", bold = true },
 	["ui.search.match"] = { bg = "yellow", fg = "black" },
 	["ui.grep.location"] = { fg = "cyan" },

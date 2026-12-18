@@ -757,8 +757,8 @@ waiting chip pulses; nothing moves while it's idle. Theme keys:
 `agent.you` (your messages' background), `agent.you.bar` (the `›` before
 them), `ui.input` and `ui.input.bar` (the box you write in, shared with chat
 rooms), `agent.box`, `agent.box.title`, `agent.hint`, `agent.picked` (the
-highlighted row), `agent.working`, `agent.waiting`, `agent.done` and
-`agent.failed`.
+highlighted row), `ui.chip` (a pasted image's chip in the box),
+`agent.working`, `agent.waiting`, `agent.done` and `agent.failed`.
 
 #### Instructions: `AGENTS.md`
 

@@ -1258,6 +1258,13 @@ test("an image pasted in a transcript goes with the next message", function(t)
 		string.find(greed.view():buffer():text(), "🖼 image 1 · 1×1", 1, true),
 		"its chip in the box"
 	)
+	local buffer = greed.view():buffer()
+	local chip = buffer:decorations("acp-choices")[1]
+	assert(chip and chip.style == "ui.chip", "drawn as a chip")
+	assert(
+		string.sub(buffer:text(), chip.from + 1, chip.to) == "🖼 image 1 · 1×1",
+		"over its text"
+	)
 	-- An agent that can't see images gets the file's path instead.
 	send(t, s, "pictures")
 	assert(last_said(s) == "image no, file yes", last_said(s))

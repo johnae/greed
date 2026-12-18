@@ -1602,11 +1602,16 @@ end
 --- What the chips for `attached` images say, in the box and in your
 --- message: "🖼 image 1 · 1280×720".
 function M.chips(attached: { Attachment }): string
+	return table.concat(M.chip_list(attached), "  ")
+end
+
+--- The chip of each image in `attached`, as `chips` joins them.
+function M.chip_list(attached: { Attachment }): { string }
 	local chips: { string } = {}
 	for i, image in attached do
 		table.insert(chips, `🖼 image {i} · {image.width}×{image.height}`)
 	end
-	return table.concat(chips, "  ")
+	return chips
 end
 
 --- `text`, a message as the transcript shows it, without the line of

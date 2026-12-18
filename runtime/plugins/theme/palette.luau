@@ -105,6 +105,7 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		["ui.menu.doc"] = { fg = p.comment },
 		["ui.menu.badge"] = { fg = accent },
 		["ui.button"] = { bg = p.bg_high, fg = p.fg, gui = { badge = true, hover = true } },
+		["ui.chip"] = { bg = p.bg_high, fg = p.fg, gui = { badge = true } },
 		["ui.signature.parameter"] = { fg = p.yellow, bold = true },
 		["ui.search.match"] = { bg = p.yellow, fg = p.bg },
 		["ui.grep.location"] = { fg = p.cyan },

@@ -1299,13 +1299,22 @@ local function head(buffer: greed.Buffer, s: Session, cells: number): { Said }
 		table.insert(out, { text = row, marks = {} })
 		size += 1 + #row
 	end
+	local marks = table.clone(row_marks)
 	local attached = s.attached
 	if attached then
-		local chips = `  {session.chips(attached)} · alt-x drops them`
+		-- Each image a chip, its marks counted from the row's start.
+		local chips = ""
+		for _, chip in session.chip_list(attached) do
+			chips ..= "  "
+			local from = size + #chips
+			chips ..= chip
+			table.insert(marks, { from = from, to = size + #chips, style = "ui.chip" })
+		end
+		chips ..= " · alt-x drops them"
 		table.insert(out, { text = chips, marks = {} })
 		size += 1 + #chips
 	end
-	heads[buffer:id()] = { size = size, marks = row_marks }
+	heads[buffer:id()] = { size = size, marks = marks }
 	return out
 end
 
