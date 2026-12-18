@@ -1064,13 +1064,13 @@ test("a click on a row opens it, and a click in the box puts the cursor there", 
 	assert(view:cursor() >= assert(transcript.prompt_start(view:buffer())), "in the box")
 end)
 
-test("scrolled up away from the box, the view stays where you are", function(t)
+test("scrolled up in the history, the view stays where you are and the box stays", function(t)
 	local s = start(t)
 	for _ = 1, 3 do
 		send(t, s, "markdown")
 	end
 	greed.view():set_cursor(0)
-	assert(not string.find(screen(t), "ready", 1, true), "the box is off screen")
+	assert(string.find(screen(t), "ready", 1, true), "the box is still at the bottom")
 	prompt(t, s, "hello")
 	assert(greed.view():cursor() == 0, "the cursor stayed")
 	assert(string.find(screen(t), "Fake in", 1, true), "still at the top: " .. screen(t))

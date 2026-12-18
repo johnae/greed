@@ -5,7 +5,7 @@
 use super::{Measure, Rect, Renderer, hidden_lines, is_hidden, tab_label};
 use std::sync::Arc;
 
-use crate::{Editor, FloatOptions, Side, TabId, ViewId};
+use crate::{Editor, FloatOptions, Scroll, Side, TabId, ViewId};
 
 /// What a screen cell shows.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -286,16 +286,25 @@ impl<M: Measure> Renderer<M> {
         let width = usize::from(view.size?.1);
         let text = editor.buffer(view.buffer).text();
         let hidden = hidden_lines(editor, view);
-        let mut row = 0;
-        for line in view.scroll.line..text.len_lines() {
+        // Pinned lines (`Buffer::pinned`) are drawn from their own row, the
+        // rest from the scroll down to them.
+        let (from, until, mut row) = match view.pinned {
+            Some((top, first)) if y >= top => (
+                Scroll {
+                    line: first,
+                    row: 0,
+                },
+                text.len_lines(),
+                usize::from(top),
+            ),
+            Some((_, first)) => (view.scroll, first, 0),
+            None => (view.scroll, text.len_lines(), 0),
+        };
+        for line in from.line..until {
             if is_hidden(&hidden, line) {
                 continue;
             }
-            let skip = if line == view.scroll.line {
-                view.scroll.row
-            } else {
-                0
-            };
+            let skip = if line == from.line { from.row } else { 0 };
             for cells in self.layout(editor, view, line, width).iter().skip(skip) {
                 // A scaled row takes more than one screen row; any of them
                 // finds it.

@@ -487,6 +487,8 @@ end
 --- "Message #plans…". While what you type doesn't go into the box (see
 --- core.writable's `typing_into`, which says when to draw it again), its
 --- bar is `accent` with ".idle" after it, like "ui.input.bar.idle".
+--- The card's lines stay at the bottom of the buffer's views while what's
+--- above scrolls (`buffer:set_pinned`).
 function M.input_card(
 	buffer: greed.Buffer,
 	first: number,
@@ -498,6 +500,7 @@ function M.input_card(
 ): { greed.Mark }
 	local marks: { greed.Mark } = {}
 	local count = buffer:line_count()
+	buffer:set_pinned(count - first)
 	if not writable.typing_into(buffer) then
 		accent ..= ".idle"
 	end

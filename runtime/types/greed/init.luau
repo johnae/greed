@@ -102,6 +102,9 @@ export type Buffer = {
 	--- Whether its views show it against their bottom edge while it's shorter than them, as a chat's messages sit on its box, and never scroll past its end; off by default, from the top.
 	at_bottom: (self: Buffer) -> boolean,
 	set_at_bottom: (self: Buffer, on: boolean) -> (),
+	--- How many lines at its end its views keep at their bottom edge while the rest scrolls above them, as the box you write in under a chat; 0 (the default) scrolls it all. When the pinned lines don't leave a row for the rest, they scroll with it.
+	pinned: (self: Buffer) -> number,
+	set_pinned: (self: Buffer, lines: number) -> (),
 	--- How many columns apart its tab stops are, as it's drawn; 4 until set. Core sets it from the language or the "tab-width" option.
 	tab_width: (self: Buffer) -> number,
 	--- Sets how many columns apart its tab stops are, at least 1.

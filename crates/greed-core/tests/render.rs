@@ -354,6 +354,74 @@ fn a_buffer_at_the_bottom_sits_on_its_views_edge_until_it_fills_them() {
 }
 
 #[test]
+fn pinned_lines_stay_at_the_bottom_while_the_rest_scrolls_above_them() {
+    let text: Vec<String> = (0..10).map(|n| format!("line {n}")).collect();
+    let mut ed = editor(&format!("{}|", text.join("\n")));
+    let view = ed.focus();
+    let buffer = ed.view(view).buffer;
+    let line_start = |ed: &Editor, line: usize| ed.buffer(buffer).text().line_to_byte(line);
+    ed.set_pinned(buffer, 2);
+    // Text inserted at `at`, as an agent's reply comes in above the box.
+    let insert = |ed: &mut Editor, at: usize, text: &str| {
+        let len = ed.buffer(buffer).text().len_bytes();
+        let changes = greed_text::ChangeSet::from_changes(len, [(at, at, Some(text))]).unwrap();
+        let author = greed_text::Author::User(ClientId(1));
+        ed.apply_to_buffer(buffer, changes, author, None, None)
+            .unwrap();
+    };
+    let renderer = Renderer::new(CellWidth);
+    let size = Size {
+        width: 20,
+        height: 6,
+    };
+    let draw = |ed: &mut Editor| {
+        let f = renderer.frame(ed, size, &Status::Default { message: None }, &Plain);
+        rows(&f)
+    };
+    let pinned = [" 9 line 8", "10 line 9"];
+    assert_eq!(
+        draw(&mut ed),
+        [" 6 line 5", " 7 line 6", " 8 line 7", pinned[0], pinned[1]],
+        "with the cursor in them, the end of the rest above them"
+    );
+    // The mouse finds the pinned lines where they're drawn.
+    assert_eq!(renderer.byte_at(&ed, view, 0, 3), Some(line_start(&ed, 8)));
+    assert_eq!(renderer.byte_at(&ed, view, 0, 0), Some(line_start(&ed, 5)));
+
+    // Text coming in above them is followed while the end was in sight.
+    let at = line_start(&ed, 8);
+    insert(&mut ed, at, "line 7b\n");
+    let shown = draw(&mut ed);
+    assert_eq!(shown[2], " 9 line 7b", "{shown:?}");
+    assert_eq!(&shown[3..], ["10 line 8", "11 line 9"]);
+
+    // The cursor up in the rest scrolls it, and they stay.
+    ed.view_mut(view).selection = Selection::point(0);
+    let shown = draw(&mut ed);
+    assert_eq!(&shown[..3], [" 1 line 0", " 2 line 1", " 3 line 2"]);
+    assert_eq!(&shown[3..], ["10 line 8", "11 line 9"]);
+    // Back in them, the end of the rest again.
+    ed.view_mut(view).selection = Selection::point(ed.buffer(buffer).text().len_bytes());
+    let shown = draw(&mut ed);
+    assert_eq!(shown[2], " 9 line 7b", "{shown:?}");
+    // Scrolled up there, as by the wheel, it stays as more comes.
+    ed.view_mut(view).scroll = Scroll { line: 0, row: 0 };
+    draw(&mut ed);
+    let at = line_start(&ed, 9);
+    insert(&mut ed, at, "line 7c\n");
+    let shown = draw(&mut ed);
+    assert_eq!(shown[0], " 1 line 0", "{shown:?}");
+    assert_eq!(&shown[3..], ["11 line 8", "12 line 9"]);
+
+    // When it all fits, it's drawn as usual.
+    let mut ed = editor("one\ntwo\nthree|");
+    let buffer = ed.view(ed.focus()).buffer;
+    ed.set_pinned(buffer, 1);
+    let f = frame(&mut ed, 20, 6);
+    assert_eq!(rows(&f), ["1 one", "2 two", "3 three", "", ""]);
+}
+
+#[test]
 fn a_scroll_margin_keeps_rows_in_sight_around_the_cursor_but_the_buffers_ends() {
     let text: Vec<String> = (0..50).map(|n| format!("line {n}")).collect();
     let mut ed = editor(&format!("|{}", text.join("\n")));

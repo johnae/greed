@@ -660,6 +660,26 @@ test("an input card puts a bar and a background on every row, a line under it", 
 	assert(rows[3] and not string.find(rows[4] or "", "it", 1, true), table.concat(rows, "|"))
 end)
 
+test("an input card stays at the bottom while what's above it scrolls", function(t)
+	local said = {}
+	for n = 1, 20 do
+		table.insert(said, `said {n}`)
+	end
+	t:buffer(table.concat(said, "\n") .. "\nwriting|")
+	local buffer = greed.view():buffer()
+	buffer:set_line_numbers(false)
+	buffer:decorate("card", ui.input_card(buffer, 20, 30, "ui.input", "ui.input.bar", "under it"))
+	assert(buffer:pinned() == 1, `pinned {buffer:pinned()}`)
+	-- Up at the top of what was said, the card is still there.
+	greed.view():set_cursor(0)
+	local rows = t:draw(40, 6)
+	assert(rows[1] == "said 1", table.concat(rows, "|"))
+	assert(
+		rows[4] == "▎ writing" and string.find(rows[5], "^▎ under it"),
+		table.concat(rows, "|")
+	)
+end)
+
 test("an input card's bar shows whether what you type goes into it", function(t)
 	local was = core.style.current().name
 	core.style.set("helix")

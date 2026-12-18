@@ -1231,6 +1231,7 @@ local function live(buffer: greed.Buffer, s: Session, now: number?)
 	if start == nil then
 		buffer:decorate("acp-live", {})
 		buffer:set_keys(nil)
+		buffer:set_pinned(0)
 		return
 	end
 	local draft = M.prompt(buffer)

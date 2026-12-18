@@ -1261,14 +1261,9 @@ impl<M: Measure> Renderer<M> {
     }
 
     /// Lays out one view to fill `room`, scrolling it to keep its primary
-    /// cursor visible: its rows, and where that cursor is on screen. A
-    /// buffer with a screen size of its own, like a terminal's, is laid out
-    /// at that size from `room`'s top left, whatever room the view has, for
-    /// the client to crop or scale to fit.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the line's gutter, cells, eol text and virtual lines are drawn in one pass"
-    )]
+    /// cursor visible: its rows, and where that cursor is on screen. Its
+    /// buffer's pinned lines (`Buffer::pinned`) stay at the bottom, the
+    /// rest scrolling above them, when it doesn't all fit.
     fn text_rows(
         &self,
         editor: &mut Editor,
@@ -1277,13 +1272,159 @@ impl<M: Measure> Renderer<M> {
         line_numbers: bool,
         decorations: &dyn Decorations,
     ) -> Laid {
+        let Some((first, tail)) = self.pinned_rows(editor, view_id, room, line_numbers) else {
+            editor.view_mut(view_id).pinned = None;
+            return self.region_rows(editor, view_id, room, line_numbers, decorations, None);
+        };
+        let above = Rect {
+            height: room.height - tail,
+            ..room
+        };
+        let below = Rect {
+            y: room.y + above.height,
+            height: tail,
+            ..room
+        };
+        let (gutter, _) = gutter_width(editor, editor.view(view_id), line_numbers);
+        let width = usize::from(room.width).saturating_sub(gutter).max(1);
+        let view = editor.view(view_id);
+        let text = editor.buffer(view.buffer).text();
+        let lines = text.len_lines();
+        let head = cursor_byte(text, view.selection.primary(), editor.cursor_shape());
+        let in_pinned = text.byte_to_line(head) >= first;
+
+        // What's above, as though the view were narrowed to it. With the
+        // cursor in the pinned lines it shows the end, unless it was
+        // scrolled away from it there, as by the wheel.
+        editor.view_mut(view_id).lines = Some(0..first);
+        let view = editor.view(view_id);
+        let hidden = hidden_lines(editor, view);
+        let last = first - 1;
+        let end = Scroll {
+            line: last,
+            row: self.heights(editor, view, last, width).len() - 1,
+        };
+        let tail_rows = virtual_lines(editor, view, last).count();
+        let end = self.ending_at(
+            editor,
+            view,
+            end,
+            tail_rows,
+            width,
+            usize::from(above.height),
+            &hidden,
+        );
+        let current = view.scroll;
+        // Pinned for the first time, it starts at the end too.
+        let follows = view.pinned.is_none() || view.following == Some(current);
+        let fixed = in_pinned.then(|| {
+            if follows || (current.line, current.row) > (end.line, end.row) {
+                end
+            } else {
+                current
+            }
+        });
+        let mut laid = self.region_rows(editor, view_id, above, line_numbers, decorations, fixed);
+        let scroll = editor.view(view_id).scroll;
+        let shown = editor.view(view_id).visible.clone();
+
+        editor.view_mut(view_id).lines = Some(first..lines);
+        let pinned = Some(Scroll {
+            line: first,
+            row: 0,
+        });
+        let low = self.region_rows(editor, view_id, below, line_numbers, decorations, pinned);
+
+        let view = editor.view_mut(view_id);
+        view.lines = None;
+        view.scroll = scroll;
+        view.pinned = Some((above.height, first));
+        // Back in the pinned lines from above, it follows the end again.
+        view.following =
+            (!in_pinned || (scroll.line, scroll.row) >= (end.line, end.row)).then_some(scroll);
+        view.drawn(shown.unwrap_or(0..0), room, gutter);
+        laid.rows.extend(low.rows);
+        laid.cursor = laid.cursor.or(low.cursor);
+        laid
+    }
+
+    /// Where `view_id`'s pinned lines go in `room`: their first line and
+    /// how many rows they take. None when its buffer pins none, when it all
+    /// fits anyway, when the pinned lines would leave no row above them,
+    /// and for a view narrowed or filtered, or laid out at a screen size.
+    fn pinned_rows(
+        &self,
+        editor: &Editor,
+        view_id: ViewId,
+        room: Rect,
+        line_numbers: bool,
+    ) -> Option<(usize, u16)> {
+        let view = editor.view(view_id);
+        let buffer = editor.buffer(view.buffer);
+        let lines = buffer.text().len_lines();
+        let pinned = buffer.pinned();
+        if pinned == 0
+            || pinned >= lines
+            || buffer.screen_size().is_some()
+            || view.lines.is_some()
+            || view.filter.is_some()
+        {
+            return None;
+        }
+        let height = usize::from(room.height);
+        let (gutter, _) = gutter_width(editor, view, line_numbers);
+        let width = usize::from(room.width).saturating_sub(gutter).max(1);
+        let hidden = hidden_lines(editor, view);
+        let first = lines - pinned;
+        let tail: usize = (first..lines)
+            .map(|line| self.line_rows(editor, view, line, width, &hidden))
+            .sum();
+        if tail >= height {
+            return None;
+        }
+        let mut rows = tail;
+        for line in 0..first {
+            rows += self.line_rows(editor, view, line, width, &hidden);
+            if rows > height {
+                return Some((first, u16::try_from(tail).ok()?));
+            }
+        }
+        None
+    }
+
+    /// Lays out the lines of one view that fill `room`, scrolled to keep
+    /// its primary cursor visible or, with `fixed`, from there: its rows,
+    /// and where that cursor is on screen. A buffer with a screen size of
+    /// its own, like a terminal's, is laid out at that size from `room`'s
+    /// top left, whatever room the view has, for the client to crop or
+    /// scale to fit.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the line's gutter, cells, eol text and virtual lines are drawn in one pass"
+    )]
+    fn region_rows(
+        &self,
+        editor: &mut Editor,
+        view_id: ViewId,
+        room: Rect,
+        line_numbers: bool,
+        decorations: &dyn Decorations,
+        fixed: Option<Scroll>,
+    ) -> Laid {
         let (gutter, signs) = gutter_width(editor, editor.view(view_id), line_numbers);
         let screen = editor.buffer(editor.view(view_id).buffer).screen_size();
         let (area, sized) = laid_out_at(screen, room, gutter);
         let text_rows = usize::from(area.height);
         let text_width = usize::from(area.width).saturating_sub(gutter).max(1);
 
-        let scroll = self.place(editor, view_id, sized.is_some(), text_width, text_rows);
+        let scroll = self.place(
+            editor,
+            view_id,
+            sized.is_some(),
+            text_width,
+            text_rows,
+            fixed,
+        );
 
         let view = editor.view(view_id);
         let text = editor.buffer(view.buffer).text();
@@ -1704,8 +1845,8 @@ impl<M: Measure> Renderer<M> {
             .unwrap_or(rows.len() - 1)
     }
 
-    /// Scrolls `view_id` as `scroll_for` says, down and sideways, and gives
-    /// back where it starts.
+    /// Scrolls `view_id` as `scroll_for` says, down and sideways, or down
+    /// to `fixed`, and gives back where it starts.
     fn place(
         &self,
         editor: &mut Editor,
@@ -1713,9 +1854,13 @@ impl<M: Measure> Renderer<M> {
         screen: bool,
         width: usize,
         height: usize,
+        fixed: Option<Scroll>,
     ) -> Scroll {
-        let (scroll, columns) =
-            self.scroll_for(editor, editor.view(view_id), screen, width, height);
+        let view = editor.view(view_id);
+        let (scroll, columns) = match fixed {
+            Some(scroll) => (scroll, self.columns_for(editor, view, width)),
+            None => self.scroll_for(editor, view, screen, width, height),
+        };
         let laid = editor.view_mut(view_id);
         (laid.scroll, laid.columns) = (scroll, columns);
         scroll

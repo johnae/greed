@@ -43,8 +43,9 @@ colours, falling back to `message.author`), `message.author.you` (you),
 `message.meta` (edited, sending, seen by). Those without a look of their own
 take `message`'s. Reactions and replies are chips under the message, `ui.chip`, and
 `ui.chip.active` for those you gave.
-The box you write in is drawn like an agent's: `ui.input`,
-`ui.input.bar` and `ui.input.hint` (the line under it).
+The box you write in is drawn like an agent's and stays at the bottom while
+the messages scroll above it: `ui.input`, `ui.input.bar` and `ui.input.hint`
+(the line under it).
 
 The Members panel on the right shows who's in the room you're in: online
 first and offline after where the service says (Mattermost does, Matrix

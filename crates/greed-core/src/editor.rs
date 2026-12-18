@@ -94,6 +94,16 @@ pub struct View {
     pub header: Option<Arc<crate::render::StatusLine>>,
     /// It draws no cursor or selection of its own, like a slide of text.
     pub cursor_hidden: bool,
+    /// Where its buffer's pinned lines (`Buffer::pinned`) were last drawn,
+    /// when they were: the row of its text they start on, and their first
+    /// line.
+    pub pinned: Option<(u16, usize)>,
+    /// Where it was scrolled to when last drawn, when it shows the end of
+    /// what's above the pinned lines as more comes the next time it's drawn
+    /// with the cursor in them: while it's still scrolled there, and not
+    /// after it was scrolled away from the end with the cursor there, as by
+    /// the wheel.
+    pub following: Option<Scroll>,
     /// Where it was in each buffer it showed before, moved along with their
     /// edits, so showing one again goes back there.
     pub left: HashMap<BufferId, (Selection, Scroll)>,
@@ -976,6 +986,14 @@ impl Editor {
     pub fn set_at_bottom(&mut self, buffer: BufferId, on: bool) {
         if let Some(b) = self.buffers.get_mut(&buffer) {
             b.set_at_bottom(on);
+        }
+    }
+
+    /// Keeps the last `lines` of `buffer` at the bottom of its views, the
+    /// rest scrolling above them; 0 scrolls it all as usual.
+    pub fn set_pinned(&mut self, buffer: BufferId, lines: usize) {
+        if let Some(b) = self.buffers.get_mut(&buffer) {
+            b.set_pinned(lines);
         }
     }
 
@@ -2487,6 +2505,8 @@ impl Editor {
             padding: Padding::default(),
             header: None,
             cursor_hidden: false,
+            pinned: None,
+            following: None,
             left: HashMap::new(),
         })
     }

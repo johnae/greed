@@ -1156,6 +1156,27 @@ fn add_readonly_methods<M: UserDataMethods<BufferRef>>(methods: &mut M) {
     });
 }
 
+/// Where the buffer sits in its views: against their bottom edge, and its
+/// last lines kept there.
+fn add_placing_methods<M: UserDataMethods<BufferRef>>(methods: &mut M) {
+    methods.add_method("at_bottom", |lua, this, NoArgs| {
+        this.with_buffer(lua, |b| Ok(b.at_bottom()))
+    });
+    methods.add_method("set_at_bottom", |lua, this, on: bool| {
+        this.with_buffer(lua, |_| Ok(()))?;
+        state_mut(lua).editor.set_at_bottom(this.buffer, on);
+        Ok(())
+    });
+    methods.add_method("pinned", |lua, this, NoArgs| {
+        this.with_buffer(lua, |b| Ok(b.pinned()))
+    });
+    methods.add_method("set_pinned", |lua, this, lines: usize| {
+        this.with_buffer(lua, |_| Ok(()))?;
+        state_mut(lua).editor.set_pinned(this.buffer, lines);
+        Ok(())
+    });
+}
+
 /// The buffer's name, its settings, its history kept or not, and its language.
 fn add_setting_methods<M: UserDataMethods<BufferRef>>(methods: &mut M) {
     methods.add_method("name", |lua, this, NoArgs| {
@@ -1177,14 +1198,6 @@ fn add_setting_methods<M: UserDataMethods<BufferRef>>(methods: &mut M) {
     methods.add_method("set_line_numbers", |lua, this, on: bool| {
         this.with_buffer(lua, |_| Ok(()))?;
         state_mut(lua).editor.set_line_numbers(this.buffer, on);
-        Ok(())
-    });
-    methods.add_method("at_bottom", |lua, this, NoArgs| {
-        this.with_buffer(lua, |b| Ok(b.at_bottom()))
-    });
-    methods.add_method("set_at_bottom", |lua, this, on: bool| {
-        this.with_buffer(lua, |_| Ok(()))?;
-        state_mut(lua).editor.set_at_bottom(this.buffer, on);
         Ok(())
     });
     methods.add_method("views", |lua, this, NoArgs| {
@@ -1319,6 +1332,7 @@ impl UserData for BufferRef {
         });
         add_readonly_methods(methods);
         add_setting_methods(methods);
+        add_placing_methods(methods);
         add_decoration_methods(methods);
         add_search_methods(methods);
         add_filter_methods(methods);

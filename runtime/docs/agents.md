@@ -692,9 +692,10 @@ greed.option.set("agent-fold-steps", 5)
 last line comes forward; with something typed, only messages starting with
 it, as at a shell's prompt.
 
-With the cursor in the box, the transcript follows the agent's output.
-Move up into the history (any motion, the wheel or a click) and the view
-stays put until you go back to the box.
+The box stays at the bottom of the pane while the transcript scrolls above
+it. With the cursor in the box, the transcript follows the agent's output,
+unless you scrolled up with the wheel. Move up into the history (any motion
+or a click) and the view stays put until you go back to the box.
 
 Rows you can act on: tool calls with more to show, helpers' calls,
 thoughts, questions and shell code fences. `enter` (or a click) opens one:
