@@ -254,6 +254,10 @@ do. Going change by change is there too, when only part of it is right:
 | `space o n` | Reject those and tell the agent what to do instead |
 | `space o d` | Show the file with every change in, beside it; again to hide |
 
+With `proposals` in the `pane-header` option (`:set pane-header "path |
+proposals"`), the row over the file says how many changes wait, with
+Accept all and Reject buttons and their keys.
+
 Pending changes follow your edits; one whose own text you edited isn't
 accepted over your edit (undo it, or reject the change). The agent waits,
 then hears which changes went in along with the language server's

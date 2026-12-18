@@ -118,6 +118,14 @@ local function refresh(view: greed.View)
 	view:set_header(parts)
 end
 
+--- Sets the headers of the panes showing `buffer` again, for a field whose
+--- text changes without an edit, like the agent's proposals.
+function M.refresh(buffer: greed.Buffer)
+	for _, view in buffer:views() do
+		refresh(view)
+	end
+end
+
 local function refresh_all()
 	for _, buffer in greed.buffers() do
 		for _, view in buffer:views() do
@@ -131,9 +139,7 @@ greed.on("selection.changed", function(event: greed.SelectionChanged)
 	refresh(event.view)
 end)
 greed.on("buffer.changed", function(event: greed.BufferChanged)
-	for _, view in event.buffer:views() do
-		refresh(view)
-	end
+	M.refresh(event.buffer)
 end)
 greed.on("pane.opened", function(event: greed.PaneOpened)
 	refresh(event.view)

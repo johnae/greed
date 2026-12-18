@@ -201,6 +201,25 @@ test("a proposal's first change has buttons that decide the whole of it", functi
 	assert(answer() == `accepted 2 of 2 changes to {path}`, answer())
 end)
 
+test("with proposals in pane-header, the header counts them and Accept all takes them", function(t)
+	local dir = t:tempdir({ ["a.txt"] = "one\ntwo\nthree\n" })
+	local path = dir .. "/a.txt"
+	greed.option.set("pane-header", "path | proposals")
+	greed.open(path)
+	propose(t, path, {
+		{ old_text = "one\n", new_text = "1\n" },
+		{ old_text = "three\n", new_text = "3\n" },
+	})
+	local top = t:draw(100, 8)[1]
+	local at = string.find(top, "Accept all", 1, true)
+	assert(at and string.find(top, "2 changes", 1, true), top)
+	-- Columns, not bytes: the path's separators take more bytes than cells.
+	t:mouse("press", utf8.len(string.sub(top, 1, at)) :: number, 0)
+	assert(greed.view():buffer():text() == "1\ntwo\n3\n", greed.view():buffer():text())
+	top = t:draw(100, 8)[1]
+	assert(not string.find(top, "changes", 1, true), "nothing left to decide: " .. top)
+end)
+
 test("deciding the first change alone moves the buttons to the next", function(t)
 	local dir = t:tempdir({ ["a.txt"] = "one\ntwo\nthree\n" })
 	local path = dir .. "/a.txt"

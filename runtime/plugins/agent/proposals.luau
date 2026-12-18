@@ -965,6 +965,25 @@ function M.on_change(listener: (buffer: greed.Buffer) -> ())
 	greed.plugin.cleanup(core.registry.put(listeners, listener))
 end
 
+-- In the row over a pane (`pane-header`), how many changes wait in its
+-- file and buttons deciding on all of them, each with its keys.
+core.header.field("proposals", function(view)
+	local count = #M.changes(view:buffer())
+	if count == 0 then
+		return nil
+	end
+	local out: { greed.StatusSegment } =
+		{ if count == 1 then "1 change  " else `{count} changes  ` }
+	for _, button in
+		{ { "Accept all", "proposal-accept-all" }, { "Reject", "proposal-reject-all" } }
+	do
+		table.insert(out, { text = ` {button[1]} `, style = "ui.button", action = button[2] })
+		table.insert(out, ` {keys_for(button[2])}  `)
+	end
+	return out
+end)
+M.on_change(core.header.refresh)
+
 --- How many proposed changes are waiting, across all files.
 function M.pending(): number
 	local n = 0
