@@ -169,8 +169,13 @@ fn focusing_another_pane_sends_their_roles() {
         let pane = changes(&delta, SurfaceId::View(pane)).unwrap();
         assert!(pane.role.is_some(), "{pane:#?}");
         assert!(pane.rect.is_none() && pane.row_count.is_none());
-        assert!(pane.rows.is_empty(), "the rows are the same: {pane:#?}");
+        // Only the row where the cursor now waits, or no longer does.
+        assert!(
+            pane.rows.len() <= 1,
+            "the other rows are the same: {pane:#?}"
+        );
     }
+    assert_eq!(delta.focused, Some(Some(SurfaceId::View(right))));
     // Besides the roles, only what follows the focus: the status line,
     // which shows the focused file, and the cursor.
     let others: Vec<SurfaceId> = (delta.surfaces.iter())

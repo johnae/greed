@@ -957,6 +957,14 @@ end)
 -- A room reads as a page of messages, with room above and either side.
 core.margin.set("chat-room", { top = 1, left = 2, right = 2 })
 
+-- The card's bar shows whether what you type goes into it.
+greed.plugin.cleanup(core.writable.on_typing_into(function(buffer)
+	local r = M.of(buffer)
+	if r then
+		card(r)
+	end
+end))
+
 -- The card grows with what you write, and writing in a room's box says
 -- so, every few seconds while it goes on.
 greed.on("buffer.changed", function(event: greed.BufferChanged)

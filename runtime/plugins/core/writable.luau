@@ -4,8 +4,13 @@
 -- Typing and pasting commands call `M.cursor` before they edit, and going
 -- into a style's typing mode does it too. Edits that only delete or replace
 -- up there are refused, as in a read-only buffer.
+--
+-- So typing goes into such a buffer whenever a view of it has your keys
+-- in a typing mode; `typing_into` says whether it does now, and boxes you
+-- write in (core.ui's `input_card`) show it.
 
 local greed = require("@greed")
+local registry = require("./registry")
 local style = require("./style")
 
 local M = {}
@@ -40,11 +45,60 @@ function M.back_to(buffer: greed.Buffer, from: number, head: number): number
 	return from
 end
 
+--- Whether what you type now goes into `buffer`: the view with your keys
+--- shows it, in a typing mode, and it has a read-only start, like an
+--- agent's transcript, so typing goes into its box at the end.
+function M.typing_into(buffer: greed.Buffer): boolean
+	local view = greed.view()
+	return view:valid()
+		and view:buffer():id() == buffer:id()
+		and buffer:readonly_before() ~= nil
+		and style.is_typing()
+end
+
+-- The buffer typing went into when last looked, by client.
+local into: { [number]: greed.Buffer? } = {}
+local listeners: { (buffer: greed.Buffer) -> () } = {}
+
+--- Calls `changed` with a buffer each time typing starts or stops going
+--- into it (see `typing_into`), as your keys move or the mode changes, to
+--- draw its box again. Returns what stops it.
+function M.on_typing_into(changed: (buffer: greed.Buffer) -> ()): () -> ()
+	return registry.put(listeners, changed)
+end
+
+-- Tells the listeners about the buffers typing stopped and started going
+-- into, for the acting client.
+local function look()
+	local client = greed.client.id()
+	local view = greed.view()
+	local now = if view:valid() and M.typing_into(view:buffer()) then view:buffer() else nil
+	local before = into[client]
+	if (now and now:id()) == (before and before:id()) then
+		return
+	end
+	into[client] = now
+	local function tell(buffer: greed.Buffer?)
+		if buffer and buffer:valid() then
+			for _, changed in listeners do
+				changed(buffer)
+			end
+		end
+	end
+	tell(before)
+	tell(now)
+end
+
 greed.on("mode.changed", function()
 	local view = greed.view()
 	if view:valid() and style.is_typing() then
 		M.cursor(view)
 	end
+	look()
+end)
+greed.on("view.focused", look)
+greed.on("client.detached", function(event: greed.ClientDetached)
+	into[event.client] = nil
 end)
 
 return M

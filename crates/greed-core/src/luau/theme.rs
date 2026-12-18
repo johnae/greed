@@ -112,7 +112,7 @@ fn entry_from_lua(spec: &Table) -> LuaResult<Entry> {
     })
 }
 
-const KEYS: [&str; 17] = [
+const KEYS: [&str; 18] = [
     "fg",
     "bg",
     "underline",
@@ -125,6 +125,7 @@ const KEYS: [&str; 17] = [
     "rounded",
     "shadow",
     "badge",
+    "outline",
     "rule",
     "card",
     "hover",
@@ -182,6 +183,7 @@ fn style_from_lua(t: &Table, media: bool) -> LuaResult<Style> {
         rounded: t.get("rounded")?,
         shadow: t.get("shadow")?,
         badge: t.get("badge")?,
+        outline: t.get("outline")?,
         rule: t.get("rule")?,
         card: t.get("card")?,
         hover: t.get("hover")?,
@@ -228,6 +230,7 @@ fn style_to_lua(lua: &Lua, style: &Style) -> LuaResult<Table> {
     t.set("rounded", style.rounded)?;
     t.set("shadow", style.shadow)?;
     t.set("badge", style.badge)?;
+    t.set("outline", style.outline)?;
     t.set("rule", style.rule)?;
     t.set("card", style.card)?;
     t.set("hover", style.hover)?;

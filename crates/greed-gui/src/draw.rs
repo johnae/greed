@@ -1047,6 +1047,9 @@ enum Shape {
     /// A box with rounded corners inside the cells, for a style that asks
     /// for one, like a key cap.
     Badge,
+    /// A badge's outline, for a style that asks for one, like the cursor
+    /// of a pane your keys don't go to.
+    Outline,
     /// A pill as tall as the text, for a title on a rounded float's outline.
     Title,
 }
@@ -1102,7 +1105,9 @@ fn backgrounds(
                 match pass.draws(r) {
                     _ if carded[x] == Some(l.bg) => None,
                     Some(always) if height > 0 && (always || l.bg != background) => {
-                        let shape = if l.badge {
+                        let shape = if l.outline {
+                            Shape::Outline
+                        } else if l.badge {
                             Shape::Badge
                         } else if titled && r == Region::Title {
                             Shape::Title
@@ -1132,7 +1137,7 @@ fn backgrounds(
                     if let Some((under, _, _)) = beside {
                         out.push(rect(left, top, w, h, under));
                     }
-                    out.push(badge(left, top, w, h, shape == Shape::Title, bg));
+                    out.push(badge(left, top, w, h, shape, bg));
                 }
                 None => {}
             }
@@ -1275,9 +1280,9 @@ fn beside_floats(
 
 /// A badge behind text from `x` to `x + w` in a row at `top`: a box with
 /// rounded corners a little inside its cells, so badges side by side stay
-/// apart; or for a `title`, a pill with round ends.
-fn badge(x: f32, top: f32, w: f32, ch: f32, title: bool, color: Rgba) -> Instance {
-    let (h, gap, round) = if title {
+/// apart, or only its outline; or for a title, a pill with round ends.
+fn badge(x: f32, top: f32, w: f32, ch: f32, shape: Shape, color: Rgba) -> Instance {
+    let (h, gap, round) = if shape == Shape::Title {
         (ch * 0.84, 0.0, 0.5)
     } else {
         (ch * 0.8, ch * 0.02, 0.3)
@@ -1289,7 +1294,11 @@ fn badge(x: f32, top: f32, w: f32, ch: f32, title: bool, color: Rgba) -> Instanc
         w,
         h,
         w.min(h) * round,
-        0.0,
+        if shape == Shape::Outline {
+            (ch * 0.06).max(1.0)
+        } else {
+            0.0
+        },
         color,
     )
 }
@@ -1471,6 +1480,7 @@ mod tests {
             prose: false,
             font: None,
             badge: false,
+            outline: false,
             card: false,
             rule: None,
             checkbox: None,

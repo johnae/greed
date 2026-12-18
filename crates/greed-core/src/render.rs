@@ -152,6 +152,8 @@ impl Tag {
     /// A cursor other than the primary one; the primary cursor is
     /// [`Frame::cursor`].
     pub const CURSOR: Tag = Tag::fixed("ui.cursor");
+    /// Where the primary cursor of a pane your keys don't go to waits.
+    pub const CURSOR_INACTIVE: Tag = Tag::fixed("ui.cursor.inactive");
     pub const STATUS: Tag = Tag::fixed("ui.statusline");
     pub const MODE: Tag = Tag::fixed("ui.statusline.mode");
     pub const MESSAGE: Tag = Tag::fixed("ui.statusline.message");
@@ -161,12 +163,18 @@ impl Tag {
     pub const PANEL: Tag = Tag::fixed("ui.panel");
     pub const PANEL_BORDER: Tag = Tag::fixed("ui.panel.border");
     pub const PANEL_TITLE: Tag = Tag::fixed("ui.panel.title");
+    /// The title of the panel your keys go to.
+    pub const PANEL_TITLE_ACTIVE: Tag = Tag::fixed("ui.panel.title.active");
     /// The line between two panes.
     pub const PANE_BORDER: Tag = Tag::fixed("ui.pane.border");
+    /// The lines around the pane or panel your keys go to ([`Frame::focused`]).
+    pub const PANE_BORDER_ACTIVE: Tag = Tag::fixed("ui.pane.border.active");
     /// Under every row of a pane other than the active one.
     pub const PANE_INACTIVE: Tag = Tag::fixed("ui.pane.inactive");
     /// The row a plugin set over a pane's text (`View::header`).
     pub const PANE_HEADER: Tag = Tag::fixed("ui.pane.header");
+    /// The header of the pane your keys go to.
+    pub const PANE_HEADER_ACTIVE: Tag = Tag::fixed("ui.pane.header.active");
     pub const TABLINE: Tag = Tag::fixed("ui.tabline");
     pub const TABLINE_ACTIVE: Tag = Tag::fixed("ui.tabline.active");
     /// A view's note on why what it shows doesn't fit it, like a terminal
@@ -333,6 +341,10 @@ pub struct Frame {
     /// Where the primary cursor is, if it's on screen.
     pub cursor: Option<Position>,
     pub cursor_shape: CursorShape,
+    /// The pane or panel your keys go to, or that the float they go to
+    /// came from: the lines around it are drawn as `ui.pane.border.active`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focused: Option<SurfaceId>,
     /// What the tags look like.
     pub theme: Arc<Theme>,
     /// The options for a window to read, those named `gui-...`, as text.
@@ -884,6 +896,7 @@ impl<M: Measure> Renderer<M> {
         // should one show up twice, only the first is drawn.
         let mut seen = std::collections::HashSet::new();
         surfaces.retain(|s| seen.insert(s.id));
+        let focused = focused_surface(editor, &surfaces);
 
         Frame {
             size,
@@ -893,6 +906,7 @@ impl<M: Measure> Renderer<M> {
             scenes,
             cursor: cursor_of(&cursors, editor.focus()),
             cursor_shape: editor.cursor_shape(),
+            focused,
             theme: editor.theme().clone(),
             gui: BTreeMap::new(),
             menus: editor.menus().to_vec(),
@@ -1054,7 +1068,12 @@ impl<M: Measure> Renderer<M> {
             };
             let mut laid = self.view_rows(editor, view, text, numbers, &Tag::TEXT, decorations);
             if let Some(header) = header {
-                let row = self.status_row(&header, rect.x, rect.y, rect.width, Tag::PANE_HEADER);
+                let tag = if view == keys_to(editor) {
+                    Tag::PANE_HEADER_ACTIVE
+                } else {
+                    Tag::PANE_HEADER
+                };
+                let row = self.status_row(&header, rect.x, rect.y, rect.width, tag);
                 laid.rows.insert(0, row);
                 editor.view_mut(view).rect = Some(rect);
             }
@@ -1275,7 +1294,12 @@ impl<M: Measure> Renderer<M> {
             &visible,
         );
         let styled = marks_in(editor, view, &visible);
-        let (head, cursors) = cursors(text, view, editor.cursor_shape());
+        let (head, others) = cursors(text, view, editor.cursor_shape());
+        // A pane your keys don't go to shows where its cursor waits.
+        let cursors = Cursors {
+            others,
+            parked: (view_id != editor.focus() && editor.is_pane(view_id)).then_some(head),
+        };
         let peers = Peer::all(editor, text, view_id);
         // The syntax capture a cell's byte has.
         let capture = |cell: &Cell| syntax.get(cell.byte.checked_sub(visible.start)?)?.clone();
@@ -2420,7 +2444,7 @@ impl Peer {
 fn cell_tags(
     view: &View,
     cell: &Cell,
-    cursors: &[usize],
+    cursors: &Cursors,
     peers: &[Peer],
     capture: Option<(Arc<str>, bool)>,
     marks: &[&Mark],
@@ -2457,8 +2481,15 @@ fn cell_tags(
     tags
 }
 
+/// A view's cursors drawn in its cells: those other than the primary one,
+/// and where the primary one waits in a pane your keys don't go to.
+struct Cursors {
+    others: Vec<usize>,
+    parked: Option<usize>,
+}
+
 /// The selection and cursor tags of one cell: the peers', then this view's.
-fn cursor_tags(view: &View, cell: &Cell, cursors: &[usize], peers: &[Peer]) -> SmallVec<[Tag; 2]> {
+fn cursor_tags(view: &View, cell: &Cell, cursors: &Cursors, peers: &[Peer]) -> SmallVec<[Tag; 2]> {
     let mut tags = SmallVec::new();
     for peer in peers {
         tags.extend(selection_tags(
@@ -2472,9 +2503,12 @@ fn cursor_tags(view: &View, cell: &Cell, cursors: &[usize], peers: &[Peer]) -> S
         tags.extend(selection_tags(
             &view.selection,
             cell,
-            cursors,
+            &cursors.others,
             (&Tag::SELECTION, &Tag::CURSOR),
         ));
+        if cursors.parked == Some(cell.byte) {
+            tags.push(Tag::CURSOR_INACTIVE);
+        }
     }
     tags
 }
@@ -2508,6 +2542,26 @@ fn cursor_byte(text: &Rope, range: greed_text::Range, shape: CursorShape) -> usi
     } else {
         head
     }
+}
+
+/// The pane or panel among `surfaces` your keys go to, or that the float
+/// they go to came from.
+fn focused_surface(editor: &Editor, surfaces: &[Surface]) -> Option<SurfaceId> {
+    let id = SurfaceId::View(keys_to(editor));
+    surfaces
+        .iter()
+        .any(|s| s.id == id && matches!(s.role, Role::Pane { .. } | Role::Panel { .. }))
+        .then_some(id)
+}
+
+/// The view your keys go to, or for a float, the view it came from.
+fn keys_to(editor: &Editor) -> ViewId {
+    let focus = editor.focus();
+    editor
+        .floats()
+        .into_iter()
+        .find(|f| f.view == focus)
+        .map_or(focus, |f| f.return_to)
 }
 
 /// Where the primary cursor is drawn, and the others: each selection's in

@@ -10,6 +10,12 @@
 --   the jumplist, a picker, a move of more than a screen) lights up
 --   briefly; core.jumps says when.
 --
+-- Where your keys go is marked too: `pane-focus` draws the lines around
+-- that pane or panel and its header in the theme's accent, always, only
+-- for a moment after you move (`moving`) or not at all (`off`); the theme
+-- plugin does that. `effects-focus` lights up the pane or panel you move
+-- to, briefly.
+--
 -- `effects-dim` dims the panes you're not in (the theme plugin does that),
 -- and `effects` turns on the ones that are only decoration, like a wave of
 -- light through the status line's file name when you switch files. Both
@@ -37,6 +43,19 @@ greed.option.define({
 greed.option.define({
 	name = "effects-jumps",
 	doc = "Light up the line a jump lands on, briefly",
+	default = true,
+})
+
+greed.option.define({
+	name = "pane-focus",
+	doc = "Mark the pane your keys go to with the accent: always, moving (briefly after you move) or off",
+	default = "always",
+	choices = { "always", "moving", "off" },
+})
+
+greed.option.define({
+	name = "effects-focus",
+	doc = "Light up the pane or panel you move to, briefly",
 	default = true,
 })
 
@@ -307,5 +326,69 @@ function M.jumped(view: greed.View)
 	local pos = view:cursor()
 	M.highlight(view:buffer(), "ui.jumped", { { from = pos, to = pos, line = true } }, JUMPED_MS)
 end
+
+-- How long the pane you move to stays lit, in milliseconds.
+local FOCUS_MS = 600
+
+-- The pane or panel focused last, as floats come and go over it.
+local placed: number? = nil
+-- Each lighting up, so a newer one ends an older.
+local lit = 0
+
+-- The entries a lit pane gets `t` of the way through, from 0 to 1: its
+-- header's background from the accent towards the theme's, and with
+-- `pane-focus` moving, the lines around it from the accent to the
+-- others'. Colors that can't fade show until the end.
+local function lit_entries(t: number): { [string]: greed.ThemeEntry }
+	local focus = greed.theme.get("ui.pane.focus")
+	local accent = focus and focus.fg
+	if accent == nil or t >= 1 then
+		return {
+			["ui.pane.header.active"] = {},
+			["ui.pane.border.active"] = {},
+			["ui.panel.title.active"] = {},
+		}
+	end
+	local text, border = greed.theme.get("ui.text"), greed.theme.get("ui.pane.border")
+	local from, bg = M.rgb(accent), M.rgb(text and text.bg)
+	local under = M.rgb(border and border.fg)
+	local entries: { [string]: greed.ThemeEntry } = {
+		["ui.pane.header.active"] = if from and bg
+			then { bg = M.mix(from, bg, 0.5 + 0.5 * t) }
+			else { bg = accent, fg = text and text.bg },
+	}
+	if greed.option.get("pane-focus") == "moving" then
+		local line = if from and under then M.mix(from, under, t) else accent
+		entries["ui.pane.border.active"] = { fg = line }
+		entries["ui.panel.title.active"] = { fg = line }
+	end
+	return entries
+end
+
+greed.on("view.focused", function(event: greed.ViewFocused)
+	local view = event.view
+	if view:float_spec() then
+		return
+	end
+	local before = placed
+	placed = view:id()
+	local mode = greed.option.get("pane-focus")
+	if
+		event.moved
+		or before == nil
+		or before == placed
+		or mode == "off"
+		or (mode ~= "moving" and greed.option.get("effects-focus") ~= true)
+	then
+		return
+	end
+	lit += 1
+	local mine = lit
+	greed.animate(FOCUS_MS, function(t)
+		if mine == lit then
+			greed.theme.set(lit_entries(t))
+		end
+	end)
+end)
 
 return M

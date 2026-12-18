@@ -46,6 +46,13 @@ pub struct FrameDelta {
     pub cursor: Option<Option<Position>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor_shape: Option<CursorShape>,
+    /// The focused surface, when another one is or none is.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "changed_to"
+    )]
+    pub focused: Option<Option<SurfaceId>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<Arc<Theme>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -318,6 +325,7 @@ impl FrameDelta {
             scenes: changed(&old.scenes, &new.scenes),
             cursor: changed(&old.cursor, &new.cursor),
             cursor_shape: changed(&old.cursor_shape, &new.cursor_shape),
+            focused: changed(&old.focused, &new.focused),
             theme,
             gui: changed(&old.gui, &new.gui),
             menus: changed(&old.menus, &new.menus),
@@ -337,6 +345,7 @@ impl FrameDelta {
             && self.scenes.is_none()
             && self.cursor.is_none()
             && self.cursor_shape.is_none()
+            && self.focused.is_none()
             && self.theme.is_none()
             && self.gui.is_none()
             && self.menus.is_none()
@@ -407,6 +416,9 @@ impl FrameDelta {
         }
         if let Some(shape) = self.cursor_shape {
             frame.cursor_shape = shape;
+        }
+        if let Some(focused) = self.focused {
+            frame.focused = focused;
         }
         if let Some(theme) = self.theme {
             frame.theme = theme;

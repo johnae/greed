@@ -1556,6 +1556,14 @@ end)
 question.on_redraw(M.render)
 question.on_box(M.prompt, M.clear_prompt)
 
+-- The box's bar shows whether what you type goes into it.
+greed.plugin.cleanup(core.writable.on_typing_into(function(buffer)
+	local s = shown[buffer:id()]
+	if s then
+		live(buffer, s, moment(s))
+	end
+end))
+
 -- What answers a question, and the hint saying so, depend on the mode.
 greed.on("mode.changed", function()
 	for _, buffer in greed.buffers() do

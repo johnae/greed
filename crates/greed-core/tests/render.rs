@@ -3155,3 +3155,72 @@ fn panes_with_margins_still_meet_at_the_line_between() {
         (Some(main), None, None)
     );
 }
+
+#[test]
+fn the_lines_around_the_pane_your_keys_go_to_are_its_frame() {
+    use greed_core::layout::Direction;
+    use greed_core::render::grid::compose;
+    use greed_core::theme::{Color, Entry, Medium, Style};
+    let mut ed = editor("|left");
+    let main = ed.main();
+    let right = ed.split_pane(main, Direction::Right, None).unwrap();
+    let below = ed.split_pane(right, Direction::Down, None).unwrap();
+    // Margins inside the panes don't keep their lines apart from them.
+    let margin = greed_core::Padding {
+        top: 1,
+        left: 1,
+        right: 1,
+    };
+    for view in [main, right, below] {
+        ed.set_padding(view, margin);
+    }
+    let red = Style {
+        fg: Color::parse("red"),
+        ..Style::default()
+    };
+    ed.theme_mut().set(
+        "ui.pane.border.active",
+        Entry {
+            style: red,
+            ..Entry::default()
+        },
+    );
+    let f = frame(&mut ed, 21, 6);
+    assert_eq!(f.focused, Some(SurfaceId::View(below)));
+    let grid = compose(&f, Medium::Tui);
+    let fg = |x: usize, y: usize| grid[y][x].style.fg;
+    assert_eq!(fg(10, 3), red.fg, "the line beside it");
+    assert_eq!(grid[3][10].text, "┃", "heavy");
+    assert_eq!(fg(14, 2), red.fg, "and the one over it");
+    assert_ne!(fg(10, 0), red.fg, "but not beside another pane");
+    ed.set_focus(main);
+    let f = frame(&mut ed, 21, 6);
+    let grid = compose(&f, Medium::Tui);
+    let fg = |x: usize, y: usize| grid[y][x].style.fg;
+    assert_eq!(fg(10, 0), red.fg);
+    assert_eq!(fg(10, 4), red.fg, "all the way down its side");
+    assert_ne!(fg(14, 2), red.fg, "the line between the others isn't");
+}
+
+#[test]
+fn a_pane_your_keys_dont_go_to_shows_where_its_cursor_waits() {
+    use greed_core::layout::Direction;
+    let mut ed = editor("le|ft");
+    let main = ed.main();
+    let buffer = ed.view(main).buffer;
+    ed.set_line_numbers(buffer, false);
+    ed.split_pane(main, Direction::Right, None).unwrap();
+    let f = frame(&mut ed, 21, 4);
+    assert_eq!(
+        tagged(&f, &Tag::CURSOR_INACTIVE),
+        ["f"],
+        "the left pane's cursor, not the focused one's"
+    );
+    ed.set_focus(main);
+    let f = frame(&mut ed, 21, 4);
+    assert_eq!(
+        tagged(&f, &Tag::CURSOR_INACTIVE),
+        ["f"],
+        "now the right one's"
+    );
+}

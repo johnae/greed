@@ -132,12 +132,19 @@ function M.use(name: string)
 	if greed.option.get("effects-dim") == true then
 		base["ui.pane.inactive"] = patch(base["ui.pane.inactive"], { dim = true })
 	end
+	-- Unless always, the pane your keys go to is marked only as you move
+	-- (core.effects).
+	if greed.option.get("pane-focus") ~= "always" then
+		base["ui.pane.border.active"] = nil
+		base["ui.pane.header.active"] = nil
+		base["ui.panel.title.active"] = nil
+	end
 	greed.theme.base(base)
 	current = name
 end
 
 greed.on("option.changed", function(event: greed.OptionChanged)
-	if event.name == "effects-dim" then
+	if event.name == "effects-dim" or event.name == "pane-focus" then
 		M.use(current)
 	end
 end)

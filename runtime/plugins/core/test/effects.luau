@@ -208,3 +208,42 @@ test("effects-jumps off flashes nothing", function(t)
 	t:keys("G")
 	assert(#flashed() == 0)
 end)
+
+test("the pane you move to lights up, its lines too with pane-focus moving", function(t)
+	greed.theme.set({
+		["ui.pane.focus"] = { fg = "#4080ff" },
+		["ui.pane.border"] = { fg = "#404040" },
+		["ui.text"] = { bg = "#000000" },
+	})
+	-- A field of a theme entry, if it has one.
+	local function got(name: string, key: "fg" | "bg"): string?
+		local entry = greed.theme.get(name)
+		if entry == nil then
+			return nil
+		end
+		return if key == "fg" then entry.fg else entry.bg
+	end
+	t:buffer("a|")
+	local left = greed.view()
+	local right = left:split("right")
+	right:focus()
+	t:wait(20)
+	left:focus()
+	t:wait(20)
+	local lit = got("ui.pane.header.active", "bg")
+	assert(lit and lit ~= "#000000", "its header lit")
+	assert(got("ui.pane.border.active", "fg") ~= "#4080ff", "always: the theme draws the lines")
+	t:wait(800)
+	assert(got("ui.pane.header.active", "bg") == nil, "and it fades out")
+	greed.option.set("pane-focus", "moving")
+	right:focus()
+	t:wait(20)
+	assert(got("ui.pane.border.active", "fg") ~= nil, "moving: the lines show")
+	t:wait(800)
+	assert(got("ui.pane.border.active", "fg") == nil, "only for a moment")
+	greed.option.set("pane-focus", "off")
+	left:focus()
+	t:wait(20)
+	assert(got("ui.pane.header.active", "bg") == nil, "off: nothing")
+	greed.option.set("pane-focus", "always")
+end)

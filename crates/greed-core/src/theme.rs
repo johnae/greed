@@ -204,6 +204,11 @@ pub struct Style {
     /// Terminals draw a block.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub badge: Option<bool>,
+    /// For text in the window: its background drawn as the outline of a
+    /// badge, like the cursor of a pane your keys don't go to. Terminals
+    /// draw a block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outline: Option<bool>,
     /// For a row in the window, like a pane's header: a hairline along the
     /// bottom of its cells, in its underline color or else its text's.
     /// Terminals don't draw one.
@@ -246,6 +251,7 @@ impl Style {
             rounded: over.rounded.or(self.rounded),
             shadow: over.shadow.or(self.shadow),
             badge: over.badge.or(self.badge),
+            outline: over.outline.or(self.outline),
             rule: over.rule.or(self.rule),
             card: over.card.or(self.card),
             hover: over.hover.or(self.hover),

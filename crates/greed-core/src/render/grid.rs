@@ -10,7 +10,7 @@ use smallvec::{SmallVec, smallvec};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use super::{Frame, Position, Rect, Role, Row, Size, Span, Surface, SurfaceId, Tag};
+use super::{Frame, Position, Rect, Role, Row, Separator, Size, Span, Surface, SurfaceId, Tag};
 use crate::theme::{Medium, Style, Theme};
 
 /// One cell: a grapheme and its style. A wide grapheme's later cells have
@@ -74,18 +74,18 @@ fn compose_layers(frame: &Frame, medium: Medium, scaled: bool, floats: bool) -> 
         scale: 1,
     };
     let mut grid = vec![vec![blank; width]; usize::from(size.height)];
+    let focused = frame.focused.and_then(|id| frame.surface(id));
+    let edge = |x: usize, y: usize, down: bool| {
+        focused.is_some_and(|s| matches!(s.role, Role::Pane { .. }) && along(s.rect, x, y, down))
+    };
     let pane_border = text.patch(&look(&Tag::PANE_BORDER));
-    for line in &frame.lines {
-        let (x, y) = (usize::from(line.x), usize::from(line.y));
-        let len = usize::from(line.len);
-        if line.down {
-            for row in grid.iter_mut().skip(y).take(len) {
-                put(row, x, 1, "│", pane_border, 1);
-            }
-        } else if let Some(row) = grid.get_mut(y) {
-            put(row, x, len, &"─".repeat(len), pane_border, 1);
-        }
-    }
+    let focused_border = pane_border.patch(&look(&Tag::PANE_BORDER_ACTIVE));
+    draw_lines(
+        &mut grid,
+        &frame.lines,
+        &edge,
+        (pane_border, focused_border),
+    );
     let inactive = text.patch(&look(&Tag::PANE_INACTIVE));
     let panel = text.patch(&look(&Tag::PANEL));
     let separator = panel.patch(&look(&Tag::PANEL_BORDER));
@@ -113,21 +113,16 @@ fn compose_layers(frame: &Frame, medium: Medium, scaled: bool, floats: bool) -> 
             Role::Tabline | Role::Status => {
                 put_rows(&mut grid, surface, cropped, text, false, paint);
             }
-            Role::Panel {
-                separator: column,
-                title,
-                label,
-                gap,
-            } => {
-                let top = y.saturating_sub(usize::from(title.is_some()));
-                let gap_row = top.saturating_sub(usize::from(*gap));
-                for line in grid.iter_mut().take(y + h).skip(gap_row) {
-                    put(line, usize::from(*column), 1, "│", separator, 1);
-                }
-                if let (Some(title), Some(rows)) = (title, grid.get_mut(gap_row..=top)) {
-                    let style = panel.patch(&look(&Tag::PANEL_TITLE));
-                    panel_head(rows, x, w, title, label.as_deref(), panel, style);
-                }
+            Role::Panel { .. } => {
+                let is_focused = focused.is_some_and(|f| f.id == surface.id);
+                panel_edges(
+                    &mut grid,
+                    surface,
+                    is_focused,
+                    &edge,
+                    (panel, separator),
+                    paint,
+                );
                 // Its background to the edges, under the text and past it.
                 fill(&mut grid, r, panel);
                 put_rows(&mut grid, surface, cropped, panel, false, paint);
@@ -158,6 +153,92 @@ fn compose_layers(frame: &Frame, medium: Medium, scaled: bool, floats: bool) -> 
         }
     }
     grid
+}
+
+/// Draws the lines between panes; those along the focused pane's edges
+/// (`edge`) are its frame, heavy lines, which the window draws thicker, in
+/// the second of `looks`.
+fn draw_lines(
+    grid: &mut [Vec<Cell>],
+    lines: &[Separator],
+    edge: &dyn Fn(usize, usize, bool) -> bool,
+    looks: (Style, Style),
+) {
+    for line in lines {
+        let (x, y) = (usize::from(line.x), usize::from(line.y));
+        for i in 0..usize::from(line.len) {
+            let (cx, cy) = if line.down { (x, y + i) } else { (x + i, y) };
+            let (glyph, style) = match (edge(cx, cy, line.down), line.down) {
+                (true, true) => ("┃", looks.1),
+                (true, false) => ("━", looks.1),
+                (false, true) => ("│", looks.0),
+                (false, false) => ("─", looks.0),
+            };
+            if let Some(row) = grid.get_mut(cy) {
+                put(row, cx, 1, glyph, style, 1);
+            }
+        }
+    }
+}
+
+/// Draws a panel's line and title, in `looks` (the panel's and its
+/// line's). The line is the panel's frame while it's focused, and the side
+/// of a focused pane beside it where that pane's `edge` is.
+fn panel_edges(
+    grid: &mut [Vec<Cell>],
+    surface: &Surface,
+    focused: bool,
+    edge: &dyn Fn(usize, usize, bool) -> bool,
+    looks: (Style, Style),
+    paint: Paint,
+) {
+    let Role::Panel {
+        separator: column,
+        title,
+        label,
+        gap,
+    } = &surface.role
+    else {
+        return;
+    };
+    let look = |tag: &Tag| paint.theme.style(tag.name(), paint.medium);
+    let (panel, separator) = looks;
+    let r = surface.rect;
+    let (x, y, w) = (usize::from(r.x), usize::from(r.y), usize::from(r.width));
+    let top = y.saturating_sub(usize::from(title.is_some()));
+    let gap_row = top.saturating_sub(usize::from(*gap));
+    let column = usize::from(*column);
+    let bottom = y + usize::from(r.height);
+    let active = separator.patch(&look(&Tag::PANE_BORDER_ACTIVE));
+    for (row, line) in grid.iter_mut().enumerate().take(bottom).skip(gap_row) {
+        if (focused && row >= top) || edge(column, row, true) {
+            put(line, column, 1, "┃", active, 1);
+        } else {
+            put(line, column, 1, "│", separator, 1);
+        }
+    }
+    if let (Some(title), Some(rows)) = (title, grid.get_mut(gap_row..=top)) {
+        let mut style = panel.patch(&look(&Tag::PANEL_TITLE));
+        if focused {
+            style = style.patch(&look(&Tag::PANEL_TITLE_ACTIVE));
+        }
+        panel_head(rows, x, w, title, label.as_deref(), panel, style);
+    }
+}
+
+/// Whether the cell of a line at `x`, `y`, going down or across, runs
+/// along an edge of `rect`.
+fn along(rect: Rect, x: usize, y: usize, down: bool) -> bool {
+    let (left, top) = (usize::from(rect.x), usize::from(rect.y));
+    let (right, bottom) = (
+        left + usize::from(rect.width),
+        top + usize::from(rect.height),
+    );
+    if down {
+        (x + 1 == left || x == right) && (top..bottom).contains(&y)
+    } else {
+        (y + 1 == top || y == bottom) && (left..right).contains(&x)
+    }
 }
 
 /// Draws `surface`'s rows in its rect over `base`; with `fill`, each to
@@ -786,6 +867,7 @@ mod tests {
             scenes: Vec::new(),
             cursor: None,
             cursor_shape: CursorShape::Block,
+            focused: None,
             theme: Arc::new(theme),
             gui: std::collections::BTreeMap::new(),
             menus: Vec::new(),

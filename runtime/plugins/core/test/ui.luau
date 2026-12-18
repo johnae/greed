@@ -648,6 +648,36 @@ test("an input card puts a bar and a background on every row, a line under it", 
 	assert(rows[3] and not string.find(rows[4] or "", "it", 1, true), table.concat(rows, "|"))
 end)
 
+test("an input card's bar shows whether what you type goes into it", function(t)
+	local was = core.style.current().name
+	core.style.set("helix")
+	t:buffer("said\n|")
+	local buffer = greed.view():buffer()
+	buffer:set_readonly_before(buffer:line_start(1))
+	local heard = 0
+	local stop = core.writable.on_typing_into(function(changed)
+		if changed:id() == buffer:id() then
+			heard += 1
+		end
+	end)
+	local function bar(): string?
+		for _, mark in ui.input_card(buffer, 1, 20, "ui.input", "ui.input.bar") do
+			if mark.text == "▎ " then
+				return mark.style
+			end
+		end
+		return nil
+	end
+	assert(bar() == "ui.input.bar.idle", `reading, it waits: {bar()}`)
+	t:keys("i")
+	assert(bar() == "ui.input.bar", `typing goes into it: {bar()}`)
+	assert(heard == 1, `told to draw it again: {heard}`)
+	t:keys("esc")
+	assert(bar() == "ui.input.bar.idle" and heard == 2, "and back")
+	stop()
+	core.style.set(was)
+end)
+
 test("spread puts its right part a cell in from the edge, cutting the left to fit", function()
 	local function text(line: { core.UiSpan }): string
 		local out = ""

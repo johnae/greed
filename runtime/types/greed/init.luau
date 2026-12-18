@@ -1967,6 +1967,8 @@ export type Style = {
 	shadow: boolean?,
 	--- For text in the window: its background as a badge, a box with rounded corners a little inside its cells, as motion hints have.
 	badge: boolean?,
+	--- For text in the window: its background drawn as a badge's outline, as the cursor of a pane your keys don't go to is. Terminals draw a block.
+	outline: boolean?,
 	--- For a row in the window, like a pane's header: a hairline along the bottom of its cells, in its underline color or else its text's. Terminals don't draw one.
 	rule: boolean?,
 	--- For rows in the window, like an input box: rows of this background stacked on each other drawn as one box with rounded corners. Terminals draw plain rows.

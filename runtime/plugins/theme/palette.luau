@@ -94,6 +94,12 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		["ui.gutter"] = { fg = p.gutter },
 		["ui.selection"] = { bg = p.selection },
 		["ui.cursor"] = { reverse = true },
+		-- Where the cursor waits in a pane your keys don't go to: underlined
+		-- in a terminal, a hollow box in the window.
+		["ui.cursor.inactive"] = {
+			tui = { underline = true, underline_color = accent },
+			gui = { bg = p.fg, outline = true },
+		},
 		["ui.statusline"] = { bg = sunk, fg = fg_alt },
 		["ui.statusline.mode"] = { bg = p.green, fg = p.bg, bold = true },
 		["ui.statusline.message"] = { fg = p.yellow },
@@ -112,6 +118,7 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		["ui.panel"] = { bg = p.bg_alt, fg = p.fg },
 		["ui.panel.border"] = { fg = rule },
 		["ui.panel.title"] = { fg = faint },
+		["ui.panel.title.active"] = { fg = accent },
 		["ui.meta"] = { fg = muted },
 		["ui.faint"] = { fg = faint },
 		["ui.rule"] = { fg = rule },
@@ -120,6 +127,11 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		["ui.state.busy"] = { fg = p.yellow },
 		["ui.state.trouble"] = { fg = p.red },
 		["ui.pane.border"] = { fg = rule },
+		-- Where your keys go: the lines around that pane or panel, and its
+		-- header, in the accent (see the pane-focus option).
+		["ui.pane.focus"] = { fg = accent },
+		["ui.pane.border.active"] = { fg = accent },
+		["ui.pane.header.active"] = { fg = accent, underline_color = accent },
 		["ui.pane.inactive"] = {},
 		-- A bar over a pane, a hairline under it.
 		["ui.pane.header"] = { fg = muted, underline_color = rule, gui = { rule = true } },
@@ -204,6 +216,8 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		-- The box you write in, in an agent or a chat room, and the line under it.
 		["ui.input"] = { bg = p.bg_high, gui = { card = true } },
 		["ui.input.bar"] = { fg = p.blue },
+		-- The bar while what you type goes elsewhere.
+		["ui.input.bar.idle"] = { fg = rule },
 		["ui.input.hint"] = { fg = faint },
 		-- Messages in chat and agent threads. What isn't named here (time,
 		-- quote, day, meta) falls back to `message`.

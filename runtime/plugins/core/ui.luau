@@ -25,6 +25,7 @@ local prompt = require("./prompt")
 local formula = require("./formula")
 local atomic = require("./atomic")
 local tables = require("./tables")
+local writable = require("./writable")
 
 local width, clip = text_helpers.width, text_helpers.clip
 
@@ -483,7 +484,9 @@ end
 --- right, so a view narrower than `cells` cuts the card without breaking
 --- it. The bar and the line are empty ranges, so `accent` stays off what's
 --- written. With `empty`, an empty box says it in "ui.input.hint", like
---- "Message #plans…".
+--- "Message #plans…". While what you type doesn't go into the box (see
+--- core.writable's `typing_into`, which says when to draw it again), its
+--- bar is `accent` with ".idle" after it, like "ui.input.bar.idle".
 function M.input_card(
 	buffer: greed.Buffer,
 	first: number,
@@ -495,6 +498,9 @@ function M.input_card(
 ): { greed.Mark }
 	local marks: { greed.Mark } = {}
 	local count = buffer:line_count()
+	if not writable.typing_into(buffer) then
+		accent ..= ".idle"
+	end
 	for line = first, count - 1 do
 		local from = buffer:line_start(line)
 		local to = if line + 1 < count then buffer:line_start(line + 1) - 1 else buffer:len()

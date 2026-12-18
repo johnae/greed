@@ -9,6 +9,12 @@ return {
 	["ui.gutter.diagnostic.hint"] = { fg = "cyan" },
 	["ui.selection"] = { bg = "blue", fg = "bright-white" },
 	["ui.cursor"] = { reverse = true },
+	-- Where the cursor waits in a pane your keys don't go to: underlined in
+	-- a terminal, a hollow box in the window.
+	["ui.cursor.inactive"] = {
+		tui = { underline = true, underline_color = "blue" },
+		gui = { bg = "white", outline = true },
+	},
 	-- Other clients' cursors and selections, in each client's color.
 	["ui.cursor.peer.1"] = { bg = "magenta", fg = "black" },
 	["ui.cursor.peer.2"] = { bg = "green", fg = "black" },
@@ -129,6 +135,7 @@ return {
 	["ui.health.missing"] = { fg = "bright-black" },
 	["ui.panel.border"] = { fg = "bright-black" },
 	["ui.panel.title"] = { fg = "bright-black" },
+	["ui.panel.title.active"] = { fg = "blue" },
 	["ui.faint"] = { fg = "bright-black" },
 	["ui.rule"] = { fg = "bright-black" },
 	-- What sits by the right edge of a line, like a session's status.
@@ -137,6 +144,9 @@ return {
 	["ui.state.busy"] = { fg = "yellow" },
 	["ui.state.trouble"] = { fg = "red" },
 	["ui.pane.border"] = { fg = "bright-black" },
+	["ui.pane.focus"] = { fg = "blue" },
+	["ui.pane.border.active"] = { fg = "blue" },
+	["ui.pane.header.active"] = { fg = "blue" },
 	["ui.pane.inactive"] = {},
 	["ui.pane.header"] = { fg = "bright-black" },
 	["ui.pane.header.file"] = { bold = true },
@@ -209,6 +219,7 @@ return {
 	-- The box you write in, in an agent or a chat room, and the line under it.
 	["ui.input"] = { bg = "black", gui = { card = true } },
 	["ui.input.bar"] = { fg = "blue" },
+	["ui.input.bar.idle"] = { fg = "bright-black" },
 	["ui.input.hint"] = { fg = "bright-black" },
 
 	-- Messages in chat and agent threads. What isn't named here (time,

@@ -3089,6 +3089,33 @@ The wave's letters glow towards the theme's `ui.glow` color: brighter text
 in a dark theme, the accent in a light one. Effects need a theme with
 `#rrggbb` colors, so the default 16-color theme has none.
 
+### Where your keys go
+
+The pane or panel your keys go to gets a frame: the lines around it are
+heavier and in the theme's accent, and so is its header. The other panes
+show where their cursor waits, underlined in a terminal and as a hollow
+box in the window, so you can see where you'll land when you go back.
+
+When you move to another pane, its header lights up for a moment. In an
+agent's or a chat room's box, the bar down its left side is in the accent
+while what you type goes into the box and faint while it doesn't, like
+when you're reading the transcript in normal mode. Typing in the
+transcript always goes into the box.
+
+`pane-focus` says when the frame shows: `always` (the default), `moving`
+for only a moment after you move, or `off`. `effects-focus` turns off the
+light when you move:
+
+```luau
+local option = require("@greed").option
+option.set("pane-focus", "moving")
+option.set("effects-focus", false)
+```
+
+The styles are `ui.pane.border.active`, `ui.pane.header.active`,
+`ui.panel.title.active`, `ui.cursor.inactive` and `ui.input.bar.idle`;
+the light uses `ui.pane.focus`.
+
 ### Highlights that show what changed
 
 These highlights are on by default (except `effects-dim`), each with an
@@ -3273,6 +3300,7 @@ as `╭╮╰╯` in the terminal. These fields are for the window only:
 |---|---|
 | `shadow` | Floats with a soft shadow |
 | `badge` | The style's background as a small box with rounded corners, like a key cap (motion hints and buttons use it) |
+| `outline` | The same box, only its outline, in the style's background (the cursor of a pane your keys don't go to uses it) |
 | `rule` | A hairline along the bottom of the row, in `underline_color` or else the text's color (pane headers use it) |
 | `card` | Rows of this background, stacked, drawn as one box with rounded corners (input boxes use it) |
 | `hover` | Light up what's under the mouse (buttons, fields, choices, tabs) |

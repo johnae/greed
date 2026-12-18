@@ -118,6 +118,7 @@ fn frame() -> Frame {
         scenes: Vec::new(),
         cursor: Some(Position { col: 3, row: 0 }),
         cursor_shape: CursorShape::Block,
+        focused: None,
         theme: Arc::new(theme),
         gui: std::collections::BTreeMap::new(),
         menus: Vec::new(),

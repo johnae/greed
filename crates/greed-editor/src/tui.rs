@@ -1032,6 +1032,7 @@ mod tests {
             scenes: Vec::new(),
             cursor: None,
             cursor_shape: CursorShape::Block,
+            focused: None,
             theme: std::sync::Arc::default(),
             gui: std::collections::BTreeMap::new(),
             menus: Vec::new(),
