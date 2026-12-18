@@ -895,6 +895,12 @@ pane is where `greed.open` opens files. Tab ids work whichever project the
 tab is in: `greed.tab.switch` and `view:focus()` on a tab or view of
 another project show that project.
 
+With more than one tab the tab line lists them. With one, it shows what
+`greed.tab.set_line(pieces)` set, if anything: each piece is `{ text,
+style?, action?, buffer? }`, a click runs its `action`, and a piece with
+`buffer` is marked like the shown tab while the active pane shows that
+buffer. The `bufferline` option uses it to list the open files.
+
 `greed.tab.layout()` gives a tab's arrangement as a tree, and
 `greed.tab.set_layout(tree)` arranges its panes another way:
 

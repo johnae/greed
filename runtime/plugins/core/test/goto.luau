@@ -87,6 +87,40 @@ test("g a knows files a plugin showed, with no keys in between", function(t)
 	assert(greed.view():buffer():path() == dir .. "/b.txt", greed.view():buffer():path())
 end)
 
+test("with bufferline on, the tab line lists the open files while there's one tab", function(t)
+	local dir = t:tempdir({ ["a.txt"] = "a", ["b.txt"] = "b" })
+	greed.open(dir .. "/a.txt")
+	greed.open(dir .. "/b.txt")
+	assert(not string.find(t:draw(40, 6)[1], "a.txt", 1, true), "off by default")
+	greed.option.set("bufferline", true)
+	local top = t:draw(40, 6)[1]
+	assert(string.find(top, " a.txt  b.txt ", 1, true), top)
+	greed.option.set("bufferline", false)
+	top = t:draw(40, 6)[1]
+	assert(not string.find(top, "a.txt", 1, true), top)
+end)
+
+test("the bufferline puts a dot on a file not saved", function(t)
+	local dir = t:tempdir({ ["a.txt"] = "a" })
+	greed.option.set("bufferline", true)
+	greed.open(dir .. "/a.txt")
+	t:keys("i x esc")
+	local top = t:draw(40, 6)[1]
+	assert(string.find(top, " a.txt ● ", 1, true), top)
+end)
+
+test("clicking a file in the bufferline shows it", function(t)
+	local dir = t:tempdir({ ["a.txt"] = "a", ["b.txt"] = "b" })
+	greed.option.set("bufferline", true)
+	greed.open(dir .. "/a.txt")
+	greed.open(dir .. "/b.txt")
+	t:keys("g a")
+	t:draw(40, 6)
+	-- " a.txt " takes columns 0 to 6 of the top row, " b.txt " 7 to 13.
+	t:mouse("press", 9, 0)
+	assert(greed.view():buffer():path() == dir .. "/b.txt", greed.view():buffer():path())
+end)
+
 test("g . goes to the last change, g | to a column", function(t)
 	t:buffer("|one\ntwo\nthree")
 	t:keys("j i X esc g g g .")

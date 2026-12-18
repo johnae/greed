@@ -1143,6 +1143,20 @@ export type Tabs = {
 	--- opening and closing panes is `view:split` and `view:close`. A split
 	--- of one pane is that pane; splits nest at most 64 deep.
 	set_layout: (layout: any, id: number?) -> (),
+	--- What the tab line shows while there's only one tab, replacing what
+	--- was set before; nil or {} hides it then. A piece with `buffer` is
+	--- marked like the shown tab while the active pane shows that buffer.
+	set_line: (pieces: { TabLinePiece }?) -> (),
+}
+
+--- A piece of the tab line: its text, a style name drawn over
+--- "ui.tabline", the command a click on it runs, and the buffer it stands
+--- for.
+export type TabLinePiece = {
+	text: string,
+	style: string?,
+	action: string?,
+	buffer: Buffer?,
 }
 
 --- A tab's panes: a pane is its view, a split lays out its children side by

@@ -70,6 +70,62 @@ for _, back in { false, true } do
 end
 
 greed.command({
+	name = "buffer-show",
+	doc = "Show the open buffer whose id is given, as a click on the bufferline does",
+	run = function(ctx)
+		show(ctx.view, by_id(tonumber(ctx.args[1])))
+	end,
+})
+
+greed.option.define({
+	name = "bufferline",
+	doc = "Show the open files in the tab line while there's only one tab",
+	default = false,
+})
+
+-- The open files across the tab line, a dot on those not saved; the
+-- editor marks the one shown. Set again only when that changes.
+local lined = ""
+
+local function bufferline(closed: number?)
+	local on = greed.option.get("bufferline") == true
+	if not on and lined == "" then
+		return
+	end
+	local pieces, key = {}, {}
+	if on then
+		for _, buffer in files() do
+			local id = buffer:id()
+			if id ~= closed then
+				local text = ` {buffer:title()}{if buffer:modified() then " ●" else ""} `
+				table.insert(pieces, { text = text, buffer = buffer, action = `buffer-show {id}` })
+				table.insert(key, `{id}{text}`)
+			end
+		end
+	end
+	local now = table.concat(key, "\0")
+	if now ~= lined then
+		lined = now
+		greed.tab.set_line(pieces)
+	end
+end
+
+local function relined()
+	bufferline()
+end
+greed.on("buffer.opened", relined)
+greed.on("buffer.saved", relined)
+greed.on("buffer.changed", relined)
+greed.on("buffer.closed", function(event: greed.BufferClosed)
+	bufferline(event.id)
+end)
+greed.on("option.changed", function(event: greed.OptionChanged)
+	if event.name == "bufferline" then
+		bufferline()
+	end
+end)
+
+greed.command({
 	name = "goto-last-accessed-file",
 	doc = "Show the file you were in before this one",
 	run = function(ctx)

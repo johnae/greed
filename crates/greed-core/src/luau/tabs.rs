@@ -2,13 +2,14 @@
 //! and moving between panes is on views (`view:split`, `view:neighbor`).
 
 use greed_text::Author;
-use mlua::{Lua, Table, UserDataRef, Value};
+use mlua::{Function, Lua, Table, UserDataRef, Value};
 
 use super::arity::NoArgs;
 use super::handles::{BufferRef, ViewRef, view_closed};
 use super::{state, state_mut};
 use crate::layout::{Axis, Node};
 use crate::registry::PluginId;
+use crate::render::{Span, TabLinePiece, Tag};
 use crate::{TabId, TabView};
 
 type LuaResult<T> = mlua::Result<T>;
@@ -204,5 +205,40 @@ pub(super) fn module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
             Ok(())
         })?,
     )?;
+    tab.set("set_line", set_line_function(lua, owner)?)?;
     Ok(tab)
+}
+
+/// `greed.tab.set_line(pieces)`: what the tab line shows while there's
+/// only one tab.
+fn set_line_function(lua: &Lua, owner: &PluginId) -> LuaResult<Function> {
+    let owner = owner.clone();
+    lua.create_function(move |lua, pieces: Option<Vec<Table>>| {
+        let pieces = pieces
+            .unwrap_or_default()
+            .iter()
+            .map(|piece| line_piece(lua, piece))
+            .collect::<LuaResult<_>>()?;
+        let mut state = state_mut(lua);
+        state.editor.set_tab_line(pieces);
+        state.tab_line_owner = Some(owner.clone());
+        Ok(())
+    })
+}
+
+/// A piece of the tab line from `{ text, style?, action?, buffer? }`.
+fn line_piece(lua: &Lua, piece: &Table) -> LuaResult<TabLinePiece> {
+    let mut tags = smallvec::smallvec![Tag::TABLINE];
+    if let Some(style) = piece.get::<Option<String>>("style")? {
+        tags.push(Tag::from(style.as_str()));
+    }
+    let buffer = piece
+        .get::<Option<UserDataRef<BufferRef>>>("buffer")?
+        .map(|b| b.with_buffer(lua, |_| Ok(b.buffer)))
+        .transpose()?;
+    Ok(TabLinePiece {
+        span: Span::new(piece.get::<String>("text")?, tags),
+        action: piece.get::<Option<String>>("action")?.map(Into::into),
+        buffer,
+    })
 }

@@ -500,6 +500,8 @@ pub struct Editor {
     theme: Arc<Theme>,
     /// The menus for a window's menu bar, as plugins set them.
     menus: Vec<crate::render::Menu>,
+    /// What the tab line shows while there's only one tab, as a plugin set it.
+    tab_line: Vec<crate::render::TabLinePiece>,
     /// Images marks can show.
     images: crate::image::Images,
     /// Scenes marks can show.
@@ -541,6 +543,7 @@ impl Editor {
             file_types: FileTypes::bundled(),
             theme: Arc::default(),
             menus: Vec::new(),
+            tab_line: Vec::new(),
             images: crate::image::Images::default(),
             scenes: crate::scene::Scenes::default(),
         }
@@ -1945,6 +1948,16 @@ impl Editor {
 
     pub fn set_menus(&mut self, menus: Vec<crate::render::Menu>) {
         self.menus = menus;
+    }
+
+    /// What the tab line shows while there's only one tab; with none, it
+    /// isn't shown then.
+    pub fn tab_line(&self) -> &[crate::render::TabLinePiece] {
+        &self.tab_line
+    }
+
+    pub fn set_tab_line(&mut self, pieces: Vec<crate::render::TabLinePiece>) {
+        self.tab_line = pieces;
     }
 
     pub fn theme(&self) -> &Arc<Theme> {

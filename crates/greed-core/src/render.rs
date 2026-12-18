@@ -598,6 +598,16 @@ pub struct StatusLine {
     pub message: bool,
 }
 
+/// A piece of the tab line a plugin set for while there's only one tab:
+/// its text and styles, the command a click on it runs, and the buffer it
+/// stands for, marked like the shown tab while the active pane shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TabLinePiece {
+    pub span: Span,
+    pub action: Option<Arc<str>>,
+    pub buffer: Option<BufferId>,
+}
+
 /// What goes on the status line.
 pub enum Status<'a> {
     /// The built-in line, showing `message` in place of the file name.
@@ -681,7 +691,7 @@ pub struct Renderer<M> {
     scenes: RefCell<Vec<ScenePlacement>>,
     /// Where marks with actions are on screen, as last drawn.
     actions: RefCell<Vec<ActionArea>>,
-    /// Where status line segments with actions are, as last drawn.
+    /// Where status and tab line segments with actions are, as last drawn.
     status_actions: RefCell<Vec<StatusArea>>,
     /// Lines laid out for the frame being drawn, by view, line, width and
     /// columns scrolled: keeping the cursor in sight lays out the lines
@@ -963,10 +973,10 @@ impl<M: Measure> Renderer<M> {
         }
     }
 
-    /// Lays out the shown tab's panes in `area`, and the tabs above them
-    /// when there's more than one, adding them to `surfaces`. Returns the
-    /// lines between the panes and where the focused pane's cursor is, if
-    /// a pane has focus.
+    /// Lays out the shown tab's panes in `area`, and the tab line above
+    /// them when there's more than one tab or a plugin set one, adding them
+    /// to `surfaces`. Returns the lines between the panes and where the
+    /// focused pane's cursor is, if a pane has focus.
     fn panes(
         &self,
         editor: &mut Editor,
@@ -974,7 +984,9 @@ impl<M: Measure> Renderer<M> {
         decorations: &dyn Decorations,
         surfaces: &mut Vec<Surface>,
     ) -> (Vec<Separator>, Vec<(ViewId, Position)>) {
-        let tabline = editor.tabs().len() > 1;
+        // The tab line's click areas go first, then the status line's.
+        self.status_actions.borrow_mut().clear();
+        let tabline = editor.tabs().len() > 1 || !editor.tab_line().is_empty();
         let panes_area = if tabline {
             Rect {
                 y: area.y + 1,
@@ -1004,26 +1016,50 @@ impl<M: Measure> Renderer<M> {
                 height: area.height.min(1),
                 ..area
             };
-            let rows = vec![Self::tabline(editor)];
+            let rows = vec![self.tabline(editor, rect.x, rect.y)];
             surfaces.push(Surface::new(SurfaceId::Tabline, Role::Tabline, rect, rows));
         }
         (lines.into_iter().map(Separator::from).collect(), cursors)
     }
 
-    /// The row of tabs above the panes: each tab's number and name, the
-    /// shown one marked.
-    fn tabline(editor: &Editor) -> Row {
+    /// The row above the panes, starting at column `x` of screen row `y`:
+    /// each tab's number and name, the shown one marked, or with one tab
+    /// what a plugin set (see [`Editor::tab_line`]).
+    fn tabline(&self, editor: &Editor, x: u16, y: u16) -> Row {
         let mut row = Row {
             tags: smallvec![Tag::TABLINE],
             ..Row::default()
         };
-        let shown = editor.current_tab().id();
-        for (i, tab) in editor.tabs().iter().enumerate() {
-            let mut tags = smallvec![Tag::TABLINE];
-            if tab.id() == shown {
+        if editor.tabs().len() > 1 {
+            let shown = editor.current_tab().id();
+            for (i, tab) in editor.tabs().iter().enumerate() {
+                let mut tags = smallvec![Tag::TABLINE];
+                if tab.id() == shown {
+                    tags.push(Tag::TABLINE_ACTIVE);
+                }
+                row.push(&tab_label(editor, i, tab), tags);
+            }
+            return row;
+        }
+        let shown = editor.view(editor.current_tab().active()).buffer;
+        let mut found = self.status_actions.borrow_mut();
+        let col = |x: usize| u16::try_from(x).unwrap_or(u16::MAX);
+        let mut x = usize::from(x);
+        for piece in editor.tab_line() {
+            let mut tags = piece.span.tags.clone();
+            if piece.buffer == Some(shown) {
                 tags.push(Tag::TABLINE_ACTIVE);
             }
-            row.push(&tab_label(editor, i, tab), tags);
+            let to = x + self.text_width(&piece.span.text);
+            if let Some(action) = &piece.action {
+                found.push(StatusArea {
+                    row: y,
+                    cols: col(x)..col(to),
+                    action: action.clone(),
+                });
+            }
+            x = to;
+            row.push(&piece.span.text, tags);
         }
         row
     }
@@ -2006,7 +2042,6 @@ impl<M: Measure> Renderer<M> {
             .chain((right.iter().enumerate()).map(|(i, s)| (s, action(left.len() + i))));
         let mut row = Row::default();
         let mut found = self.status_actions.borrow_mut();
-        found.clear();
         let mut x = 0;
         let col = |x: usize| u16::try_from(x).unwrap_or(u16::MAX);
         for (s, action) in spans {
@@ -2024,8 +2059,8 @@ impl<M: Measure> Renderer<M> {
         row
     }
 
-    /// The action of the status line segment at (`col`, `row`), if it has
-    /// one.
+    /// The action of the status or tab line segment at (`col`, `row`), if
+    /// it has one.
     fn status_action_at(&self, col: u16, row: u16) -> Option<Arc<str>> {
         self.status_actions
             .borrow()

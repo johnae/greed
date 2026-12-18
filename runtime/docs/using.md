@@ -2584,6 +2584,11 @@ or `[` and `{` on a Swedish keyboard):
   Alt: switch it to its Windows mode, or swap the two in
   System Settings > Keyboard > Modifier Keys.
 
+The tab line shows only with more than one tab. With `:set bufferline
+true` it lists your open files while there's one tab, as `:bn` and `:bp`
+go through them, the one shown marked and a `●` on those not saved; click
+one to show it.
+
 To act on a pane without moving to it first, `alt-p g` puts a number over
 each pane; type one to go there, and you're still in the pane mode, so
 `alt-p g 3 f` zooms the third pane and `alt-p g 3 x` closes it; `esc`
@@ -2733,7 +2738,7 @@ way puts the text on Greed's clipboard, so `p` pastes it.
 | `shift`-click | Extend the selection to there |
 | `alt`-click | Add a cursor there |
 | `ctrl`-click (`cmd`-click in the window on a Mac) | Go to where what's there is defined, as `g d` does; in a terminal, open the link or file there |
-| Click a tab in the tab line | Show it |
+| Click a tab in the tab line | Show it; with `bufferline` on and one tab, click a file to show it |
 | Drag a floating view's top border (the title) | Move it |
 | Drag a floating view's other edge or a corner | Resize it |
 | Drag the line between two panes, or beside a panel | Give one more room |

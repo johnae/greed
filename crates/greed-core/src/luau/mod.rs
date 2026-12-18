@@ -211,6 +211,8 @@ pub(crate) struct State {
     pub ide: Option<(PluginId, crate::ide::Ide)>,
     /// The plugin that set the menus last.
     pub menus_owner: Option<PluginId>,
+    /// The plugin that set the tab line last.
+    pub tab_line_owner: Option<PluginId>,
     /// The name of the session this editor is, when it is one.
     pub session_name: Option<String>,
     /// Whether the attached client, or the last one, came over `greed ssh`;
@@ -555,6 +557,7 @@ impl Host {
             ssh_agent: ssh_agent::Asks::default(),
             ide: None,
             menus_owner: None,
+            tab_line_owner: None,
             session_name: STARTING_SESSION.with_borrow(Clone::clone),
             remote: None,
             attached: true,
@@ -1745,6 +1748,10 @@ fn remove_owned_by(state: &mut State, name: &str) -> Vec<crate::ViewId> {
     if state.menus_owner.as_deref() == Some(name) {
         state.menus_owner = None;
         state.editor.set_menus(Vec::new());
+    }
+    if state.tab_line_owner.as_deref() == Some(name) {
+        state.tab_line_owner = None;
+        state.editor.set_tab_line(Vec::new());
     }
     let closed = state
         .owned
