@@ -71,6 +71,12 @@
       pkgs.xorg.libXi
       pkgs.xorg.libXrandr
     ];
+    # Vulkan drivers from this nixpkgs: the system's (NixOS's
+    # /run/opengl-driver) can need a newer glibc than dev builds link
+    # against, and then no GPU loads. Its implicit layers have the same
+    # problem.
+    VK_DRIVER_FILES = "${pkgs.mesa}/share/vulkan/icd.d";
+    VK_LOADER_LAYERS_DISABLE = "~implicit~";
   };
 
   git-hooks.hooks = {
