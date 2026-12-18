@@ -246,15 +246,21 @@ function M.in_background(
 	local helper: Session? = nil
 	-- The task, once there is one: its row shows what the helper does.
 	local background: session.Task? = nil
+	local stopped = false
 	local from: From = { session = caller, background = true }
 	from.started = function(s)
 		helper = s
 		from.row = if background then background.row else nil
+		-- Stopped before it got going.
+		if stopped then
+			session.cancel(s)
+		end
 	end
 	local made = session.later(caller, {
 		description = `helper: {first}`,
 		kind = "helper",
 		stop = function()
+			stopped = true
 			if helper then
 				session.cancel(helper)
 			end

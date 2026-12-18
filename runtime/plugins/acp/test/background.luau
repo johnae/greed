@@ -324,3 +324,30 @@ test("stopping a woken turn keeps what woke it since for later", function(t)
 	assert(session.wakes(s) and s.wakes and #s.wakes == 1, "still waiting")
 	acp.close(s)
 end)
+
+test("closing the session stops what it left running", function(t)
+	local asked = script({
+		calling("tools", { group = "shell" }),
+		calling("shell_run", { command = "sleep 30", background = true }),
+		says("It's running."),
+	})
+	local s = start(t, "run it")
+	t:wait_for(function()
+		return s.status == "waiting" or s.status == "idle"
+	end)
+	for _, entry in s.entries do
+		local asked_for = entry.permission
+		if asked_for and entry.chosen == nil then
+			asked_for.answer:send("once")
+		end
+	end
+	t:wait_for(function()
+		return #asked == 3 and s.status == "idle"
+	end)
+	local running = acp.running_tasks(s)
+	assert(#running == 1, "the command runs")
+	acp.close(s)
+	assert(running[1].state == "stopped", running[1].state)
+	t:wait(50)
+	assert(#asked == 3, "nothing woke it")
+end)

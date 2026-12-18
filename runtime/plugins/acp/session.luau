@@ -1999,6 +1999,14 @@ end
 --- Stops the agent program.
 function M.stop(session: Session)
 	M.cancel(session)
+	-- What it left running stops with it: Greed's own work here, the
+	-- agent's own with its program.
+	for _, task in M.running_tasks(session) do
+		if task.stop then
+			pcall(task.stop)
+		end
+		M.end_task(session, task, "stopped")
+	end
 	local driver = session.driver
 	if driver and driver.stop then
 		driver.stop(session)
