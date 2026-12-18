@@ -379,3 +379,23 @@ test("a session taken up again shows its background rows as they were, ids its o
 	acp.close(again)
 	acp.close(s)
 end)
+
+test("a recurring check without a count stops after a day's worth", function(t)
+	local background = require("../background")
+	local shortest, longest = background.SHORTEST, background.LONGEST
+	background.SHORTEST, background.LONGEST = 1, 2
+	local asked = script({
+		calling("wake_every", { seconds = 1, why = "look" }),
+		says("Watching."),
+		says("One."),
+		says("Two."),
+	})
+	local s = start(t, "watch")
+	local check = acp.running_tasks(s)[1]
+	t:wait_for(function()
+		return check.ended ~= nil and s.status == "idle" and #asked == 4
+	end)
+	assert(has(last_said(asked[4]), "(2 of 2)"), last_said(asked[4]))
+	background.SHORTEST, background.LONGEST = shortest, longest
+	acp.close(s)
+end)

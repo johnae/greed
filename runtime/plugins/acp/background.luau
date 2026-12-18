@@ -90,20 +90,21 @@ function M.wake_in(s: Session, after: number, why: string): Task
 	return task
 end
 
---- Wakes `s` every `every` seconds with `why`, `times` times or until
---- stopped, as a task of its; the task.
+--- Wakes `s` every `every` seconds with `why`, `times` times or for a day
+--- (`LONGEST`), unless stopped, as a task of its; the task.
 function M.wake_every(s: Session, every: number, why: string, times: number?): Task
 	local task = session.start_task(s, {
 		kind = "recurring",
 		description = `every {duration(every)}: {why}`,
 		stop = function() end,
 	})
+	-- Each wake is a turn the model is paid for: none goes on forever.
+	local most = times or math.max(1, M.LONGEST // every)
 	greed.spawn(function()
 		local n = 0
-		local most: number = times or math.huge
 		while n < most and wait(task, s, every * 1000) do
 			n += 1
-			local of = if times then ` ({n} of {times})` else ` ({n})`
+			local of = ` ({n} of {most})`
 			task.summary = `woke {n} {if n == 1 then "time" else "times"}`
 			session.wake(s, `Your check every {duration(every)}{of}: {why}`, `⏰ {why}{of}`)
 		end
@@ -155,7 +156,7 @@ agent.tool({
 agent.tool({
 	name = "wake_every",
 	group = "background",
-	description = "Be woken every `seconds` with `why`, `times` times or until it's stopped "
+	description = "Be woken every `seconds` with `why`, `times` times or for a day, unless stopped "
 		.. "(background_stop): for keeping an eye on something, like a pipeline or a queue. "
 		.. `At least {M.SHORTEST} seconds apart. Gives its id`,
 	input = agent.schema.object({
@@ -166,7 +167,7 @@ agent.tool({
 		},
 		times = {
 			type = "number",
-			description = "How many times at most; without it, until stopped",
+			description = "How many times at most; without it, as many as fit in a day",
 		},
 	}, { "seconds", "why" }),
 	run = function(args)

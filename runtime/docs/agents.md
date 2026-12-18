@@ -1011,7 +1011,7 @@ Greed's agent has these from the start (the `background` group):
 | Tool | What it does |
 |---|---|
 | `wake_in` | Wakes it after a number of seconds, up to a day, with a note to itself |
-| `wake_every` | Wakes it every so often (at least a minute apart), a number of times or until stopped |
+| `wake_every` | Wakes it every so often (at least a minute apart), a number of times or for a day |
 | `background` | Lists what it has running: timers, checks, commands and helpers |
 | `background_stop` | Stops one of them by id |
 | `notify` | Gets your attention with a short message (below) |
