@@ -197,16 +197,26 @@ function M.close()
 end
 
 --- Opens the tree on `root` (default: the project's root) and focuses it.
+--- One open already goes to `root` where it is in the drawer.
 function M.open(root: string?)
-	M.close()
 	local dir = if root then core.project.resolve(root) else core.project.root()
 	local open = greed.view():buffer():path()
-	local buffer = greed.create_buffer("tree", "", { readonly = true })
 	-- The folder's path from "~" when it's short, otherwise its name.
 	local where = core.project.tilde(dir)
 	if core.text.width(where) > 20 then
 		where = core.project.basename(dir) or where
 	end
+	local was = shown()
+	if was and was.view:valid() then
+		was.root, was.expanded, was.nodes, was.marks = dir, {}, {}, {}
+		was.open = open
+		core.drawer.label(was.view, "Files", where)
+		was.view:focus()
+		render(was)
+		remark(was)
+		return
+	end
+	local buffer = greed.create_buffer("tree", "", { readonly = true })
 	local view = core.drawer.panel(buffer, { title = "Files", label = where, fit = true })
 	local t: Tree
 	t = {
