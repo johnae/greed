@@ -183,12 +183,7 @@ pub fn layers(
         if range.is_empty() {
             continue;
         }
-        let ranges = [tree_sitter::Range {
-            start_byte: range.start,
-            end_byte: range.end,
-            start_point: point(text, range.start),
-            end_point: point(text, range.end),
-        }];
+        let ranges = [ts_range(text, range)];
         parse_layer(
             parser,
             text,
@@ -203,6 +198,16 @@ pub fn layers(
         layer.marked = true;
     }
     found
+}
+
+/// `range` of `text` as tree-sitter has ranges.
+pub(super) fn ts_range(text: &Rope, range: Range<usize>) -> tree_sitter::Range {
+    tree_sitter::Range {
+        start_byte: range.start,
+        end_byte: range.end,
+        start_point: point(text, range.start),
+        end_point: point(text, range.end),
+    }
 }
 
 /// Where `byte` is in `text` as tree-sitter counts: its row, and its column

@@ -97,19 +97,22 @@ fn edits_of(changes: &ChangeSet, text: &mut Rope, edits: &mut Vec<InputEdit>) {
 }
 
 /// Parses `new`, reusing `old`, which was parsed from `old_text`; `None` if
-/// it can't finish by `deadline`.
+/// it can't finish by `deadline`. With the same text it's `old` again,
+/// unless what the parse leaves out changed (`left_out_changed`).
 pub(super) fn reparse(
     parser: &mut Parser,
     old: &Tree,
     old_text: &Rope,
     new: &Rope,
+    left_out_changed: bool,
     deadline: Option<Instant>,
 ) -> Option<Tree> {
-    let Some(edit) = edit_between(old_text, new) else {
-        return Some(old.clone());
-    };
     let mut edited = old.clone();
-    edited.edit(&edit);
+    match edit_between(old_text, new) {
+        Some(edit) => edited.edit(&edit),
+        None if !left_out_changed => return Some(edited),
+        None => {}
+    }
     super::parse_from(parser, new, Some(&edited), deadline)
 }
 
@@ -274,7 +277,7 @@ mod tests {
         let old = super::super::parse_from(&mut parser, &old_text, None, None).unwrap();
         let mut new = old_text.clone();
         new.insert(5_000, "fn b(y: u8) {}\n");
-        let incremental = reparse(&mut parser, &old, &old_text, &new, None).unwrap();
+        let incremental = reparse(&mut parser, &old, &old_text, &new, false, None).unwrap();
         let whole = super::super::parse_from(&mut parser, &new, None, None).unwrap();
         assert_eq!(
             incremental.root_node().to_sexp(),

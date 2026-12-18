@@ -323,6 +323,72 @@ fn code_blocks_and_inline_text_in_markdown_are_highlighted_in_their_own_language
 }
 
 #[test]
+fn plain_text_is_left_out_of_the_buffers_own_parse() {
+    // Tool rows in a transcript, with Markdown between them: a `~` in each
+    // would strike through what's between, were they Markdown.
+    let text = "  ✓ cd ~/one\nI said this.\n  ✓ TMPDIR=~/two cargo test\n";
+    let mut ed = editor(text, "transcript.md");
+    let id = ed.buffers().next().unwrap().id();
+    let said = text.find("said").unwrap();
+    let struck = |syntax: &mut Syntax, ed: &Editor| {
+        let buffer = ed.find_buffer(id).unwrap();
+        syntax
+            .highlights(id, buffer.text(), 0..text.len())
+            .iter()
+            .any(|h| h.range.contains(&said) && &*h.capture == "markup.strikethrough")
+    };
+    let mut syntax = Syntax::new();
+    // Greed's own, which knows strikethrough.
+    let inline =
+        include_str!("../../../runtime/plugins/languages/queries/markdown_inline/highlights.scm");
+    syntax
+        .set_query("markdown_inline", "highlights", Some(inline.to_owned()))
+        .unwrap();
+    syntax.update(&ed);
+    wait(&mut syntax);
+    assert!(struck(&mut syntax, &ed), "as Markdown, the `~`s strike it");
+
+    let line = |n: usize| {
+        let start: usize = text.split('\n').take(n).map(|l| l.len() + 1).sum();
+        start..start + text.split('\n').nth(n).unwrap().len()
+    };
+    let plain = |range| greed_core::Mark {
+        range,
+        style: "text".into(),
+        plain: true,
+        ..Default::default()
+    };
+    ed.decorate(id, "rows", vec![plain(line(0)), plain(line(2))]);
+    syntax.update(&ed);
+    wait(&mut syntax);
+    assert!(!struck(&mut syntax, &ed), "the tool rows aren't Markdown");
+
+    // The marks move with an edit before them, and what they leave out too.
+    let view = ed.focus();
+    edit(&mut ed, view, &[(0, 0, "Hi.\n")]);
+    syntax.update(&ed);
+    wait(&mut syntax);
+    let buffer = ed.find_buffer(id).unwrap();
+    let moved = said + 4;
+    assert!(
+        !syntax
+            .highlights(id, buffer.text(), 0..buffer.text().len_bytes())
+            .iter()
+            .any(|h| h.range.contains(&moved) && &*h.capture == "markup.strikethrough"),
+        "after an edit before them too"
+    );
+    edit(&mut ed, view, &[(0, 4, "")]);
+    syntax.update(&ed);
+    wait(&mut syntax);
+
+    // Taking the marks away makes them Markdown again, with no edit.
+    ed.decorate(id, "rows", Vec::new());
+    syntax.update(&ed);
+    wait(&mut syntax);
+    assert!(struck(&mut syntax, &ed));
+}
+
+#[test]
 fn a_mark_highlights_its_text_as_the_language_it_names() {
     let text =
         "Bash  if true; then echo hi; fi\n\nNix  { buildPhase = ''if true; then make; fi''; }\n";

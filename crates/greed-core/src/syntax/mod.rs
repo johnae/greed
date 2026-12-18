@@ -331,6 +331,8 @@ struct Request {
     language: Arc<Language>,
     injections: Injections,
     marked: Marked,
+    /// What the parse leaves out (`Buffer::plain_ranges`).
+    plain: Vec<Range<usize>>,
     /// Runs loaded grammars, once one has been.
     engine: Option<Engine>,
 }
@@ -347,8 +349,8 @@ pub struct Parsed {
 struct BufferSyntax {
     language: Arc<Language>,
     /// The last version sent to the worker, with the ranges marks had
-    /// highlighted as other languages then.
-    sent: Option<(usize, Marked)>,
+    /// highlighted as other languages and left plain then.
+    sent: Option<(usize, Marked, Vec<Range<usize>>)>,
     /// The newest tree, to draw with and to parse the next version from.
     held: Option<Held>,
 }
@@ -580,14 +582,13 @@ impl Syntax {
             return;
         };
         let marked = buffer.marked_languages();
-        if state
-            .sent
-            .as_ref()
-            .is_some_and(|(sent, was)| *sent == version && *was == marked)
-        {
+        let plain = buffer.plain_ranges();
+        if state.sent.as_ref().is_some_and(|(sent, was, was_plain)| {
+            *sent == version && *was == marked && *was_plain == plain
+        }) {
             return;
         }
-        state.sent = Some((version, marked.clone()));
+        state.sent = Some((version, marked.clone(), plain.clone()));
         let _ = self.requests.send(Request {
             buffer: buffer.id(),
             version,
@@ -595,6 +596,7 @@ impl Syntax {
             language: state.language.clone(),
             injections: self.injections.clone(),
             marked,
+            plain,
             engine: self.wasm.as_ref().map(|(engine, _)| engine.clone()),
         });
     }
@@ -670,6 +672,7 @@ impl Syntax {
             None => None,
         };
         self.parser.set_language(&language.grammar).ok()?;
+        leave_out(&mut self.parser, buffer.text(), &buffer.plain_ranges());
         let parsed = match &edited {
             Some(edited) => {
                 let deadline = Some(Instant::now() + self.in_time);
@@ -677,6 +680,7 @@ impl Syntax {
             }
             None => parse(&mut self.parser, buffer.text()),
         };
+        let _ = self.parser.set_included_ranges(&[]);
         let state = self.buffers.get_mut(&buffer.id())?;
         match (parsed, &mut state.held) {
             // The layers stay as they were edited; the worker brings new
@@ -871,15 +875,18 @@ impl Syntax {
     }
 }
 
+/// A buffer's last parse in the worker: its language, tree, text and what
+/// it left out.
+type LastParse = (&'static str, Tree, Rope, Vec<Range<usize>>);
+
 /// Parses requests as they come, skipping versions that are already stale.
 fn parse_worker(inbox: &Receiver<Request>, outbox: &Sender<Parsed>) {
     let mut parser = Parser::new();
     // Whether the parser can run loaded grammars, which it gets a store of
     // its own for with the first request after one was loaded.
     let mut can_run_loaded = false;
-    // Each buffer's last tree, with its language and text, to parse the
-    // next version from.
-    let mut last: HashMap<BufferId, (&'static str, Tree, Rope)> = HashMap::new();
+    // Each buffer's last parse, to parse the next version from.
+    let mut last: HashMap<BufferId, LastParse> = HashMap::new();
     while let Ok(first) = inbox.recv() {
         let mut latest: HashMap<BufferId, Request> = HashMap::new();
         for request in std::iter::once(first).chain(inbox.try_iter()) {
@@ -895,12 +902,19 @@ fn parse_worker(inbox: &Receiver<Request>, outbox: &Sender<Parsed>) {
             if parser.set_language(&request.language.grammar).is_err() {
                 continue;
             }
+            leave_out(&mut parser, &request.text, &request.plain);
             let tree = match last.get(&request.buffer) {
-                Some((language, old, old_text)) if *language == request.language.name => {
-                    incremental::reparse(&mut parser, old, old_text, &request.text, None)
+                Some((language, old, old_text, old_plain))
+                    if *language == request.language.name =>
+                {
+                    // Leaving out something else is a change too, even with
+                    // the same text.
+                    let changed = *old_plain != request.plain;
+                    incremental::reparse(&mut parser, old, old_text, &request.text, changed, None)
                 }
                 _ => parse(&mut parser, &request.text),
             };
+            let _ = parser.set_included_ranges(&[]);
             let Some(tree) = tree else {
                 continue;
             };
@@ -911,7 +925,12 @@ fn parse_worker(inbox: &Receiver<Request>, outbox: &Sender<Parsed>) {
             }
             last.insert(
                 request.buffer,
-                (request.language.name, tree.clone(), request.text.clone()),
+                (
+                    request.language.name,
+                    tree.clone(),
+                    request.text.clone(),
+                    request.plain.clone(),
+                ),
             );
             let layers = injections::layers(
                 &mut parser,
@@ -933,6 +952,31 @@ fn parse_worker(inbox: &Receiver<Request>, outbox: &Sender<Parsed>) {
             }
         }
     }
+}
+
+/// Has `parser` parse all of `text` but `left_out` (sorted), the text
+/// marks draw plain, so what's around it parses as if it weren't there: a
+/// tool's output in a transcript doesn't start emphasis in the Markdown
+/// after it. Everything, with nothing to leave out.
+fn leave_out(parser: &mut Parser, text: &Rope, left_out: &[Range<usize>]) {
+    if left_out.is_empty() {
+        let _ = parser.set_included_ranges(&[]);
+        return;
+    }
+    let len = text.len_bytes();
+    let mut ranges = Vec::with_capacity(left_out.len() + 1);
+    let mut from = 0;
+    for range in left_out {
+        let start = range.start.min(len);
+        if start > from {
+            ranges.push(injections::ts_range(text, from..start));
+        }
+        from = from.max(range.end.min(len));
+    }
+    if from < len || ranges.is_empty() {
+        ranges.push(injections::ts_range(text, from..len));
+    }
+    let _ = parser.set_included_ranges(&ranges);
 }
 
 /// Parses `text` from scratch with the parser's language.

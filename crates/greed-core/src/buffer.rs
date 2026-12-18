@@ -32,6 +32,9 @@ struct Marks {
     folds: bool,
     /// Whether any mark highlights its text as a language.
     languages: bool,
+    /// The ranges of the marks that draw their text without syntax
+    /// highlighting, in order, kept for the parse to leave out.
+    plain: Vec<Range<usize>>,
 }
 
 impl Marks {
@@ -50,6 +53,13 @@ impl Marks {
         self.signs = self.list.iter().any(|m| m.sign.is_some());
         self.folds = self.list.iter().any(|m| m.fold);
         self.languages = self.list.iter().any(|m| m.language.is_some());
+        self.plain = self
+            .list
+            .iter()
+            .filter(|m| m.plain && !m.range.is_empty())
+            .map(|m| m.range.clone())
+            .collect();
+        self.plain.sort_by_key(|range| range.start);
     }
 
     /// The marks that may touch `range`, among others, in their order:
@@ -85,6 +95,12 @@ impl Marks {
             was_empty || start < end
         });
         self.list.append(&mut moved);
+        self.plain.retain_mut(|range| {
+            let start = changes.map_pos(range.start, Assoc::After);
+            let end = changes.map_pos(range.end, Assoc::Before);
+            *range = start..end.max(start);
+            start < end
+        });
         // Moving keeps the order; the longest can only be guessed high.
         if self.sorted {
             self.longest = self.longest.max(longest);
@@ -374,6 +390,18 @@ impl Buffer {
             .filter_map(|m| Some((m.language.clone()?, m.range.clone())))
             .collect();
         found.sort_by_key(|(_, range)| range.start);
+        found
+    }
+
+    /// The ranges marks draw without syntax highlighting (`plain`), in
+    /// order, which the buffer's own parse leaves out.
+    pub fn plain_ranges(&self) -> Vec<Range<usize>> {
+        let mut found: Vec<_> = self
+            .marks
+            .values()
+            .flat_map(|marks| marks.plain.iter().cloned())
+            .collect();
+        found.sort_by_key(|range| range.start);
         found
     }
 
