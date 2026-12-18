@@ -442,6 +442,32 @@ test("in the mail session the list and threads take the whole window, q goes bac
 end)
 
 test(
+	"with mail-beside, threads open in a pane beside the list, each in the last one's place",
+	function(t)
+		fake()
+		in_the_mail_session(function()
+			greed.option.set("mail-beside", true)
+			t:buffer("|x")
+			local window = greed.view()
+			t:run("mail")
+			t:keys("esc")
+			t:keys("enter")
+			local thread = greed.view()
+			assert(thread ~= window and thread:buffer():kind() == "mail-thread", "beside the list")
+			assert(window:buffer():kind() == "mail", "the list stays")
+			assert(#greed.tab.current().panes == 2, "two panes")
+			window:focus()
+			t:keys("j enter")
+			assert(greed.view() == thread, "the next in the same pane")
+			assert(#greed.tab.current().panes == 2, "still two")
+			t:keys("q")
+			assert(greed.view() == window and #greed.tab.current().panes == 1, "q closes it")
+			greed.option.set("mail-beside", false)
+		end)
+	end
+)
+
+test(
 	"a quick look is one float of the tab: threads open in it, q goes back, :mail finds it",
 	function(t)
 		local panes = require("@panes")
@@ -464,6 +490,26 @@ test(
 		assert(greed.view() == window, "the one there is comes to the front")
 	end
 )
+
+test("the drawer's mail section lists the saved searches; enter shows one", function(t)
+	fake()
+	t:buffer("|x")
+	greed.option.set("drawer", "mail")
+	t:run("drawer")
+	t:wait(50)
+	local drawer = greed.view()
+	assert(drawer:buffer():kind() == "mail-searches", drawer:buffer():kind())
+	local lines = string.split(drawer:buffer():text(), "\n")
+	assert(string.find(lines[1], "^Inbox"), lines[1])
+	assert(string.find(lines[2], "^Unread"), lines[2])
+	t:keys("j enter")
+	assert(greed.view():buffer():kind() == "mail", "a quick look")
+	assert(require("@mail").shown ~= nil)
+	t:keys("q")
+	drawer:focus()
+	t:run("drawer")
+	greed.option.set("drawer", "files")
+end)
 
 test("reading a thread in the mail session marks it read", function(t)
 	fake()

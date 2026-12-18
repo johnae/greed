@@ -954,10 +954,10 @@ greed.option.set("drawer", "files agents")
 
 `agents` is the [session list](agents.md#the-session-list), narrow, as
 tall as it has sessions up to 8 rows; the files get the rest. `chat` is
-your [rooms](chat.md). From inside the drawer, `space e` closes it;
-`alt-j` and `alt-k` move between its parts. `space E` folds the part
-you're in to its title, to give the others room, and clicking a title
-folds or unfolds it.
+your [rooms](chat.md) and `mail` your [saved searches](mail.md). From
+inside the drawer, `space e` closes it; `alt-j` and `alt-k` move between
+its parts. `space E` folds the part you're in to its title, to give the
+others room, and clicking a title folds or unfolds it.
 
 In the file tree:
 

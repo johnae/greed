@@ -126,10 +126,6 @@ type Open = {
 	-- Results by the query that found them, as the search box counts the
 	-- same queries the list shows.
 	found: { [string]: { Summary } },
-	-- How many unread messages each saved search finds, by its query, once
-	-- counted; counting goes on while this is set.
-	unread: { [string]: number },
-	counting: boolean,
 }
 local open: Open? = nil
 
@@ -141,6 +137,8 @@ local reading: {
 	-- What a change made while reading changes, when not all of it.
 	found: { string }?,
 	floating: boolean,
+	-- In a pane beside the list (mail-beside).
+	beside: boolean,
 	-- Read as its text, rather than laid out from its HTML.
 	plain: boolean,
 	view: core.UiView,
@@ -191,6 +189,12 @@ greed.option.define({
 	name = "mail-threads",
 	doc = "Whether a mail list shows each thread once, as its newest message found, rather than every message",
 	default = true,
+})
+
+greed.option.define({
+	name = "mail-beside",
+	doc = "Whether a thread opens in a pane beside the list in the mail session, the next one in its place, rather than in place of the list",
+	default = false,
 })
 
 --- `found` (newest first) a row a thread: each thread's newest message,
@@ -262,25 +266,57 @@ local COUNTED = 999
 -- Counts the unread messages each saved search finds, in the background,
 -- then draws the list again. From the index alone: counting asks
 -- greed-mail nothing.
-local function count(o: Open)
-	if o.counting then
-		return
+-- How many unread messages each saved search finds, by its query, once
+-- counted; the list's tabs, the drawer and the pickers show them.
+local unread: { [string]: number } = {}
+-- Which count is the latest; an older one finishing late is dropped.
+local counts = 0
+
+-- The saved searches in each project's drawer, by project.
+local drawers: { [number]: { window: greed.View, view: core.UiView } } = {}
+
+-- Draws again what shows the counts: the list's tabs (`made`'s too, a
+-- list being made) and the drawers.
+local function counted(made: Open?)
+	for _, o in { open, made } do
+		if o and o.buffer:valid() then
+			o.view:redraw()
+		end
 	end
-	o.counting = true
+	for id, d in drawers do
+		if d.window:valid() then
+			d.view:redraw()
+		else
+			drawers[id] = nil
+		end
+	end
+end
+
+local function count(o: Open?)
+	counts += 1
+	local this = counts
 	greed.spawn(function()
+		local found: { [string]: number } = {}
 		for _, saved in M.searches do
 			local text = if saved.query == "" then "is:unread" else `({saved.query}) is:unread`
 			local parsed = core.search_box.read(text, { source = M.source })
 			if parsed.ok then
 				parsed.view.limit = COUNTED + 1
-				o.unread[saved.query] = #(M.found(parsed) or {})
+				found[saved.query] = #(M.found(parsed) or {})
 			end
 		end
-		o.counting = false
-		if o.buffer:valid() then
-			o.view:redraw()
+		if this == counts then
+			unread = found
+			counted(o)
 		end
 	end)
+end
+
+-- How many unread the saved search `query` finds, as the tabs and the
+-- drawer show it: blank when none, capped at COUNTED.
+local function unread_count(query: string): string
+	local n = unread[query] or 0
+	return if n > COUNTED then `{COUNTED}+` elseif n > 0 then `{n}` else ""
 end
 
 -- The saved searches over the list: each with its number and unread
@@ -288,10 +324,9 @@ end
 local function tabs(o: Open): core.UiNode
 	local shown: { core.UiTab } = {}
 	for _, saved in M.searches do
-		local n = o.unread[saved.query] or 0
-		local unread = if n > COUNTED then ` {COUNTED}+` elseif n > 0 then ` {n}` else ""
+		local n = unread_count(saved.query)
 		table.insert(shown, {
-			label = `{saved.name}{unread}`,
+			label = if n == "" then saved.name else `{saved.name} {n}`,
 			current = o.query == saved.query,
 			press = function()
 				M.go(saved.query)
@@ -470,8 +505,6 @@ local function list(query: string, window: greed.View?): Open
 		query = query,
 		rows = {},
 		found = {},
-		unread = {},
-		counting = false,
 		view = nil :: any,
 	}
 	o.view = ui.mount(buffer, function()
@@ -1007,12 +1040,26 @@ function M.read(key: string, found: { string }?, at: string?)
 	buffer:set_line_numbers(false)
 	local o = open
 	-- Read where the list is, the page or its float, and `q` goes back to
-	-- it; with no list open, in a float of its own.
+	-- it; with no list open, in a float of its own. With mail-beside, on
+	-- the page, in a pane beside the list, the next thread in its place.
 	local page = if o and o.window:valid() then o.window else nil
-	local window = page
-		or panes.floats.show(buffer, { title = thread.subject, width = "90%", height = "90%" })
-	if page then
+	local beside = page ~= nil
+		and o ~= nil
+		and not o.floating
+		and greed.option.get("mail-beside") == true
+	local window: greed.View
+	if beside and page then
+		local r = reading
+		local kept = if r and r.beside and r.window:valid() then r.window else nil
+		window = kept or page:split("right", buffer)
+		window:show(buffer)
+		window:focus()
+	elseif page then
+		window = page
 		page:show(buffer)
+	else
+		window =
+			panes.floats.show(buffer, { title = thread.subject, width = "90%", height = "90%" })
 	end
 	local r = {
 		window = window,
@@ -1020,6 +1067,7 @@ function M.read(key: string, found: { string }?, at: string?)
 		thread = thread,
 		found = found,
 		floating = page == nil,
+		beside = beside,
 		plain = false,
 		view = nil :: any,
 		shown = nil :: any,
@@ -1456,7 +1504,7 @@ local function leave(ctx: greed.Context)
 	local r = reading
 	if ctx.buffer:kind() == "mail-thread" and r then
 		reading = nil
-		if r.floating then
+		if r.floating or r.beside then
 			r.window:close()
 			if o and o.window:valid() then
 				o.window:focus()
@@ -2417,11 +2465,10 @@ greed.command({
 	name = "mail-searches",
 	doc = "Pick a saved search to show, however many there are, with how many unread each finds",
 	run = function()
-		local o = open
 		local items: { { label: string, detail: string?, value: any, kind: string? } } = {}
 		for _, saved in M.searches do
-			local unread = if o then o.unread[saved.query] else nil
-			local count = if unread and unread > 0 then `  {unread} unread` else ""
+			local n = unread[saved.query]
+			local count = if n and n > 0 then `  {n} unread` else ""
 			table.insert(
 				items,
 				{ label = saved.name, detail = `{saved.query}{count}`, value = saved.query }
@@ -2504,6 +2551,91 @@ core.about.kind("mail-thread", function(buffer: greed.Buffer): string?
 end)
 core.about.kind("mail-compose", function(): string
 	return "mail the user is writing, which only they send"
+end)
+
+-- Shows what the saved search `query` finds: in the list open, else on the
+-- page in the mail session, else in a quick look.
+local function go_search(query: string)
+	local o = open
+	if o and o.buffer:valid() and o.window:valid() then
+		o.window:focus()
+		M.go(query)
+		return
+	end
+	if o and o.buffer:valid() then
+		pcall(o.buffer.close, o.buffer)
+	end
+	local page = if backend.here() then greed.tab.current().active else nil
+	if page then
+		page:focus()
+	end
+	local shown = list(query, page)
+	open = shown
+	back(shown)
+end
+
+-- The drawer's narrow list of saved searches, each with its unread count,
+-- the one the list shows marked.
+local function searches_node(): core.UiNode
+	local shown = open
+	local rows: { core.UiGridRow } = {}
+	for _, saved in M.searches do
+		table.insert(rows, {
+			value = saved.query,
+			line = if shown and shown.query == saved.query then "ui.tree.open" else nil,
+			cells = {
+				{ ui.span(saved.name) },
+				{ ui.span(unread_count(saved.query), "comment") },
+			},
+		})
+	end
+	return ui.grid(rows)
+end
+
+core.drawer.section("mail", {
+	open = function()
+		local project = greed.project.current().id
+		local d = drawers[project]
+		if d and d.window:valid() then
+			count()
+			return
+		end
+		local buffer = greed.create_buffer("mail-searches", "", { readonly = true })
+		buffer:set_line_numbers(false)
+		local window = core.drawer.panel(buffer, { title = "Mail", fit = true, focus = false })
+		drawers[project] = { window = window, view = ui.mount(buffer, searches_node) }
+		count()
+	end,
+	view = function(): greed.View?
+		local d = drawers[greed.project.current().id]
+		return if d and d.window:valid() then d.window else nil
+	end,
+})
+
+greed.command({
+	name = "mail-search-open",
+	doc = "Show what the saved search under the cursor in the drawer finds",
+	run = function(ctx)
+		local d = drawers[greed.project.current().id]
+		local query = d and d.view:value_at(ctx.view:cursor())
+		if query then
+			go_search(query)
+		end
+	end,
+})
+
+greed.keymap.bind(
+	{ kind = "mail-searches" },
+	{ enter = "mail-search-open", l = "mail-search-open" }
+)
+
+core.mouse.claim("mail-searches", function(event)
+	if event.kind == "press" and event.button == "left" and event.pos and event.view then
+		event.view:set_cursor(event.pos)
+		greed.run("mail-search-open")
+		return true
+	end
+	return false
 end)
 
 greed.keymap.bind({ kind = "mail" }, ACTIONS)

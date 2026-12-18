@@ -9,7 +9,7 @@ local text = require("./text")
 
 greed.option.define({
 	name = "drawer",
-	doc = "The sections space e opens on the left, top to bottom: files, agents, chat and those plugins add",
+	doc = "The sections space e opens on the left, top to bottom: files, agents, chat, mail and those plugins add",
 	default = "files",
 })
 

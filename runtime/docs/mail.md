@@ -204,6 +204,12 @@ messages and no others of the thread, so archiving a thread found in the
 inbox leaves your replies in Sent. `:set mail-threads false` lists every
 message on its own.
 
+The saved searches can sit in the [drawer](using.md) on the left too,
+with their unread counts: `:set drawer "mail"` (or `"files mail"`) and
+`space e`; `enter` or a click shows one. `:set mail-beside true` reads
+threads in a pane beside the list in the mail session, each new one in
+the last one's place, and `q` closes it.
+
 These work on the message under the cursor, or in a thread on all of it:
 
 | Key      | Does                                                      |
