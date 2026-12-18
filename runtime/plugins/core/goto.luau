@@ -79,8 +79,9 @@ greed.command({
 
 greed.option.define({
 	name = "bufferline",
-	doc = "Show the open files in the tab line while there's only one tab",
-	default = false,
+	doc = "Show the open files in the tab line while there's one tab: never, always, or with two or more open",
+	choices = { "never", "always", "multiple" },
+	default = "never",
 })
 
 -- The open files across the tab line, a dot on those not saved; the
@@ -88,12 +89,12 @@ greed.option.define({
 local lined = ""
 
 local function bufferline(closed: number?)
-	local on = greed.option.get("bufferline") == true
-	if not on and lined == "" then
+	local mode = greed.option.get("bufferline")
+	if mode == "never" and lined == "" then
 		return
 	end
 	local pieces, key = {}, {}
-	if on then
+	if mode ~= "never" then
 		for _, buffer in files() do
 			local id = buffer:id()
 			if id ~= closed then
@@ -101,6 +102,9 @@ local function bufferline(closed: number?)
 				table.insert(pieces, { text = text, buffer = buffer, action = `buffer-show {id}` })
 				table.insert(key, `{id}{text}`)
 			end
+		end
+		if mode == "multiple" and #pieces < 2 then
+			pieces, key = {}, {}
 		end
 	end
 	local now = table.concat(key, "\0")

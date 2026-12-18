@@ -87,22 +87,36 @@ test("g a knows files a plugin showed, with no keys in between", function(t)
 	assert(greed.view():buffer():path() == dir .. "/b.txt", greed.view():buffer():path())
 end)
 
-test("with bufferline on, the tab line lists the open files while there's one tab", function(t)
+test("with bufferline always, the tab line lists the open files while there's one tab", function(t)
 	local dir = t:tempdir({ ["a.txt"] = "a", ["b.txt"] = "b" })
 	greed.open(dir .. "/a.txt")
 	greed.open(dir .. "/b.txt")
 	assert(not string.find(t:draw(40, 6)[1], "a.txt", 1, true), "off by default")
-	greed.option.set("bufferline", true)
+	greed.option.set("bufferline", "always")
 	local top = t:draw(40, 6)[1]
 	assert(string.find(top, " a.txt  b.txt ", 1, true), top)
-	greed.option.set("bufferline", false)
+	greed.option.set("bufferline", "never")
 	top = t:draw(40, 6)[1]
 	assert(not string.find(top, "a.txt", 1, true), top)
 end)
 
+test("bufferline multiple shows the row only with two or more files open", function(t)
+	local dir = t:tempdir({ ["a.txt"] = "a", ["b.txt"] = "b" })
+	greed.option.set("bufferline", "multiple")
+	greed.open(dir .. "/a.txt")
+	local top = t:draw(40, 6)[1]
+	assert(not string.find(top, " a.txt ", 1, true), top)
+	greed.open(dir .. "/b.txt")
+	top = t:draw(40, 6)[1]
+	assert(string.find(top, " a.txt  b.txt ", 1, true), top)
+	t:run("buffer-close")
+	top = t:draw(40, 6)[1]
+	assert(not string.find(top, " a.txt ", 1, true), top)
+end)
+
 test("the bufferline puts a dot on a file not saved", function(t)
 	local dir = t:tempdir({ ["a.txt"] = "a" })
-	greed.option.set("bufferline", true)
+	greed.option.set("bufferline", "always")
 	greed.open(dir .. "/a.txt")
 	t:keys("i x esc")
 	local top = t:draw(40, 6)[1]
@@ -111,7 +125,7 @@ end)
 
 test("clicking a file in the bufferline shows it", function(t)
 	local dir = t:tempdir({ ["a.txt"] = "a", ["b.txt"] = "b" })
-	greed.option.set("bufferline", true)
+	greed.option.set("bufferline", "always")
 	greed.open(dir .. "/a.txt")
 	greed.open(dir .. "/b.txt")
 	t:keys("g a")

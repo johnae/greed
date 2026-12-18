@@ -2585,9 +2585,10 @@ or `[` and `{` on a Swedish keyboard):
   System Settings > Keyboard > Modifier Keys.
 
 The tab line shows only with more than one tab. With `:set bufferline
-true` it lists your open files while there's one tab, as `:bn` and `:bp`
+always` it lists your open files while there's one tab, as `:bn` and `:bp`
 go through them, the one shown marked and a `●` on those not saved; click
-one to show it.
+one to show it. `multiple` shows the row only once two or more files are
+open.
 
 `:set pane-header "path symbol"` puts a row over each pane saying what
 it shows: the file's place in its project and the functions and types the
@@ -2745,7 +2746,7 @@ way puts the text on Greed's clipboard, so `p` pastes it.
 | `shift`-click | Extend the selection to there |
 | `alt`-click | Add a cursor there |
 | `ctrl`-click (`cmd`-click in the window on a Mac) | Go to where what's there is defined, as `g d` does; in a terminal, open the link or file there |
-| Click a tab in the tab line | Show it; with `bufferline` on and one tab, click a file to show it |
+| Click a tab in the tab line | Show it; with `bufferline` showing and one tab, click a file to show it |
 | Drag a floating view's top border (the title) | Move it |
 | Drag a floating view's other edge or a corner | Resize it |
 | Drag the line between two panes, or beside a panel | Give one more room |
