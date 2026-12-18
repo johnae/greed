@@ -975,6 +975,29 @@ unset                   as the model's role says
 That's Mistral Large 4, which takes `none` and `high`; GLM 5 takes `low`,
 `high` and `max`. `e` in `:models` lists them the same way for a role.
 
+### Work left in the background
+
+Claude Code can leave a command, a monitor or a helper running after its
+turn and pick it up again when it's done. Greed shows that work, so a
+session that says it's done isn't quietly busy:
+
+```text
+◕ 1 in background · cargo test --workspace · 2m 10s
+```
+
+That's the line under the box once the turn is over, in place of
+"ready"; while the agent works it says `· 1 in background` after what it
+does. The transcript gets a row where the work started and another at the
+bottom when it ends, with how it went. When the agent goes on by itself
+afterwards, as Claude Code does once a command it left running ends, the
+session shows as working until it's done.
+
+Each piece of work is an object (`space .` on the session, or `:inspect`):
+`show output` opens the file its output goes to, and `stop` stops it.
+
+This relies on Claude's ACP adapter reporting the work, which it does
+from 0.114 on. Other agents don't say, so nothing shows for them.
+
 ### The session list
 
 `space i l` lists the repository's sessions, running and kept, from every

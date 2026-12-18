@@ -889,6 +889,89 @@ test(
 	end
 )
 
+-- The text of the line under the box of `s`, `cells` wide.
+local function bottom_text(s: acp.Session, cells: number): string
+	local transcript = require("../transcript")
+	local out = {}
+	for _, piece in transcript.bottom(s, cells) do
+		table.insert(out, piece.text)
+	end
+	return table.concat(out)
+end
+
+test(
+	"what an agent leaves running in the background shows until it ends, and it goes on by itself then",
+	function(t)
+		local s = assert(acp.start(FAKE, t:tempdir({})))
+		t:wait_for(function()
+			return s.status == "idle"
+		end)
+		assert(acp.send(s, "background") == nil)
+		t:wait_for(function()
+			return s.status == "idle" and #acp.running_tasks(s) == 1
+		end)
+		local task = acp.running_tasks(s)[1]
+		assert(task.description == "cargo test --workspace" and task.output_file == "/tmp/b1.out")
+		local line = bottom_text(s, 100)
+		assert(string.find(line, "1 in background · cargo test --workspace", 1, true), line)
+		assert(not string.find(line, "ready", 1, true), line)
+		-- When the tests pass it works on, without a prompt, then rests.
+		t:wait_for(function()
+			return s.status == "working"
+		end)
+		t:wait_for(function()
+			return s.status == "idle" and s.unprompted == nil
+		end)
+		assert(#acp.running_tasks(s) == 0 and task.state == "completed")
+		local rows: { string } = {}
+		for _, entry in s.entries do
+			local tool = entry.tool
+			table.insert(rows, if tool then `{tool.status}:{tool.title}` else entry.kind)
+		end
+		assert(
+			table.concat(rows, " ")
+				== "user completed:cargo test completed:cargo test --workspace agent turn completed:cargo test --workspace agent turn",
+			table.concat(rows, " ")
+		)
+		assert(string.find(bottom_text(s, 100), "ready", 1, true) ~= nil)
+		acp.close(s)
+	end
+)
+
+test("a task left in the background is stopped from its object", function(t)
+	local core = require("@core")
+	local s = assert(acp.start(FAKE, t:tempdir({})))
+	t:wait_for(function()
+		return s.status == "idle"
+	end)
+	assert(acp.send(s, "lingers") == nil)
+	t:wait_for(function()
+		return #acp.running_tasks(s) == 1
+	end)
+	local task = acp.running_tasks(s)[1]
+	local object = assert(core.objects.get(`agent-task:{s.id}/{task.id}`))
+	assert(core.objects.inspect(object).description == "tail -f the log")
+	local of_session = core.objects.related(assert(core.objects.get(`agent-session:{s.id}`)))
+	assert(#of_session.background == 1 and of_session.background[1].id == object.id)
+	local names: { string } = {}
+	for _, action in core.objects.actions(object) do
+		table.insert(names, action.name)
+	end
+	assert(
+		table.find(names, "stop") and not table.find(names, "show output"),
+		table.concat(names, " ")
+	)
+	-- Stopping asks you first; what it runs is this.
+	greed.spawn(function()
+		assert(acp.stop_task(s, task))
+	end)
+	t:wait_for(function()
+		return #acp.running_tasks(s) == 0
+	end)
+	assert(task.state == "stopped", task.state)
+	acp.close(s)
+end)
+
 test("an agent that doesn't take messages mid-turn gets them once its turn ends", function(t)
 	local s = assert(acp.start(FAKE, t:tempdir({})))
 	t:wait_for(function()

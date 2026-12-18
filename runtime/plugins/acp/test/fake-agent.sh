@@ -26,6 +26,9 @@
 #   stars        runs a tool whose output has Markdown-looking stars and backticks
 #   /review      its own slash command, which it offers once a session starts
 #   /compact     says it compacted, as Claude Code's own /compact would
+#   background   leaves the tests running in the background and answers; when
+#                they pass it goes on by itself, as Claude's adapter says
+#   lingers      leaves a task running in the background until it's stopped
 #   quit         exits
 
 cwd=""
@@ -65,6 +68,8 @@ while IFS= read -r line; do
 	*'"method":"initialize"'*)
 		images=""
 		if [ "$1" = images ]; then images=",\"promptCapabilities\":{\"image\":true}"; fi
+		async=""
+		case "$line" in *'"asyncTasks"'*) async=1 ;; esac
 		send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"sessionCapabilities\":{\"fork\":{}}$images},\"authMethods\":[]}}"
 		;;
 	*'"method":"session/new"'*)
@@ -274,11 +279,38 @@ while IFS= read -r line; do
 			say "compacted by the agent"
 			turn_done "$id" end_turn
 			;;
+		background*)
+			# Only to a client that said it takes background tasks.
+			if [ -n "$async" ]; then
+				update '{"sessionUpdate":"tool_call","toolCallId":"t9","title":"cargo test","kind":"execute","status":"completed"}'
+				update '{"sessionUpdate":"async_task_spawned","asyncTaskId":"b1","name":"cargo test","taskType":"task","description":"cargo test --workspace","showInTranscript":true,"canStop":true,"outputFilePath":"/tmp/b1.out","toolCallId":"t9"}'
+			fi
+			say "Started the tests."
+			turn_done "$id" end_turn
+			sleep 0.4
+			if [ -n "$async" ]; then
+				update '{"sessionUpdate":"async_task_state_update","asyncTaskId":"b1","state":"completed","summary":"all passed"}'
+				update '{"sessionUpdate":"async_task_spawned","asyncTaskId":"turn1","name":"Claude is working","taskType":"turn","description":"Background command finished","showInTranscript":false,"canStop":true}'
+				say "They passed."
+				sleep 0.3
+				update '{"sessionUpdate":"async_task_state_update","asyncTaskId":"turn1","state":"completed"}'
+			fi
+			;;
+		lingers*)
+			update '{"sessionUpdate":"async_task_spawned","asyncTaskId":"b2","name":"watch","taskType":"task","description":"tail -f the log","showInTranscript":true,"canStop":true}'
+			say "Watching."
+			turn_done "$id" end_turn
+			;;
 		quit*)
 			echo "bye from the fake agent" >&2
 			exit 0
 			;;
 		esac
+		;;
+	*'"method":"_session/async_task/stop"'*)
+		task=$(field "$line" asyncTaskId)
+		send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{}}"
+		update "{\"sessionUpdate\":\"async_task_state_update\",\"asyncTaskId\":\"$task\",\"state\":\"stopped\"}"
 		;;
 	esac
 done

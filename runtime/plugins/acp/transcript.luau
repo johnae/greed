@@ -61,6 +61,10 @@ end
 M.FRAME_MS = FRAME_MS
 local spinner_frame = M.spinner_frame
 
+-- What the mark of work left running in the background turns through:
+-- slower and quieter than the spinner, since the agent itself rests.
+local BREATH = { "◌", "◔", "◑", "◕", "●", "◕", "◑", "◔" }
+
 -- Each tool status's mark in its row, and the mark's style.
 local GLYPH: { [string]: string } = {
 	completed = "✓",
@@ -318,7 +322,8 @@ local function entry_lines(
 				language = "bash",
 			})
 		end
-		if status == "in_progress" then
+		-- What runs in the background turns in the box, not up here.
+		if status == "in_progress" and not tool.background then
 			line.spin = glyph_at
 		end
 		local value: Value = { tool = id }
@@ -471,6 +476,7 @@ local function foldable(s: Session, index: number): boolean
 		and (tool.status == "completed" or tool.status == "failed")
 		and not tool.open
 		and tool.helper == nil
+		and not tool.background
 end
 
 -- The last entry of the run of steps from `first`, and how many tool calls
@@ -848,11 +854,17 @@ local function busy(s: Session): boolean
 	return s.status == "working" or s.status == "waiting"
 end
 
+-- Whether the status of `s` moves: it's busy, or something it left in the
+-- background runs.
+local function lively(s: Session): boolean
+	return busy(s) or (s.status == "idle" and #session.running_tasks(s) > 0)
+end
+
 -- The time `s`'s status is drawn at: now while it animates (it works or
 -- waits, effects on), else nil to draw it still. Every drawing of it uses
 -- this, or one in between would draw it still and it would flicker.
 local function moment(s: Session): number?
-	return if busy(s) and core.effects.enabled() then greed.now() else nil
+	return if lively(s) and core.effects.enabled() then greed.now() else nil
 end
 
 -- What the status says the agent does while a tool of each kind (as ACP
@@ -906,8 +918,12 @@ function M.bottom(s: Session, cells: number, now: number?, hint: string?): { any
 	-- What follows what it's doing: how many messages wait, and for how long
 	-- it's been at it.
 	local queued = if s.queued and #s.queued > 0 then #s.queued elseif s.queued_images then 1 else 0
+	local background = session.running_tasks(s)
 	local after = (if queued > 0 then ` · {queued} queued` else "")
 		.. (if busy(s) and s.since then ` · {elapsed(s.since)}` else "")
+		.. (
+			if #background > 0 and s.status ~= "idle" then ` · {#background} in background` else ""
+		)
 	if s.status == "working" then
 		piece(if now then spinner_frame(now) else "●", "agent.working")
 		piece(" ", "agent.hint")
@@ -937,6 +953,18 @@ function M.bottom(s: Session, cells: number, now: number?, hint: string?): { any
 		piece("exited", "agent.failed")
 	elseif s.problem then
 		piece(core.text.clip(s.problem, math.max(cells - 8, 10)), "agent.failed")
+	elseif #background > 0 then
+		-- Its turn is done but not all it started: you can write, and it
+		-- may go on by itself when what runs ends.
+		local newest = background[#background]
+		local since = ` · {elapsed(newest.started)}`
+		piece(if now then BREATH[(now // 400) % #BREATH + 1] else "◌", "agent.working")
+		piece(` {#background} in background`, "agent.working")
+		local room = cells - 24 - width(since)
+		if room > 10 then
+			piece(` · {core.text.clip(newest.description, room)}`, "agent.hint")
+		end
+		piece(since, "agent.hint")
 	else
 		piece("ready", "agent.hint")
 	end
@@ -1235,11 +1263,12 @@ local function live(buffer: greed.Buffer, s: Session, now: number?)
 	buffer:decorate("acp-live", marks)
 end
 
--- While `s` works or waits for you, redraws `buffer`'s status as time
--- goes: each frame with effects on, else each second for the time.
+-- While `s` works, waits for you or has work running in the background,
+-- redraws `buffer`'s status as time goes: each frame with effects on, else
+-- each second for the time.
 local function tick(buffer: greed.Buffer, s: Session)
 	local id = buffer:id()
-	if ticking[id] or not busy(s) then
+	if ticking[id] or not lively(s) then
 		return
 	end
 	local clock = { buffer = buffer }
@@ -1247,7 +1276,7 @@ local function tick(buffer: greed.Buffer, s: Session)
 	greed.spawn(function()
 		-- It starts from a draw, which counted this second.
 		local second = greed.now() // SECOND_MS
-		while busy(s) and shown[id] == s and ticking[id] == clock do
+		while lively(s) and shown[id] == s and ticking[id] == clock do
 			local animate = core.effects.enabled()
 			local now = greed.now()
 			-- A thought coming in counts its time in the history.

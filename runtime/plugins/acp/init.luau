@@ -51,6 +51,7 @@ local overlap = require("@self/overlap")
 
 export type Session = session.Session
 export type Tool = session.Tool
+export type Task = session.Task
 
 local M = {}
 
@@ -1543,6 +1544,13 @@ end
 --- image.
 M.attach = session.attach
 
+--- What `s` left running in the background now, oldest first.
+M.running_tasks = session.running_tasks
+
+--- Stops a task `s` left running in the background; false and why when
+--- the agent can't. It waits for the agent.
+M.stop_task = session.stop_task
+
 --- Stops what `s` is doing now, as esc in its transcript does; the session
 --- stays.
 function M.cancel(s: Session)
@@ -2454,6 +2462,23 @@ local function session_object(s: Session): core.Object
 	return { kind = "agent-session", id = `agent-session:{s.id}`, label = s.name, value = s }
 end
 
+local function task_object(s: Session, task: session.Task): core.Object
+	return {
+		kind = "agent-task",
+		id = `agent-task:{s.id}/{task.id}`,
+		label = task.description,
+		value = { session = s, task = task },
+	}
+end
+
+-- Adds an object to `out` for each task `s` has running in the background.
+local function running_task_objects(s: Session, out: { core.Object }): { core.Object }
+	for _, task in session.running_tasks(s) do
+		table.insert(out, task_object(s, task))
+	end
+	return out
+end
+
 core.objects.kind({
 	name = "agent-session",
 	doc = "An agent session: the agent it runs, how it's doing and its transcript",
@@ -2488,12 +2513,91 @@ core.objects.kind({
 			tokens = s.tokens,
 			window = s.window,
 			spent = s.spent,
+			background = #session.running_tasks(s),
 		}
 	end,
 	relations = function(s: Session)
 		local buffer = buffers[s.id]
 		local transcript = if buffer then core.objects.get(`buffer:{buffer:id()}`) else nil
-		return { transcript = if transcript then { transcript } else {} }
+		return {
+			transcript = if transcript then { transcript } else {},
+			background = running_task_objects(s, {}),
+		}
+	end,
+})
+
+-- What agents left running in the background, as objects: what each is,
+-- how it's doing, its output and stopping it.
+core.objects.kind({
+	name = "agent-task",
+	doc = "Work an agent left running in the background: a command, a monitor or a helper",
+	list = function()
+		local out = {}
+		for _, s in sessions do
+			running_task_objects(s, out)
+		end
+		return out
+	end,
+	get = function(key)
+		local sid, tid = string.match(key, "^(%d+)/(.+)$")
+		for _, s in sessions do
+			if tostring(s.id) == sid then
+				local tasks: { session.Task } = s.tasks or {}
+				for _, task in tasks do
+					if task.id == tid then
+						return task_object(s, task)
+					end
+				end
+			end
+		end
+		return nil
+	end,
+	inspect = function(value: any)
+		local task: session.Task = value.task
+		local now = task.ended or greed.now()
+		return {
+			agent = value.session.name,
+			kind = task.kind,
+			description = task.description,
+			state = task.state,
+			summary = task.summary,
+			output = task.output_file,
+			took = core.time.duration(now - task.started, true),
+		}
+	end,
+	relations = function(value: any)
+		return { session = { session_object(value.session) } }
+	end,
+})
+
+core.actions.action({
+	kind = "agent-task",
+	name = "show output",
+	doc = "Open the file its output goes to",
+	offers = function(target)
+		return target.value.task.output_file ~= nil
+	end,
+	run = function(target)
+		greed.open(target.value.task.output_file)
+	end,
+})
+core.actions.set_default("agent-task", "show output")
+core.actions.action({
+	kind = "agent-task",
+	name = "stop",
+	doc = "Stop it; its agent hears it was stopped",
+	danger = true,
+	offers = function(target)
+		local task: session.Task = target.value.task
+		return task.can_stop and task.ended == nil
+	end,
+	run = function(target)
+		greed.spawn(function()
+			local ok, why = session.stop_task(target.value.session, target.value.task)
+			if not ok then
+				greed.echo(`couldn't stop it: {why}`)
+			end
+		end)
 	end,
 })
 

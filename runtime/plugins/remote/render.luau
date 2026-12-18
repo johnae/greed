@@ -141,7 +141,16 @@ local function status(s: Session, turn: any): string
 		local steps = if turn.steps > 0
 			then ` · {turn.steps} {if turn.steps == 1 then "step" else "steps"}`
 			else ""
-		return `✓ done{took}{steps}`
+		-- Done, but not all it started: it may go on when that ends.
+		local background = acp.running_tasks(s)
+		local newest = background[#background]
+		local left = if newest
+			then `\n\n◌ {#background} still running in the background: {literal(
+				newest.description,
+				200
+			)}`
+			else ""
+		return `✓ done{took}{steps}{left}`
 	elseif s.status == "exited" or s.failed then
 		return `✗ {s.failed or "it stopped"}`
 	elseif s.status == "waiting" then
@@ -161,10 +170,9 @@ local function status(s: Session, turn: any): string
 		return `⏳ writing{took}\n\n{text}`
 	end
 	local doing = literal(s.tool or s.doing or "working", 120)
-	-- What it said last on the way, as the line it's working from.
-	local said = if turn.said then string.match(turn.said, "([^\n]*%S[^\n]*)%s*$") else nil
-	local words = if said then `\n\n> {literal(said, 300)}` else ""
-	return `⏳ {doing}{took}{words}`
+	local background = #acp.running_tasks(s)
+	local left = if background > 0 then ` · {background} in background` else ""
+	return `⏳ {doing}{took}{left}`
 end
 
 --- The messages session `s` should have in its room, in order, leaving out
@@ -197,6 +205,9 @@ function M.posts(s: Session, skip: { [any]: boolean }, from_room: (entry: any) -
 			current.ended = true
 			current.took = entry.took
 		else
+			-- The agent went on after its turn's end, as when its prompt was
+			-- answered before its work was done, or it started on its own.
+			current.ended = false
 			table.insert(current.entries, entry)
 		end
 	end
@@ -229,15 +240,6 @@ function M.posts(s: Session, skip: { [any]: boolean }, from_room: (entry: any) -
 			end
 		end
 		turn.ended = over
-		if not over and streaming == nil then
-			for i = #entries, 1, -1 do
-				local text = entries[i].text
-				if entries[i].kind == "agent" and text and string.match(text, "%S") then
-					turn.said = text
-					break
-				end
-			end
-		end
 		if turn.user and not from_room(turn.user) then
 			table.insert(out, {
 				key = turn.user,
@@ -250,10 +252,17 @@ function M.posts(s: Session, skip: { [any]: boolean }, from_room: (entry: any) -
 			if entry == answer or entry == streaming then
 				continue
 			elseif entry.kind == "agent" and entry.text and string.match(entry.text, "%S") then
-				table.insert(
-					out,
-					{ key = entry, turn = turn.key, text = clip(entry.text), notice = true }
-				)
+				-- What it says on the way goes in the room, quietly, as Claude's
+				-- own apps show it; only the steps go in the thread.
+				table.insert(out, { key = entry, text = clip(entry.text), notice = true })
+			elseif entry.kind == "tool" and entry.tool and entry.tool.background then
+				-- Work it left running: started in the thread, ended in the room.
+				table.insert(out, {
+					key = entry,
+					turn = if entry.tool.ended_row then nil else turn.key,
+					text = M.tool(entry.tool),
+					notice = true,
+				})
 			elseif entry.kind == "tool" and entry.tool then
 				turn.steps += 1
 				table.insert(

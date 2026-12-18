@@ -137,7 +137,7 @@ local function texts(posted: { any }): string
 	return table.concat(out, "\n")
 end
 
-test("render: tool calls in the thread, the answer in the room, your messages not again", function()
+test("render: tool calls in the thread, the rest in the room, your messages not again", function()
 	local tool = {
 		id = "c1",
 		title = "Read a.txt",
@@ -169,10 +169,57 @@ test("render: tool calls in the thread, the answer in the room, your messages no
 	local all = table.concat(shown, "\n")
 	assert(#posts == 4, all)
 	assert(has(shown[1], "room: ✓ done in"), all)
-	assert(shown[2] == "thread: Let me look.", all)
+	assert(shown[2] == "room: Let me look.", "said on the way, quietly: " .. all)
 	assert(shown[3] == "thread: ✓ **Read a.txt**\n2 lines", all)
 	assert(shown[4] == "room!: It says one.", "the answer notifies: " .. all)
-	assert(posts[2].turn == mine, "the thread hangs off your message")
+	assert(posts[3].turn == mine, "the thread hangs off your message")
+end)
+
+test("render: an agent going on after its turn's end is working, not done", function()
+	local s: any = {
+		status = "working",
+		entries = {
+			{ kind = "user", text = "go" },
+			{ kind = "agent", text = "Done, I think." },
+			{ kind = "turn", took = 8000 },
+			{ kind = "agent", text = "Still at it." },
+		} :: { any },
+	}
+	local posts = remote.render.posts(s, {}, function()
+		return true
+	end)
+	local status: string = posts[1].text
+	assert(string.find(status, "⏳", 1, true) == 1, status)
+	s.status = "idle"
+	table.insert(s.entries, { kind = "turn", took = 20000 })
+	local done: string = remote.render.posts(s, {}, function()
+		return true
+	end)[1].text
+	assert(string.find(done, "✓ done in 20", 1, true) == 1, done)
+end)
+
+test("render: what's left running in the background shows on the status line", function()
+	local task =
+		{ id = "b1", description = "cargo test --workspace", kind = "task", state = "running" }
+	local s: any = {
+		status = "idle",
+		tasks = { task },
+		entries = {
+			{ kind = "user", text = "go" },
+			{ kind = "agent", text = "Started the tests." },
+			{ kind = "turn", took = 2000 },
+		} :: { any },
+	}
+	local function status(): string
+		return remote.render.posts(s, {}, function()
+			return true
+		end)[1].text
+	end
+	local line = status()
+	assert(has(line, "◌ 1 still running in the background: cargo test --workspace"), line)
+	task.ended = 1
+	line = status()
+	assert(not has(line, "background"), line)
 end)
 
 test(
@@ -487,47 +534,41 @@ test("an image you send the agent in Greed follows your message into the room", 
 	acp.close(s)
 end)
 
-test(
-	"render: a long step's status line says what runs, for how long, and what it said last",
-	function()
-		local tool = {
-			id = "c1",
-			title = "cd ~/src && TMPDIR=~/tmp make *all*",
-			status = "in_progress",
-			detail = {},
-			output = {},
-			open = false,
-		}
-		local s: any = {
-			status = "working",
-			since = greed.now() - 95000,
-			tool = tool.title,
-			entries = {
-				{ kind = "user", text = "go" },
-				{ kind = "agent", text = "Building it first.\nThen the tests.\n" },
-				{ kind = "tool", tool = tool },
-			} :: { any },
-		}
-		local posts = remote.render.posts(s, {}, function()
-			return true
-		end)
-		local status: string = posts[1].text
-		assert(
-			status
-				== "⏳ cd \\~/src && TMPDIR=\\~/tmp make \\*all\\* · 1m 30s\n\n> Then the tests.",
-			status
-		)
-		assert(has(posts[3].text, "**cd \\~/src && TMPDIR=\\~/tmp make \\*all\\***"), posts[3].text)
-		-- Under a step it says nothing of time yet.
-		s.since = greed.now() - 5000
-		s.tool = nil
-		s.doing = "thinking"
-		local thinking: string = remote.render.posts(s, {}, function()
-			return true
-		end)[1].text
-		assert(thinking == "⏳ thinking\n\n> Then the tests.", thinking)
-	end
-)
+test("render: a long step's status line says what runs and for how long", function()
+	local tool = {
+		id = "c1",
+		title = "cd ~/src && TMPDIR=~/tmp make *all*",
+		status = "in_progress",
+		detail = {},
+		output = {},
+		open = false,
+	}
+	local s: any = {
+		status = "working",
+		since = greed.now() - 95000,
+		tool = tool.title,
+		entries = {
+			{ kind = "user", text = "go" },
+			{ kind = "agent", text = "Building it first.\nThen the tests.\n" },
+			{ kind = "tool", tool = tool },
+		} :: { any },
+	}
+	local posts = remote.render.posts(s, {}, function()
+		return true
+	end)
+	local status: string = posts[1].text
+	assert(status == "⏳ cd \\~/src && TMPDIR=\\~/tmp make \\*all\\* · 1m 30s", status)
+	assert(posts[2].text == "Building it first.\nThen the tests.\n" and posts[2].turn == nil)
+	assert(has(posts[3].text, "**cd \\~/src && TMPDIR=\\~/tmp make \\*all\\***"), posts[3].text)
+	-- Under a step it says nothing of time yet.
+	s.since = greed.now() - 5000
+	s.tool = nil
+	s.doing = "thinking"
+	local thinking: string = remote.render.posts(s, {}, function()
+		return true
+	end)[1].text
+	assert(thinking == "⏳ thinking", thinking)
+end)
 
 test("the room sees the account writing while the agent works, and stop when it's done", function(t)
 	local _, posted, notify = service()
@@ -613,10 +654,7 @@ test("render: a turn you added to while it worked says it went on with your mess
 	end)
 	local first: string = posts[1].text
 	assert(first == "↪ went on with your next message", first)
-	assert(
-		posts[2].text == "Starting." and posts[2].turn ~= nil,
-		"what it said stays in the thread"
-	)
+	assert(posts[2].text == "Starting." and posts[2].turn == nil, "what it said stays in the room")
 	local second: string = posts[3].text
 	assert(string.find(second, "⏳", 1, true) == 1, second)
 end)

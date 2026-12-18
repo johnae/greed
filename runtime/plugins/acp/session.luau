@@ -28,6 +28,35 @@ export type Tool = {
 	--- The `session_id` of the helper agent this call handed a task to
 	--- (subagent.luau), whose transcript enter on its row shows.
 	helper: string?,
+	--- The row of a task running in the background (`Task`), which isn't
+	--- a step of the turn: it neither keeps the agent working nor folds.
+	background: boolean?,
+	--- The row that says again, at the bottom, that a background task ended.
+	ended_row: boolean?,
+}
+
+--- Work an agent left running in the background, as Claude's adapter
+--- reports it (`async_task_*` updates): a command, a monitor, a helper,
+--- or "turn", the agent working without a prompt, as when a command it
+--- left running ended.
+export type Task = {
+	id: string,
+	name: string,
+	--- "task", "monitor", "workflow", "turn", or what the agent calls it.
+	kind: string,
+	description: string,
+	--- "running", "paused", "completed", "failed" or "stopped".
+	state: string,
+	--- What it came to, when it says.
+	summary: string?,
+	--- The file its output goes to, when it says.
+	output_file: string?,
+	can_stop: boolean,
+	--- When it started and ended, on `greed.now()`'s clock.
+	started: number,
+	ended: number?,
+	--- Its row in the transcript, for those the agent shows there.
+	row: Tool?,
 }
 
 --- A question the agent waits on you for.
@@ -192,6 +221,10 @@ export type Session = {
 	--- How hard Greed's own agent's model thinks in this session, when
 	--- not as its role says (`/effort`).
 	effort: string?,
+	--- What it left running in the background, oldest first, and the
+	--- task of a turn it works on without a prompt now, if any.
+	tasks: { Task }?,
+	unprompted: Task?,
 }
 
 --- A slash command an agent offers: `/name`, what it does, and a hint for
@@ -484,6 +517,154 @@ function M.outside(session: Session, paths: { string }): string?
 	return nil
 end
 
+local ENDED = { completed = true, failed = true, stopped = true }
+
+--- The tasks `session` left running in the background now, oldest
+--- first; a turn without a prompt isn't one, it's the agent working.
+function M.running_tasks(session: Session): { Task }
+	local out = {}
+	local tasks: { Task } = session.tasks or {}
+	for _, task in tasks do
+		if task.ended == nil and task.kind ~= "turn" then
+			table.insert(out, task)
+		end
+	end
+	return out
+end
+
+-- The text of `value` when it's some, else nil.
+local function some(value: any): string?
+	return if type(value) == "string" and value ~= "" then value else nil
+end
+
+-- A row for `task` in the transcript, or the one it has brought up to date.
+local function task_row(task: Task, row: Tool?): Tool
+	local tool: Tool = row
+		or { id = `task:{task.id}`, title = "", detail = {}, output = {}, open = false }
+	tool.background = true
+	tool.title = task.description
+	tool.status = if task.ended == nil
+		then "in_progress"
+		elseif task.state == "completed" then "completed"
+		else "failed"
+	local detail = { if task.ended then task.state else "in background" }
+	if task.ended then
+		table.insert(detail, `after {core.time.duration(task.ended - task.started, true)}`)
+	end
+	if task.summary then
+		table.insert(detail, task.summary)
+	end
+	tool.detail = detail
+	return tool
+end
+
+-- A turn the agent started on its own ended: it's ready again, unless a
+-- prompt of yours keeps it going.
+local function unprompted_ended(session: Session)
+	session.unprompted = nil
+	if session.status == "working" and (session.prompting or 0) == 0 then
+		session.status = "idle"
+		session.tool = nil
+		M.end_turn(session)
+	end
+end
+
+-- Applies an `async_task_*` update: what the agent left running in the
+-- background started, moved on or ended.
+local function task_update(session: Session, kind: string, u: any)
+	local id = some(u.asyncTaskId)
+	if id == nil then
+		return
+	end
+	local tasks: { Task } = session.tasks or {}
+	session.tasks = tasks
+	local task: Task? = nil
+	for _, one in tasks do
+		if one.id == id then
+			task = one
+			break
+		end
+	end
+	if kind == "async_task_spawned" then
+		if task then
+			return
+		end
+		local made: Task = {
+			id = id,
+			name = some(u.name) or "background task",
+			kind = some(u.taskType) or "task",
+			description = some(u.description) or some(u.name) or "background task",
+			state = "running",
+			output_file = some(u.outputFilePath),
+			can_stop = u.canStop ~= false,
+			started = greed.now(),
+		}
+		table.insert(tasks, made)
+		if made.kind == "turn" then
+			-- The agent works without a prompt: a command it left running
+			-- ended, or a wakeup it set fired.
+			session.unprompted = made
+			if session.status == "idle" then
+				session.status = "working"
+				session.since = made.started
+			end
+			session.doing = made.description
+		elseif u.showInTranscript ~= false then
+			local row = task_row(made)
+			made.row = row
+			session.tools[row.id] = row
+			table.insert(session.entries, { kind = "tool", tool = row })
+		end
+		return
+	end
+	if task == nil then
+		return
+	end
+	task.description = some(u.description) or task.description
+	task.summary = some(u.summary) or task.summary
+	task.output_file = some(u.outputFilePath) or task.output_file
+	if kind == "async_task_state_update" and some(u.state) then
+		task.state = u.state
+		if ENDED[task.state] and task.ended == nil then
+			task.ended = greed.now()
+			if task.row then
+				-- Said again at the bottom, where you're looking.
+				local again = task_row(task)
+				again.id ..= ":ended"
+				again.ended_row = true
+				session.tools[again.id] = again
+				table.insert(session.entries, { kind = "tool", tool = again })
+			end
+		end
+	end
+	if task.row then
+		task_row(task, task.row)
+	end
+	if task.kind == "turn" then
+		if task.ended then
+			unprompted_ended(session)
+		elseif session.unprompted == task then
+			session.doing = task.description
+		end
+	end
+end
+
+--- Stops `task`, which `session` left running in the background. False
+--- and why when the agent can't. It waits for the agent.
+function M.stop_task(session: Session, task: Task): (boolean, string?)
+	local conn = session.conn
+	if not task.can_stop or task.ended then
+		return false, "it can't be stopped"
+	elseif conn == nil or session.session_id == nil then
+		return false, "the agent isn't running"
+	end
+	local _, err = conn:request(
+		"_session/async_task/stop",
+		{ sessionId = session.session_id, asyncTaskId = task.id }
+	)
+	return err == nil, err
+end
+
 -- Applies one session/update notification.
 local function update(session: Session, u: any)
 	local kind = u.sessionUpdate
@@ -571,6 +752,8 @@ local function update(session: Session, u: any)
 		take_models(session, u)
 	elseif kind == "current_mode_update" then
 		session.mode = u.currentModeId
+	elseif string.sub(kind or "", 1, 11) == "async_task_" then
+		task_update(session, kind, u)
 	elseif kind == "plan" then
 		local items = {}
 		for _, entry in u.entries or {} do
@@ -609,7 +792,12 @@ local function tool_open(session: Session): boolean
 			return false
 		end
 		local tool = entry.tool
-		if tool and tool.status ~= "completed" and tool.status ~= "failed" then
+		if
+			tool
+			and not tool.background
+			and tool.status ~= "completed"
+			and tool.status ~= "failed"
+		then
 			return true
 		end
 	end
@@ -624,7 +812,13 @@ local function went_on(session: Session, u: any)
 		return
 	end
 	session.heard = greed.now()
-	if session.status ~= "idle" or (session.prompting or 0) > 0 or session.cancelled then
+	-- A turn the agent says it started on its own ends when it says.
+	if
+		session.status ~= "idle"
+		or (session.prompting or 0) > 0
+		or session.cancelled
+		or session.unprompted
+	then
 		return
 	end
 	session.status = "working"
@@ -634,7 +828,12 @@ local function went_on(session: Session, u: any)
 		while (session.status :: Status) == "working" and (session.prompting or 0) == 0 do
 			greed.sleep(math.min(1000, M.QUIET_DONE))
 			local quiet = greed.now() - (session.heard or 0) >= M.QUIET_DONE
-			if quiet and not tool_open(session) and (session.prompting or 0) == 0 then
+			if
+				quiet
+				and not tool_open(session)
+				and (session.prompting or 0) == 0
+				and not session.unprompted
+			then
 				if (session.status :: Status) == "working" then
 					session.status = "idle"
 					session.tool = nil
@@ -1118,6 +1317,10 @@ function M.start(
 			clientCapabilities = {
 				fs = { readTextFile = true, writeTextFile = true },
 				terminal = true,
+				-- Claude's adapter then says what it left running in the
+				-- background, and when it works without a prompt (an
+				-- extension of JetBrains', "AIR").
+				_meta = { jetbrains = { air = { version = 1, capabilities = { "asyncTasks" } } } },
 			},
 			clientInfo = { name = "greed", title = "Greed", version = "0" },
 		})
