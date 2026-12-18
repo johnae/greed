@@ -1636,6 +1636,26 @@ function M.about_images(attached: { Attachment }, seen: boolean): string
 	return table.concat(lines, "\n")
 end
 
+--- How far the plan of `session`'s turn has come, as "3/5", or nil when
+--- the turn has none.
+function M.progress(session: Session): string?
+	for i = #session.entries, 1, -1 do
+		local entry = session.entries[i] :: any
+		if entry.kind == "user" then
+			return nil
+		elseif entry.kind == "plan" and #entry.items > 0 then
+			local done = 0
+			for _, item in entry.items do
+				if item.status == "completed" then
+					done += 1
+				end
+			end
+			return `{done}/{#entry.items}`
+		end
+	end
+	return nil
+end
+
 --- Whether `session`'s agent takes a message sent while it works into
 --- that turn (`Agent.mid_turn`), so it needn't wait.
 function M.mid_turn(session: Session): boolean

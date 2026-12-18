@@ -93,6 +93,7 @@ function M.styles(p: Palette): { [string]: greed.ThemeEntry }
 		["ui.panel"] = { bg = p.bg_alt, fg = p.fg },
 		["ui.panel.border"] = { fg = p.gutter },
 		["ui.panel.title"] = { fg = p.comment },
+		["ui.meta"] = { fg = p.comment },
 		["ui.pane.border"] = { fg = p.gutter },
 		["ui.pane.inactive"] = {},
 		["ui.pane.header"] = { bg = p.bg_alt, fg = fg_alt },

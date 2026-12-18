@@ -1,6 +1,7 @@
 local test = require("@greed/test")
 local greed = require("@greed")
 local acp = require("@acp")
+local session = require("../session")
 local transcript = require("../transcript")
 
 local FAKE: acp.Agent = {
@@ -173,6 +174,8 @@ test("plans and failed tool calls show in the transcript", function(t)
 		text
 	)
 	assert(string.find(text, "  ✗ Run tests · 3 lines ▸\n", 1, true), text)
+	-- One of its two steps done, as the drawer's list shows it.
+	assert(session.progress(s) == "1/2", tostring(session.progress(s)))
 	local _, footers = string.gsub(text, "\n  Small · ", "")
 	assert(footers == 1, "one footer for the agent's turn: " .. text)
 	-- tab on the tool call shows all its output, without the code fences.

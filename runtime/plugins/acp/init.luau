@@ -1030,6 +1030,7 @@ local function rows(root: string): { list.Row }
 				reason = if s.status == "idle" or s.status == "exited" then s.failed else nil,
 				time = active[s.id] or os.time(),
 				tokens = s.tokens,
+				progress = session.progress(s),
 				root = s.root,
 				workspace = s.workspace and s.workspace.name,
 			})

@@ -110,7 +110,7 @@ test("the drawer's agents section lists the sessions narrowly, with the list's k
 	local drawer = greed.view()
 	assert(drawer:buffer():kind() == "agents", drawer:buffer():kind())
 	local lines = string.split(drawer:buffer():text(), "\n")
-	assert(string.find(lines[1], "^ usage  idle$"), lines[1])
+	assert(string.find(lines[1], "^ ✓ usage +idle$"), lines[1])
 	-- The whole list opens from it, and closing that leaves the drawer.
 	t:keys("space i l")
 	assert(greed.view() ~= drawer and greed.view():buffer():kind() == "agents", "the float")

@@ -1140,7 +1140,9 @@ or `d` don't apply.
 
 The same list fits in the drawer on the left, narrower, with the same keys:
 `:set drawer "files agents"` and `space e` shows the file tree with the
-sessions under it, each with its title and state.
+sessions under it. Each has a mark for how it is (`●` working, `◆` waiting
+for you, `✓` done, `✗` failed), its title, and by the right edge its
+state, or while it works how far its plan has come, like `3/5`.
 
 A session taken up from another workspace works in the folder it ran in.
 To carry on with one of Greed's own sessions where you are now, take it up

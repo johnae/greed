@@ -44,6 +44,8 @@ export type Row = {
 	--- When it last did something, in seconds since 1970.
 	time: number,
 	tokens: number?,
+	--- How far its turn's plan has come, like "3/5".
+	progress: string?,
 	--- The folder it works in: this project, or another workspace of the
 	--- repository.
 	root: string,
@@ -72,14 +74,21 @@ local STATUS_STYLE: { [string]: string } = {
 	saved = "comment",
 }
 
+-- The narrow list's mark by each session, by its status.
+local STATUS_MARK: { [string]: string } = {
+	working = "●",
+	waiting = "◆",
+	failed = "✗",
+	idle = "✓",
+}
+
 -- The most of what you asked first that a line shows, in characters.
 local TITLE_WIDTH = 40
 
 -- The most of why a session failed that a line shows, in characters.
 local REASON_WIDTH = 50
 
--- The most of a title the drawer's narrow list shows, in characters.
-local DRAWER_TITLE_WIDTH = 20
+-- The narrow list's title in the drawer.
 local DRAWER_TITLE = "Agents"
 
 type Open = {
@@ -128,37 +137,37 @@ end
 
 -- The drawer's list: a line for each session, its title and status.
 local function render_narrow(o: Open): core.UiNode
-	local lines: { core.UiGridRow } = {}
+	local shown: { Row } = {}
 	for _, row in source(o.root) do
-		local status = STATUS[row.status] or row.status
-		if not matches({ row.agent, row.title, status }, o.filter) then
-			continue
+		if matches({ row.agent, row.title, STATUS[row.status] or row.status }, o.filter) then
+			table.insert(shown, row)
 		end
-		local marked = o.marked[row.key]
-		local working = row.status == "working"
-		table.insert(lines, {
-			value = row,
-			line = if marked then "ui.selection" else nil,
-			cells = {
-				{
-					{
-						text = if working then "●" elseif marked then "*" else " ",
-						style = STATUS_STYLE[row.status],
-						tag = if working then "spin" else nil,
-					},
-					ui.span(core.text.clip(row.title, DRAWER_TITLE_WIDTH)),
-				},
-				{ ui.span(if working then "" else status, "comment") },
-			},
-		})
 	end
 	if o.shown:valid() then
-		core.drawer.label(o.shown, DRAWER_TITLE, if #lines > 0 then tostring(#lines) else nil)
+		core.drawer.label(o.shown, DRAWER_TITLE, if #shown > 0 then tostring(#shown) else nil)
 	end
-	if #lines == 0 then
-		return ui.line({ ui.span("No sessions yet", "comment") })
+	if #shown == 0 then
+		return ui.line({ ui.span(" No sessions yet", "ui.meta") })
 	end
-	return ui.grid(lines)
+	return ui.list(shown, function(row: Row): { core.UiSpan }
+		local marked = o.marked[row.key]
+		return {
+			{ text = " ", line = if marked then "ui.selection" else nil },
+			{
+				text = if marked then "*" else STATUS_MARK[row.status] or "○",
+				style = if marked then nil else STATUS_STYLE[row.status],
+				tag = if row.status == "working" then "spin" else nil,
+			},
+			ui.span(" " .. row.title),
+		}
+	end, {
+		-- How far it's come while it works, otherwise how it is.
+		meta = function(row: Row): { core.UiSpan }
+			local working = row.status == "working"
+			local text = if working then row.progress or "" else STATUS[row.status] or row.status
+			return { ui.span(text, "ui.meta") }
+		end,
+	})
 end
 
 -- The list as widgets: its heading, the keys, and a line for each session
