@@ -1,66 +1,158 @@
-/* The docs in greed.rs's colors: the light theme like the front page, the
-   dark one (navy) like it at night. */
+/* The docs in greed.rs's colors: cream paper and brown ink in the light
+   theme, deep brown in the dark one (navy), with the same terracotta accent
+   and Source Serif 4 as the front page. */
 
 @import url("/assets/fonts/fonts.css");
 
 :root {
-  --mono-font: "Greed Mono", ui-monospace, "Iosevka", "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
-  --code-font-size: 0.9em;
+  --mono-font: "Greed Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  --code-font-size: 0.875em;
+  --serif: "Source Serif 4", Georgia, "Iowan Old Style", serif;
 }
 
 .light {
-  --bg: #fbfaff;
-  --fg: #1e2130;
-  --sidebar-bg: #f1eef8;
-  --sidebar-fg: #3a3d50;
-  --sidebar-non-existant: #a3a6bb;
-  --sidebar-active: #6a45c9;
-  --sidebar-spacer: #dcd8e6;
-  --links: #6a45c9;
-  --inline-code-color: #4a3196;
-  --theme-popup-bg: #ffffff;
-  --theme-popup-border: #dcd8e6;
-  --theme-hover: #ebe8f2;
-  --quote-bg: #f1eef8;
-  --quote-border: #dcd8e6;
-  --table-border-color: #dcd8e6;
-  --table-header-bg: #ebe8f2;
-  --table-alternate-bg: #f6f4fb;
-  --searchbar-border-color: #dcd8e6;
-  --searchresults-header-fg: #5b5f73;
-  --icons: #6f7287;
-  --icons-hover: #1e2130;
+  --bg: #f6f1e7;
+  --fg: #2b2420;
+  --sidebar-bg: #eee5d4;
+  --sidebar-fg: #4a3f36;
+  --sidebar-non-existant: #8a7c6e;
+  --sidebar-active: #a8481f;
+  --sidebar-spacer: #e3d8c6;
+  --sidebar-header-border-color: #a8481f;
+  --scrollbar: #c9b9a2;
+  --footnote-highlight: #a8481f;
+  --blockquote-note-color: #2f5b7a;
+  --blockquote-tip-color: #4f6b2a;
+  --blockquote-important-color: #7a4a63;
+  --blockquote-warning-color: #8a6512;
+  --blockquote-caution-color: #a33a2a;
+  --links: #a8481f;
+  --inline-code-color: #2b2420;
+  --theme-popup-bg: #fffbf3;
+  --theme-popup-border: #e3d8c6;
+  --theme-hover: #eee5d4;
+  --quote-bg: #eee5d4;
+  --quote-border: #e3d8c6;
+  --table-border-color: #e3d8c6;
+  --table-header-bg: #eee5d4;
+  --table-alternate-bg: #f1eadd;
+  --searchbar-bg: #fffbf3;
+  --searchbar-border-color: #d9ccb6;
+  --searchresults-header-fg: #6b5f55;
+  --searchresults-border-color: #e3d8c6;
+  --searchresults-li-bg: #eee5d4;
+  --search-mark-bg: #f2c9a8;
+  --icons: #6b5f55;
+  --icons-hover: #2b2420;
+  --code-bg: #eee5d4;
+  --kbd-bg: #fffbf3;
+  --kbd-line: #d9ccb6;
+  --syn-comment: #6a5d50;
+  --syn-keyword: #8a3a1a;
+  --syn-string: #4f6b2a;
+  --syn-function: #2f5b7a;
+  --syn-type: #8a6512;
+  --syn-constant: #7a4a63;
 }
 
 .navy {
-  --bg: #171925;
-  --fg: #e6e3f0;
-  --sidebar-bg: #1e2131;
-  --sidebar-fg: #c9c6d8;
-  --sidebar-non-existant: #6f7287;
-  --sidebar-active: #a68cf0;
-  --sidebar-spacer: #34374b;
-  --links: #a68cf0;
-  --inline-code-color: #cdbcff;
-  --theme-popup-bg: #232638;
-  --theme-popup-border: #34374b;
-  --theme-hover: #2a2d41;
-  --quote-bg: #1e2131;
-  --quote-border: #34374b;
-  --table-border-color: #34374b;
-  --table-header-bg: #232638;
-  --table-alternate-bg: #1b1e2c;
-  --searchbar-bg: #232638;
-  --searchbar-border-color: #34374b;
-  --icons: #8d90a6;
-  --icons-hover: #e6e3f0;
+  --bg: #1f1a16;
+  --fg: #ede4d6;
+  --sidebar-bg: #1b1613;
+  --sidebar-fg: #cdbfac;
+  --sidebar-non-existant: #8a7c6e;
+  --sidebar-active: #e08a5f;
+  --sidebar-spacer: #3a322b;
+  --sidebar-header-border-color: #e08a5f;
+  --scrollbar: #4a4038;
+  --footnote-highlight: #e08a5f;
+  --blockquote-note-color: #8fb4d0;
+  --blockquote-tip-color: #b5c58a;
+  --blockquote-important-color: #c9a0b8;
+  --blockquote-warning-color: #e3b15e;
+  --blockquote-caution-color: #e07a6a;
+  --links: #e08a5f;
+  --inline-code-color: #ede4d6;
+  --theme-popup-bg: #2a231e;
+  --theme-popup-border: #3a322b;
+  --theme-hover: #2e2620;
+  --quote-bg: #2a231e;
+  --quote-border: #3a322b;
+  --table-border-color: #3a322b;
+  --table-header-bg: #2a231e;
+  --table-alternate-bg: #241e1a;
+  --searchbar-bg: #2a231e;
+  --searchbar-fg: #ede4d6;
+  --searchbar-border-color: #4a4038;
+  --searchresults-header-fg: #b3a594;
+  --searchresults-border-color: #3a322b;
+  --searchresults-li-bg: #2a231e;
+  --search-mark-bg: #7e3414;
+  --icons: #b3a594;
+  --icons-hover: #ede4d6;
+  --code-bg: #2a231e;
+  --kbd-bg: #2e2620;
+  --kbd-line: #4a4038;
+  --syn-comment: #a0917f;
+  --syn-keyword: #e89a72;
+  --syn-string: #b5c58a;
+  --syn-function: #8fb4d0;
+  --syn-type: #e3b15e;
+  --syn-constant: #c9a0b8;
 }
 
-.content h1, .content h2, .content h3, .menu-title {
-  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+body, .menu-title, .content h1, .content h2, .content h3, .content h4 {
+  font-family: var(--serif);
 }
+
+.content { font-size: 1.15em; line-height: 1.65; }
+
+.content h1, .content h2, .content h3 { font-weight: 600; letter-spacing: -0.005em; }
+
+.menu-title { font-weight: 600; }
 
 .menu-title .home { color: inherit; text-decoration: none; }
+
+.content a { text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+
+code, kbd, pre { font-variant-ligatures: none; }
+
+:not(pre) > code, :not(pre) > .hljs {
+  background: var(--code-bg);
+  border-radius: 4px;
+  padding: 0.08em 0.32em;
+}
+
+pre, pre > code.hljs {
+  background: var(--code-bg);
+  color: var(--fg);
+}
+
+pre {
+  border: 1px solid var(--quote-border);
+  border-radius: 10px;
+}
+
+kbd {
+  font-family: var(--mono-font);
+  font-size: 0.8em;
+  background: var(--kbd-bg);
+  border: 1px solid var(--kbd-line);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 0.05em 0.4em;
+  box-shadow: none;
+  color: var(--fg);
+}
+
+/* Code in the same colors as the front page's, in both themes. */
+.hljs-comment, .hljs-quote { color: var(--syn-comment); font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-meta .hljs-keyword { color: var(--syn-keyword); }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-symbol { color: var(--syn-string); }
+.hljs-title, .hljs-title.function_, .hljs-section, .hljs-function { color: var(--syn-function); }
+.hljs-type, .hljs-class .hljs-title, .hljs-attr, .hljs-attribute { color: var(--syn-type); }
+.hljs-number, .hljs-literal, .hljs-variable.constant_, .hljs-meta { color: var(--syn-constant); }
+.hljs-deletion { color: var(--sidebar-active); }
 
 .content table { display: block; overflow-x: auto; }
 
