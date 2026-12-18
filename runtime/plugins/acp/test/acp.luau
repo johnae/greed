@@ -622,6 +622,17 @@ test("a risky call through an agent's greed mcp is asked in its session, in full
 		end)
 		assert(result.isError == (answer == "no"), agent.as_text(result))
 	end
+	-- When its greed mcp goes, its question stops waiting.
+	local dropped: any = nil
+	greed.spawn(function()
+		dropped = agent.call("post_risky", { text = "left behind" }, caller)
+	end)
+	asked(t, s)
+	agent.done(caller)
+	t:wait_for(function()
+		return dropped ~= nil
+	end)
+	assert(dropped.isError and s.status ~= "waiting", "nothing waits")
 	-- One that isn't a session here asks in a popup.
 	local result: any = nil
 	greed.spawn(function()

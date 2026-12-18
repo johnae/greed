@@ -330,12 +330,21 @@ local function fresh_name(named: string): string
 	return name
 end
 
+-- The questions an agent's `greed mcp` waits on, by key: each its session
+-- and the index of its entry there.
+local asking: { [string]: { { s: Session, at: number } } } = {}
+
 -- Risky calls an agent makes through its `greed mcp` are asked in its
 -- session, found by the key it was started with (`GREED_AGENT_SESSION`).
 agent_api.asker(function(key: string, question: agent_api.Question): boolean?
 	for _, s in sessions do
 		if s.asks_key == key and s.status ~= "exited" then
 			local title = `{question.title}: {question.why}`
+			-- session.ask adds the question's entry first thing.
+			local waits = { s = s :: Session, at = #s.entries + 1 }
+			local all = asking[key] or {}
+			asking[key] = all
+			table.insert(all, waits)
 			local chosen = session.ask(
 				s,
 				title,
@@ -347,10 +356,30 @@ agent_api.asker(function(key: string, question: agent_api.Question): boolean?
 				nil,
 				question.preview
 			)
+			local i = table.find(all, waits)
+			if i then
+				table.remove(all, i)
+			end
+			if #all == 0 then
+				asking[key] = nil
+			end
 			return chosen == "once"
 		end
 	end
 	return nil
+end)
+
+-- Its `greed mcp` went (the agent restarted it, or it died): nothing waits
+-- on those questions any more.
+agent_api.on_done(function(caller: agent_api.Caller)
+	local key = caller.agent_session
+	local waiting: { { s: Session, at: number } } = (key and asking[key]) or {}
+	for _, waits in waiting do
+		local entry = waits.s.entries[waits.at]
+		if entry and entry.kind == "permission" and entry.chosen == nil and entry.permission then
+			entry.permission.answer:send(nil)
+		end
+	end
 end)
 
 -- Starts a session of `agent` in `workspace` (or the project at `root`),
