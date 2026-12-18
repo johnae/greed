@@ -10,7 +10,16 @@ end
 test("every theme Greed comes with styles the editor's own names", function()
 	local names = theme.list()
 	for _, wanted in
-		{ "nord", "nord-light", "dracula", "catppuccin-mocha", "gruvbox", "tokyonight" }
+		{
+			"greed",
+			"greed-light",
+			"nord",
+			"nord-light",
+			"dracula",
+			"catppuccin-mocha",
+			"gruvbox",
+			"tokyonight",
+		}
 	do
 		assert(table.find(names, wanted), wanted .. " is missing")
 	end
@@ -23,6 +32,9 @@ test("every theme Greed comes with styles the editor's own names", function()
 	theme.use("nord")
 	assert(fg("keyword") == "#81a1c1", "Nord's keywords are its frost blue")
 	assert((greed.theme.get("ui.text") :: greed.ThemeEntry).bg == "#2e3440")
+	theme.use("greed-light")
+	assert(fg("keyword") == "#8a3a1a", "Greed's light keywords are terracotta")
+	assert((greed.theme.get("ui.text") :: greed.ThemeEntry).bg == "#fbf7f0", "on cream")
 	theme.use("default")
 end)
 

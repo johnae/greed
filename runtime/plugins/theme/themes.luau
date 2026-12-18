@@ -1,6 +1,6 @@
 -- The themes that come with Greed, as palettes. Each follows its upstream
 -- colors; the names match what Helix and other editors call them. `greed`
--- is Greed's own.
+-- and `greed-light` are Greed's own.
 
 local palette = require("./palette")
 
@@ -125,25 +125,55 @@ local function with(base: { [string]: string }, changes: { [string]: string }): 
 end
 
 local M: { [string]: Palette } = {
-	-- Greed's own: a dark one with a warm gold accent.
+	-- Greed's own, warm like greed.rs: deep brown and cream with a
+	-- terracotta accent, and nothing cool in it ("purple" is a dusty rose).
 	greed = {
-		bg = "#0f1012",
-		bg_alt = "#131417",
-		bg_high = "#1c1f23",
-		selection = "#2a3442",
-		fg = "#d9d7d1",
-		fg_alt = "#8c9099",
-		comment = "#878c95",
-		gutter = "#5f646c",
-		red = "#e0787a",
-		orange = "#e8a066",
-		yellow = "#e5b454",
-		green = "#7fbf7f",
-		cyan = "#7ac0c0",
-		blue = "#7aa7e0",
-		purple = "#c49ae6",
-		accent = "#e5b454",
-		type = "#e8c08a",
+		bg = "#221c18",
+		bg_alt = "#1b1613",
+		bg_high = "#2e2620",
+		selection = "#4a3b30",
+		fg = "#ede4d6",
+		fg_alt = "#cdbfac",
+		comment = "#9c8d7b",
+		gutter = "#6e6052",
+		red = "#e07a6a",
+		orange = "#e08a5f",
+		yellow = "#e3b15e",
+		green = "#b5c58a",
+		cyan = "#8fbfb0",
+		blue = "#8fb4d0",
+		purple = "#c9a0b8",
+		accent = "#e08a5f",
+		keyword = "#e89a72",
+		func = "#8fb4d0",
+		string = "#b5c58a",
+		type = "#e3b15e",
+		constant = "#c9a0b8",
+		operator = "#d9a27a",
+	},
+	["greed-light"] = {
+		bg = "#fbf7f0",
+		bg_alt = "#f2eadc",
+		bg_high = "#e9dfcd",
+		selection = "#e3d2b8",
+		fg = "#2b2420",
+		fg_alt = "#4a3f36",
+		comment = "#6a5d50",
+		gutter = "#a89a88",
+		red = "#a33a2a",
+		orange = "#a8481f",
+		yellow = "#8a6512",
+		green = "#4f6b2a",
+		cyan = "#2f6b62",
+		blue = "#2f5b7a",
+		purple = "#7a4a63",
+		accent = "#a8481f",
+		keyword = "#8a3a1a",
+		func = "#2f5b7a",
+		string = "#4f6b2a",
+		type = "#8a6512",
+		constant = "#7a4a63",
+		operator = "#a8481f",
 	},
 	nord = {
 		bg = "#2e3440",
