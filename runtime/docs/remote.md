@@ -131,6 +131,9 @@ later goes back to the room it had.
 
 ## Limits
 
+- The agent can't post images of its own in the room yet. Yours work: an
+  image you send in the room reaches the agent, and one you paste in Greed
+  shows in the room.
 - Long tool output is left out. A failed call shows its last lines.
 - Anyone who can sign in to Greed's Matrix account can talk to your agents
   as you. Keep its password like any other.
