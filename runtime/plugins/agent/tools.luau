@@ -272,6 +272,18 @@ agent.tool({
 })
 
 agent.tool({
+	name = "open_tab",
+	description = "Open a file in a new tab, focused, optionally at a 1-based line",
+	input = object({ path = { type = "string" }, line = { type = "integer" } }, { "path" }),
+	run = function(args)
+		local line: number? = args.line
+		greed.tab.new()
+		core.file.open_at(core.project.resolve(args.path), if line then line - 1 else nil)
+		return `opened {args.path} in a tab`
+	end,
+})
+
+agent.tool({
 	name = "project",
 	description = "The project's root folder",
 	run = function()
