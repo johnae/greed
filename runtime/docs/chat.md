@@ -46,6 +46,18 @@ take `message`'s. Reactions and replies are chips under the message, `ui.chip`, 
 The box you write in is drawn like an agent's: `ui.input`,
 `ui.input.bar` and `ui.input.hint` (the line under it).
 
+The Members panel on the right shows who's in the room you're in: online
+first and offline after where the service says (Mattermost does, Matrix
+doesn't share presence, so there it's everyone together), who runs it
+(`admin`, `mod`), and what's pinned. It opens by itself when the window is
+at least 120 columns wide, and follows the room you focus. `alt-m` (or
+`:chat-members`) hides it, or shows it in a narrower window. Turn the
+automatic one off with:
+
+```lua
+greed.option.set("chat-members", false)
+```
+
 ## Going to a room or a person
 
 `alt-g` in the list or a room (or `space M g`, `:chat-go` anywhere) lists
@@ -76,6 +88,7 @@ usually the people you share a room with plus public profiles.
 | --- | --- |
 | `enter` (writing) | send what's in the box, as Markdown |
 | `alt-enter` | a new line in the box |
+| `alt-m` | show or hide the Members panel |
 | `alt-r` | answer the message under the cursor |
 | `alt-t` | open its thread; what you send there goes in the thread |
 | `alt-k` | react to it, or take your reaction back: pick one of the usual emoji, or type any emoji or a Mattermost emoji's name (`thinking_face`, or a server's own, like `partyparrot`) |

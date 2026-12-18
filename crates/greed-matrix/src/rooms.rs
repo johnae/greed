@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use greed_chat::protocol::{
-    AccountState, Contact, DirectParams, DirectoryParams, JoinParams, Listed, PeopleParams, Person,
-    Room, RoomKind, RoomParams,
+    AccountState, Contact, DirectParams, DirectoryParams, JoinParams, Listed, MEMBERS_SHOWN,
+    Members, PeopleParams, Person, PinnedMessage, Room, RoomKind, RoomMember, RoomParams,
 };
 use greed_chat::rpc::Failure;
 use greed_chat::why;
@@ -13,10 +13,14 @@ use matrix_sdk::config::RequestConfig;
 use matrix_sdk::ruma::UserId;
 use matrix_sdk::ruma::api::client::directory::get_public_rooms_filtered;
 use matrix_sdk::ruma::api::client::membership::join_room_by_id_or_alias;
+use matrix_sdk::ruma::api::client::state::get_state_event_for_key;
 use matrix_sdk::ruma::directory::Filter;
+use matrix_sdk::ruma::events::StateEventType;
+use matrix_sdk::ruma::events::room::pinned_events::RoomPinnedEventsEventContent;
+use matrix_sdk::ruma::events::room::power_levels::UserPowerLevel;
 use matrix_sdk::ruma::room::RoomType;
-use matrix_sdk::ruma::{OwnedServerName, RoomId, RoomOrAliasId, UInt};
-use matrix_sdk::{Client, RoomState};
+use matrix_sdk::ruma::{OwnedEventId, OwnedServerName, RoomId, RoomOrAliasId, UInt};
+use matrix_sdk::{Client, RoomMemberships, RoomState};
 use matrix_sdk_ui::sync_service::{State, SyncService};
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
@@ -39,6 +43,50 @@ const RESTART: Duration = Duration::from_secs(2);
 const RESTART_MOST: Duration = Duration::from_secs(120);
 
 impl Matrix {
+    /// Who's in room `params.room`, those who run it marked, and its pinned
+    /// messages. Presence isn't in what the sync brings, so none is given.
+    pub(crate) async fn members(&self, params: &RoomParams) -> Result<Members, Failure> {
+        let room = self.room(params)?;
+        let me = room.own_user_id().to_owned();
+        let joined = room
+            .members(RoomMemberships::JOIN)
+            .await
+            .map_err(|e| Failure::new(format!("can't list who's in it: {e}")))?;
+        let members = joined
+            .iter()
+            .take(MEMBERS_SHOWN)
+            .map(|member| RoomMember {
+                id: member.user_id().to_string(),
+                name: member.name().to_string(),
+                presence: None,
+                role: match member.normalized_power_level() {
+                    UserPowerLevel::Infinite => Some("admin".to_string()),
+                    UserPowerLevel::Int(n) if i64::from(n) >= 100 => Some("admin".to_string()),
+                    UserPowerLevel::Int(n) if i64::from(n) >= 50 => Some("mod".to_string()),
+                    _ => None,
+                },
+                me: member.user_id() == me,
+            })
+            .collect();
+        let mut pinned = Vec::new();
+        for id in pinned_ids(&room).await {
+            let Ok(event) = room.load_or_fetch_event(&id, None).await else {
+                continue;
+            };
+            if let Some(item) = crate::search::message(&room, event.raw(), &me).await {
+                pinned.push(PinnedMessage {
+                    event: id.to_string(),
+                    text: item.text,
+                });
+            }
+        }
+        Ok(Members {
+            members,
+            total: room.joined_members_count(),
+            pinned,
+        })
+    }
+
     /// Starts syncing `client` (account `id`), saying how that goes as
     /// `account.changed` and when its rooms change as `rooms.changed`.
     pub(crate) async fn sync(&self, id: &str, client: &Client) -> Option<Arc<SyncService>> {
@@ -340,4 +388,23 @@ fn on_own_server(client: &Client, room: &str) -> String {
         Some(me) => format!("#{alias}:{}", me.server_name()),
         None => room.to_string(),
     }
+}
+
+/// The events pinned in `room`, asked of the server: the sync doesn't keep
+/// that state.
+async fn pinned_ids(room: &matrix_sdk::Room) -> Vec<OwnedEventId> {
+    let request = get_state_event_for_key::v3::Request::new(
+        room.room_id().to_owned(),
+        StateEventType::RoomPinnedEvents,
+        String::new(),
+    );
+    room.client()
+        .send(request)
+        .await
+        .ok()
+        .and_then(|got| {
+            serde_json::from_str::<RoomPinnedEventsEventContent>(got.event_or_content.get()).ok()
+        })
+        .map(|content| content.pinned)
+        .unwrap_or_default()
 }

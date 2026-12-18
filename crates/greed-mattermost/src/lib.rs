@@ -202,9 +202,11 @@ impl Service for Mattermost {
                 protocol: PROTOCOL,
                 service: "mattermost".into(),
                 version: env!("CARGO_PKG_VERSION").into(),
-                can: ["threads", "presence", "commands", "history", "people"]
-                    .map(String::from)
-                    .to_vec(),
+                can: [
+                    "threads", "presence", "commands", "history", "people", "members"
+                ]
+                .map(String::from)
+                .to_vec(),
             })),
             "accounts" => Ok(json!(self.accounts())),
             "restore" => {
@@ -250,6 +252,7 @@ impl Service for Mattermost {
             "history" => Ok(json!(self.history(&rpc::parse(params)?).await?)),
             "join" => self.join(&rpc::parse(params)?).await,
             "people" => Ok(json!(self.find_people(&rpc::parse(params)?).await?)),
+            "members" => Ok(json!(self.members(&rpc::parse(params)?).await?)),
             "direct" => self.direct(&rpc::parse(params)?).await,
             "space" => Ok(json!(self.space(&rpc::parse(params)?).await?)),
             "leave" => self.leave(&rpc::parse(params)?).await.map(|()| Value::Null),

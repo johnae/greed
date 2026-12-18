@@ -709,7 +709,7 @@ local function card(r: Open)
 		ui.input_card(
 			buffer,
 			first,
-			ui.width(buffer) - 1,
+			ui.width(buffer),
 			"ui.input",
 			"ui.input.bar",
 			under,

@@ -619,6 +619,39 @@ pub struct Contact {
     pub handle: Option<String>,
 }
 
+/// What `members` answers for a room (`RoomParams`): who's in it, the first
+/// `MEMBERS_SHOWN` of them, and its pinned messages.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Members {
+    pub members: Vec<RoomMember>,
+    /// How many are in it, more than `members` holds in a big room.
+    pub total: u64,
+    pub pinned: Vec<PinnedMessage>,
+}
+
+/// How many members `members` gives at most.
+pub const MEMBERS_SHOWN: usize = 200;
+
+/// Someone in a room.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct RoomMember {
+    pub id: String,
+    pub name: String,
+    /// "online", "away", "dnd" or "offline", where the service says.
+    pub presence: Option<String>,
+    /// "admin" or "mod", for those who run the room.
+    pub role: Option<String>,
+    /// Whether it's you.
+    pub me: bool,
+}
+
+/// A message pinned in a room: its event and the start of what it says.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct PinnedMessage {
+    pub event: String,
+    pub text: String,
+}
+
 /// `direct`'s parameters: the person, by the id `people` gave.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DirectParams {

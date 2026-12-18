@@ -119,7 +119,11 @@ impl Matrix {
 }
 
 /// `raw` in `room` as an item, if it's a message (and not a change to one).
-async fn message(room: &Room, raw: &Raw<AnySyncTimelineEvent>, me: &UserId) -> Option<Item> {
+pub(crate) async fn message(
+    room: &Room,
+    raw: &Raw<AnySyncTimelineEvent>,
+    me: &UserId,
+) -> Option<Item> {
     let AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
         SyncMessageLikeEvent::Original(event),
     )) = raw.deserialize().ok()?

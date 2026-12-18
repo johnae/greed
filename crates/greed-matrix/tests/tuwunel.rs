@@ -1930,3 +1930,49 @@ fn a_program_names_its_room_and_itself_there_and_hears_the_room_named() {
         assert_eq!(told["renamed"]["mine"], false);
     });
 }
+
+#[test]
+fn members_say_who_runs_the_room_and_what_is_pinned() {
+    use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
+    use matrix_sdk::ruma::events::room::pinned_events::RoomPinnedEventsEventContent;
+
+    let Some(server) = Tuwunel::start("members", None) else {
+        return;
+    };
+    run(async {
+        let (matrix, _notices, bea, room_id) = plans(&server).await;
+        let id = matrix_sdk::ruma::RoomId::parse(&room_id).unwrap();
+        let room = bea.get_room(&id).unwrap();
+        let sent = room
+            .send(RoomMessageEventContent::text_plain("the plan"))
+            .await
+            .unwrap();
+        room.send_state_event(RoomPinnedEventsEventContent::new(vec![
+            sent.response.event_id.clone(),
+        ]))
+        .await
+        .unwrap();
+        let params = json!({ "account": "@anna:localhost", "room": room_id });
+        let got = until(&matrix, "members", &params, |got| {
+            got["total"] == 2 && got["pinned"].as_array().is_some_and(|p| !p.is_empty())
+        })
+        .await;
+        let members = got["members"].as_array().unwrap();
+        let bea = members
+            .iter()
+            .find(|m| m["id"] == "@bea:localhost")
+            .unwrap();
+        assert_eq!(bea["role"], "admin", "she made it: {got}");
+        assert_eq!(bea["me"], false);
+        let you = members
+            .iter()
+            .find(|m| m["id"] == "@anna:localhost")
+            .unwrap();
+        assert_eq!(you["me"], true);
+        assert!(you["role"].is_null(), "{got}");
+        assert_eq!(
+            got["pinned"],
+            json!([{ "event": sent.response.event_id.to_string(), "text": "the plan" }])
+        );
+    });
+}

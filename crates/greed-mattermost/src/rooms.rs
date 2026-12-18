@@ -4,14 +4,14 @@
 use std::collections::{HashMap, HashSet};
 
 use greed_chat::protocol::{
-    Contact, DirectParams, DirectoryParams, JoinParams, Listed, PeopleParams, Room, RoomKind,
-    RoomParams,
+    Contact, DirectParams, DirectoryParams, JoinParams, Listed, MEMBERS_SHOWN, Members,
+    PeopleParams, PinnedMessage, Room, RoomKind, RoomMember, RoomParams,
 };
 use greed_chat::rpc::Failure;
 use serde_json::{Value, json};
 
 use crate::Mattermost;
-use crate::api::{Api, Channel, Member, Team, User};
+use crate::api::{Api, Channel, Member, Posts, Team, User};
 
 /// How many channel memberships come a page.
 const MEMBERS: usize = 200;
@@ -159,6 +159,62 @@ impl Mattermost {
             .await
             .map_err(|e| Failure::new(format!("can't join it: {e}")))?;
         Ok(json!({ "room": room }))
+    }
+
+    /// Who's in channel `params.room`, with their status and whether they
+    /// run it, and its pinned messages.
+    pub(crate) async fn members(&self, params: &RoomParams) -> Result<Members, Failure> {
+        #[derive(serde::Deserialize)]
+        struct InChannel {
+            user_id: String,
+            #[serde(default)]
+            scheme_admin: bool,
+        }
+        #[derive(serde::Deserialize)]
+        struct Stats {
+            member_count: u64,
+        }
+        let (api, me) = self.signed(&params.account)?;
+        let room = &params.room;
+        let listed: Vec<InChannel> = api
+            .get(&format!(
+                "api/v4/channels/{room}/members?page=0&per_page={MEMBERS_SHOWN}"
+            ))
+            .await
+            .map_err(|e| Failure::new(format!("can't list who's in it: {e}")))?;
+        let ids: Vec<String> = listed.iter().map(|m| m.user_id.clone()).collect();
+        self.people(&params.account, &api, &ids).await;
+        let statuses = statuses(&api, &ids).await;
+        let total = api
+            .get::<Stats>(&format!("api/v4/channels/{room}/stats"))
+            .await
+            .map_or(listed.len() as u64, |stats| stats.member_count);
+        let pinned = api
+            .get::<Posts>(&format!("api/v4/channels/{room}/pinned"))
+            .await
+            .unwrap_or_default()
+            .oldest_first()
+            .into_iter()
+            .map(|post| PinnedMessage {
+                event: post.id,
+                text: post.message,
+            })
+            .collect();
+        let members = listed
+            .into_iter()
+            .map(|m| RoomMember {
+                name: self.name_of(&params.account, &m.user_id),
+                presence: statuses.get(&m.user_id).cloned(),
+                role: m.scheme_admin.then(|| "admin".to_string()),
+                me: m.user_id == me,
+                id: m.user_id,
+            })
+            .collect();
+        Ok(Members {
+            members,
+            total,
+            pinned,
+        })
     }
 
     /// The people whose names or usernames have `params.query`, you left

@@ -346,6 +346,7 @@ impl Matrix {
                     "polls",
                     "history",
                     "people",
+                    "members",
                     "post"
                 ]
                 .map(String::from)
@@ -413,6 +414,7 @@ impl Matrix {
             "history" => Ok(json!(self.history(&rpc::parse(params)?).await?)),
             "join" => self.join(&rpc::parse(params)?).await,
             "people" => Ok(json!(self.find_people(&rpc::parse(params)?).await?)),
+            "members" => Ok(json!(self.members(&rpc::parse(params)?).await?)),
             "direct" => self.direct(&rpc::parse(params)?).await,
             "space" => Ok(json!(self.space(&rpc::parse(params)?).await?)),
             "leave" => self.leave(&rpc::parse(params)?).await.map(|()| Value::Null),

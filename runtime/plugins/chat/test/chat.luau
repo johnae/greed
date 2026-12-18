@@ -155,7 +155,19 @@ local function fake(sent: { any }?): (method: string, params: any) -> ()
 		["timeline.close"] = function()
 			return nil
 		end,
-	})
+		members = function(params: any): any
+			table.insert(asked, { method = "members", params = params })
+			return {
+				members = {
+					{ id = "@anna:x", name = "Anna", presence = "online", me = true },
+					{ id = "@bea:x", name = "Bea", presence = "away", role = "admin", me = false },
+					{ id = "@carl:x", name = "Carl", presence = "offline", me = false },
+				},
+				total = 5,
+				pinned = { { event = "$1", text = "lunch at noon?\nand more" } },
+			}
+		end,
+	}, { "members" })
 	notify("account.changed", {
 		id = "@anna:x",
 		server = "https://x",
@@ -2583,4 +2595,84 @@ test("each author gets one of the theme's author colours, the same everywhere", 
 		colours += 1
 	end
 	assert(colours >= 3, `{colours} colours for ten people`)
+end)
+
+-- Opens chat's list in a screen `cols` wide, then room Plans from it.
+local function open_plans(t: test.TestContext, cols: number)
+	t:buffer("|x")
+	t:screen(cols, 24)
+	t:run("chat")
+	t:wait(50)
+	t:keys("enter")
+	t:wait(50)
+end
+
+test("alt-m shows the room's members on the right, online first, and what's pinned", function(t)
+	fake()
+	open_plans(t, 100)
+	assert(not string.find(table.concat(t:screen(100, 24), "\n"), "ONLINE", 1, true))
+	t:keys("alt-m")
+	t:wait(50)
+	local shown = table.concat(t:screen(100, 24), "\n")
+	for _, wanted in
+		{
+			"Members",
+			"ONLINE · 2",
+			"● you",
+			"◐ Bea",
+			"OFFLINE",
+			"○ Carl",
+			"2 more",
+			"PINNED",
+			"lunch at noon?",
+		}
+	do
+		assert(string.find(shown, wanted, 1, true), `{wanted}: {shown}`)
+	end
+	assert(string.find(shown, "◐ Bea +admin"), "who runs it, by the edge: " .. shown)
+	assert(string.find(shown, "Members +5"), "how many, by the title: " .. shown)
+	assert(not string.find(shown, "and more", 1, true), "a pin's first line: " .. shown)
+	local members = asked[#asked]
+	assert(members.method == "members" and members.params.room == "!plans:x", members.method)
+	t:keys("alt-m")
+	t:wait(50)
+	assert(not string.find(table.concat(t:screen(100, 24), "\n"), "ONLINE", 1, true))
+end)
+
+test("a wide window shows a room's members by itself, unless chat-members is off", function(t)
+	fake()
+	open_plans(t, 140)
+	local wide = table.concat(t:screen(140, 24), "\n")
+	assert(string.find(wide, "ONLINE · 2", 1, true), wide)
+	greed.run("chat-members")
+	greed.option.set("chat-members", false)
+	fake()
+	open_plans(t, 140)
+	local shown = table.concat(t:screen(140, 24), "\n")
+	greed.option.set("chat-members", true)
+	assert(not string.find(shown, "ONLINE", 1, true), shown)
+end)
+
+test("where no one's presence is known, the members are listed together, you first", function()
+	local members = require("../members")
+	local node = members.render({
+		members = {
+			{ id = "b", name = "bea", me = false },
+			{ id = "a", name = "Anna", me = false },
+			{ id = "y", name = "Me", me = true },
+		},
+		total = 3,
+		pinned = {},
+	})
+	local lines = {}
+	for _, line in node.lay(30) do
+		local text = ""
+		for _, span in line do
+			text ..= span.text
+		end
+		table.insert(lines, text)
+	end
+	local text = table.concat(lines, "\n")
+	assert(string.find(text, "^ MEMBERS\n +○ you\n +○ Anna\n +○ bea"), text)
+	assert(not string.find(text, "PINNED", 1, true), text)
 end)

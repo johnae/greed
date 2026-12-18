@@ -23,6 +23,7 @@ local search = require("@self/search")
 local index = require("@self/index")
 local join = require("@self/join")
 local room = require("@self/room")
+local members = require("@self/members")
 
 local ui = core.ui
 
@@ -954,7 +955,16 @@ greed.keymap.bind({ kind = "chat" }, {
 	["-"] = "chat-leave",
 	["alt-g"] = "chat-go",
 })
-greed.keymap.bind({ kind = "chat-room" }, { ["alt-g"] = "chat-go" })
+
+greed.command({
+	name = "chat-members",
+	doc = "Shows or hides the Members panel of the room you're in: who's in it, online first, and what's pinned",
+	run = function()
+		members.toggle(greed.view())
+	end,
+})
+
+greed.keymap.bind({ kind = "chat-room" }, { ["alt-g"] = "chat-go", ["alt-m"] = "chat-members" })
 greed.keymap.bind({ layer = "leader" }, {
 	["M g"] = "chat-go",
 	["M s"] = "chat",

@@ -1293,3 +1293,49 @@ fn finds_people_and_starts_a_direct_message() {
         assert_eq!(listed["kind"], "direct");
     });
 }
+
+#[test]
+fn members_say_who_runs_the_channel_and_what_is_pinned() {
+    let Some(server) = Server::start("members", &[]) else {
+        return;
+    };
+    server.user("anna", "Secret-pass1");
+    server.user("bea", "Secret-pass1");
+    run(async {
+        let Crew {
+            anna,
+            bea,
+            channel,
+            service,
+            account,
+            ..
+        } = crew(&server).await;
+        let post = bea
+            .post(
+                "posts",
+                &json!({ "channel_id": channel, "message": "the plan" }),
+            )
+            .await;
+        let id = post["id"].as_str().unwrap();
+        bea.post(&format!("posts/{id}/pin"), &json!({})).await;
+        let got = call(
+            &service,
+            "members",
+            json!({ "account": account, "room": channel }),
+        )
+        .await;
+        assert_eq!(got["total"], 2, "{got}");
+        let members = got["members"].as_array().unwrap();
+        let you = members
+            .iter()
+            .find(|m| m["id"] == anna.id.as_str())
+            .unwrap();
+        assert_eq!(you["me"], true);
+        assert_eq!(you["role"], "admin", "anna made it: {got}");
+        let other = members.iter().find(|m| m["id"] == bea.id.as_str()).unwrap();
+        assert_eq!(other["name"], "bea");
+        assert_eq!(other["me"], false);
+        assert!(other["role"].is_null(), "{got}");
+        assert_eq!(got["pinned"], json!([{ "event": id, "text": "the plan" }]));
+    });
+}
