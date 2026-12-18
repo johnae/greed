@@ -1878,7 +1878,7 @@ fn a_program_puts_the_rooms_it_makes_in_a_space_of_its_own() {
 
 #[test]
 fn a_program_names_its_room_and_itself_there_and_hears_the_room_named() {
-    let Some(server) = Tuwunel::start("names", None) else {
+    let Some(server) = Tuwunel::start("program-names", None) else {
         return;
     };
     run(async {
