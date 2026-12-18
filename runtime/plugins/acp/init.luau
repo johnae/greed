@@ -29,6 +29,7 @@ local vcs = require("@vcs")
 local agents = require("@self/agents")
 local session = require("@self/session")
 local native = require("@self/native")
+local background = require("@self/background")
 local transcript = require("@self/transcript")
 local code = require("@self/code")
 local question = require("@self/question")
@@ -783,6 +784,7 @@ end
 --- leaves the session running.
 function M.show(s: Session, where: Placement?)
 	place(shown_of(s), where)
+	background.seen(s)
 end
 
 --- Shows the transcripts of `several` as `where` says, each moved there:
@@ -1495,6 +1497,7 @@ greed.command({
 -- `agent-editor-context` is set. `taken` runs once the text is on its
 -- way. Nil then, else why it can't go, like a model without a key.
 local function deliver(s: Session, text: string, taken: () -> (), context: boolean): string?
+	background.seen(s)
 	-- An agent that takes messages mid-turn gets this one at once.
 	if s.status == "waiting" or (s.status == "working" and not session.mid_turn(s)) then
 		if text ~= "" or s.attached then
@@ -2436,8 +2439,8 @@ M.code = code
 --- Agents handing tasks to other agents (subagent.luau).
 M.subagent = require("@self/subagent")
 
---- Timers and recurring checks Greed's own agent sets itself.
-M.background = require("@self/background")
+--- Timers, recurring checks and telling you things, for Greed's own agent.
+M.background = background
 --- An agent's workspace changes as proposals on your files (review.luau).
 M.review = review
 M.subagent.offer(M)

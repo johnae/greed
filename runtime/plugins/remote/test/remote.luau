@@ -223,6 +223,39 @@ test("render: what woke the agent shows in the room, other notes in the thread",
 	assert(where["The deploy is fine."] == "room")
 end)
 
+test("render: a woken turn's answer is quiet; what the agent tells you notifies", function()
+	local s: any = {
+		status = "idle",
+		entries = {
+			{ kind = "user", text = "watch CI" },
+			{ kind = "agent", text = "Watching." },
+			{ kind = "turn", took = 1000 },
+			{ kind = "note", text = "⏰ look at CI (1)", wake = true },
+			{ kind = "agent", text = "Still running." },
+			{ kind = "turn", took = 1000 },
+		} :: { any },
+	}
+	local function quiet(text: string): boolean?
+		for _, one in
+			remote.render.posts(s, {}, function()
+				return true
+			end)
+		do
+			if one.text == text then
+				return one.notice
+			end
+		end
+		return nil
+	end
+	assert(quiet("Still running.") == true, "no notification for a check's answer")
+	table.insert(s.entries, { kind = "note", text = "⏰ look at CI (2)", wake = true })
+	table.insert(s.entries, { kind = "note", text = "🔔 CI is green", notify = true })
+	table.insert(s.entries, { kind = "agent", text = "Green now." })
+	table.insert(s.entries, { kind = "turn", took = 1000 })
+	assert(quiet("🔔 CI is green") == false, "what it tells you notifies")
+	assert(quiet("Green now.") == true)
+end)
+
 test("render: what's left running in the background shows on the status line", function()
 	local task =
 		{ id = "b1", description = "cargo test --workspace", kind = "task", state = "running" }

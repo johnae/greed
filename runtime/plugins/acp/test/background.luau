@@ -232,3 +232,30 @@ test("only Greed's own agent can set a timer", function()
 	local result = agent.call("wake_in", { seconds = 5, why = "x" }, agent.caller())
 	assert(result.isError and has(agent.as_text(result), "only Greed's own agent"))
 end)
+
+test("what the agent tells you with notify gets your attention until you look", function(t)
+	local core = require("@core")
+	greed.option.set("agent-notify-desktop", false)
+	local asked = script({
+		calling("notify", { text = "CI is green" }),
+		says("Told you."),
+	})
+	local s = start(t, "tell me when CI is green")
+	t:wait_for(function()
+		return #asked == 2 and s.status == "idle"
+	end)
+	assert(has(shown(s), "note: 🔔 CI is green"), shown(s))
+	local function told(): boolean
+		for _, need in core.attention.list() do
+			if need.key == `agent-told:{s.id}` and need.reason == "CI is green" then
+				return true
+			end
+		end
+		return false
+	end
+	assert(told(), "the status line lists it")
+	acp.show(s)
+	assert(not told(), "looking at the session takes it off")
+	acp.close(s)
+	greed.option.set("agent-notify-desktop", true)
+end)

@@ -118,6 +118,7 @@ and which [tool groups](#tool-groups) it can switch on. The tools:
 | `subagent` | Hand a task to a helper agent with an empty context and get its report; Greed's own agent has it from the start, and can leave the helper working in the background (below) |
 | `wake_in`, `wake_every` | Greed's own agent wakes itself later, or every so often, with a note to itself ([below](#working-in-the-background)) |
 | `background`, `background_stop` | What Greed's own agent has running in the background, and stopping one |
+| `notify` | Get your attention with a short message: the status line, the desktop and a followed Matrix room ([below](#being-told-when-it-matters)) |
 | `blocks_list`, `blocks_run` | The runnable code blocks in a Markdown file, and running one, in files you trust and as you last ran it; the result is saved under the block |
 | `web_fetch` | Read a page as Markdown, or have a small model answer a question from it (below) |
 | `web_search` | Search the web, or the news, with the service you set up (below) |
@@ -146,7 +147,7 @@ groups an agent switches on with `tools`. Always offered: `focus`,
 | `blocks` | `blocks_list`, `blocks_run` |
 | `plugins` | `plugin_guide`, `plugin_try`, `plugin_install`, `debug_log` |
 | `subagents` | `subagent` |
-| `background` | `wake_in`, `wake_every`, `background`, `background_stop` |
+| `background` | `wake_in`, `wake_every`, `background`, `background_stop`, `notify` |
 | `web` | `web_search`, `research` |
 | `shell` | `shell_run`, `shell_read`, `shell_wait`, `shell_kill` |
 | `mail` | `mail_search`, `mail_read`, `mail_show`, `mail_act` |
@@ -1013,6 +1014,7 @@ Greed's agent has these from the start (the `background` group):
 | `wake_every` | Wakes it every so often (at least a minute apart), a number of times or until stopped |
 | `background` | Lists what it has running: timers, checks, commands and helpers |
 | `background_stop` | Stops one of them by id |
+| `notify` | Gets your attention with a short message (below) |
 
 Commands and helpers go to the background through their own tools.
 `shell_run` with `background` returns at once, and a command that runs
@@ -1032,6 +1034,25 @@ So you can say things like:
 If the agent is working when something ends, it hears about it at its
 next step, along with that step's tool result, instead of in a turn of
 its own.
+
+#### Being told when it matters
+
+An agent's answers don't call for you: a check that finds nothing every
+five minutes shouldn't ping you every five minutes. When something you
+asked to hear about happens, the agent uses `notify`, and that does get
+your attention:
+
+- the transcript says it, like `🔔 CI is green`
+- the status line lists it, and the hub tells you wherever you are, as it
+  does an agent waiting for you
+- a desktop notification shows it (`:set agent-notify-desktop false` turns
+  that off)
+- in a session followed in Matrix, it's a message that notifies your phone
+
+It stays listed until you look at the session or write to it. So "watch
+the deploy every 5 minutes and tell me when it's done" means quiet checks
+and one notification at the end. Other agents can use `notify` through
+`greed mcp` too; for them it's the status line and the desktop.
 
 A few things to know:
 

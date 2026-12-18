@@ -248,7 +248,13 @@ function M.posts(s: Session, skip: { [any]: boolean }, from_room: (entry: any) -
 			})
 		end
 		local status_at = #out + 1
+		-- A turn something in the background woke it for: its answer comes
+		-- quietly, and only what it tells you (`notify`) notifies you.
+		local woken = false
 		for _, entry in entries do
+			if entry.wake then
+				woken = true
+			end
 			if entry == answer or entry == streaming then
 				continue
 			elseif entry.kind == "agent" and entry.text and string.match(entry.text, "%S") then
@@ -276,6 +282,8 @@ function M.posts(s: Session, skip: { [any]: boolean }, from_room: (entry: any) -
 					out,
 					{ key = entry, turn = turn.key, text = plan(entry.items), notice = true }
 				)
+			elseif entry.kind == "note" and entry.notify and entry.text then
+				table.insert(out, { key = entry, text = entry.text, notice = false })
 			elseif entry.kind == "note" and entry.text then
 				-- What woke the agent goes in the room, where its answer follows.
 				table.insert(out, {
@@ -292,7 +300,7 @@ function M.posts(s: Session, skip: { [any]: boolean }, from_room: (entry: any) -
 			{ key = status_key(turn.key), text = status(s, turn), notice = true }
 		)
 		if answer then
-			table.insert(out, { key = answer, text = clip(answer.text or ""), notice = false })
+			table.insert(out, { key = answer, text = clip(answer.text or ""), notice = woken })
 		end
 	end
 	return out

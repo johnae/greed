@@ -82,7 +82,12 @@ that too, along with any images you pasted. Under it:
 - When work left in the background ends, a line in the room says how it
   went.
 - The agent's answer, as an ordinary message once the turn is over. That's
-  the one you get a notification for.
+  the one you get a notification for. When the agent woke by itself (a
+  timer, a check, a command it left running), the answer comes quietly
+  instead, so checks don't ping you each time.
+- What the agent tells you with `notify`, like `🔔 CI is green`, as a
+  message that does notify you. See
+  [Being told when it matters](agents.md#being-told-when-it-matters).
 - Questions, in the room itself, so they notify you too. Once answered, the
   question changes to show what you chose.
 

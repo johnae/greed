@@ -25,6 +25,12 @@ M.SHORTEST = 60
 --- The longest a timer or a check may wait, in seconds: a day.
 M.LONGEST = 24 * 60 * 60
 
+greed.option.define({
+	name = "agent-notify-desktop",
+	doc = "Whether what an agent tells you with its notify tool shows on the desktop too, besides the status line and a followed Matrix room",
+	default = true,
+})
+
 agent.group(
 	"background",
 	"Work that goes on while you do something else: timers and recurring checks that wake you, "
@@ -208,6 +214,56 @@ agent.tool({
 			end
 		end
 		error(`nothing with id {args.id} runs in the background; background lists what does`, 0)
+	end,
+})
+
+-- The key of what an agent told you in `s`, for core.attention.
+local function told_key(s: Session): string
+	return `agent-told:{s.id}`
+end
+
+--- Tells you `text` from agent session `s` (or an agent elsewhere, with
+--- nil) so it gets your attention: the status line and the hub list it, it
+--- shows on the desktop, and the transcript and a followed Matrix room say
+--- it, the room with a notification. It stays listed until you look at the
+--- session or write to it (`seen`).
+function M.notify(s: Session?, text: string)
+	local label = if s then s.name else "An agent"
+	local key = if s then told_key(s) else `agent-told:{os.time()}`
+	if s then
+		table.insert(s.entries, { kind = "note", text = `🔔 {text}`, notify = true })
+		s.changed()
+	end
+	core.attention.set(key, { label = label, reason = text, tell = true })
+	local body = core.text.clip(text, 200)
+	greed.client.notify(label, body)
+	if greed.option.get("agent-notify-desktop") ~= false then
+		core.desktop.notify(label, body)
+	end
+end
+
+--- You've seen what the agent in `s` told you: it's no longer listed.
+function M.seen(s: Session)
+	core.attention.set(told_key(s), nil)
+end
+
+agent.tool({
+	name = "notify",
+	group = "background",
+	description = "Get the user's attention with a short message: their status line, a desktop "
+		.. "notification and, when they follow you in Matrix, a notification on their phone. Your "
+		.. "answers don't notify them, so use this when something they asked to hear about happens "
+		.. "(a check finds what it watched for, a long job fails), not for progress",
+	input = agent.schema.object({
+		text = { type = "string", description = "What happened, in a sentence" },
+	}, { "text" }),
+	run = function(args)
+		local text = core.text.trim(tostring(args.text or ""))
+		if text == "" then
+			error("notify needs text, what happened", 0)
+		end
+		M.notify(native.calling(), text)
+		return "the user was told"
 	end,
 })
 

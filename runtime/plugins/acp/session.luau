@@ -107,8 +107,10 @@ export type Entry = {
 	chosen: string?,
 	--- Your message's images ("user").
 	images: { Attachment }?,
-	--- A note saying what woke the agent from the background (`wake`).
+	--- A note saying what woke the agent from the background (`wake`), or
+	--- what it told you to get your attention (`notify`).
 	wake: boolean?,
+	notify: boolean?,
 }
 
 --- Where an agent works when it has a workspace of its own.
