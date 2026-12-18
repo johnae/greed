@@ -2742,6 +2742,27 @@ test("the Members panel closes with the room's pane, and asks again once rooms c
 	assert(not string.find(closed, "ONLINE", 1, true), "its pane closed, it closes: " .. closed)
 end)
 
+test("each project has a Members panel of its own", function(t)
+	fake()
+	open_plans(t, 140)
+	local before = greed.project.current().id
+	local shown = table.concat(t:screen(140, 24), "\n")
+	assert(string.find(shown, "ONLINE · 2", 1, true), shown)
+	greed.project.switch(greed.project.open(t:tempdir({ ["a.txt"] = "a" })))
+	t:buffer("|x")
+	local room = require("../room")
+	room.open("matrix @anna:x", "!plans:x", "Plans")
+	t:wait(50)
+	local other = table.concat(t:screen(140, 24), "\n")
+	assert(string.find(other, "ONLINE · 2", 1, true), "the other project's own: " .. other)
+	require("../members").close()
+	greed.project.switch(before)
+	t:wait(50)
+	local back = table.concat(t:screen(140, 24), "\n")
+	assert(string.find(back, "ONLINE · 2", 1, true), "the first keeps its own: " .. back)
+	require("../members").close()
+end)
+
 test("where no one's presence is known, the members are listed together, you first", function()
 	local members = require("../members")
 	local node = members.render({
