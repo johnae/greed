@@ -348,13 +348,13 @@ impl Drop for Owed {
     }
 }
 
-/// The JSON-RPC response to request `id`.
 /// Whether `message` answers a request, rather than being a notification
 /// or a request of its own.
 fn is_response(message: &Value) -> bool {
     message.get("id").is_some() && message.get("method").is_none()
 }
 
+/// The JSON-RPC response to request `id`.
 fn response(id: &Value, answer: Result<Value, String>) -> Value {
     match answer {
         Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
@@ -1195,6 +1195,7 @@ fn answer(
     if method == "auth" {
         // Settled by the first auth, right or wrong, so a connection can't
         // fail once and come back as a shell's.
+        let right = params.get("token").and_then(Value::as_str) == Some(token);
         if client.is_none() {
             let says = |name: &str| params.get(name).and_then(Value::as_bool) == Some(true);
             *client = Some(if !says("shell") {
@@ -1204,11 +1205,15 @@ fn answer(
             } else {
                 "shell"
             });
-            if let Some(session) = params.get("agent_session").and_then(Value::as_str) {
+            // Only with the token: the agent session decides where its
+            // risky calls are asked.
+            if let Some(session) = params.get("agent_session").and_then(Value::as_str)
+                && right
+            {
                 let _ = notifier.agent_session.set(session.to_owned());
             }
         }
-        *authed = params.get("token").and_then(Value::as_str) == Some(token);
+        *authed = right;
         respond(if *authed {
             Ok(Value::Bool(true))
         } else {
