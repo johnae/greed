@@ -858,3 +858,30 @@ test("a document reads like the reading view, for good, whatever the mode", func
 	assert(string.find(all, "See x.", 1, true), all)
 	view:close()
 end)
+
+test("a long page drawn first shows what's in sight at once, the rest just after", function(t)
+	local lines = {}
+	for i = 1, 300 do
+		table.insert(lines, `**line {i}**`)
+	end
+	local page = greed.create_buffer(
+		"page",
+		table.concat(lines, "\n"),
+		{ readonly = true, language = "markdown" }
+	)
+	greed.view():show(page)
+	local function bold(line: number): boolean
+		local at = page:line_start(line) + 2
+		for _, mark in page:decorations("markdown") do
+			if mark.style == "markdown.bold" and mark.from <= at and at < mark.to then
+				return true
+			end
+		end
+		return false
+	end
+	t:draw(60, 12)
+	assert(bold(0), "the first line is drawn with the frame")
+	assert(not bold(250), "a line far below waits")
+	t:wait(10)
+	assert(bold(250), "and is drawn just after")
+end)

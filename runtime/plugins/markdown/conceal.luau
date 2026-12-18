@@ -31,8 +31,15 @@ local entries: { Entry } = {}
 local seen: { [number]: Structure } = {}
 
 -- Draws `entry` over `buffer`: all of it, or lines `first` to `last` if it
--- was drawn before.
-local function paint(entry: Entry, buffer: greed.Buffer, first: number?, last: number?)
+-- was drawn before or `sighted` (the lines in sight of a buffer not drawn
+-- yet, with the rest to follow).
+local function paint(
+	entry: Entry,
+	buffer: greed.Buffer,
+	first: number?,
+	last: number?,
+	sighted: boolean?
+)
 	local c, id = entry.concealer, buffer:id()
 	if not c.wants(buffer) then
 		if entry.drawn[id] then
@@ -43,9 +50,11 @@ local function paint(entry: Entry, buffer: greed.Buffer, first: number?, last: n
 	end
 	local s = structure.of(buffer)
 	seen[id] = s
-	local partly = first ~= nil and last ~= nil and entry.drawn[id]
-	local from, to =
-		if partly then first :: number else 0, if partly then last :: number else #s.lines - 1
+	local partly = first ~= nil and last ~= nil and (entry.drawn[id] or sighted)
+	local from, to = 0, #s.lines - 1
+	if partly then
+		from, to = math.min(first :: number, to), math.min(last :: number, to)
+	end
 	-- A drawing that fails (a rule from your config, say) leaves the marks
 	-- as they were.
 	local ok, marks = pcall(c.draw, buffer, s, from, to)
@@ -109,14 +118,44 @@ end)
 
 -- A buffer made with its text already in it (a page a plugin shows, a
 -- preview) never opens or changes, so it's drawn the first time a view
--- shows it: views report their size when first drawn.
+-- shows it: views report their size when first drawn. The lines in sight
+-- are drawn in that frame and the rest just after, so a long file, like
+-- one a picker previews, doesn't hold the frame up.
 greed.on("view.resized", function(event: greed.ViewResized)
 	local buffer = event.view:buffer()
+	local id = buffer:id()
+	local waiting: { Entry } = {}
 	for _, entry in entries do
-		if not entry.drawn[buffer:id()] then
-			paint(entry, buffer)
+		if not entry.drawn[id] then
+			table.insert(waiting, entry)
 		end
 	end
+	if #waiting == 0 then
+		return
+	end
+	local top = event.view:scroll()
+	local whole = top == 0 and buffer:line_count() <= event.rows
+	for _, entry in waiting do
+		if whole then
+			paint(entry, buffer)
+		else
+			paint(entry, buffer, top, top + event.rows, true)
+		end
+	end
+	if whole then
+		return
+	end
+	greed.spawn(function()
+		greed.sleep(0)
+		if not buffer:valid() then
+			return
+		end
+		for _, entry in waiting do
+			if not entry.drawn[id] then
+				paint(entry, buffer)
+			end
+		end
+	end)
 end)
 
 greed.on("buffer.changed", function(event: greed.BufferChanged)
