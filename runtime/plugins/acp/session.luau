@@ -1574,6 +1574,12 @@ function M.chips(attached: { Attachment }): string
 	return table.concat(chips, "  ")
 end
 
+--- `text`, a message as the transcript shows it, without the line of
+--- chips its images add (`chips`): what you wrote.
+function M.without_chips(text: string): string
+	return (string.gsub(text, "\n?🖼 image [^\n]*$", ""))
+end
+
 --- What a prompt with `attached` images says of them to the agent: where
 --- each is kept, and for an agent that can't see them (`seen` false), that
 --- it can't and what it can do instead.

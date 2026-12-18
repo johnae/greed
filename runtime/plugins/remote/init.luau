@@ -231,15 +231,25 @@ local function sync(l: Link): boolean
 			return true
 		end
 		local first = l.sent[1]
-		-- What you wrote, without the line of chips images add.
+		if first == nil or entry.kind ~= "user" then
+			return false
+		end
 		local typed = entry.text or ""
 		if entry.images then
-			typed = string.match(typed, "^(.-)\n[^\n]*$") or typed
+			typed = acp.without_chips(typed)
 		end
-		if first and core.text.trim(typed) == core.text.trim(first.text) then
-			table.remove(l.sent, 1)
-			l.from_room[entry] = first.event
-			return true
+		typed = core.text.trim(typed)
+		-- Messages queued while it worked go to it as one.
+		local texts: { string } = {}
+		for i, one in l.sent do
+			texts[i] = one.text
+			if core.text.trim(table.concat(texts, "\n\n")) == typed then
+				for _ = 1, i do
+					table.remove(l.sent, 1)
+				end
+				l.from_room[entry] = first.event
+				return true
+			end
 		end
 		return false
 	end)

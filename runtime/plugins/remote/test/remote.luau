@@ -21,7 +21,8 @@ local function has(text: string?, part: string): boolean
 	return text ~= nil and string.find(text, part, 1, true) ~= nil
 end
 
--- Stands in for the model: each turn gives the next of `turns`.
+-- Stands in for the model: each turn gives the next of `turns`, or what
+-- a function there gives.
 local function script(turns: { any })
 	local at = 0
 	models.check = function(): string?
@@ -30,6 +31,9 @@ local function script(turns: { any })
 	models.turn = function(_role, _request, on_text): any
 		at += 1
 		local turn = turns[at] or { text = "", calls = {}, stop = "done" }
+		if type(turn) == "function" then
+			turn = (turn :: () -> any)()
+		end
 		if on_text and turn.text ~= "" then
 			on_text(turn.text)
 		end
@@ -715,4 +719,46 @@ test("render: a turn you added to while it worked says it went on with your mess
 	assert(posts[2].text == "Starting." and posts[2].turn == nil, "what it said stays in the room")
 	local second: string = posts[3].text
 	assert(string.find(second, "⏳", 1, true) == 1, second)
+end)
+
+test("messages and an image sent in the room while it works aren't posted back", function(t)
+	local _, posted, notify = service()
+	local dir = t:tempdir({ ["dot.png"] = PNG })
+	photo = `{dir}/dot.png`
+	local s = assert(acp.start(GREED, dir))
+	local room = assert(remote.follow(s))
+	script({
+		function()
+			local image = said(room, "$i3", "dot.png")
+			image.kind = "image"
+			image.media = { name = "dot.png", mime = "image/png", thumbnail = false }
+			notify("messages", {
+				account = BOT,
+				messages = { said(room, "$i1", "alpha"), said(room, "$i2", "beta"), image },
+			})
+			t:wait_for(function()
+				return s.queued_images ~= nil
+			end)
+			return {
+				text = "",
+				calls = { { id = "c1", name = "focus", input = {} } },
+				stop = "tools",
+			}
+		end,
+		{ text = "Got them.", calls = {}, stop = "done" },
+		{ text = "And that.", calls = {}, stop = "done" },
+	})
+	acp.prompt(s, "start")
+	t:wait_for(function()
+		return post_with(posted, "Got them.") ~= nil
+	end)
+	-- What you write in Greed after still shows in the room.
+	acp.prompt(s, "from Greed")
+	t:wait_for(function()
+		return post_with(posted, "And that.") ~= nil
+	end)
+	local all = texts(posted)
+	assert(not has(all, "alpha") and not has(all, "beta"), all)
+	assert(has(all, "from Greed"), all)
+	acp.close(s)
 end)

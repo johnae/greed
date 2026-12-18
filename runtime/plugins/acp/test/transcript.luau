@@ -1747,3 +1747,18 @@ test("a question shows the whole of what the call would do while it waits", func
 	t:wait(30)
 	assert(not string.find(screen(t, 80), "deploying now", 1, true), "gone once answered")
 end)
+
+test("an image sent alone while the agent asks waits, and leaves the question be", function(t)
+	local s = start(t)
+	ask(t, s)
+	-- A 1x1 PNG, as a phone might send on its own.
+	local png = greed.base64.decode(
+		"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+	) :: string
+	assert(acp.attach(s, png))
+	assert(acp.send(s, "") == nil)
+	t:wait(30)
+	assert(s.status == "waiting", s.status)
+	assert(s.queued_images and #s.queued_images == 1, "the image waits its turn")
+	acp.close(s)
+end)

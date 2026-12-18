@@ -1536,7 +1536,8 @@ function M.send(s: Session, text: string): string?
 	text = core.text.trim(text)
 	if text == "" and s.attached == nil then
 		return "write a message first"
-	elseif question.refuse(s, text) then
+	-- An image alone answers nothing: it waits for the question's answer.
+	elseif text ~= "" and question.refuse(s, text) then
 		return nil
 	end
 	return deliver(s, text, function() end, false)
@@ -1570,6 +1571,10 @@ end
 --- Answers the question `s` waits on with its option `id`, from elsewhere;
 --- a rejection takes `note` along. False when there's no such question.
 M.choose = question.choose
+
+--- A message as the transcript shows it, without the line of chips its
+--- images add: what you wrote.
+M.without_chips = session.without_chips
 
 greed.command({
 	name = "agent-send",
