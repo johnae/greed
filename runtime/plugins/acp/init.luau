@@ -1436,7 +1436,8 @@ greed.command({
 -- `agent-editor-context` is set. `taken` runs once the text is on its
 -- way. Nil then, else why it can't go, like a model without a key.
 local function deliver(s: Session, text: string, taken: () -> (), context: boolean): string?
-	if s.status == "working" or s.status == "waiting" then
+	-- An agent that takes messages mid-turn gets this one at once.
+	if s.status == "waiting" or (s.status == "working" and not session.mid_turn(s)) then
 		if text ~= "" or s.attached then
 			taken()
 			session.queue(s, text)
@@ -1465,7 +1466,8 @@ end
 --- Sends `text` to `s` as you, from elsewhere (a chat room on your
 --- phone), as its transcript's box does but without what's on screen:
 --- while it asks something it rejects that, saying what to do instead;
---- while it works it waits its turn. Nil once it's on its way, else why
+--- while it works it goes into that turn when the agent takes messages
+--- mid-turn, else it waits its turn. Nil once it's on its way, else why
 --- it can't go. Images attached first (`attach`) go with it, and may go
 --- alone.
 function M.send(s: Session, text: string): string?

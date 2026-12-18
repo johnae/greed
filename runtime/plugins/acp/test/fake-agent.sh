@@ -10,6 +10,7 @@
 #   wait         says nothing until it's cancelled
 #   busy         runs a tool call until it's cancelled
 #   slow         answers after half a second
+#   hold         works until a second prompt comes, which it takes into the turn
 #   plan         reports a plan and a tool call that fails
 #   context      says whether editor context came with the prompt
 #   servers      says what MCP servers it was given
@@ -145,6 +146,23 @@ while IFS= read -r line; do
 			out=$(field "$reply" output | sed 's/\\n$//')
 			say "It printed: $out"
 			turn_done "$id" end_turn
+			;;
+		hold*)
+			while IFS= read -r next; do
+				case "$next" in
+				*'"method":"session/prompt"'*)
+					second=$(printf '%s' "$next" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+					say "Also heard: $(field "$next" text)"
+					turn_done "$id" end_turn
+					turn_done "$second" end_turn
+					break
+					;;
+				*'"session/cancel"'*)
+					turn_done "$id" cancelled
+					break
+					;;
+				esac
+			done
 			;;
 		slow*)
 			sleep 0.5

@@ -574,3 +574,25 @@ test("render: a question in the room shows the whole of what it asks to do", fun
 		question
 	)
 end)
+
+test("render: a turn you added to while it worked says it went on with your message", function()
+	local s: any = {
+		status = "working",
+		entries = {
+			{ kind = "user", text = "go" },
+			{ kind = "agent", text = "Starting." },
+			{ kind = "user", text = "and faster" },
+		} :: { any },
+	}
+	local posts = remote.render.posts(s, {}, function()
+		return true
+	end)
+	local first: string = posts[1].text
+	assert(first == "↪ went on with your next message", first)
+	assert(
+		posts[2].text == "Starting." and posts[2].turn ~= nil,
+		"what it said stays in the thread"
+	)
+	local second: string = posts[3].text
+	assert(string.find(second, "⏳", 1, true) == 1, second)
+end)

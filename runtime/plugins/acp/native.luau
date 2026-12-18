@@ -2071,7 +2071,7 @@ local function prompt(
 				end
 			end
 			last.text = `{last.text or ""}\n\n[The user, while you worked: {words}]`
-			table.insert(s.entries, { kind = "user", text = entry })
+			table.insert(s.entries, { kind = "user", text = entry, images = pasted })
 			s.changed()
 		end
 		keep(s, state, true)

@@ -18,6 +18,10 @@ export type Agent = {
 	model: string?,
 	native: boolean?,
 	install: string?,
+	--- It takes a message sent while it works into that turn, as Claude
+	--- Code does, so a message goes to it at once rather than waiting for
+	--- the turn to end.
+	mid_turn: boolean?,
 }
 
 --- Every agent registered, in the order they came.
@@ -74,6 +78,7 @@ M.register({
 		{ "npx", "-y", "@agentclientprotocol/claude-agent-acp" },
 	},
 	install = "npm install -g @agentclientprotocol/claude-agent-acp",
+	mid_turn = true,
 })
 M.register({
 	name = "gemini",

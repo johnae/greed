@@ -134,7 +134,9 @@ end
 
 -- How turn `turn` stands, for its status line.
 local function status(s: Session, turn: any): string
-	if turn.ended then
+	if turn.joined then
+		return "↪ went on with your next message"
+	elseif turn.ended then
 		local took = if turn.took then ` in {core.time.duration(turn.took)}` else ""
 		local steps = if turn.steps > 0
 			then ` · {turn.steps} {if turn.steps == 1 then "step" else "steps"}`
@@ -204,6 +206,9 @@ function M.posts(s: Session, skip: { [any]: boolean }, from_room: (entry: any) -
 		-- The agent's answer: what it said last, once the turn is over (or
 		-- the session went quiet without saying so).
 		local quiet = turn == last_turn and s.status ~= "working" and s.status ~= "waiting"
+		-- A message you sent while it worked took the turn on from here:
+		-- what it said stays in the thread, the answer comes after yours.
+		turn.joined = not turn.ended and turn ~= last_turn
 		local over = turn.ended or quiet
 		local answer: any = nil
 		for i = #entries, 1, -1 do

@@ -718,10 +718,12 @@ copy there, but typing, insert mode or pasting go to the end of the box,
 and deleting is refused. While the agent asks something, its keys answer
 from anywhere in the transcript.
 
-What you send while the agent works is queued: `› queued` at the end of the
-transcript, `thinking · 1 queued` under the box. Greed's own agent
-reads it at its next step with the result of the tool it ran last; other
-agents get it as the next message once their turn ends, several together.
+What you send while the agent works reaches it in that turn where it can
+take it. Claude Code gets it at once and reads it at its next step, as in
+its own app. Greed's own agent reads it at its next step too, with the
+result of the tool it ran last. Other agents queue it: `› queued` at the end
+of the transcript, `thinking · 1 queued` under the box, and they get it as
+the next message once their turn ends, several together.
 It then shows where the agent got it. Messages still queued when you stop
 the agent go ahead of your next one (`alt-enter` on an empty box sends
 them alone).

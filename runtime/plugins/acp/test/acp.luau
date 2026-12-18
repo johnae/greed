@@ -775,3 +775,54 @@ test("a session's name is kept with it and back when it's taken up again", funct
 	assert(again.named == "greetings" and acp.title(again) == "greetings")
 	acp.close(again)
 end)
+
+test("a message sent while an agent that takes them mid-turn works goes to it at once", function(t)
+	local agent: acp.Agent = table.clone(FAKE)
+	agent.name = "fake-mid"
+	agent.mid_turn = true
+	acp.register(agent)
+	local s = assert(acp.start(agent, t:tempdir({})))
+	t:wait_for(function()
+		return s.status == "idle"
+	end)
+	assert(acp.send(s, "hold on") == nil)
+	t:wait_for(function()
+		return s.status == "working"
+	end)
+	assert(acp.send(s, "faster please") == nil)
+	assert(s.queued == nil, "not held back")
+	t:wait_for(function()
+		return s.status == "idle"
+	end)
+	local kinds: { string } = {}
+	local heard = false
+	for _, entry in s.entries do
+		table.insert(kinds, entry.kind)
+		heard = heard or (entry.kind == "agent" and entry.text == "Also heard: faster please")
+	end
+	assert(heard, "it heard it in the turn")
+	assert(table.concat(kinds, " ") == "user user agent turn", table.concat(kinds, " "))
+	acp.close(s)
+end)
+
+test("an agent that doesn't take messages mid-turn gets them once its turn ends", function(t)
+	local s = assert(acp.start(FAKE, t:tempdir({})))
+	t:wait_for(function()
+		return s.status == "idle"
+	end)
+	assert(acp.send(s, "slow") == nil)
+	t:wait_for(function()
+		return s.status == "working"
+	end)
+	assert(acp.send(s, "hello") == nil)
+	assert(s.queued and s.queued[1] == "hello", "held until the turn ends")
+	t:wait_for(function()
+		local last = s.entries[#s.entries]
+		return s.status == "idle"
+			and last
+			and last.kind == "turn"
+			and s.queued == nil
+			and #s.entries > 4
+	end)
+	acp.close(s)
+end)

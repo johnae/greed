@@ -170,6 +170,9 @@ export type Session = {
 	--- pasted for them, which go along.
 	queued: { string }?,
 	queued_images: { Attachment }?,
+	--- Your messages in its turn not answered yet: more than one when an
+	--- agent that takes them mid-turn got one while it worked.
+	prompting: number?,
 	--- You stopped its turn (ctrl-c), until the next prompt.
 	cancelled: boolean?,
 	--- The helpers (subagent.luau) working on tasks it handed them now:
@@ -1240,6 +1243,13 @@ function M.about_images(attached: { Attachment }, seen: boolean): string
 	return table.concat(lines, "\n")
 end
 
+--- Whether `session`'s agent takes a message sent while it works into
+--- that turn (`Agent.mid_turn`), so it needn't wait.
+function M.mid_turn(session: Session): boolean
+	local known = require("./agents").named(session.agent)
+	return known ~= nil and known.mid_turn == true
+end
+
 -- One prompt, as M.prompt sends it.
 local function prompt_once(
 	session: Session,
@@ -1282,15 +1292,21 @@ local function prompt_once(
 			if session.status == "starting"
 				then "the agent is still starting"
 				else "the agent isn't running"
-	elseif session.status == "working" or session.status == "waiting" then
+	end
+	-- A message for an agent that takes it into the turn it's working on.
+	local joining = session.status == "working" and M.mid_turn(session)
+	if (session.status == "working" and not joining) or session.status == "waiting" then
 		return false, "the agent is still working; stop it first"
 	end
 	session.attached = nil
 	session.failed = nil
 	table.insert(session.entries, { kind = "user", text = shown, images = attached })
-	session.status = "working"
-	session.since = greed.now()
-	session.doing = "thinking"
+	if not joining then
+		session.status = "working"
+		session.since = greed.now()
+		session.doing = "thinking"
+	end
+	session.prompting = (session.prompting or 0) + 1
 	session.changed()
 	local blocks: { any } = { { type = "text", text = said } }
 	if attached and seen then
@@ -1309,6 +1325,17 @@ local function prompt_once(
 		sessionId = session.session_id,
 		prompt = blocks,
 	})
+	local left = math.max((session.prompting or 1) - 1, 0)
+	session.prompting = left
+	if left > 0 then
+		-- A message you sent into this turn is still being answered: the
+		-- turn ends with it.
+		if result == nil then
+			table.insert(session.entries, { kind = "note", text = `the turn failed: {err}` })
+		end
+		session.changed()
+		return true, nil
+	end
 	if session.status ~= "exited" then
 		session.status = "idle"
 	end
