@@ -122,7 +122,6 @@ later goes back to the room it had.
 
 ## Limits
 
-- Pictures you send don't reach the agent yet, and it can't send any.
 - Long tool output is left out. A failed call shows its last lines.
 - Anyone who can sign in to Greed's Matrix account can talk to your agents
   as you. Keep its password like any other.
