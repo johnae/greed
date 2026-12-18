@@ -762,3 +762,57 @@ test("messages and an image sent in the room while it works aren't posted back",
 	assert(has(all, "from Greed"), all)
 	acp.close(s)
 end)
+
+test("render: a wake heard while it worked on yours leaves your answer notifying", function()
+	local s: any = {
+		status = "idle",
+		entries = {
+			{ kind = "user", text = "fix it" },
+			{
+				kind = "tool",
+				tool = { id = "t1", title = "edit", status = "completed", detail = {}, output = {} },
+			},
+			{ kind = "note", text = "⏰ the build", wake = true },
+			{ kind = "agent", text = "Fixed, and the build is green." },
+			{ kind = "turn", took = 1000 },
+		} :: { any },
+	}
+	local posts = remote.render.posts(s, {}, function()
+		return true
+	end)
+	local answer: any = nil
+	for _, one in posts do
+		if one.text == "Fixed, and the build is green." then
+			answer = one
+		end
+	end
+	assert(answer and answer.notice == false, "your answer notifies")
+end)
+
+test("render: only the last turn's status line counts what runs in the background", function()
+	local task = { id = "b1", description = "cargo test", kind = "task", state = "running" }
+	local s: any = {
+		status = "idle",
+		tasks = { task },
+		entries = {
+			{ kind = "user", text = "one" },
+			{ kind = "agent", text = "Done one." },
+			{ kind = "turn", took = 1000 },
+			{ kind = "user", text = "two" },
+			{ kind = "agent", text = "Done two." },
+			{ kind = "turn", took = 1000 },
+		} :: { any },
+	}
+	local lines: { string } = {}
+	local posts = remote.render.posts(s, {}, function()
+		return true
+	end)
+	for _, one in posts do
+		if has(one.text, "✓ done") then
+			table.insert(lines, one.text)
+		end
+	end
+	assert(#lines == 2, `{#lines}`)
+	assert(not has(lines[1], "background"), lines[1])
+	assert(has(lines[2], "1 still running in the background"), lines[2])
+end)

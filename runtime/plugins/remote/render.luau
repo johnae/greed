@@ -132,8 +132,9 @@ local function status_key(turn: any): { status: any }
 	return key
 end
 
--- How turn `turn` stands, for its status line.
-local function status(s: Session, turn: any): string
+-- How turn `turn` stands, for its status line; only the `last` says what
+-- runs in the background now.
+local function status(s: Session, turn: any, last: boolean): string
 	if turn.joined then
 		return "↪ went on with your next message"
 	elseif turn.ended then
@@ -142,7 +143,7 @@ local function status(s: Session, turn: any): string
 			then ` · {turn.steps} {if turn.steps == 1 then "step" else "steps"}`
 			else ""
 		-- Done, but not all it started: it may go on when that ends.
-		local background = acp.running_tasks(s)
+		local background = if last then acp.running_tasks(s) else {}
 		local newest = background[#background]
 		local left = if newest
 			then `\n\n◌ {#background} still running in the background: {literal(
@@ -203,8 +204,14 @@ function M.posts(s: Session, skip: { [any]: boolean }, from_room: (entry: any) -
 		end
 		if entry.kind == "turn" then
 			current.ended = true
+			current.ended_once = true
 			current.took = entry.took
 		else
+			-- Something in the background woke it for a turn of its own,
+			-- rather than telling it while it worked on yours.
+			if entry.wake and (current.ended_once or current.user == nil) then
+				current.woken = true
+			end
 			-- The agent went on after its turn's end, as when its prompt was
 			-- answered before its work was done, or it started on its own.
 			current.ended = false
@@ -248,13 +255,7 @@ function M.posts(s: Session, skip: { [any]: boolean }, from_room: (entry: any) -
 			})
 		end
 		local status_at = #out + 1
-		-- A turn something in the background woke it for: its answer comes
-		-- quietly, and only what it tells you (`notify`) notifies you.
-		local woken = false
 		for _, entry in entries do
-			if entry.wake then
-				woken = true
-			end
 			if entry == answer or entry == streaming then
 				continue
 			elseif entry.kind == "agent" and entry.text and string.match(entry.text, "%S") then
@@ -297,10 +298,15 @@ function M.posts(s: Session, skip: { [any]: boolean }, from_room: (entry: any) -
 		table.insert(
 			out,
 			status_at,
-			{ key = status_key(turn.key), text = status(s, turn), notice = true }
+			{ key = status_key(turn.key), text = status(s, turn, turn == last_turn), notice = true }
 		)
 		if answer then
-			table.insert(out, { key = answer, text = clip(answer.text or ""), notice = woken })
+			-- A turn something in the background woke it for: its answer comes
+			-- quietly, and only what it tells you (`notify`) notifies you.
+			table.insert(
+				out,
+				{ key = answer, text = clip(answer.text or ""), notice = turn.woken == true }
+			)
 		end
 	end
 	return out
