@@ -108,6 +108,7 @@ impl TabView<'_> {
 }
 
 /// Whether `b` touches `a` on its `dir` side, across the line between them.
+/// Up and down it may also be two rows, the drawer's gap and title.
 fn beside(a: Rect, b: Rect, dir: Direction) -> bool {
     // In u32, so a rect at the screen's far edge doesn't overflow.
     let [ax, ay, aw, ah, bx, by, bw, bh] =
@@ -115,11 +116,12 @@ fn beside(a: Rect, b: Rect, dir: Direction) -> bool {
     let overlap = |a0: u32, a1: u32, b0: u32, b1: u32| a0.max(b0) < a1.min(b1);
     let across = overlap(ay, ay + ah, by, by + bh);
     let down = overlap(ax, ax + aw, bx, bx + bw);
+    let rows_between = |top_end: u32, bottom: u32| (1..=2).contains(&bottom.wrapping_sub(top_end));
     match dir {
         Direction::Right => across && bx == ax + aw + 1,
         Direction::Left => across && ax == bx + bw + 1,
-        Direction::Down => down && by == ay + ah + 1,
-        Direction::Up => down && ay == by + bh + 1,
+        Direction::Down => down && rows_between(ay + ah, by),
+        Direction::Up => down && rows_between(by + bh, ay),
     }
 }
 

@@ -302,6 +302,8 @@ pub struct PanelOptions {
     pub fit: bool,
     /// In a stack, only its title shows.
     pub folded: bool,
+    /// Shown at the right end of the title's row, like a count.
+    pub label: Option<Arc<str>>,
 }
 
 /// A view beside the main one, which gives up the room.
@@ -1372,13 +1374,7 @@ impl Editor {
     /// no title row). False if `view` is neither.
     pub fn set_title(&mut self, view: ViewId, title: Option<Arc<str>>) -> bool {
         let mut found = false;
-        for panel in self
-            .projects
-            .iter_mut()
-            .flat_map(|p| p.arrangements.values_mut())
-            .flat_map(|a| a.panels.iter_mut())
-            .filter(|p| p.view == view)
-        {
+        for panel in self.panels_of_mut(view) {
             panel.options.title.clone_from(&title);
             found = true;
         }
@@ -1387,6 +1383,26 @@ impl Editor {
             found = true;
         }
         found
+    }
+
+    /// Gives panel `view` the label `label` at its title's right end. False
+    /// if it isn't a panel.
+    pub fn set_label(&mut self, view: ViewId, label: Option<&str>) -> bool {
+        let mut found = false;
+        for panel in self.panels_of_mut(view) {
+            panel.options.label = label.map(Arc::from);
+            found = true;
+        }
+        found
+    }
+
+    /// Every panel showing `view`, in any project's arrangement.
+    fn panels_of_mut(&mut self, view: ViewId) -> impl Iterator<Item = &mut Panel> {
+        self.projects
+            .iter_mut()
+            .flat_map(|p| p.arrangements.values_mut())
+            .flat_map(|a| a.panels.iter_mut())
+            .filter(move |p| p.view == view)
     }
 
     /// Folds panel `view` to its title, or unfolds it. False if it isn't a

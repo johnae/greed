@@ -116,14 +116,17 @@ fn compose_layers(frame: &Frame, medium: Medium, scaled: bool, floats: bool) -> 
             Role::Panel {
                 separator: column,
                 title,
+                label,
+                gap,
             } => {
                 let top = y.saturating_sub(usize::from(title.is_some()));
-                for line in grid.iter_mut().take(y + h).skip(top) {
+                let gap_row = top.saturating_sub(usize::from(*gap));
+                for line in grid.iter_mut().take(y + h).skip(gap_row) {
                     put(line, usize::from(*column), 1, "│", separator, 1);
                 }
-                if let (Some(title), Some(line)) = (title, grid.get_mut(top)) {
+                if let (Some(title), Some(rows)) = (title, grid.get_mut(gap_row..=top)) {
                     let style = panel.patch(&look(&Tag::PANEL_TITLE));
-                    put(line, x, w, &format!("{title:<w$}"), style, 1);
+                    panel_head(rows, x, w, title, label.as_deref(), panel, style);
                 }
                 put_rows(&mut grid, surface, cropped, panel, false, paint);
             }
@@ -485,6 +488,30 @@ fn visible(grapheme: &str) -> std::borrow::Cow<'_, str> {
         })
         .collect::<String>()
         .into()
+}
+
+/// A panel's title on the last of `rows`, `w` cells from `x`: a cell of
+/// room at each end and `label` right-aligned. The rows above it, the gap
+/// to the panel before, are left blank.
+fn panel_head(
+    rows: &mut [Vec<Cell>],
+    x: usize,
+    w: usize,
+    title: &str,
+    label: Option<&str>,
+    blank: Style,
+    style: Style,
+) {
+    let Some((line, gap)) = rows.split_last_mut() else {
+        return;
+    };
+    for row in gap {
+        put(row, x, w, &" ".repeat(w), blank, 1);
+    }
+    let label = label.unwrap_or_default();
+    let room = w.saturating_sub(label.width() + 2);
+    let row = format!(" {title:<room$}{label} ");
+    put(line, x, w, &format!("{row:<w$}"), style, 1);
 }
 
 /// Writes `text` into `line` from cell `x`, within `width` cells, `scale`
@@ -944,6 +971,8 @@ mod tests {
                 Role::Panel {
                     separator: 6,
                     title: None,
+                    label: None,
+                    gap: false,
                 },
                 rect(7, 0, 5, 5),
                 (0..5).map(|_| text_row("qqqqq")).collect(),

@@ -1226,6 +1226,7 @@ fn panels_take_room_from_the_main_view() {
             height: None,
             fit: false,
             folded: false,
+            label: None,
         },
     );
     let f = frame(&mut ed, 30, 5);
@@ -1241,7 +1242,9 @@ fn panels_take_room_from_the_main_view() {
         p.role,
         Role::Panel {
             separator: 8,
-            title
+            title,
+            label: None,
+            gap: false,
         }
     );
     assert_eq!(p.rows[0].text(), "src/");
@@ -1275,6 +1278,7 @@ fn panels_in_a_stack_share_a_column() {
         height,
         fit: false,
         folded: false,
+        label: None,
     };
     let tree = ed.create_buffer("tree", "src/");
     let files = ed.panel(tree, stacked("Files", 8, None));
@@ -1288,9 +1292,9 @@ fn panels_in_a_stack_share_a_column() {
             .unwrap();
         (p.rect.x, p.rect.y, p.rect.width, p.rect.height)
     };
-    // Nine rows above the status line: Agents takes its title and three,
-    // Files the rest, in the first one's width.
-    assert_eq!(area(files), (0, 1, 8, 4));
+    // Nine rows above the status line: Agents takes a blank row, its
+    // title and three, Files the rest, in the first one's width.
+    assert_eq!(area(files), (0, 1, 8, 3));
     assert_eq!(area(agents), (0, 6, 8, 3));
     assert_eq!(main_rect(&f).x, 9);
     // Resizing either one resizes the column.
@@ -1317,6 +1321,7 @@ fn stacked_panels_can_fit_their_lines_and_fold_to_their_titles() {
         height: Some(Extent::Cells(5)),
         fit,
         folded: false,
+        label: None,
     };
     let tree = ed.create_buffer("tree", "src/\nlib/\nREADME.md");
     let files = ed.panel(
@@ -1339,17 +1344,63 @@ fn stacked_panels_can_fit_their_lines_and_fold_to_their_titles() {
     // Two sessions take two rows, under five, and the tree the rest of
     // the twelve.
     assert_eq!(area(&mut ed, agents), (10, 2));
-    assert_eq!(area(&mut ed, files), (1, 8));
+    assert_eq!(area(&mut ed, files), (1, 7));
     // Folded, the agents are only their title, and the tree grows.
     assert!(ed.set_folded(agents, true));
     assert_eq!(area(&mut ed, agents).1, 0);
-    assert_eq!(area(&mut ed, files), (1, 10));
-    // Folding the tree leaves its title on top and the agents under it.
+    assert_eq!(area(&mut ed, files), (1, 9));
+    // Folding the tree leaves its title on top and the agents under it,
+    // past a blank row and their title, with the rest of the rows.
     assert!(ed.set_folded(agents, false));
     assert!(ed.set_folded(files, true));
     assert_eq!(area(&mut ed, files), (1, 0));
-    assert_eq!(area(&mut ed, agents), (2, 2));
+    assert_eq!(area(&mut ed, agents), (3, 9));
     assert!(!ed.set_folded(ed.main(), true), "only panels fold");
+}
+
+#[test]
+fn a_stack_fitting_more_than_the_screen_shares_it() {
+    use greed_core::{Extent, PanelOptions, Side};
+    let mut ed = editor("hello|");
+    let fitting = |title: &str| PanelOptions {
+        side: Side::Left,
+        width: Extent::Cells(8),
+        title: Some(title.into()),
+        focus: false,
+        stack: Some("drawer".into()),
+        height: None,
+        fit: true,
+        folded: false,
+        label: None,
+    };
+    let short = ed.create_buffer("tree", "src/\nlib/");
+    let files = ed.panel(short, fitting("Files"));
+    let list = ed.create_buffer("agents", "lexer");
+    let agents = ed.panel(
+        list,
+        PanelOptions {
+            height: Some(Extent::Cells(3)),
+            ..fitting("Agents")
+        },
+    );
+    let area = |ed: &mut Editor, view| {
+        let f = frame(ed, 30, 13);
+        let p = panels(&f)
+            .into_iter()
+            .find(|p| p.id == SurfaceId::View(view))
+            .unwrap();
+        (p.rect.y, p.rect.height)
+    };
+    // A short tree takes its two lines and the agents sit right under it,
+    // taking the rows left over so the column is filled.
+    assert_eq!(area(&mut ed, files), (1, 2));
+    assert_eq!(area(&mut ed, agents), (5, 7));
+    // A long one takes what the agents leave.
+    let long = "line\n".repeat(40);
+    let long = ed.create_buffer("tree", &long);
+    ed.show(files, long);
+    assert_eq!(area(&mut ed, files), (1, 8));
+    assert_eq!(area(&mut ed, agents), (11, 1));
 }
 
 #[test]
@@ -1368,6 +1419,7 @@ fn right_panels_sit_after_the_main_view() {
             height: None,
             fit: false,
             folded: false,
+            label: None,
         },
     );
     let f = frame(&mut ed, 40, 4);
@@ -1378,7 +1430,9 @@ fn right_panels_sit_after_the_main_view() {
         p.role,
         Role::Panel {
             separator: 29,
-            title
+            title,
+            label: None,
+            gap: false,
         }
     );
     assert_eq!((main_rect(&f).x, main_rect(&f).width), (0, 29));

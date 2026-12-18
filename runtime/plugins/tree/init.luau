@@ -159,8 +159,12 @@ function M.open(root: string?)
 	local dir = if root then core.project.resolve(root) else core.project.root()
 	local open = greed.view():buffer():path()
 	local buffer = greed.create_buffer("tree", "", { readonly = true })
-	local title = if root then core.project.tilde(dir) else "Files"
-	local view = core.drawer.panel(buffer, { title = title })
+	-- The folder's path from "~" when it's short, otherwise its name.
+	local where = core.project.tilde(dir)
+	if core.text.width(where) > 20 then
+		where = core.project.basename(dir) or where
+	end
+	local view = core.drawer.panel(buffer, { title = "Files", label = where, fit = true })
 	local t: Tree
 	t = {
 		view = view,

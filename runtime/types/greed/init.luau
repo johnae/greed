@@ -392,6 +392,8 @@ export type View = {
 	configure: (self: View, spec: FloatSpec) -> boolean,
 	--- Gives a panel or floating view the title `title`, nil or "" for none; false if it's neither.
 	set_title: (self: View, title: string?) -> boolean,
+	--- Gives a panel `label` at its title's right end, like a count, nil or "" for none; false if it isn't a panel.
+	set_label: (self: View, label: string?) -> boolean,
 	--- Folds a panel in a stack to its title row, or unfolds it; false if it isn't a panel.
 	set_folded: (self: View, folded: boolean) -> boolean,
 	--- Whether it's a panel folded to its title.
@@ -2202,7 +2204,7 @@ export type Greed = {
 	--- Shows `buffer` in a panel beside the main view, which gives up the
 	--- room. Defaults: the left side, 30 cells wide, focused. Close it with
 	--- `view:close()`.
-	panel: (buffer: Buffer, spec: { side: ("left" | "right")?, width: (number | string)?, title: string?, focus: boolean?, stack: string?, height: (number | string)?, fit: boolean? }?) -> View,
+	panel: (buffer: Buffer, spec: { side: ("left" | "right")?, width: (number | string)?, title: string?, label: string?, focus: boolean?, stack: string?, height: (number | string)?, fit: boolean? }?) -> View,
 	--- Every open buffer.
 	buffers: () -> { Buffer },
 	--- The buffer with id `id` (`buffer:id()`), or nil when it's closed.

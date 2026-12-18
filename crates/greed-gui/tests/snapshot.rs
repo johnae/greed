@@ -999,6 +999,8 @@ fn a_float_over_a_panel_casts_its_shadow_on_it_with_the_panel_going_on_behind_it
             Role::Panel {
                 separator: 20,
                 title: None,
+                label: None,
+                gap: false,
             },
             Rect {
                 x: 21,

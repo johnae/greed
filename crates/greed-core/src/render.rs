@@ -263,6 +263,14 @@ fn is_true(b: &bool) -> bool {
     *b
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 /// One screen row.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Row {
@@ -482,10 +490,16 @@ pub enum Role {
     /// (`ui.pane.inactive`).
     Pane { active: bool },
     /// A panel beside the panes, with a line down column `separator`
-    /// between them and its title (if any) on the row above its rect.
+    /// between them and its title (if any) on the row above its rect,
+    /// `label` at that row's right end. With `gap`, the row above the
+    /// title is left blank, between it and the panel above.
     Panel {
         separator: u16,
         title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        gap: bool,
     },
     /// A floating view over the rest, with a border one cell around its
     /// rect unless `border` is false.
@@ -2629,18 +2643,22 @@ fn layout_panels(
             }
         };
         let mut y = screen.y;
-        for (panel, rows) in column.iter().zip(stack_rows(&column, screen.height, lines)) {
-            let title_rows = u16::from(panel.options.title.is_some()).min(rows);
+        let all_rows = stack_rows(&column, screen.height, lines);
+        for (i, (panel, rows)) in column.iter().zip(all_rows).enumerate() {
+            let head = head_rows(i, panel).min(rows);
             let rect = Rect {
                 x,
-                y: y + title_rows,
+                y: y + head,
                 width,
-                height: rows - title_rows,
+                height: rows - head,
             };
             y += rows;
+            let options = &panel.options;
             let role = Role::Panel {
                 separator,
-                title: panel.options.title.as_deref().map(str::to_owned),
+                title: options.title.as_deref().map(str::to_owned),
+                label: options.label.as_deref().map(str::to_owned),
+                gap: head > 1,
             };
             placed.push((panel.view, rect, role));
         }
@@ -2661,36 +2679,58 @@ fn text_lines(editor: &Editor, view: ViewId) -> u16 {
     u16::try_from(text.len_lines() - usize::from(ends)).unwrap_or(u16::MAX)
 }
 
+/// The rows above the `i`th panel of a column's own: its title's, and a
+/// blank one between it and the panel above when both are there.
+fn head_rows(i: usize, panel: &Panel) -> u16 {
+    let titled = panel.options.title.is_some();
+    u16::from(titled) + u16::from(titled && i > 0)
+}
+
 /// The rows each panel of a column takes out of `total`, its title's
 /// included, top to bottom. A panel alone takes them all. In a stack, a
 /// folded one takes its title; one with a height, or fitting its `lines`,
-/// takes that; the rest share what's left.
+/// takes that; the rest share what's left. When they'd want more than
+/// `total`, those fitting with no height share instead; when they leave
+/// rows over, the last one not folded takes them.
 fn stack_rows(column: &[&Panel], total: u16, lines: &dyn Fn(ViewId) -> u16) -> Vec<u16> {
-    let fixed = |panel: &Panel| {
+    let fixed = |i: usize, panel: &Panel, fit_unbounded: bool| {
         let options = &panel.options;
         if column.len() < 2 {
             return None;
         }
-        let title = u16::from(options.title.is_some());
+        let title = head_rows(i, panel);
         let fit = options.fit.then(|| lines(panel.view));
         let rows = match (options.folded, options.height, fit) {
             (true, _, _) => 0,
             (false, Some(height), fit) => height.resolve(total).min(fit.unwrap_or(u16::MAX)),
-            (false, None, Some(fit)) => fit,
-            (false, None, None) => return None,
+            (false, None, Some(fit)) if fit_unbounded => fit,
+            (false, None, _) => return None,
         };
         Some(title.saturating_add(rows))
     };
-    let wanted: Vec<Option<u16>> = column.iter().map(|p| fixed(p)).collect();
-    let fixed_rows = wanted
-        .iter()
-        .flatten()
-        .copied()
-        .fold(0, u16::saturating_add);
+    let wanted_with = |fit_unbounded: bool| -> Vec<Option<u16>> {
+        column
+            .iter()
+            .enumerate()
+            .map(|(i, p)| fixed(i, p, fit_unbounded))
+            .collect()
+    };
+    let sum = |wanted: &[Option<u16>]| {
+        wanted
+            .iter()
+            .flatten()
+            .copied()
+            .fold(0, u16::saturating_add)
+    };
+    let mut wanted = wanted_with(true);
+    if sum(&wanted) > total {
+        wanted = wanted_with(false);
+    }
+    let fixed_rows = sum(&wanted);
     let mut spare = total.saturating_sub(fixed_rows);
     let mut sharing = wanted.iter().filter(|w| w.is_none()).count();
     let mut left = total;
-    wanted
+    let mut rows: Vec<u16> = wanted
         .into_iter()
         .map(|rows| {
             let rows = rows.unwrap_or_else(|| {
@@ -2703,7 +2743,12 @@ fn stack_rows(column: &[&Panel], total: u16, lines: &dyn Fn(ViewId) -> u16) -> V
             left -= rows;
             rows
         })
-        .collect()
+        .collect();
+    // Rows nobody wants go to the last one open, so the column is filled.
+    if let Some(last) = column.iter().rposition(|p| !p.options.folded) {
+        rows[last] += left;
+    }
+    rows
 }
 
 /// Where a floating view's rows go within `area`, leaving a cell around them

@@ -430,6 +430,8 @@ fn a_broken_frame_or_delta_from_a_session_is_drawn_as_far_as_it_makes_sense() {
     let panel = Role::Panel {
         separator: 0,
         title: Some("p".into()),
+        label: None,
+        gap: false,
     };
     f.surfaces.extend([
         Surface::new(SurfaceId::View(ViewId(98)), float, rect, Vec::new()),

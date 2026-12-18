@@ -1046,6 +1046,8 @@ mod tests {
             Role::Panel {
                 separator: 4,
                 title: Some("Tree".into()),
+                label: None,
+                gap: false,
             },
             Rect {
                 x: 0,
@@ -1069,7 +1071,7 @@ mod tests {
             .collect();
         assert_eq!(
             text,
-            ["Tree│main ", "a/  │     ", "b   │     ", "status    "]
+            [" Tre│main ", "a/  │     ", "b   │     ", "status    "]
         );
     }
 

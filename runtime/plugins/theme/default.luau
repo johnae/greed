@@ -127,7 +127,7 @@ return {
 	["ui.health.found"] = { fg = "green" },
 	["ui.health.missing"] = { fg = "bright-black" },
 	["ui.panel.border"] = { fg = "bright-black" },
-	["ui.panel.title"] = { bold = true },
+	["ui.panel.title"] = { fg = "bright-black" },
 	["ui.pane.border"] = { fg = "bright-black" },
 	["ui.pane.inactive"] = {},
 	["ui.pane.header"] = { fg = "bright-black" },

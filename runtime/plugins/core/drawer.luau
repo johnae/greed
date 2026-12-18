@@ -36,22 +36,49 @@ function M.section(name: string, section: Section)
 	greed.plugin.cleanup(registry.set(sections, name, section))
 end
 
---- Shows `buffer` in the drawer, under the sections open already. With a
---- `height`, it keeps that many rows while other sections are open; with
---- `fit`, no more than its lines.
+-- A section's title and label as the drawer shows them: in capitals, the
+-- label cut to leave the title room.
+local function heading(title: string?, label: string?): (string?, string?)
+	if title == nil then
+		return nil, nil
+	end
+	local room = M.WIDTH - text.width(title) - 4
+	local shown = if label and room > 1 then string.upper(text.clip(label, room)) else nil
+	return string.upper(title), shown
+end
+
+--- Shows `buffer` in the drawer, under the sections open already, its
+--- `label` (like a count) at the right end of its title. With a `height`,
+--- it keeps that many rows while other sections are open; with `fit`, no
+--- more than its lines.
 function M.panel(
 	buffer: greed.Buffer,
-	spec: { title: string?, focus: boolean?, height: (number | string)?, fit: boolean? }
+	spec: {
+		title: string?,
+		label: string?,
+		focus: boolean?,
+		height: (number | string)?,
+		fit: boolean?,
+	}
 ): greed.View
+	local title, label = heading(spec.title, spec.label)
 	return greed.panel(buffer, {
 		side = "left",
 		width = M.WIDTH,
 		stack = "drawer",
-		title = spec.title,
+		title = title,
+		label = label,
 		focus = spec.focus,
 		height = spec.height,
 		fit = spec.fit,
 	})
+end
+
+--- Changes the label at the right end of the drawer section `view`'s
+--- title, `title` being the one it has.
+function M.label(view: greed.View, title: string, label: string?)
+	local _, shown = heading(title, label)
+	view:set_label(shown)
 end
 
 -- The sections the option names that are there, in its order.

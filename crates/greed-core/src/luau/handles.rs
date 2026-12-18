@@ -563,6 +563,11 @@ fn add_float_methods<M: UserDataMethods<ViewRef>>(methods: &mut M) {
         let title = title.filter(|t| !t.is_empty()).map(std::sync::Arc::from);
         Ok(state_mut(lua).editor.set_title(this.id, title))
     });
+    methods.add_method("set_label", |lua, this, label: Option<String>| {
+        this.with_view(lua, |_| Ok(()))?;
+        let label = label.as_deref().filter(|t| !t.is_empty());
+        Ok(state_mut(lua).editor.set_label(this.id, label))
+    });
     methods.add_method("set_folded", |lua, this, folded: bool| {
         this.with_view(lua, |_| Ok(()))?;
         Ok(state_mut(lua).editor.set_folded(this.id, folded))

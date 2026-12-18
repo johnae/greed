@@ -1789,7 +1789,7 @@ fn workspace_functions(lua: &Lua, greed: &Table, owner: &PluginId) -> LuaResult<
     Ok(())
 }
 
-/// `greed.panel(buffer, { side, width, title, focus, stack, height, fit })`: a
+/// `greed.panel(buffer, { side, width, title, label, focus, stack, height, fit })`: a
 /// view beside the main one. It's on the left, 30 cells wide and focused
 /// unless the spec says otherwise.
 fn panel_function(lua: &Lua, owner: &PluginId) -> LuaResult<Function> {
@@ -1805,6 +1805,7 @@ fn panel_function(lua: &Lua, owner: &PluginId) -> LuaResult<Function> {
                 height: None,
                 fit: false,
                 folded: false,
+                label: None,
             };
             if let Some(spec) = spec {
                 options.side = match spec.get::<Option<String>>("side")?.as_deref() {
@@ -1818,6 +1819,7 @@ fn panel_function(lua: &Lua, owner: &PluginId) -> LuaResult<Function> {
                 };
                 options.width = extent(spec.get("width")?)?.unwrap_or(options.width);
                 options.title = spec.get::<Option<String>>("title")?.map(Into::into);
+                options.label = spec.get::<Option<String>>("label")?.map(Into::into);
                 options.focus = spec.get::<Option<bool>>("focus")?.unwrap_or(options.focus);
                 options.stack = spec.get::<Option<String>>("stack")?.map(Into::into);
                 options.height = extent(spec.get("height")?)?;

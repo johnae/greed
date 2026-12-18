@@ -69,8 +69,10 @@ test(
 			open = function()
 				if notes == nil or not notes:valid() then
 					local buffer = greed.create_buffer("test-notes", "a note", { readonly = true })
-					notes =
-						core.drawer.panel(buffer, { title = "Notes", height = 3, focus = false })
+					notes = core.drawer.panel(
+						buffer,
+						{ title = "Notes", label = "2", height = 3, focus = false }
+					)
 				end
 			end,
 			view = function(): greed.View?
@@ -89,9 +91,13 @@ test(
 			end
 			return nil
 		end
-		local files, below = row_of("Files"), row_of("Notes")
+		local files, below = row_of(" FILES"), row_of(" NOTES")
 		assert(files == 1, table.concat(rows, "\n"))
 		assert(below and below > 3, table.concat(rows, "\n"))
+		-- Titles are in capitals with their label at the right end, and a
+		-- blank row above each but the first.
+		assert(string.match(rows[below], "^ NOTES +2 │"), rows[below])
+		assert(string.match(rows[below - 1], "^ +│"), rows[below - 1])
 		assert(string.find(rows[below + 1], "a note", 1, true), rows[below + 1])
 		-- alt-j and alt-k (the panes plugin) move between them.
 		local down = greed.view():neighbor("down")
@@ -104,7 +110,7 @@ test(
 		assert(down:folded(), "folded")
 		assert(greed.view():buffer():kind() == "tree", "on to the tree")
 		rows = t:screen(60, 16)
-		local title = row_of("Notes")
+		local title = row_of(" NOTES")
 		assert(title == 15, table.concat(rows, "\n"))
 		assert(not string.find(table.concat(rows, "\n"), "a note", 1, true), "only its title")
 		t:mouse("press", 2, 14)
@@ -112,7 +118,7 @@ test(
 		-- Both close from inside either.
 		t:keys("space e")
 		rows = t:screen(60, 16)
-		assert(row_of("Files") == nil and row_of("Notes") == nil, rows[1])
+		assert(row_of(" FILES") == nil and row_of(" NOTES") == nil, rows[1])
 		greed.option.set("drawer", "files")
 	end
 )

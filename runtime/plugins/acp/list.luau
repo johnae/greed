@@ -80,6 +80,7 @@ local REASON_WIDTH = 50
 
 -- The most of a title the drawer's narrow list shows, in characters.
 local DRAWER_TITLE_WIDTH = 20
+local DRAWER_TITLE = "Agents"
 
 type Open = {
 	view: core.UiView,
@@ -150,6 +151,9 @@ local function render_narrow(o: Open): core.UiNode
 				{ ui.span(if working then "" else status, "comment") },
 			},
 		})
+	end
+	if o.shown:valid() then
+		core.drawer.label(o.shown, DRAWER_TITLE, if #lines > 0 then tostring(#lines) else nil)
 	end
 	if #lines == 0 then
 		return ui.line({ ui.span("No sessions yet", "comment") })
@@ -338,7 +342,7 @@ function M.open_drawer(root: string): greed.View
 	return list(root, true, function(buffer)
 		return core.drawer.panel(
 			buffer,
-			{ title = "Agents", height = 8, fit = true, focus = false }
+			{ title = DRAWER_TITLE, height = 8, fit = true, focus = false }
 		)
 	end).shown
 end

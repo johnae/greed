@@ -1024,11 +1024,14 @@ greed.tab.set_layout({
   side naming the same `stack` share a column, each under the one before,
   in the first one's width; `height = 8` keeps a panel at 8 rows while
   others share the rest, `fit = true` gives it no more rows than its
-  buffer has lines, and `view:set_folded(true)` (or a click on its title)
-  shows only its title. The drawer is such a stack: add a part of your
-  own with `core.drawer.section(name, { open = ..., view = ... })`, show
-  it with `core.drawer.panel(buffer, { title = "Rooms" })`, and the
-  `drawer` option can name it. For text to read,
+  buffer has lines (sharing when they don't all fit), and
+  `view:set_folded(true)` (or a click on its title) shows only its
+  title. `label = "3"` goes at the right end of the title, and
+  `view:set_label` changes it. The drawer is such a stack: add a part of
+  your own with `core.drawer.section(name, { open = ..., view = ... })`,
+  show it with `core.drawer.panel(buffer, { title = "Rooms", label =
+  "4" })`, which writes both in capitals, and the `drawer` option can
+  name it. For text to read,
   `core.floats.show_text(title, text, { kind = "my-info" })` opens a
   read-only float that `esc` or `q` closes, replacing the one before of
   that kind; `anchor = "cursor"` with a `width` and `height` opens it

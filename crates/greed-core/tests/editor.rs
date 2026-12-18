@@ -448,6 +448,7 @@ fn closing_a_float_gives_focus_back_to_the_view_that_had_it() {
             height: None,
             fit: false,
             folded: false,
+            label: None,
         },
     );
     let prompt = ed.create_buffer("prompt", "");
@@ -909,6 +910,7 @@ fn panel_options() -> greed_core::PanelOptions {
         height: None,
         fit: false,
         folded: false,
+        label: None,
     }
 }
 
