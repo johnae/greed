@@ -144,23 +144,27 @@ function M.grouped(rooms: { backend.Room }): { Group }
 	return out
 end
 
--- A room's row in the list, its name indented under a space's.
-local function room_row(key: string, one: backend.Room, under: boolean): core.UiGridRow
-	local name = if under then `  {one.name}` else one.name
+-- A room as the list has it: its account, and whether it's under a space.
+type Listed = { account: string, room: backend.Room, under: boolean }
+
+-- A room's line in the list, its name indented under a space's.
+local function room_spans(listed: Listed): { core.UiSpan }
+	local one = listed.room
 	local strong = one.unread > 0 or one.kind == "space"
 	return {
-		cells = {
-			{
-				ui.span(M.marker(one), "comment"),
-				ui.span(M.presence(one.presence)),
-			},
-			{ ui.span(name, if strong then "keyword" else nil) },
-			{
-				ui.span(if one.mentions > 0 then `@{one.mentions}` else "", "diagnostic.warning"),
-				ui.span(if one.unread > 0 then ` {one.unread}` else "", "function"),
-			},
-		},
-		value = { account = key, room = one },
+		ui.span(if listed.under then "   " else " "),
+		ui.span(M.marker(one), "comment"),
+		ui.span(M.presence(one.presence)),
+		ui.span(" " .. one.name, if strong then "keyword" else nil),
+	}
+end
+
+-- Its mentions and unread messages, by the right edge.
+local function room_counts(listed: Listed): { core.UiSpan }
+	local one = listed.room
+	return {
+		ui.span(if one.mentions > 0 then `@{one.mentions} ` else "", "diagnostic.sign.warning"),
+		ui.span(if one.unread > 0 then tostring(one.unread) else "", "function"),
 	}
 end
 
@@ -185,11 +189,11 @@ local function render_list(o: List): core.UiNode
 			then `  {core.text.clip(account.state.why or "trouble", 28)}`
 			elseif state == "syncing" then "  syncing…"
 			else ""
+		local where = account.name or M.host(account.server)
 		table.insert(
 			parts,
 			ui.line({
-				ui.span(account.name or account.id, "keyword"),
-				ui.span(`  {account.service} · {M.host(account.server)}`, "comment"),
+				ui.span(" " .. string.upper(`{account.service} · {where}`), "ui.panel.title"),
 				ui.span(said, if state == "trouble" then "diagnostic.error" else "comment"),
 			})
 		)
@@ -197,18 +201,18 @@ local function render_list(o: List): core.UiNode
 		if unverified then
 			table.insert(parts, ui.text(unverified, "diagnostic.warning"))
 		end
-		local rows: { core.UiGridRow } = {}
+		local listed: { Listed } = {}
 		local rooms: { backend.Room } = o.rooms[key] or {}
 		for _, group in M.grouped(rooms) do
 			local space = group.space
 			if space then
-				table.insert(rows, room_row(key, space, false))
+				table.insert(listed, { account = key, room = space, under = false })
 			end
 			for _, one in group.rooms do
-				table.insert(rows, room_row(key, one, space ~= nil))
+				table.insert(listed, { account = key, room = one, under = space ~= nil })
 			end
 		end
-		table.insert(parts, ui.grid(rows))
+		table.insert(parts, ui.list(listed, room_spans, { meta = room_counts }))
 		table.insert(parts, ui.gap())
 	end
 	return ui.column(parts)
@@ -235,7 +239,56 @@ local function fetch_rooms(o: List, key: string)
 	end
 	-- The bar over a room shows what's unread in each.
 	room.redraw()
+	-- So does the header over each room.
+	for _, buffer in greed.buffers() do
+		if buffer:kind() == "chat-room" then
+			core.header.refresh(buffer)
+		end
+	end
 end
+
+-- Room `room_id` of account `account` as the list knows it, if it does.
+local function listed_room(account: string, room_id: string): backend.Room?
+	local o = list
+	local rooms: { backend.Room } = if o then o.rooms[account] or {} else {}
+	for _, one in rooms do
+		if one.id == room_id then
+			return one
+		end
+	end
+	return nil
+end
+
+-- A room pane's header: its marker and name, then its topic and whether
+-- it's encrypted, as far as the list knows them.
+core.header.kind("chat-room", function(view: greed.View): greed.StatusParts?
+	local r = room.of(view:buffer())
+	if r == nil then
+		return nil
+	end
+	local found = listed_room(r.account, r.room)
+	local left: { greed.StatusSegment } = {
+		" ",
+		{
+			text = `{if found then M.marker(found) else "#"} {r.name}`,
+			style = "ui.pane.header.file",
+		},
+	}
+	if r.thread then
+		table.insert(left, "  thread")
+	end
+	local about: { string } = {}
+	if found and found.topic and found.topic ~= "" then
+		table.insert(about, core.text.clip((string.gsub(found.topic, "%s+", " ")), 60))
+	end
+	if found and found.encrypted then
+		table.insert(about, "e2e")
+	end
+	if #about > 0 then
+		table.insert(left, { text = "  " .. table.concat(about, " · "), style = "comment" })
+	end
+	return { left = left }
+end)
 
 -- Puts `window`'s cursor in list `o` on room `left` (the one just left),
 -- or else on the first room, rather than an account's name.
@@ -898,14 +951,8 @@ M.runs_on = room.runs_on
 
 -- What's unread in a room, for the bar over a room, as the list knows it.
 room.unread = function(account: string, room_id: string): number
-	local o = list
-	local rooms: { backend.Room } = if o then o.rooms[account] or {} else {}
-	for _, one in rooms do
-		if one.id == room_id then
-			return one.unread
-		end
-	end
-	return 0
+	local one = listed_room(account, room_id)
+	return if one then one.unread else 0
 end
 
 -- Leaving a room goes back to the list, on that room: to the sidebar,

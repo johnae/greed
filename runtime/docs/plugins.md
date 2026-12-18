@@ -990,7 +990,11 @@ greed.tab.set_layout({
   The `pane-header` option uses it; add a field it can show with
   `require("@core").header.field("name", function(view) return { text =
   "[Accept all]", action = "proposal-accept-all" } end)`, returning a
-  segment, a list of them, or nil for nothing.
+  segment, a list of them, or nil for nothing. A buffer kind can have a
+  header of its own instead, as a chat room does:
+  `require("@core").header.kind("chat-room", function(view) return {
+  left = { " # Plans" } } end)`; call `header.refresh(buffer)` when what
+  it shows changes.
 - Multibuffers show excerpts of many files in one buffer, edited in place:
   `require("@multibuffer").open({ { path = path, from = 9, to = 12 } },
   { summary = "3 places" })` gives a buffer to show in a panel or float,

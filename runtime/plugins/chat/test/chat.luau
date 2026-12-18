@@ -69,6 +69,7 @@ local function fake(sent: { any }?): (method: string, params: any) -> ()
 					id = "!plans:x",
 					account = "@anna:x",
 					name = "Plans",
+					topic = "What we plan,\n  and when",
 					kind = "room",
 					unread = 3,
 					mentions = 1,
@@ -150,12 +151,13 @@ test(
 		t:run("chat")
 		t:wait(50)
 		local text = greed.view():buffer():text()
-		assert(string.find(text, "Anna", 1, true), text)
+		assert(string.find(text, "MATRIX · ANNA", 1, true), text)
 		local plans = string.find(text, "Plans", 1, true)
 		local quiet = string.find(text, "Quiet", 1, true)
 		assert(plans and quiet and plans < quiet, text)
-		local crew = string.find(text, "◆  Crew", 1, true)
+		local crew = string.find(text, "◆ Crew", 1, true)
 		assert(crew and crew > quiet, "spaces come after the rooms in none: " .. text)
+		assert(string.find(text, " # Plans +@1 3\n"), "counts by the edge: " .. text)
 	end
 )
 
@@ -1790,9 +1792,9 @@ test("rooms in a space are listed under it, after the rooms in none", function(t
 	t:run("chat")
 	t:wait(50)
 	local text = greed.view():buffer():text()
-	local kitchen = string.find(text, "#  Kitchen", 1, true)
-	local space = string.find(text, "◆  Allotments", 1, true)
-	local beds = string.find(text, "#    Beds", 1, true)
+	local kitchen = string.find(text, " # Kitchen", 1, true)
+	local space = string.find(text, "◆ Allotments", 1, true)
+	local beds = string.find(text, "   # Beds", 1, true)
 	assert(kitchen and space and beds and kitchen < space and space < beds, text)
 end)
 
@@ -1804,7 +1806,7 @@ test(
 		t:run("chat")
 		t:wait(50)
 		local buffer = greed.view():buffer()
-		local line = string.find(buffer:text(), "◆  Allotments", 1, true)
+		local line = string.find(buffer:text(), "◆ Allotments", 1, true)
 		assert(line, "the space is listed")
 		greed.view():set_cursor(line - 1)
 		t:keys("enter")
@@ -1909,6 +1911,13 @@ test(
 			main:is_pane() and main:buffer():kind() == "chat-room",
 			"the room opens in the main view"
 		)
+		local header = core.header.build(main)
+		local said = ""
+		local segments: { greed.StatusSegment } = (header and header.left) or {}
+		for _, segment in segments do
+			said ..= if type(segment) == "string" then segment else segment.text
+		end
+		assert(said == " # Plans  What we plan, and when · e2e", said)
 		assert(panel:valid() and panel:buffer():kind() == "chat", "the sidebar stays")
 		t:run("chat-close")
 		assert(greed.view() == panel, "back to the sidebar")
@@ -1940,7 +1949,7 @@ test("an account's trouble takes one line of the list, however long", function(t
 	t:run("chat")
 	t:wait(50)
 	local text = greed.view():buffer():text()
-	local line = string.match(text, "Anna[^\n]*") or ""
+	local line = string.match(text, "ANNA[^\n]*") or ""
 	assert(
 		string.find(line, "the server returned", 1, true) and string.find(line, "…", 1, true),
 		line

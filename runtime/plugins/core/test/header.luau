@@ -70,3 +70,16 @@ test("a plugin's field after a | shows on the right", function(t)
 	local top = t:draw(40, 6)[1]
 	assert(string.find(top, "^ left +%[ok%] $"), top)
 end)
+
+test("a buffer kind's own header shows over its panes, whatever pane-header says", function(t)
+	require("@core").header.kind("test-header-kind", function(view)
+		return { left = { " own " .. view:buffer():kind() } }
+	end)
+	greed.option.set("pane-header", '"named"')
+	greed.view():show(greed.create_buffer("test-header-kind", "text"))
+	local rows = t:draw(40, 6)
+	assert(string.find(rows[1], "^ own test%-header%-kind"), rows[1])
+	t:buffer("|plain")
+	rows = t:draw(40, 6)
+	assert(string.find(rows[1], "^ named"), rows[1])
+end)

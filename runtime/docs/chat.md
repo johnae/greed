@@ -17,13 +17,15 @@ greed chat
 ```
 
 `greed chat` goes to the chat service's session, which shows your rooms
-and channels in a sidebar on the left, those that mention you first, then
-those with something unread, then the most recent; a dot beside a direct
-message says whether the other person is around (Mattermost). After them
-come your Matrix spaces and Mattermost teams (`◆`), each with your rooms
-in it under it. `enter` opens a room
-beside the sidebar: its messages, laid out as Markdown and kept up to date
-as they come, and a box under them, and `q` goes back to the sidebar. The
+and channels in a sidebar on the left, under a heading for each account,
+those that mention you first, then those with something unread, then the
+most recent. Mentions (`@1`) and the unread count sit by the right edge,
+and a dot beside a direct message says whether the other person is
+around (Mattermost). After them come your Matrix spaces and Mattermost
+teams (`◆`), each with your rooms in it under it. `enter` opens a room
+beside the sidebar: its name, topic and whether it's encrypted (`e2e`)
+over its messages, laid out as Markdown and kept up to date as they
+come, and a box under them, and `q` goes back to the sidebar. The
 room is marked read as you look at it, who's writing shows under the
 messages, and on Matrix "seen by" says who has read up to where.
 `:chat` shows the same sidebar in any other session.

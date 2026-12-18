@@ -31,6 +31,15 @@ function M.field(name: string, build: Field)
 	greed.plugin.cleanup(registry.set(added, name, build))
 end
 
+local kinds: { [string]: (view: greed.View) -> greed.StatusParts? } = {}
+
+--- Gives panes showing a buffer of `kind` the header `build` makes, in
+--- place of what `pane-header` names, as a chat room has its name and
+--- topic. It goes when the plugin adding it does.
+function M.kind(kind: string, build: (view: greed.View) -> greed.StatusParts?)
+	greed.plugin.cleanup(registry.set(kinds, kind, build))
+end
+
 local builtin: { [string]: Field } = {
 	path = function(view)
 		local buffer = view:buffer()
@@ -76,8 +85,14 @@ local function segments(view: greed.View, name: string): { greed.StatusSegment }
 	return if one then { said :: any } else said :: { greed.StatusSegment }
 end
 
---- The header `pane-header` gives `view`, or nil for none.
+--- The header `view` gets: its buffer kind's, else what `pane-header`
+--- names; nil for none.
 function M.build(view: greed.View): greed.StatusParts?
+	local own = kinds[view:buffer():kind()]
+	if own then
+		local ok, parts = pcall(own, view)
+		return if ok then parts else nil
+	end
 	local fields = text.fields(tostring(greed.option.get("pane-header") or ""))
 	if #fields == 0 then
 		return nil
