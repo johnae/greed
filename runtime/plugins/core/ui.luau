@@ -524,8 +524,11 @@ function M.input_card(
 			table.insert(pieces, piece)
 			used += width(piece.text)
 		end
-		if used < cells then
-			table.insert(pieces, { text = string.rep(" ", cells - used) })
+		-- Filled to the view's edge, as the card's lines above are, even
+		-- when its pieces were laid out narrower.
+		local fill = math.max(cells, M.width(buffer))
+		if used < fill then
+			table.insert(pieces, { text = string.rep(" ", fill - used) })
 		end
 		local last = buffer:line_start(count - 1)
 		table.insert(marks, { from = last, to = last, style = style, lines = { pieces :: any } })

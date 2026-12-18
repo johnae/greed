@@ -643,6 +643,18 @@ test("an input card puts a bar and a background on every row, a line under it", 
 		end
 	end
 	assert(backgrounds == 2, `a background on each row: {backgrounds}`)
+	-- Laid out narrower than the view, the line under it still reaches its edge.
+	local _, cols = greed.view():size()
+	local filled = 0
+	for _, mark in ui.input_card(buffer, 0, 30, "ui.input", "ui.input.bar", "under it") do
+		local lines: { any } = mark.lines or {}
+		for _, line in lines do
+			for _, piece in line :: { any } do
+				filled += core.text.width(piece.text)
+			end
+		end
+	end
+	assert(filled == cols, `{filled} of {cols}`)
 	-- Narrower than the card, the view cuts its line rather than wrapping it.
 	rows = t:draw(12, 5)
 	assert(rows[3] and not string.find(rows[4] or "", "it", 1, true), table.concat(rows, "|"))
