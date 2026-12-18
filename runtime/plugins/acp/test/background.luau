@@ -259,3 +259,68 @@ test("what the agent tells you with notify gets your attention until you look", 
 	acp.close(s)
 	greed.option.set("agent-notify-desktop", true)
 end)
+
+test("what you queue while it works on a wake goes once that turn ends", function(t)
+	local session = require("../session")
+	local s: acp.Session
+	local asked = script({
+		says("Ready."),
+		function()
+			session.queue(s, "and the logs?")
+			return says("The build is green.")
+		end,
+		says("Logs are clean."),
+	})
+	s = start(t, "hi")
+	session.wake(s, "the build went green", "⏰ the build")
+	t:wait_for(function()
+		return #asked == 3 and s.status == "idle"
+	end)
+	assert(has(last_said(asked[3]), "and the logs?"), last_said(asked[3]))
+	assert(s.queued == nil, "nothing left queued")
+	acp.close(s)
+end)
+
+test("a wake that fails doesn't keep later ones from waking it", function(t)
+	local session = require("../session")
+	local asked = script({ says("Ready."), says("Woke.") })
+	local s = start(t, "hi")
+	local driver = assert(s.driver)
+	local broken = table.clone(driver)
+	broken.wake = function(_: any): (boolean, string?)
+		error("boom")
+	end
+	s.driver = broken
+	session.wake(s, "first", "⏰ first")
+	t:wait(10)
+	assert(#asked == 1, "nothing sent")
+	s.driver = driver
+	session.wake(s, "second", "⏰ second")
+	t:wait_for(function()
+		return #asked == 2 and s.status == "idle"
+	end)
+	assert(has(last_said(asked[2]), "second"), last_said(asked[2]))
+	acp.close(s)
+end)
+
+test("stopping a woken turn keeps what woke it since for later", function(t)
+	local session = require("../session")
+	local s: acp.Session
+	local asked = script({
+		says("Ready."),
+		function()
+			session.wake(s, "again", "⏰ again")
+			acp.cancel(s)
+			return says("Stopped.")
+		end,
+	})
+	s = start(t, "hi")
+	session.wake(s, "first", "⏰ first")
+	t:wait_for(function()
+		return #asked == 2 and s.status == "idle"
+	end)
+	t:wait(20)
+	assert(#asked == 2, "no turn after you stopped it")
+	assert(session.wakes(s) and s.wakes and #s.wakes == 1, "still waiting")
+	acp.close(s)
+end)

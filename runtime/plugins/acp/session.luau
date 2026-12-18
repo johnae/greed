@@ -582,6 +582,7 @@ local function unprompted_ended(session: Session)
 		session.status = "idle"
 		session.tool = nil
 		M.end_turn(session)
+		M.send_queued(session)
 	end
 end
 
@@ -915,6 +916,7 @@ local function went_on(session: Session, u: any)
 					session.tool = nil
 					M.end_turn(session)
 					session.changed()
+					M.send_queued(session)
 				end
 				return
 			end
@@ -1867,12 +1869,45 @@ function M.drain_wakes(session: Session)
 	draining[session.id] = true
 	greed.spawn(function()
 		while session.status == "idle" and has_wakes(session) do
-			local ok = wake(session)
-			if not ok then
+			-- A turn of its own, which you may stop like any other.
+			session.cancelled = nil
+			local woke = false
+			local ran, err = pcall(function()
+				woke = wake(session)
+			end)
+			if not ran then
+				greed.echo(`the agent couldn't be woken: {err}`)
+			end
+			if not woke or session.cancelled then
 				break
 			end
 		end
 		draining[session.id] = nil
+		M.send_queued(session)
+	end)
+end
+
+--- Sends what you queued while `session` worked on a turn no prompt of
+--- yours waits on (it woke, or went on by itself), once it rests. Stopping
+--- the turn keeps them queued, for your next message.
+function M.send_queued(session: Session)
+	local function ready(): boolean
+		return session.status == "idle"
+			and not session.cancelled
+			and (session.prompting or 0) == 0
+			and not draining[session.id]
+			and (session.queued ~= nil or session.queued_images ~= nil)
+	end
+	if not ready() then
+		return
+	end
+	greed.spawn(function()
+		if ready() then
+			local ok, err = M.prompt(session, "")
+			if not ok and err then
+				greed.echo(err)
+			end
+		end
 	end)
 end
 
