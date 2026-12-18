@@ -337,6 +337,27 @@ local function tabs(o: Open): core.UiNode
 	return ui.tabs(shown)
 end
 
+-- Narrower than this, as beside a thread, the list is a line a mail: who,
+-- the subject, and the date by the right edge.
+local NARROW = 72
+
+local function narrow_rows(o: Open): core.UiNode
+	return ui.list(o.rows, function(row: Summary): { core.UiSpan }
+		return {
+			ui.span(
+				if row.unread then " ● " elseif row.flagged then " ⚑ " else "   ",
+				if row.flagged and not row.unread then "constant" else "function"
+			),
+			ui.span(core.text.clip(M.who(row.from), 18), if row.unread then "keyword" else nil),
+			ui.span("  " .. row.subject),
+		}
+	end, {
+		meta = function(row: Summary): { core.UiSpan }
+			return { ui.span(M.when(row.date), "ui.meta") }
+		end,
+	})
+end
+
 local function render(o: Open): core.UiNode
 	local head = if o.trouble
 		then ui.text(o.trouble, "diagnostic.error")
@@ -382,7 +403,12 @@ local function render(o: Open): core.UiNode
 		table.insert(parts, busy)
 	end
 	table.insert(parts, ui.gap())
-	table.insert(parts, ui.grid(rows))
+	local wide, narrow = ui.grid(rows), narrow_rows(o)
+	table.insert(parts, {
+		lay = function(cells: number): { core.UiLine }
+			return (if cells < NARROW then narrow else wide).lay(cells)
+		end,
+	})
 	return ui.column(parts)
 end
 

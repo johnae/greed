@@ -456,6 +456,17 @@ test(
 			assert(thread ~= window and thread:buffer():kind() == "mail-thread", "beside the list")
 			assert(window:buffer():kind() == "mail", "the list stays")
 			assert(#greed.tab.current().panes == 2, "two panes")
+			-- Half the width, the list is a line a mail, its date by the edge.
+			t:draw(120, 20)
+			local width = assert(window:area()).width
+			local row = ""
+			for _, line in string.split(window:buffer():text(), "\n") do
+				if string.find(line, "Garden plans", 1, true) then
+					row = line
+				end
+			end
+			assert(width < 72 and string.match(row, "^ ● Bob  Garden plans   +%S.*%S$"), row)
+			assert(greed.text.width(row) == width - 1, `a cell in from the edge: {row}`)
 			window:focus()
 			t:keys("j enter")
 			assert(greed.view() == thread, "the next in the same pane")
