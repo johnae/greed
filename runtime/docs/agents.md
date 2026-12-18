@@ -942,7 +942,7 @@ of going to the agent:
 | `/auto` | Switches auto mode, as `alt-a` does |
 | `/thoughts` | Hides or shows what agents think |
 | `/fork` | A new session that starts with everything said so far |
-| `/rename [name]` | Names the session, as the list, its transcript and a room following it show it; without a name, asks. An empty name goes back to what it was asked first |
+| `/rename [name]` | Names the session, as the list, its transcript and a room following it show it; without a name, asks. An empty name goes back to the title a model wrote, or what it was asked first |
 | `/resume [words]` | Picks a saved session of this project, newest first, and takes it up in this view; words narrow the picker |
 | `/effort [none\|low\|medium\|high\|max]` | Greed's own agent: how hard its model thinks, for this session; without a word, a picker |
 | `/compact` | Greed's own agent: summarises all but its last few turns, to save room |
@@ -985,11 +985,21 @@ jj workspace or git worktree of it, this one's first, then newest:
   Claude 2  Look at the parser               saved      2 h ago                 in greed-b
 ```
 
-Each line has the agent, your first message, its state (`working`,
+Each line has the agent, its title, its state (`working`,
 spinning with effects on, `waiting for you`, `idle`, `failed` with why, `exited` or `saved`), when it
 last did something, its tokens when the agent reports them, and where it
 works: `in other-workspace` for another workspace of the repository,
 `workspace NAME` for one of its own.
+
+The title is the first line of your first message until the agent has
+answered. Then a small model reads the conversation so far and writes a
+short title for it, once. `/rename` always wins over it. The `titles` role
+picks the model, falling back to `fast`; `:set agent-titles false` keeps
+the first line:
+
+```luau
+require("@models").roles.titles = { provider = "ollama", model = "llama3.2" }
+```
 
 Agents in a terminal of the repository show too, like the `space i C` pane
 or a `claude` you started with the hooks set up (see [Knowing when it waits

@@ -86,6 +86,9 @@ export type Session = {
 	name: string,
 	--- What you named it (`/rename`), which its title is then.
 	named: string?,
+	--- The title a model wrote for it after a turn, which it has while
+	--- you haven't named it.
+	about: string?,
 	--- The registered agent it runs.
 	agent: string,
 	--- The project it's for, and where it works: the project, or its

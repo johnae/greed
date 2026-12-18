@@ -2232,6 +2232,7 @@ function M.start(opts: {
 		state.said = kept.said
 		s.spent = kept.spent
 		s.named = kept.named
+		s.about = kept.about
 		if models.roles[kept.role] then
 			role = kept.role
 		end

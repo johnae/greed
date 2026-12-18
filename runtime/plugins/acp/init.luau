@@ -38,6 +38,7 @@ local workspaces = require("@self/workspaces")
 local saved = require("@self/saved")
 local list = require("@self/list")
 local auto = require("@self/auto")
+local titles = require("@self/titles")
 require("@self/decision_check")
 local panes = require("@panes")
 local statusline = require("@statusline")
@@ -240,6 +241,15 @@ local terms: { [number]: terminal.Term } = {}
 -- Who hears that a session changed, after a burst settles.
 local listeners: { (s: Session) -> () } = {}
 
+-- Keeps `s` as it is now, to take up again.
+local function kept_now(s: Session)
+	if native.drives(s) then
+		native.keep_now(s)
+	else
+		saved.keep(s)
+	end
+end
+
 -- Redraws everything that shows `s`, soon: changes come in bursts while an
 -- agent streams.
 local queued: { [number]: boolean } = {}
@@ -283,6 +293,13 @@ local function changed(s: Session)
 		end
 		if was == "working" and s.status == "idle" and s.workspace then
 			overlap.check(s, sessions)
+		end
+		-- Once it has answered, a model names it.
+		if s.status == "idle" then
+			titles.name(s, function()
+				kept_now(s)
+				changed(s)
+			end)
 		end
 	end)
 end
@@ -543,6 +560,7 @@ function M.resume(entry: Saved, here: string?): (Session?, string?)
 	local s, why = launch(agent, root, ws, { load = entry.session_id })
 	if s then
 		s.named = s.named or entry.named
+		s.about = s.about or entry.about
 	end
 	return s, why
 end
@@ -762,11 +780,7 @@ M.UNTITLED = saved.UNTITLED
 function M.rename(s: Session, title: string?)
 	local trimmed = core.text.trim(title or "")
 	s.named = if trimmed == "" then nil else trimmed
-	if native.drives(s) then
-		native.keep_now(s)
-	else
-		saved.keep(s)
-	end
+	kept_now(s)
 	changed(s)
 end
 

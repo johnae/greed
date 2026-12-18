@@ -87,8 +87,11 @@ the status line.
 
 ## Names
 
-A room is named after its session: the project, then the first line of what
-you asked it, like `greed · fix the flaky bridge test`. Greed's account takes
+A room is named after its session: the project, then the session's title,
+like `greed · Fix the flaky bridge test`. That's the first line of what you
+asked until the agent answers, then a short title a model writes for the
+conversation (see [the session list](agents.md#the-session-list)), so two
+rooms started the same way end up with names that tell them apart. Greed's account takes
 the same name in that room, so its messages read as from that session.
 
 `/rename` in Greed names the session, and the room follows. Naming the room

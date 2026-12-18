@@ -23,6 +23,8 @@ export type Saved = {
 	title: string,
 	--- What you named it, when you did.
 	named: string?,
+	--- The title a model wrote for it.
+	about: string?,
 	time: number,
 	--- How many tokens of the model's context it took, when the agent said.
 	tokens: number?,
@@ -38,6 +40,8 @@ export type Conversation = {
 	title: string,
 	--- What you named it, when you did.
 	named: string?,
+	--- The title a model wrote for it.
+	about: string?,
 	time: number,
 	role: string,
 	groups: { string },
@@ -191,11 +195,12 @@ end
 --- The title of a session asked nothing yet.
 M.UNTITLED = "(nothing asked yet)"
 
---- What tells `s` apart: the name you gave it, else the first line of
---- what it was asked first.
+--- What tells `s` apart: the name you gave it, else the title a model
+--- wrote, else the first line of what it was asked first.
 function M.title(s: Session): string
-	if s.named then
-		return s.named
+	local given = s.named or s.about
+	if given then
+		return given
 	end
 	local first = M.first_asked(s)
 	return first and string.match(first, "^%s*([^\n]*)") or M.UNTITLED
@@ -263,6 +268,7 @@ function M.remember(s: Session, forget: boolean?)
 				session_id = id,
 				title = M.title(s),
 				named = s.named,
+				about = s.about,
 				time = os.time(),
 				tokens = s.tokens,
 			}
@@ -278,10 +284,10 @@ end
 -- What each session was last kept as, so it's written only when that changes.
 local kept_as: { [number]: string } = {}
 
---- Keeps `s` to take up again once it has an ACP session, again when what
---- it was first asked changes.
+--- Keeps `s` to take up again once it has an ACP session, again when
+--- its title changes.
 function M.keep(s: Session)
-	local key = `{s.session_id}\0{M.first_asked(s) or ""}\0{s.named or ""}`
+	local key = `{s.session_id}\0{M.title(s)}`
 	if s.session_id and not (s.driver and s.driver.keeps) and kept_as[s.id] ~= key then
 		kept_as[s.id] = key
 		M.remember(s)
@@ -354,6 +360,7 @@ function M.store(
 		root = s.root,
 		title = M.title(s),
 		named = s.named,
+		about = s.about,
 		time = os.time(),
 		role = state.role,
 		groups = greed.json.array(state.groups),
@@ -379,6 +386,7 @@ function M.store(
 			session_id = id,
 			title = conversation.title,
 			named = s.named,
+			about = s.about,
 			time = conversation.time,
 			tokens = s.tokens,
 		},
