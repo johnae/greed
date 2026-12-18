@@ -802,7 +802,8 @@ fn a_session_logs_how_it_started_and_ended_quit_or_told_to_and_keeps_the_last_on
     let Some(world) = World::new("log") else {
         return;
     };
-    let project = world.project("logged", &[("a.txt", "a")]);
+    let project = world.project("logged", &[("a.txt", "logged text")]);
+    // The text, since a notice can cover the file's name in the status line.
     let start = || {
         world.terminal(
             &project,
@@ -810,7 +811,7 @@ fn a_session_logs_how_it_started_and_ended_quit_or_told_to_and_keeps_the_last_on
             &[],
             &[
                 Step::Until("the session", running),
-                Step::Shows("a.txt"),
+                Step::Shows("logged text"),
                 Step::Keys(":detach\r"),
             ],
         );
