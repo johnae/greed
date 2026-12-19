@@ -418,6 +418,25 @@ fn plugins_hear_when_a_connection_closes_even_with_a_request_waiting() {
 }
 
 #[test]
+fn a_connection_that_never_asked_anything_closes_without_waking_plugins() {
+    let (conn, socket, token) = start(&name("probed"), CLOSED);
+    let mut watcher = Client::connect(&socket, &token).unwrap();
+    // Looking whether the session is there, as listing sessions does, and
+    // only signing in.
+    for _ in 0..5 {
+        drop(std::os::unix::net::UnixStream::connect(&socket).unwrap());
+    }
+    drop(Client::connect(&socket, &token).unwrap());
+
+    let mut asked = Client::connect(&socket, &token).unwrap();
+    let asked_id = asked.call("me", &json!(null)).unwrap().unwrap();
+    drop(asked);
+    assert_eq!(listed(&mut watcher, "closed", &asked_id), vec![asked_id]);
+    conn.input.send(Input::Quit).unwrap();
+    conn.server.join().unwrap().unwrap();
+}
+
+#[test]
 fn a_line_too_long_ends_its_connection_and_the_session_goes_on() {
     use std::io::{Read, Write};
     let (conn, socket, token) = start(&name("long"), ECHO);

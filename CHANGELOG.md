@@ -46,6 +46,7 @@ the repository's history.
 
 ### Fixed
 
+- sessions: an idle session no longer keeps a core busy with several sessions running; they looked for the hub at every socket each time they built their status, and every look woke the others to draw again
 - mail: undo moves back a mail whose move was already on its way to the server; before, it could stay moved
 - control: a wrong token never sets the agent session; agent session keys can't be guessed, and nothing without a sender counts as you
 - agent: `greed ctl` run by an agent asks like the agent would, and only a connection you approved answers risky calls in its own UI

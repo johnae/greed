@@ -80,14 +80,31 @@ function M.elect(sessions: { greed.SessionInfo }, build: string, wanted: string?
 	return names[1]
 end
 
---- The hub of this machine now.
+-- The last election: listing sessions looks at every session's socket,
+-- and the hub is asked for with each status this session gives, so it's
+-- held for `M.LOOK`, until the next look at which sessions run.
+local elected: { hub: string?, wanted: string?, at: number }? = nil
+
+-- The session `hub-session` names, if it does.
+local function wanted_hub(): string?
+	local option = greed.option.get("hub-session")
+	return if type(option) == "string" and option ~= "" then option else nil
+end
+
+-- The hub among `sessions`, held as the last election.
+local function elect(sessions: { greed.SessionInfo }): string?
+	local wanted = wanted_hub()
+	local hub = M.elect(sessions, greed.session.build(), wanted)
+	elected = { hub = hub, wanted = wanted, at = greed.now() }
+	return hub
+end
+
+--- The hub of this machine, as of the last look at which sessions run.
 function M.hub(): string?
-	local wanted = greed.option.get("hub-session")
-	return M.elect(
-		greed.session.list(),
-		greed.session.build(),
-		if type(wanted) == "string" and wanted ~= "" then wanted else nil
-	)
+	if elected and elected.wanted == wanted_hub() and greed.now() - elected.at < M.LOOK then
+		return elected.hub
+	end
+	return elect(greed.session.list())
 end
 
 --- Greed's data folder, where the hub keeps what it told and `greed ssh`
@@ -272,11 +289,12 @@ end
 --- machines' hubs when it's the hub, else the hub alone.
 function M.reconcile()
 	local me = greed.session.current()
-	local hub = M.hub()
+	local running = greed.session.list()
+	local hub = elect(running)
 	local here: { [string]: { string } } = {}
 	local there: { [string]: { string } } = {}
 	if me and hub == me then
-		for _, session in greed.session.list() do
+		for _, session in running do
 			if session.name ~= me then
 				here[session.name] = { "ctl", "watch", session.name }
 			end

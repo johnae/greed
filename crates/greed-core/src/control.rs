@@ -1057,11 +1057,14 @@ impl Attachment {
 }
 
 /// Sends a connection's id to `closed` when dropped, unless it was handed
-/// over to attach.
+/// over to attach or never asked the editor anything: plugins only know a
+/// connection from its requests, and the many that only look whether the
+/// session is there (every session listing does) shouldn't wake the editor.
 struct Closing<'a> {
     id: u64,
     closed: &'a Sender<u64>,
     attached: bool,
+    requested: bool,
     outbox: Outbox,
 }
 
@@ -1070,7 +1073,7 @@ impl Drop for Closing<'_> {
         // What's queued still goes out; answers that come later don't.
         self.outbox.close();
         self.outbox.asked.close();
-        if !self.attached {
+        if !self.attached && self.requested {
             let _ = self.closed.send(self.id);
         }
     }
@@ -1107,6 +1110,7 @@ fn serve_connection(
         id: notifier.id,
         closed,
         attached: false,
+        requested: false,
         outbox: outbox.clone(),
     };
     let mut reader = BufReader::new(stream);
@@ -1155,14 +1159,16 @@ fn serve_connection(
                 return;
             }
             Ok(message) if authed && outbox.asked.responded(&message) => {}
-            Ok(message) => answer(
-                &message,
-                token,
-                &mut authed,
-                &mut client,
-                requests,
-                &notifier,
-            ),
+            Ok(message) => {
+                closing.requested |= answer(
+                    &message,
+                    token,
+                    &mut authed,
+                    &mut client,
+                    requests,
+                    &notifier,
+                );
+            }
             Err(err) => {
                 outbox.push(error_response(&Value::Null, -32700, &err.to_string()).to_string());
             }
@@ -1175,7 +1181,8 @@ fn serve_connection(
 /// `"shell": true` at its first auth is a shell's, like `greed ctl`'s, and
 /// its requests come from "shell", or from `"agent_shell"` when it also says
 /// `"agent": true`, run by an agent; one that later sends more, like what
-/// `greed mcp` passes on from an agent, can't become one.
+/// `greed mcp` passes on from an agent, can't become one. Returns whether
+/// the message went on to the editor.
 fn answer(
     message: &Value,
     token: &str,
@@ -1183,7 +1190,7 @@ fn answer(
     client: &mut Option<&'static str>,
     requests: &Sender<Request>,
     notifier: &Notifier,
-) {
+) -> bool {
     let id = message.get("id").cloned();
     let method = message.get("method").and_then(Value::as_str).unwrap_or("");
     let params = message.get("params").cloned().unwrap_or(Value::Null);
@@ -1219,11 +1226,11 @@ fn answer(
         } else {
             Err("wrong token".to_owned())
         });
-        return;
+        return false;
     }
     if !*authed {
         respond(Err("send auth with the session's token first".to_owned()));
-        return;
+        return false;
     }
     let request = Request {
         client: client.unwrap_or("socket"),
@@ -1234,7 +1241,7 @@ fn answer(
         reply: Reply::Outbox(Owed::new(id.clone(), notifier.outbox.clone())),
     };
     // One the editor can't take is dropped, which answers it.
-    let _ = requests.send(request);
+    requests.send(request).is_ok()
 }
 
 fn error_response(id: &Value, code: i64, message: &str) -> Value {
