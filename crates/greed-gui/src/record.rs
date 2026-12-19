@@ -20,6 +20,7 @@
 //! run shell            run a command
 //! wait 1.5             let seconds pass
 //! wait-for Running     until the screen shows the text, saying how long it took
+//! if-shows INS          take the next step only if the screen shows the text
 //! shot pods            save the screen as pods.png
 //! ```
 
@@ -52,6 +53,7 @@ pub enum Step {
     Run(String),
     Wait(Duration),
     WaitFor(String),
+    IfShows(String),
     Shot(String),
 }
 
@@ -163,6 +165,7 @@ impl Script {
             "run" if !rest.is_empty() => Some(Step::Run(rest.to_owned())),
             "wait" => Some(Step::Wait(seconds()?)),
             "wait-for" if !rest.is_empty() => Some(Step::WaitFor(rest.to_owned())),
+            "if-shows" if !rest.is_empty() => Some(Step::IfShows(rest.to_owned())),
             "shot" if !rest.is_empty() => Some(Step::Shot(rest.to_owned())),
             _ => return Err(format!("what's {line:?}?")),
         };
@@ -376,8 +379,12 @@ impl Recorder<'_> {
                 Step::Run(command) => self.send(Input::Run(command.clone())),
                 Step::Wait(time) => self.doing = Doing::Waiting(now + *time),
                 Step::WaitFor(text) => {
-                    self.doing =
-                        Doing::WaitingFor(text.clone(), now + self.script.wait_limit, now);
+                    self.doing = Doing::WaitingFor(text.clone(), now + self.script.wait_limit, now);
+                }
+                Step::IfShows(text) => {
+                    if !screen_text(&self.painter).contains(text.as_str()) {
+                        self.next_step += 1;
+                    }
                 }
                 Step::Shot(name) => {
                     std::fs::create_dir_all(self.out)?;
@@ -522,7 +529,7 @@ mod tests {
             "# the shell\nsize 800 600\nscale 2\nfps 24\ntyping 0.1\noutput media/shell\n\n\
              show-keys\nhide\nrun shell\nshow\ncaption Data, not text\ncaption\n\
              type ls | chart # all of it\nkeys enter\n\
-             wait 1.5\nwait-for Running\nshot pods\n",
+             wait 1.5\nwait-for Running\nif-shows INS\nshot pods\n",
         )
         .unwrap();
         assert_eq!(script.size, (800, 600));
@@ -543,6 +550,7 @@ mod tests {
                 Step::Keys(vec![Key::parse("enter").unwrap()]),
                 Step::Wait(Duration::from_millis(1500)),
                 Step::WaitFor("Running".into()),
+                Step::IfShows("INS".into()),
                 Step::Shot("pods".into()),
             ]
         );
