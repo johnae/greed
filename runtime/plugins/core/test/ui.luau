@@ -187,6 +187,35 @@ test("a table narrower than its columns gives up room from the widest", function
 	end
 end)
 
+test("a table's columns take the room they're given, as wide as it gets", function()
+	local long = string.rep("word ", 30)
+	local node =
+		ui.table({ columns = { "unit", "message" }, rows = { { unit = "a", message = long } } })
+	local function row_width(cells: number): number
+		local row = string.split(ui.draw(node, cells), "\n")[4]
+		return core.text.width(row)
+	end
+	local narrow, wide = row_width(80), row_width(140)
+	assert(narrow <= 80 and narrow > 70, `fills 80: {narrow}`)
+	assert(wide <= 140 and wide > 130, `fills 140: {wide}`)
+	-- Room enough, nothing is cut.
+	assert(not string.find(ui.draw(node, 200), "…", 1, true))
+	-- widest still caps a column when asked.
+	local capped = ui.table({ columns = { "message" }, rows = { { message = long } }, widest = 20 })
+	assert(core.text.width(string.split(ui.draw(capped, 200), "\n")[4]) == 24)
+end)
+
+test("a table cell with tabs or line breaks stays one line, lined up", function()
+	local node = ui.table({
+		columns = { "message", "unit" },
+		rows = { { message = "\tindented\r\nnext", unit = "a" }, { message = "plain", unit = "b" } },
+	})
+	local text = ui.draw(node, 60)
+	assert(not string.find(text, "[\t\r]"), text)
+	assert(string.find(text, "│  indented  next │ a    │", 1, true), text)
+	assert(string.find(text, "│ plain           │ b    │", 1, true), text)
+end)
+
 test("a table beside something that fills its room keeps its columns in a row", function()
 	local names = ui.table({
 		columns = { "category", "stock" },

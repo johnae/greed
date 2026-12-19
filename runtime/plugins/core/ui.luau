@@ -657,7 +657,8 @@ type TableColumn = { name: string, title: string, right: boolean }
 --- A table: `columns` (names, or `{ name, title?, right? }`) over `rows`,
 --- each a row of values by column name, lined up in boxes; pressing a row
 --- calls `on_open` with it. A column holding only numbers lines up on the
---- right. No column is wider than `widest` cells (40).
+--- right. Columns take the room they're given, the widest giving some up
+--- when there's too little; `widest` caps each at that many cells.
 function M.table(spec: {
 	columns: { any },
 	rows: { { [string]: any } },
@@ -677,10 +678,14 @@ function M.table(spec: {
 		end
 		table.insert(columns, { name = c.name, title = c.title or c.name, right = right })
 	end
-	local show = formula.show
+	-- A cell is one line: tabs and line breaks (a log line's, say) become
+	-- spaces, so its width is what's drawn.
+	local function show(value: any): string
+		return (string.gsub(formula.show(value), "%c", " "))
+	end
 	return {
 		lay = function(cells: number): { Line }
-			local widest = spec.widest or 40
+			local widest = spec.widest or math.huge
 			local widths: { number } = {}
 			for i, c in columns do
 				local w = width(c.title)
