@@ -1798,3 +1798,21 @@ test("an image sent alone while the agent asks waits, and leaves the question be
 	assert(s.queued_images and #s.queued_images == 1, "the image waits its turn")
 	acp.close(s)
 end)
+
+test(
+	"a question about a command full of quotes and percent signs shows, in auto mode too",
+	function(t)
+		local s = start(t)
+		s.auto = true
+		local command =
+			[[ps -eo pid,pcpu,pmem,args --sort=-pcpu | head -11 | awk 'NR==1{print "pid,cpu,mem,command"} NR>1{cmd=$4; for(i=5;i<=NF;i++) cmd=cmd" "$i; printf "%s,%s,%s,\"%s\"\n",$1,$2,$3,cmd}']]
+		greed.spawn(function()
+			session.ask(s, `Run {command}`, "execute", session.ONCE, nil, nil, command)
+		end)
+		t:wait(100)
+		local drawn = screen(t, 80)
+		assert(string.find(drawn, "waiting for you", 1, true), drawn)
+		acp.choose(s, "no")
+		t:wait(30)
+	end
+)

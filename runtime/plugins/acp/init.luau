@@ -291,7 +291,9 @@ local function changed(s: Session)
 		local buffer = buffers[s.id]
 		local shown = buffer and buffer:valid() and terms[s.id] == nil
 		if shown then
-			pcall(transcript.render, buffer, s)
+			xpcall(transcript.render, function(err: any)
+				greed.debug.log(`drawing the transcript failed: {err}`)
+			end, buffer, s)
 		end
 		-- Waiting for you: the status says so, and its float, if it has one.
 		core.attention.set(
