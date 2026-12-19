@@ -1805,7 +1805,7 @@ test(
 		local s = start(t)
 		s.auto = true
 		local command =
-			[[ps -eo pid,pcpu,pmem,args --sort=-pcpu | head -11 | awk 'NR==1{print "pid,cpu,mem,command"} NR>1{cmd=$4; for(i=5;i<=NF;i++) cmd=cmd" "$i; printf "%s,%s,%s,\"%s\"\n",$1,$2,$3,cmd}']]
+			[[ps -eo pid,pcpu,args | awk 'NR>1{printf "%s,%s,\"%s\"\n",$1,$2,$3 > "procs.csv"}']]
 		greed.spawn(function()
 			session.ask(s, `Run {command}`, "execute", session.ONCE, nil, nil, command)
 		end)

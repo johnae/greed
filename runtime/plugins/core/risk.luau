@@ -175,10 +175,15 @@ function M.commands(line: string): ({ { string } }, boolean)
 	local out: { { string } } = {}
 	local root = false
 	for _, typed in commands(line) do
+		-- `{` and `}` as words of their own group commands; they run nothing.
+		local kept: { string } = {}
 		for _, word in typed do
 			root = root or AS_ROOT[word] == true
+			if word ~= "{" and word ~= "}" then
+				table.insert(kept, word)
+			end
 		end
-		local words = program_words(typed)
+		local words = program_words(kept)
 		if #words > 0 then
 			table.insert(out, words)
 		end
@@ -481,10 +486,31 @@ for _, program in
 		"jq",
 		"tokei",
 		"ps",
+		"tac",
 	}
 do
 	M.safe_when(program)
 end
+
+-- awk reads unless its program writes or pipes (`>` and `|` in a print,
+-- where a comparison needs parentheses), runs something (`system`,
+-- `getline` from a command) or comes from a file it can't see (`-f`).
+M.safe_when("awk", function(words)
+	if M.has_flag(words, { "-f", "--file" }) then
+		return false
+	end
+	for i = 2, #words do
+		local word = words[i]
+		if
+			string.find(word, "print[^;{}]*[>|]")
+			or string.find(word, "system")
+			or string.find(word, "getline")
+		then
+			return false
+		end
+	end
+	return true
+end)
 
 M.safe_when("sort", function(words)
 	return not M.has_flag(words, { "-o", "--output" })

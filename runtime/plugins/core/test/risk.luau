@@ -66,6 +66,10 @@ test("command lines that only look, or build and test, are safe; anything else i
 			"sqlite3 -header -column shop.db 'select name, price from products limit 5'",
 			'sqlite3 shop.db "with t as (select 1) select * from t"',
 			"sqlite3 -readonly shop.db 'select 1'",
+			[[ps -eo pid,pcpu,comm | awk 'NR>1{print $1","$2","$3}' | head -11]],
+			[[awk -v lvl="WARN" '$2==lvl' app.log | tail -n 15 | tac]],
+			[[awk -F, '{ c[$3]++ } END { for (p in c) print p","c[p] }' app.log]],
+			[[{ echo "time,level"; tail -n 5 app.log; }]],
 		}
 	do
 		assert(risk.safe(line), line)
@@ -97,6 +101,12 @@ test("command lines that only look, or build and test, are safe; anything else i
 			"sqlite3 -cmd '.shell rm x' shop.db 'select 1'",
 			"sqlite3 shop.db",
 			"sqlite3 shop.db 'select 1; drop table products'",
+			[[awk '{ print > "out.txt" }' app.log]],
+			[[awk '{ print | "sh" }' app.log]],
+			[[awk 'BEGIN { system("rm x") }']],
+			[[awk 'BEGIN { "date" | getline d }']],
+			"awk -f prog.awk app.log",
+			"{ echo hi; rm x; }",
 			"",
 		}
 	do
