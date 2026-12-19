@@ -21,6 +21,7 @@
 
 local greed = require("@greed")
 local text_helpers = require("./text")
+local buttons = require("./buttons")
 local prompt = require("./prompt")
 local formula = require("./formula")
 local atomic = require("./atomic")
@@ -1665,6 +1666,30 @@ local function widgets(buffer: greed.Buffer): { number }
 	end
 	return starts
 end
+
+-- Enter where no widget is presses the next one to the right on its line,
+-- as a field's label goes with its box.
+buttons.offer(function(buffer: greed.Buffer, pos: number): buttons.Button?
+	local entry = mounted[buffer:id()]
+	if entry == nil then
+		return nil
+	end
+	local stop = buffer:line_end(buffer:line_of(pos))
+	local found: greed.Mark? = nil
+	for _, mark in buffer:decorations(entry.ns) do
+		if
+			mark.action == "ui-press"
+			and mark.from > pos
+			and mark.from <= stop
+			and (found == nil or mark.from < found.from)
+		then
+			found = mark
+		end
+	end
+	return if found
+		then { text = buffer:slice(found.from, found.to), action = "ui-press", from = found.from }
+		else nil
+end)
 
 greed.command({
 	name = "ui-press",

@@ -78,6 +78,46 @@ test("a field asks for its value", function(t)
 	assert(text_of(buffer) == "Name: [ bob ]", text_of(buffer))
 end)
 
+test("enter on a field's label asks for its value too", function(t)
+	local buffer = shown(t)
+	local view: core.UiView
+	view = ui.mount(buffer, function(state)
+		return ui.field("Name", state.name, function(value: string)
+			view:set({ name = value })
+		end)
+	end, { name = "ada" })
+	greed.view():set_selection({ ranges = { { anchor = 1, head = 1 } }, primary = 1 })
+	t:keys("enter")
+	t:keys("backspace backspace backspace b o b enter")
+	assert(text_of(buffer) == "Name: [ bob ]", text_of(buffer))
+end)
+
+test("enter before two widgets on a line presses the nearer", function(t)
+	local buffer = shown(t)
+	local pressed = 0
+	ui.mount(buffer, function()
+		return ui.line({
+			{ text = "label " },
+			{
+				text = "one",
+				press = function()
+					pressed += 1
+				end,
+			},
+			{ text = " " },
+			{
+				text = "two",
+				press = function()
+					pressed += 10
+				end,
+			},
+		})
+	end, {})
+	greed.view():set_selection({ ranges = { { anchor = 1, head = 1 } }, primary = 1 })
+	t:keys("enter")
+	assert(pressed == 1, tostring(pressed))
+end)
+
 test("drawing again changes only the lines that changed, so the cursor stays", function(t)
 	local buffer = shown(t)
 	local view = ui.mount(buffer, function(state)
