@@ -1,9 +1,10 @@
 -- The data sources this plugin gives (see `core.data`): `csv`, a CSV file
 -- or the block's own lines; `sqlite`, a query over a SQLite database by
--- the sqlite3 program; `psql`, a query over PostgreSQL by psql. A query's
--- `@name`s are the document's values, bound as parameters by the program,
--- never pasted into the query. Both open the database read-only unless
--- the block says `write=true`.
+-- the sqlite3 program; `psql`, a query over PostgreSQL by psql; `command`, what
+-- a shell command prints, read as JSON, CSV or columns. A query's `@name`s
+-- are the document's values, bound as parameters by the program (for `command`,
+-- environment variables), never pasted into the query. The databases open
+-- read-only unless the block says `write=true`.
 
 local greed = require("@greed")
 local core = require("@core")
@@ -301,6 +302,56 @@ core.data.source({
 			return nil, failed("psql", ran)
 		end
 		return read_csv_output(ran.stdout, ask)
+	end,
+})
+
+-- What a command printed as a table: JSON (an array of objects, or an
+-- object a line), columns under a header, or CSV with a header.
+local function from_output(text: string): (Table?, string?)
+	if string.match(text, "^%s*$") then
+		return { columns = {}, rows = {} }, nil
+	end
+	local read = if string.match(text, "^%s*[%[{]") then shell.tables.from_json(text) else nil
+	read = read or shell.tables.detect(text, nil)
+	if read == nil and string.find(text, ",", 1, true) then
+		read = shell.tables.csv(text)
+	end
+	if read == nil then
+		return nil, "its output isn't a table (JSON, CSV or columns)"
+	end
+	return core.data.from_text(read), nil
+end
+
+core.data.source({
+	name = "command",
+	doc = "What the block's command prints, by sh, read as JSON, CSV or columns; @name is the document's value, as $name",
+	runs = true,
+	read = function(ask: Ask): (Table?, string?)
+		-- Values go in the environment, so nothing in them runs.
+		local env: { [string]: string | false } = {}
+		for _, name in M.params(ask.body) do
+			local value = ask.values[name]
+			if type(value) == "table" or type(value) == "function" then
+				return nil, `@{name}: a {type(value)} can't be a command's value`
+			end
+			env[name] = if value == nil then "" else core.data.show(value)
+		end
+		local command = each_param(ask.body, function(name: string): string
+			return '"$' .. name .. '"'
+		end)
+		local ran, err = greed.process.run(
+			{ "sh", "-c", command },
+			{ env = env, timeout = TIMEOUT, cwd = ask.dir }
+		)
+		if ran == nil then
+			return nil, `sh didn't start: {err}`
+		elseif ran.timed_out then
+			return nil, "the command took longer than 10 seconds"
+		elseif ran.code ~= 0 then
+			return nil, failed("sh", ran)
+		end
+		local t, why = from_output(ran.stdout)
+		return if t then page(t, ask) else nil, why
 	end,
 })
 
