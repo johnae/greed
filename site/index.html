@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Greed, a text editor</title>
-<meta name="description" content="Greed is a modal text editor - you pick the keys (Helix, Vim or VS Code) - with a shell, terminals, notes and mail, and agents in all of them. Everything outside a small Rust core is a Luau plugin. It runs in a terminal or a window, locally or over ssh.">
-<meta property="og:title" content="Greed, a text editor">
-<meta property="og:description" content="A modal text editor - you pick the keys - with a shell, terminals, notes and mail, and agents in all of them. Everything outside a small Rust core is a Luau plugin.">
+<title>Greed: code, notes, mail and chat, in one editor</title>
+<meta name="description" content="Code, notes, mail and chat in one modal editor - you pick the keys (Vim, Helix or VS Code) - with a shell, todos, charts and agents that all work the same way. Everything outside a small Rust core is a Luau plugin. It runs in a terminal or a window, locally or over ssh.">
+<meta property="og:title" content="Greed: code, notes, mail and chat, in one editor">
+<meta property="og:description" content="Code, notes, mail and chat in one modal editor - you pick the keys (Vim, Helix or VS Code) - with a shell, todos, charts and agents that all work the same way. Everything outside a small Rust core is a Luau plugin. It runs in a terminal or a window, locally or over ssh.">
 <meta property="og:image" content="https://greed.rs/assets/social.jpg">
 <meta property="og:url" content="https://greed.rs/">
 <meta name="twitter:card" content="summary_large_image">
@@ -36,18 +36,17 @@
 <main>
   <section class="opening">
     <div class="text">
-      <h1>Greed is a text editor.</h1>
-      <p class="lead">It's modal, you choose the keys (Vim, Helix or VS Code), and
-      it comes with a shell, notes, mail and agents. It runs in a terminal or in
-      its own window, on your machine or over ssh.</p>
-      <p>Hi, I'm John. I wanted an editor I could shape as far as Emacs lets you,
-      but one that never freezes while a plugin is busy. So Greed is a small core
-      written in Rust, and everything else (the keys, the modes, the commands,
-      the themes, the agents) is a <a href="https://luau.org">Luau</a> plugin
-      that you can read and change while it runs.</p>
-      <p>I use it every day for code, notes and mail. It's still early, so you'll
-      run into rough edges. When you do, I'd like to hear about it.</p>
-      <p class="signature">John</p>
+      <h1>Code, notes, mail and chat, in one editor.</h1>
+      <p class="lead">Greed is built around a modal editor (Vim, Helix or VS Code
+      keys). The shell, todos, mail, Matrix and Mattermost, charts and agents all
+      live in it and work the same way. It runs in a terminal or its own window,
+      locally or over ssh.</p>
+      <p>A small Rust core keeps it fast. Everything else (keys, modes, commands,
+      themes, agents) is a <a href="https://luau.org">Luau</a> plugin you can read
+      and change while it runs. You can shape it as far as Emacs lets you, and a
+      busy plugin never freezes it.</p>
+      <p>It's early, so expect rough edges.
+      <a href="https://github.com/johnae/greed/issues">Issues</a> are welcome.</p>
       <p class="actions">
         <a class="button" href="#install">Install Greed</a>
         <a href="docs/using.html">Read the guide</a>
@@ -59,6 +58,7 @@
         <li><a href="#keys">Choosing your keys</a></li>
         <li><a href="#notes">Notes and todos</a></li>
         <li><a href="#mail">Mail</a></li>
+        <li><a href="#chat">Chat</a></li>
         <li><a href="#shell">The shell</a></li>
         <li><a href="#markdown">Live Markdown</a></li>
         <li><a href="#agents">Agents</a></li>
@@ -141,9 +141,23 @@
     search fast and offline reading possible.</aside>
   </section>
 
-  <section id="shell">
+  <section id="chat">
     <div class="text">
       <p class="num">4.</p>
+      <h2>Chat</h2>
+      <p><code>greed chat</code> has your Matrix and Mattermost rooms side by side,
+      with the same keys as everything else. You can answer with a quote and search
+      every room at once, and the agent can catch you up on a busy channel.</p>
+      <video class="shot" src="https://github.com/johnae/greed/releases/download/media/chat.mp4" poster="https://github.com/johnae/greed/releases/download/media/chat.png" autoplay muted loop playsinline preload="metadata" aria-label="The rooms in the sidebar, the garden club's messages, a message from Jonas answered with a quote of it above the answer, then every room searched for deploy and the message found opened in Ops"></video>
+      <p><a href="docs/chat.html">Chat</a></p>
+    </div>
+    <aside class="note">Matrix rooms are end-to-end encrypted as usual. The input
+    stays at the bottom while you scroll back.</aside>
+  </section>
+
+  <section id="shell">
+    <div class="text">
+      <p class="num">5.</p>
       <h2>The shell</h2>
       <p>In <code>:shell</code>, each command's output stays on the page as a
       block you can search, filter and run again. Tables from
@@ -159,7 +173,7 @@
 
   <section id="markdown">
     <div class="text">
-      <p class="num">5.</p>
+      <p class="num">6.</p>
       <h2>Live Markdown</h2>
       <p>Fields, formulas and computed columns update as you type, and a table can
       have a chart under it. Data blocks read from CSV, SQLite or PostgreSQL. Code
@@ -175,7 +189,7 @@
 
   <section id="agents">
     <div class="text">
-      <p class="num">6.</p>
+      <p class="num">7.</p>
       <h2>Agents</h2>
       <p>Claude Code, Codex, Gemini CLI and opencode run in a pane, and so does
       Greed's own agent, with whichever model you set up. When an agent proposes
@@ -189,7 +203,7 @@
 
   <section id="sessions">
     <div class="text">
-      <p class="num">7.</p>
+      <p class="num">8.</p>
       <h2>Sessions and ssh</h2>
       <p><code>:detach</code> leaves your session running, and <code>greed
       attach</code> brings you back to it, in the terminal or in a window.
@@ -208,7 +222,7 @@
 
   <section id="plugin">
     <div class="text">
-      <p class="num">8.</p>
+      <p class="num">9.</p>
       <h2>Writing a plugin</h2>
       <p>A plugin is a folder with an <code>init.luau</code> in it. This one adds a
       command that upper-cases your selections and puts it on <kbd>space</kbd>
@@ -242,7 +256,7 @@ greed.keymap.<span class="f">bind</span>({ layer <span class="o">=</span> <span 
 
   <section id="install">
     <div class="text">
-      <p class="num">9.</p>
+      <p class="num">10.</p>
       <h2>Installing</h2>
       <p>There's a macOS app and builds for Linux on x86_64 and arm64. If you'd
       rather use a package manager:</p>
@@ -265,10 +279,9 @@ greed.keymap.<span class="f">bind</span>({ layer <span class="o">=</span> <span 
   </section>
 
   <section class="closing">
-    <p>Thanks for reading this far. If you try Greed and something feels wrong,
+    <p>If you try Greed and something feels wrong,
     or you'd like it to do something it doesn't,
     <a href="https://github.com/johnae/greed/issues">open an issue on GitHub</a>.</p>
-    <p class="signature">John</p>
   </section>
 </main>
 

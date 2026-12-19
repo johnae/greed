@@ -50,5 +50,5 @@ magick -size 1200x630 xc:"#F6F1E7" \
   -gravity northwest -fill "#2B2420" -font "$serif/SourceSerif4-Semibold.otf" -pointsize 100 \
   -annotate +380+228 "Greed" \
   -fill "#6B5F55" -font "$serif/SourceSerif4-Regular.otf" -pointsize 30 \
-  -annotate +384+372 "A modal text editor with a shell, notes, mail and agents." \
+  -annotate +384+372 "Code, notes, mail and chat, in one editor." \
   -quality 90 "$assets/social.jpg"

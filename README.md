@@ -1,11 +1,11 @@
-Greed is a modal text editor. It's sort of Helix and Vim and VS Code in one - you
-pick the keys - with a shell, terminals and agents built in, and it runs in a
-terminal or a window, locally or over ssh.
+Greed is code, notes, mail and chat in one editor. It's built around a modal editor
+(Vim, Helix or VS Code keys), and the shell, todos, Matrix and Mattermost, charts and
+agents all live in it and work the same way. It runs in a terminal or its own
+window, locally or over ssh.
 
-I wanted an editor I could bend as far as Emacs, without it ever freezing on me
-while a plugin thinks. So the core is a small Rust program, and everything else -
-the keys you edit with, modes, commands, pickers, themes, the agents - is Luau
-plugins you can read, change or swap out while it runs.
+A small Rust core keeps it fast. Everything else (keys, modes, commands, pickers,
+themes, agents) is a Luau plugin you can read and change while it runs. You can
+shape it as far as Emacs lets you, and a busy plugin never freezes it.
 
 [![A Rust file with the file tree beside it and a terminal below running kubectl get pods](https://github.com/johnae/greed/releases/download/media/hero.png)](https://github.com/johnae/greed/releases/download/media/hero.mp4)
 

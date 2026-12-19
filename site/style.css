@@ -197,7 +197,6 @@ h2 {
 
 .lead { font-size: 23px; line-height: 1.5; }
 
-.signature { color: var(--muted); font-style: italic; }
 
 /* The opening: the letter, and what's on the page beside it. */
 .opening { padding-top: 64px; gap: 32px 56px; }
