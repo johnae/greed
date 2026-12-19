@@ -116,7 +116,8 @@ ends.
 | Node | What it draws |
 |---|---|
 | `ui.text(text, style?)` | Text, wrapped to the width |
-| `ui.markdown(text)` | Markdown: prose wrapped like `ui.text`, but code blocks and tables keep their lines (cut with `…` at the edge), and a table's columns line up. Chat messages use it |
+| `ui.markdown(text)` | Markdown: prose wrapped like `ui.text`, with `code`, bold, italic and ~~struck~~ text styled and their markers left out, but code blocks and tables keep their lines (cut with `…` at the edge), and a table's columns line up. Chat messages use it |
+| `ui.inline(text, style?)` | One line of inline Markdown as spans, for a `ui.line` of your own |
 | `ui.span(text, style?)` | A piece of a line, for `line`, `list` and `grid` |
 | `ui.line(spans)` | One line of spans |
 | `ui.tabs(tabs)` | A line of tabs, each `{ label, current, press }`, numbered from 1; the current one picked out |

@@ -150,34 +150,190 @@ local function fit(line: Line, cells: number): Line
 	return out
 end
 
+-- Spans one after another, as one line, the neighbours of one style
+-- joined into one span.
+local function joined(spans: Line): Line
+	local out: Line = {}
+	for _, span in spans do
+		local last = out[#out]
+		if last and last.style == span.style then
+			last.text ..= span.text
+		else
+			table.insert(out, { text = span.text, style = span.style })
+		end
+	end
+	return out
+end
+
+-- `paragraphs`, each a line of spans, wrapped at spaces to `cells`: each
+-- paragraph starts a line, and each word keeps its style. A space between
+-- two words of one style has it too, so `code with spaces` stays one run.
+local function wrap(paragraphs: { Line }, cells: number): { Line }
+	local out: { Line } = {}
+	for _, paragraph in paragraphs do
+		-- Its words, each the pieces of spans it's made of.
+		local words: { Line } = {}
+		local inside = false
+		for _, span in paragraph do
+			local text, at = span.text, 1
+			while at <= #text do
+				local gap, after = string.find(text, "%s+", at)
+				local stop = if gap then gap - 1 else #text
+				if stop >= at then
+					local piece: Span = { text = string.sub(text, at, stop), style = span.style }
+					if inside then
+						table.insert(words[#words], piece)
+					else
+						table.insert(words, { piece })
+					end
+					inside = true
+				end
+				if gap == nil then
+					break
+				end
+				inside = false
+				at = (after :: number) + 1
+			end
+		end
+		local line: Line, used = {}, 0
+		for _, word in words do
+			local size = 0
+			for _, piece in word do
+				size += width(piece.text)
+			end
+			if #line > 0 and used + 1 + size > cells then
+				table.insert(out, fit(joined(line), cells))
+				line, used = {}, 0
+			end
+			if #line > 0 then
+				local before, next = line[#line].style, word[1].style
+				local space: Span = { text = " ", style = if before == next then before else nil }
+				table.insert(line, space)
+				used += 1
+			end
+			table.move(word, 1, #word, #line + 1, line)
+			used += size
+		end
+		table.insert(out, fit(joined(line), cells))
+	end
+	return out
+end
+
 --- `text` in `style`, wrapped at spaces to the view's width; its own
 --- line breaks start new lines.
 function M.text(text: string, style: string?): Node
+	local paragraphs: { Line } = {}
+	for _, paragraph in string.split(text, "\n") do
+		table.insert(paragraphs, { { text = paragraph, style = style } })
+	end
 	return {
 		lay = function(cells: number): { Line }
-			local out: { Line } = {}
-			for _, paragraph in string.split(text, "\n") do
-				local line = ""
-				for word in string.gmatch(paragraph, "%S+") do
-					local joined = if line == "" then word else `{line} {word}`
-					if width(joined) > cells and line ~= "" then
-						table.insert(out, { { text = line, style = style } })
-						line = word
-					else
-						line = joined
-					end
-				end
-				table.insert(out, { { text = clip(line, cells), style = style } })
-			end
-			return out
+			return wrap(paragraphs, cells)
 		end,
 	}
 end
 
+--- Inline Markdown's emphasis, longest markers first, so ** isn't read as
+--- two *: each kind's character, its marker's size, its style, and a
+--- pattern giving where it starts, its text and where it ends. The
+--- markdown plugin reads with it too.
+M.EMPHASIS = {} :: { { char: string, size: number, style: string, pattern: string } }
+local EMPHASIS = M.EMPHASIS
+for _, kind in
+	{
+		{ char = "*", marker = "%*%*", size = 2, style = "markdown.bold" },
+		{ char = "_", marker = "__", size = 2, style = "markdown.bold" },
+		{ char = "~", marker = "~~", size = 2, style = "markdown.strike" },
+		{ char = "*", marker = "%*", size = 1, style = "markdown.italic" },
+		{ char = "_", marker = "_", size = 1, style = "markdown.italic" },
+	}
+do
+	table.insert(EMPHASIS, {
+		char = kind.char,
+		size = kind.size,
+		style = kind.style,
+		pattern = `(){kind.marker}([^%s].-){kind.marker}()`,
+	})
+end
+
+-- A piece of inline Markdown styled: where its markers start and end,
+-- their size and its style.
+type Styled = { from: number, to: number, size: number, style: string }
+
+--- A line of inline Markdown as spans: `code` and bold, struck and italic
+--- emphasis in their styles, their markers left out; the rest in `style`.
+--- Marks don't nest, and `_` inside a word (snake_case) is just a `_`.
+function M.inline(text: string, style: string?): Line
+	local found: { Styled } = {}
+	local function free(from: number, to: number): boolean
+		for _, one in found do
+			if from <= one.to and to >= one.from then
+				return false
+			end
+		end
+		return true
+	end
+	if string.find(text, "`", 1, true) then
+		for from, to in string.gmatch(text, "()`[^`]+`()") do
+			table.insert(found, {
+				from = from :: number,
+				to = (to :: number) - 1,
+				size = 1,
+				style = "markdown.code",
+			})
+		end
+	end
+	for _, kind in EMPHASIS do
+		if not string.find(text, kind.char, 1, true) then
+			continue
+		end
+		local start = 1
+		while true do
+			local from, inner, to = string.match(text, kind.pattern, start)
+			if from == nil then
+				break
+			end
+			local first, last = tonumber(from) :: number, (tonumber(to) :: number) - 1
+			local word = kind.size == 1
+				and kind.char == "_"
+				and string.match(string.sub(text, first - 1, first - 1), "%w") ~= nil
+			if free(first, last) and not word and not string.match(inner :: string, "%s$") then
+				table.insert(
+					found,
+					{ from = first, to = last, size = kind.size, style = kind.style }
+				)
+				start = last + 1
+			else
+				start = first + 1
+			end
+		end
+	end
+	table.sort(found, function(a: Styled, b: Styled): boolean
+		return a.from < b.from
+	end)
+	local out: Line = {}
+	local at = 1
+	for _, one in found do
+		if one.from > at then
+			table.insert(out, { text = string.sub(text, at, one.from - 1), style = style })
+		end
+		table.insert(
+			out,
+			{ text = string.sub(text, one.from + one.size, one.to - one.size), style = one.style }
+		)
+		at = one.to + 1
+	end
+	if at <= #text or #out == 0 then
+		table.insert(out, { text = string.sub(text, at), style = style })
+	end
+	return out
+end
+
 --- Markdown `text` as `text` lays it out, prose wrapped to the view's
---- width, except that code (fenced) and tables keep their lines, cut short
---- with … at the edge, so a box-drawn table or a stack trace stays lined
---- up. A table's columns are lined up first.
+--- width and its inline markup styled (`inline`), except that code
+--- (fenced) and tables keep their lines, cut short with … at the edge, so
+--- a box-drawn table or a stack trace stays lined up. A table's columns
+--- are lined up first.
 function M.markdown(text: string): Node
 	-- Runs of lines: prose to wrap, or lines to keep as they are.
 	local runs: { { kept: boolean, lines: { string } } } = {}
@@ -234,7 +390,11 @@ function M.markdown(text: string): Node
 						table.insert(out, { { text = clip(kept, cells) } })
 					end
 				else
-					for _, laid in M.text(table.concat(run.lines, "\n")).lay(cells) do
+					local paragraphs: { Line } = {}
+					for _, prose in run.lines do
+						table.insert(paragraphs, M.inline(prose))
+					end
+					for _, laid in wrap(paragraphs, cells) do
 						table.insert(out, laid)
 					end
 				end

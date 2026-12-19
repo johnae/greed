@@ -677,6 +677,29 @@ test("progress shows a bar and how far, or how much so far", function()
 	assert(open == "syncing: 2,500", open)
 end)
 
+test("ui.markdown styles inline code and emphasis, the markers left out", function()
+	local laid =
+		core.ui.markdown("**12-20 00:00** `user@1.service` (_notice_) a_b ~~old~~ *").lay(80)
+	assert(#laid == 1, `one line: {#laid}`)
+	local text, styles = "", {} :: { [string]: string }
+	for _, span in laid[1] do
+		text ..= span.text
+		if span.style then
+			styles[span.text] = span.style
+		end
+	end
+	assert(text == "12-20 00:00 user@1.service (notice) a_b old *", text)
+	assert(styles["12-20 00:00"] == "markdown.bold", "bold, across its space")
+	assert(styles["user@1.service"] == "markdown.code")
+	assert(styles["notice"] == "markdown.italic")
+	assert(styles["old"] == "markdown.strike")
+	assert(styles["a_b"] == nil, "snake_case isn't emphasis")
+	-- Wrapping keeps each word's style.
+	local narrow = core.ui.markdown("plain **bold words here**").lay(12)
+	assert(#narrow == 2, `two lines: {#narrow}`)
+	assert(narrow[2][1].text == "words here" and narrow[2][1].style == "markdown.bold")
+end)
+
 test("ui.markdown keeps code's lines and lines tables up; prose still wraps", function()
 	local text = table.concat({
 		"Total: 2 (HIGH: 2) and then a long sentence that goes on and on past the edge",

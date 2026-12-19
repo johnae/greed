@@ -182,25 +182,9 @@ end
 
 local visible: (text: string, reading: boolean) -> string
 
--- Emphasis, longest markers first, so ** isn't read as two *. A line
--- without a kind's character is skipped without trying its pattern.
-local EMPHASIS: { { char: string, size: number, style: string, pattern: string } } = {}
-for _, kind in
-	{
-		{ char = "*", marker = "%*%*", size = 2, style = "markdown.bold" },
-		{ char = "_", marker = "__", size = 2, style = "markdown.bold" },
-		{ char = "~", marker = "~~", size = 2, style = "markdown.strike" },
-		{ char = "*", marker = "%*", size = 1, style = "markdown.italic" },
-		{ char = "_", marker = "_", size = 1, style = "markdown.italic" },
-	}
-do
-	table.insert(EMPHASIS, {
-		char = kind.char,
-		size = kind.size,
-		style = kind.style,
-		pattern = `(){kind.marker}([^%s].-){kind.marker}()`,
-	})
-end
+-- Emphasis, longest markers first. A line without a kind's character is
+-- skipped without trying its pattern.
+local EMPHASIS = core.ui.EMPHASIS
 
 -- Inline markup in `line`: code spans first, then images and links, then
 -- emphasis.
