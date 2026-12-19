@@ -87,6 +87,14 @@ fn greed_anywhere_in_a_project_joins_its_session_and_opens_the_file() {
     world.eval("app", "require('@greed').quit()");
 }
 
+/// The path of the file session `session` shows, or "none".
+fn path_shown(w: &World, session: &str) -> String {
+    w.eval(
+        session,
+        "return require('@greed').view():buffer():path() or 'none'",
+    )
+}
+
 #[test]
 fn greed_with_a_file_that_isnt_there_yet_opens_it_to_be_written() {
     let Some(world) = World::new("new-file") else {
@@ -95,7 +103,19 @@ fn greed_with_a_file_that_isnt_there_yet_opens_it_to_be_written() {
     let project = world.project("draft", &[("old.md", "old")]);
     // A new session, then the one running, then one starting again after a
     // crash with files to restore, which keeps the new file shown.
-    for (i, file) in ["new.md", "second.md", "third.md"].iter().enumerate() {
+    let files = [
+        (
+            "new.md",
+            (|w| path_shown(w, "draft").ends_with("/new.md")) as fn(&World) -> bool,
+        ),
+        ("second.md", |w| {
+            path_shown(w, "draft").ends_with("/second.md")
+        }),
+        ("third.md", |w| {
+            path_shown(w, "draft").ends_with("/third.md")
+        }),
+    ];
+    for (i, (file, opened)) in files.into_iter().enumerate() {
         let mut steps = vec![];
         if i == 2 {
             common::kill_sessions(&world.root.join("run/greed"), |_| true);
@@ -105,12 +125,12 @@ fn greed_with_a_file_that_isnt_there_yet_opens_it_to_be_written() {
             steps.push(Step::Until("the session", running));
         }
         // Restoring after the crash can take a while on a slow machine, so
-        // it waits for the file instead of a fixed time. Esc first: a busy
-        // machine's "held the editor up" message, said as plugins load,
-        // takes the status line until a key and crowds out the file's name.
+        // it waits for the file instead of a fixed time. It asks the session
+        // rather than looking for the name on screen: a busy machine's "held
+        // the editor up" message, said as plugins load, takes the status
+        // line until a key and crowds the name out.
         steps.extend([
-            Step::Keys("\x1b"),
-            Step::Shows(file),
+            Step::Until("the file to be shown", opened),
             Step::Keys("iwritten\x1b"),
             Step::Shows("written"),
             Step::Keys(":w\r"),
@@ -131,10 +151,7 @@ fn greed_with_a_file_that_isnt_there_yet_opens_it_to_be_written() {
 #[test]
 fn a_session_that_crashed_is_restored_and_one_that_was_quit_starts_clean() {
     fn shown(w: &World) -> String {
-        w.eval(
-            "draft",
-            "return require('@greed').view():buffer():path() or 'none'",
-        )
+        path_shown(w, "draft")
     }
     let Some(world) = World::new("restore") else {
         return;
@@ -870,10 +887,11 @@ fn a_session_runs_in_a_session_and_a_scope_of_its_own() {
         &[],
         &[
             Step::Until("the session", running),
-            // Esc clears a busy machine's "held the editor up" message,
-            // which crowds the file's name out of the status line.
-            Step::Keys("\x1b"),
-            Step::Shows("a.txt"),
+            // Asked rather than looked for on screen, where a busy machine's
+            // "held the editor up" message can crowd the name out.
+            Step::Until("a.txt to be shown", |w| {
+                path_shown(w, "scoped").ends_with("/a.txt")
+            }),
             Step::Keys(":detach\r"),
         ],
     );
