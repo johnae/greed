@@ -306,9 +306,10 @@ core.data.source({
 })
 
 -- What a command printed as a table: JSON (an array of objects, or an
--- object a line), columns under a header, or CSV with a header.
+-- object a line), columns under a header, or CSV with a header. Nothing,
+-- or an empty JSON array, is a table without rows.
 local function from_output(text: string): (Table?, string?)
-	if string.match(text, "^%s*$") then
+	if string.match(text, "^%s*$") or string.match(text, "^%s*%[%s*%]%s*$") then
 		return { columns = {}, rows = {} }, nil
 	end
 	local read = if string.match(text, "^%s*[%[{]") then shell.tables.from_json(text) else nil
