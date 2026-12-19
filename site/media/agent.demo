@@ -2,6 +2,7 @@
 # the project, proposes a change you allow, and says what it checked. The
 # model is scripted in the demo profile, so it records the same each time.
 size 1280 800
+scale 1.5
 hide
 keys :
 type open src/worker.rs

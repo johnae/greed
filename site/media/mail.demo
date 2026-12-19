@@ -5,6 +5,7 @@
 # command: greed mail
 # needs: mail
 size 1280 800
+scale 1.5
 fps 30
 typing 0.03
 show-keys
@@ -48,7 +49,7 @@ type project
 keys enter
 type which of these need an answer from me this week?
 keys alt-enter
-wait-for something to pay
+wait-for 642 kr
 wait 3
 shot mail
 wait 0.5

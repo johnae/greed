@@ -324,6 +324,7 @@ footer a:hover { color: var(--ink); }
   main { gap: 72px; }
   .bar, main, footer { padding-left: 20px; padding-right: 20px; }
   .note { flex-basis: 100%; margin-top: 0; }
+  .contents { display: none; }
 }
 
 @media (max-width: 420px) {

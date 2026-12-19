@@ -5,6 +5,7 @@
 # command: greed notes
 # needs: notes
 size 1280 800
+scale 1.5
 fps 30
 typing 0.03
 show-keys

@@ -1,14 +1,21 @@
 #!/bin/sh
 # A cluster for the demos: three pods, one of them failing.
+# Ages count from now, so the table and the API's fields agree whenever it's
+# recorded.
+ago() {
+  t=$(($(date +%s) - $1 * 86400))
+  date -u -d "@$t" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$t" +%Y-%m-%dT%H:%M:%SZ
+}
 case "$*" in
   *"-o json"*)
-    cat <<'JSON'
+    api=$(ago 6) worker=$(ago 3) web=$(ago 4)
+    cat <<JSON
 {"kind": "List", "items": [
- {"kind": "Pod", "metadata": {"name": "api-7d9f8b6c5-2xkqz", "namespace": "shop", "creationTimestamp": "2026-10-08T09:00:00Z"},
+ {"kind": "Pod", "metadata": {"name": "api-7d9f8b6c5-2xkqz", "namespace": "shop", "creationTimestamp": "$api"},
   "status": {"phase": "Running", "containerStatuses": [{"ready": true, "restartCount": 0, "state": {"running": {}}}]}},
- {"kind": "Pod", "metadata": {"name": "worker-5c6b7d8f9-abcde", "namespace": "shop", "creationTimestamp": "2026-10-11T08:00:00Z"},
+ {"kind": "Pod", "metadata": {"name": "worker-5c6b7d8f9-abcde", "namespace": "shop", "creationTimestamp": "$worker"},
   "status": {"phase": "Running", "containerStatuses": [{"ready": false, "restartCount": 12, "state": {"waiting": {"reason": "CrashLoopBackOff"}}}]}},
- {"kind": "Pod", "metadata": {"name": "web-6f8d9c7b4-qwert", "namespace": "shop", "creationTimestamp": "2026-10-10T12:00:00Z"},
+ {"kind": "Pod", "metadata": {"name": "web-6f8d9c7b4-qwert", "namespace": "shop", "creationTimestamp": "$web"},
   "status": {"phase": "Running", "containerStatuses": [{"ready": true, "restartCount": 2, "state": {"running": {}}}]}}
 ]}
 JSON

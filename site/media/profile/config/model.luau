@@ -139,6 +139,44 @@ local ANSWER: { any } = {
 	},
 }
 
+-- The front page's story: an alert in Ops says the worker is crash
+-- looping. Asked about it, the agent finds the alert, reads the pod's logs
+-- and the code, and fixes it once you allow the edit; the answer to the
+-- room is yours.
+local ALERT: { any } = {
+	{
+		thinking = "Finding the alert in Ops.",
+		calls = {
+			call("h1", "tools", { group = "chat" }),
+			call("h2", "chat_search", { query = "KubePodCrashLooping" }),
+		},
+	},
+	{
+		thinking = "The worker pod keeps restarting. Reading its logs.",
+		calls = { call("h3", "run", { command = "kubectl logs worker-5c6b7d8f9-abcde --tail 20" }) },
+	},
+	{
+		thinking = "It gives up on postgres after a few tries. Reading where it connects.",
+		calls = { call("h4", "read", { path = "src/worker.rs" }) },
+	},
+	{
+		text = "It gives up on Postgres after 3 tries, 2 s apart, and Postgres takes about 10 s "
+			.. "to come back after a restart. ",
+		calls = {
+			call("h5", "edit_file", {
+				path = "src/worker.rs",
+				old_text = "const ATTEMPTS: u32 = 3;",
+				new_text = "const ATTEMPTS: u32 = 10;",
+			}),
+		},
+	},
+	{
+		text = "The alert is the worker crash looping: it gave up on Postgres before Postgres "
+			.. "was back. It now tries **10 times, 2 s apart**, which covers a restart. "
+			.. "Checked: the alert, the pod's logs, `src/worker.rs`.",
+	},
+}
+
 -- How far along each script is; a conversation follows one by what was asked.
 local steps: { [any]: number } = {}
 models.check = function(): string?
@@ -158,6 +196,7 @@ models.turn = function(_role, request, on_text, _on_open, on_thinking)
 		then UPCASE
 		elseif string.find(asked, "plumber", 1, true) then PLUMBER
 		elseif string.find(asked, "answer from me", 1, true) then ANSWER
+		elseif string.find(asked, "alert", 1, true) then ALERT
 		else CRASH
 	steps[script] = (steps[script] or 0) + 1
 	local turn = script[steps[script]] or { text = "Done." }

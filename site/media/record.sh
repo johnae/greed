@@ -90,6 +90,7 @@ EOF
 
 # Starts a Tuwunel in `$1` with made-up people and rooms for a demo saying
 # `# needs: chat`: sam (password demo) is in the garden club, the ops room
+# (where an alert has just come in)
 # and a direct chat with Anna. Prints Tuwunel's pid and its address.
 # Tuwunel comes from devenv, or GREED_MATRIX_TUWUNEL names one. Needs curl
 # and jq.
@@ -119,7 +120,7 @@ EOF
   local user name session
   # The first account is the server's admin, with a room of its own: not
   # one of them.
-  for user in admin:Admin sam:Sam anna:"Anna Berg" jonas:Jonas bea:"Bea Lind"; do
+  for user in admin:Admin sam:Sam anna:"Anna Berg" jonas:Jonas bea:"Bea Lind" alerts:Alertmanager; do
     name=${user#*:} user=${user%%:*}
     session=$(curl -s -XPOST "$url/_matrix/client/v3/register" \
       -d "{\"username\":\"$user\",\"password\":\"demo\"}" | jq -r .session)
@@ -152,12 +153,14 @@ EOF
     echo "$id"
   }
   local garden ops lunch
-  ops=$(room jonas Ops "sam bea")
+  ops=$(room jonas Ops "sam bea alerts")
   say jonas "$ops" "The shop's deploy went out at 14:00"
   say bea "$ops" "Checkout looks fine from here"
   say jonas "$ops" "The worker pod restarted twice, I'm looking into it"
   local pods=$'NAME     READY   STATUS    RESTARTS\nworker   1/1     Running   2'
   say jonas "$ops" $'```\n'"$pods"$'\n```' "<pre><code>$pods</code></pre>"
+  say alerts "$ops" "FIRING KubePodCrashLooping: shop/worker-5c6b7d8f9-abcde, 12 restarts in the last hour"
+  say bea "$ops" "Is that why checkout is queueing orders?"
   lunch=$(room anna "Anna Berg" "sam")
   say anna "$lunch" "Are we still on for lunch on Thursday?"
   garden=$(room anna "Garden club" "sam jonas bea")
@@ -185,6 +188,15 @@ cleanup() {
     kill "$server" 2>/dev/null || true
     wait "$server" 2>/dev/null || true
   done
+  # Sessions the demo started, like the chat service's, outlive it: they're
+  # the processes whose home is the scratch one (Linux's /proc says).
+  if [ -n "$scratch" ] && [ -d /proc ]; then
+    for pid in $(pgrep -f "$root/target/debug/greed" || true); do
+      if tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | grep -qx "HOME=$scratch/home"; then
+        kill "$pid" 2>/dev/null || true
+      fi
+    done
+  fi
   if [ -n "$scratch" ]; then
     rm -rf "$scratch"
   fi

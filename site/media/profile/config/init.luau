@@ -22,3 +22,24 @@ require("@hoard").home.RECENT = 5
 
 -- The agent demo's model, scripted.
 require("@self/model")
+
+-- Reading the demo cluster needs no asking: kubectl get and kubectl logs,
+-- with nothing else on the line.
+require("@acp").policy(function(_, permission): string?
+	local line = permission.command or ""
+	if permission.kind ~= "execute" or string.find(line, "[;&|`$<>\n]") then
+		return nil
+	end
+	if
+		string.match(line, "^kubectl get ") == nil
+		and string.match(line, "^kubectl logs ") == nil
+	then
+		return nil
+	end
+	for _, option in permission.options do
+		if option.kind == "allow_once" then
+			return option.id
+		end
+	end
+	return nil
+end)

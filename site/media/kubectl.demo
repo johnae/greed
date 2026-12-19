@@ -2,6 +2,7 @@
 # their actions a key away; table stages read the API's own fields, and a
 # chart is one more stage, here of block 1, which runs nothing again.
 size 1280 800
+scale 1.5
 hide
 run shell
 wait-for ❯

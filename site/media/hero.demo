@@ -1,62 +1,78 @@
-# The front page's recording, about twenty seconds: editing with selections, a
-# shell whose output becomes a chart, and Greed's agent proposing an edit
-# you accept. The model is scripted in the demo profile; hero.png, the
-# poster, is the agent's answer.
+# The front page's recording: an alert in chat says the worker is crash
+# looping, the agent finds out why from the alert, the pod's logs and the
+# code and fixes it once you allow it, and you tell the room. The model is
+# scripted in the demo profile; hero.png, the poster, is the room with your
+# answer beside what the agent did.
+# needs: chat
 size 1280 800
+scale 1.5
 fps 30
 typing 0.025
 show-keys
 hide
+run chat-login
+wait 0.5
+type matrix
+keys enter
+wait 0.3
+type {matrix}
+keys enter
+wait-for Password
+keys enter
+wait 0.3
+type sam
+keys enter
+wait 0.3
+type demo
+keys enter
+wait 3
 keys :
-type open src/worker.rs
+type chat
 keys enter
-wait-for ATTEMPTS
-keys /
-type fn connect
+wait-for Ops
+wait 8
+keys alt-g
+type Ops
 keys enter
+wait-for queueing orders
+keys alt-h
+keys esc
+keys :
+type close
+keys enter
+wait 1
 show
-wait 0.6
+wait 0.5
 
-caption Select every attempt in the function, then rename them together
-keys m i f
-wait 0.7
-keys s
-type \battempt\b
-keys enter
-wait 0.7
-keys c
-type try
-keys esc
-wait 1.2
+caption An alert in Ops, and Bea asks about it
+wait 2.5
 
-caption Command output as a table, filtered and charted
-keys :
-type shell
-keys enter
-wait-for ❯
-type printf 'NAME  CPU\napi   42\nworker 87\nweb   12\n' | columns | where CPU > 20 | chart CPU
-keys enter
-wait 2
-
-caption The agent proposes an edit; it's applied once you allow it
-keys esc
-keys space b
-type worker
-keys enter
+caption The agent reads the alert, the pod's logs and the code
 keys space i n
 type Greed
 keys enter
 type project
 keys enter
-type The worker pod keeps crashing. Why?
+type What's the alert in Ops about? Fix it if it's our code.
 keys alt-enter
-wait-for Allow
-wait 0.6
+wait-for Allow Edit
+wait 1.5
+
+caption It edits once you allow it
 keys enter
 wait-for Checked
-wait 1
+wait 2.5
+
+caption And you tell the room
+keys alt-h
+keys esc
+wait 0.3
+keys i
+type Fixed, deploying now
+keys enter
+wait-for deploying now
+wait 2.5
 shot hero
-wait 0.5
 
 caption greed.rs
 wait 1.5

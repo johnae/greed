@@ -1,6 +1,7 @@
 # A live Markdown page: change a field and a table's amount, and the
 # formulas, the worked-out columns and the chart follow.
 size 1280 800
+scale 1.5
 hide
 keys :
 type open budget.md
