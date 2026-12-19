@@ -275,7 +275,15 @@ function M.chart(tbl: Table, ask: Ask, history: History?, now: number): (draw.Ch
 		if found == nil then
 			return nil, why
 		end
-		table.insert(ys, found)
+		-- A column without numbers said with the numbers, as `chart bar
+		-- NAME VALUE` reads: it's what the rows are over or named by.
+		if not numeric(tbl, found) and over == nil and times(tbl, found) then
+			over = found
+		elseif not numeric(tbl, found) and by == nil then
+			by = found
+		else
+			table.insert(ys, found)
+		end
 	end
 	-- The time column, a name column, and the numbers, unless they're said.
 	local time = over

@@ -120,6 +120,13 @@ test("bars and lines are drawn in characters, with labels and values", function(
 	assert(string.find(drawn, "1%s+4%s*$"), drawn)
 end)
 
+test("a column of names said with the numbers names the bars, not a series of zeros", function()
+	local stock = tbl({ "category", "stock" }, { { "garden", "6311" }, { "tools", "6170" } })
+	local text = require("@scene").text((assert(chart.lines(stock, "bar category stock", 40, 4))))
+	assert(string.find(text, "^garden%s+█+"), text)
+	assert(not string.find(text, " 0\n"), text)
+end)
+
 local function open(t: test.TestContext): Shell
 	t:run("shell")
 	local sh = assert(shell.of(greed.view():buffer()))
