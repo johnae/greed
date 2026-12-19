@@ -9,6 +9,7 @@
 //! scale 2              pixels per point, for a sharper picture
 //! fps 30               frames a second
 //! typing 0.04          seconds between the keys `type` presses
+//! wait-limit 120       how long `wait-for` waits before failing (10 s)
 //! output media/shell   where the frames and screenshots go
 //! show-keys            show the keys each `keys` step presses, for a while
 //! hide                 stop recording frames, as while setting up
@@ -18,7 +19,7 @@
 //! type kubectl get pods  type text, a key at a time
 //! run shell            run a command
 //! wait 1.5             let seconds pass
-//! wait-for Running     until the screen shows the text (10 seconds at most)
+//! wait-for Running     until the screen shows the text, saying how long it took
 //! shot pods            save the screen as pods.png
 //! ```
 
@@ -61,6 +62,8 @@ pub struct Script {
     pub scale: f64,
     pub fps: u32,
     pub typing: Duration,
+    /// How long `wait-for` waits before the recording fails.
+    pub wait_limit: Duration,
     /// Whether the keys `keys` steps press are shown.
     pub show_keys: bool,
     /// Where frames and screenshots go; beside the script when it doesn't
@@ -77,6 +80,7 @@ impl Script {
             scale: 1.0,
             fps: 30,
             typing: Duration::from_millis(40),
+            wait_limit: WAIT_FOR,
             show_keys: false,
             output: None,
             steps: Vec::new(),
@@ -129,6 +133,10 @@ impl Script {
                     .ok()
                     .filter(|f| (1..=120).contains(f))
                     .ok_or("fps takes 1 to 120")?;
+                None
+            }
+            "wait-limit" => {
+                self.wait_limit = seconds()?;
                 None
             }
             "typing" => {
@@ -241,7 +249,8 @@ enum Doing {
     Waiting(Instant),
     /// Text left to type, and when the next key goes.
     Typing(Vec<char>, Instant),
-    WaitingFor(String, Instant),
+    /// The text, when it gives up, and since when it waits.
+    WaitingFor(String, Instant, Instant),
 }
 
 type Error = Box<dyn std::error::Error>;
@@ -326,13 +335,17 @@ impl Recorder<'_> {
                     }
                     return Ok(false);
                 }
-                Doing::WaitingFor(text, until) => {
+                Doing::WaitingFor(text, until, since) => {
                     if !screen_text(&self.painter).contains(text.as_str()) {
                         if now >= *until {
                             return Err(format!("the screen never showed {text:?}").into());
                         }
                         return Ok(false);
                     }
+                    eprintln!(
+                        "greed: {text:?} showed after {:.1} s",
+                        now.duration_since(*since).as_secs_f64()
+                    );
                 }
                 Doing::Nothing | Doing::Waiting(_) | Doing::Typing(..) => {}
             }
@@ -363,7 +376,8 @@ impl Recorder<'_> {
                 Step::Run(command) => self.send(Input::Run(command.clone())),
                 Step::Wait(time) => self.doing = Doing::Waiting(now + *time),
                 Step::WaitFor(text) => {
-                    self.doing = Doing::WaitingFor(text.clone(), now + WAIT_FOR);
+                    self.doing =
+                        Doing::WaitingFor(text.clone(), now + self.script.wait_limit, now);
                 }
                 Step::Shot(name) => {
                     std::fs::create_dir_all(self.out)?;
