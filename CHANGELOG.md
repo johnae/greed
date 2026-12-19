@@ -3,6 +3,73 @@
 What changed in each release of Greed. The commits behind each line are in
 the repository's history.
 
+## 0.5.0 - 2026-12-19
+
+### Highlights
+
+- A new look: `greed`, a warm theme of its own, with `greed-light` beside it; input boxes drawn as cards that stay at the bottom while the text above them scrolls; margins, pane headers, and a drawer on the left with your files, agents, mail and chat in one column. The icon is terracotta now.
+- Agent sessions followed in Matrix rooms (`/remote`), to watch and answer an agent from your phone or any Matrix app, with images both ways and the session's commands as `!model opus`.
+- Greed's own agent works in the background: timers, recurring checks, commands it leaves running and helpers, and it tells you what matters with `notify` while checks stay quiet.
+- Chat has a Members panel beside a room (online first, with what's pinned), a colour for each author, reactions as chips, and presence dots for direct messages.
+- Messages you send while an agent works reach it mid-turn, and runs of tool calls fold to one line in the transcript.
+
+### New
+
+- theme: `greed`, warm and dark, and `greed-light`; text in steps from bright to faint, a calmer tab line, rounded highlights in the window, the status line a shade deeper than the panels
+- core: a drawer on the left with files and agents in one column, as the `drawer` option lists; its parts fit their lines, fold to their titles, and `/` filters the section you're in
+- core: `pane-header`, a row over each pane with the fields it names; agents can show a file's proposals there, with accept and reject
+- core: margins by buffer kind, kept clear of cards, and a hairline under the tabs and pane headers
+- core: a buffer's last lines can stay at the bottom of its views, as an input card does, while the rest scrolls above them
+- core: you can see where keys go: a frame around the focused pane, hollow cursors in the others, a light when focus moves
+- gui: input boxes drawn as one card with rounded corners
+- tabs: `bufferline`, the open files in the tab line while there's one tab, and `multiple` to show the row only once two files are open
+- statusline: short mode names, and the tab only once there are several; unread mail and chat counts, off by default
+- tree: changed files get their letter by the right edge
+- chat: a Members panel beside a room, online first, with what's pinned; direct messages show presence with its dots
+- chat: the rooms sidebar is the drawer's chat section, a jump line and account count over the rooms, a header over each room
+- chat: each author gets a colour, reactions are chips with yours raised, and a room's box is the same card as the agent's
+- chat: `chat-agents-send` names rooms where agents may send without asking; Matrix posts come with their event ids
+- mail: the drawer lists your accounts with a dot for how each syncs, and saved searches; threads open beside the list, and a narrow list is a line a mail
+- remote: agent sessions followed in Matrix rooms, named after their session and renamed both ways, with images both ways, typing and elapsed time while the agent works, and the session's commands from the room
+- acp: Greed's agent works in the background with timers, checks, commands and helpers, shows what it left running, and tells you what matters with `notify`
+- acp: messages sent while the agent works reach it mid-turn; runs of tool calls fold to one line
+- acp: name a session with `/rename`, or let a model name it after what it's about
+- acp: your own `AGENTS.md` for Greed's agents, with `@path` includes
+- acp: sessions talked to, stopped and answered from elsewhere, and other plugins' slash commands
+- acp: continue a Claude session in Claude Code in a terminal
+- acp: `agent-opens-in` picks where a new agent shows, and another agent takes a pane's or panel's place as files do
+- acp: `agent-heading none` hides the line under each turn; a cell of margin around the transcript
+- agent: questions show the whole of what an agent asks to do; MCP clients that can ask their user get risky calls asked there
+- agent: `open` takes where: here, a split, a new tab or a float
+- agent: pasted images show as chips in the box; drawer rows get a mark for their state and progress
+- shell: wrath projects' environments, like devenv's
+
+### Fixed
+
+- mail: undo moves back a mail whose move was already on its way to the server; before, it could stay moved
+- control: a wrong token never sets the agent session; agent session keys can't be guessed, and nothing without a sender counts as you
+- agent: `greed ctl` run by an agent asks like the agent would, and only a connection you approved answers risky calls in its own UI
+- acp: closing a session stops what it left running, and sessions taken up again keep their background rows
+- acp: wakes survive errors and stops, and a recurring check stops after a day unless told how many times
+- acp: an agent's jj workspace starts where yours is, with jj 0.48 too
+- acp: a turn the agent went on with by itself ends when it falls quiet, and one going on after its prompt was answered shows as working
+- acp: Claude Code takes a session over only once it stopped here; a question from an agent's `greed mcp` stops waiting when it goes
+- acp: images go to agents scaled down; helpers are named after their task
+- acp: an agent in a service's session says the service, not its folder
+- remote: queued messages never jam, `/remote` says why it can't follow, and long questions still say how to answer
+- chat: each project has a Members panel of its own, and a room's header knows its room without the list open
+- core: each client's pane header shows what's at its own cursor; panels fill their background and a long label is cut at their width
+- core: text drawn plain is left out of the buffer's own parse
+- gui: a line's background reaches its end after prose
+- tree: opening it on another folder keeps its place in the drawer
+
+### Faster
+
+- markdown: a long page shows what's in sight first, and inline markup is looked for only on lines with its marker
+- statusline: a file's indentation is counted once a version, not every frame
+- hints: command docs are listed once, not on every key
+- tree: saves close together ask for marks once
+
 ## 0.4.5 - 2026-12-11
 
 ### Highlights
