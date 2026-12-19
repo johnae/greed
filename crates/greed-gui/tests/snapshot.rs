@@ -1116,9 +1116,12 @@ fn checkbox_styles_draw_an_outlined_box_or_a_filled_one_with_a_tick() {
         palette.bg,
         "the empty box's inside"
     );
-    // Checked: filled, away from the tick in its middle.
+    // Checked: filled, away from the tick, which starts at the left edge
+    // about halfway down and rises to the right: its upper left quarter is
+    // clear whatever the font's cell size.
+    let quarter = box_side / 4.0;
     assert_eq!(
-        at(left + 2.0, 5.0 * ch + middle)[..3],
+        at(left + quarter, 5.0 * ch + middle - quarter)[..3],
         yellow,
         "the checked box's fill"
     );

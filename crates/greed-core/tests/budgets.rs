@@ -1282,8 +1282,12 @@ fn key_to_frame(found: &mut Found, parts: &[&str]) {
     for part in parts {
         client.send(&Input::Run(format!("budget-busy-{part}")));
     }
-    for key in Key::parse_sequence("g g o").unwrap() {
+    // A few keys first, typed and taken back: a status line piece is only
+    // known slow after it was slow several frames in a row, and from then on
+    // it's drawn in the background. The keys measured come after that.
+    for key in Key::parse_sequence("g g o x backspace x backspace x backspace").unwrap() {
         client.send(&Input::Key(key));
+        client.drain(Duration::from_millis(100));
     }
     client.drain(Duration::from_millis(500));
     let mut typed = String::new();

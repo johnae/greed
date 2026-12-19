@@ -184,6 +184,9 @@ test("ctrl-c interrupts a program in a pseudo terminal", function(t)
 end)
 
 test("a program that catches ctrl-c and exits on its own failed, it wasn't stopped", function(t)
+	-- In sh, as bash does it: the shell around the line waits for a program
+	-- that caught ctrl-c. zsh dies of ctrl-c itself whatever the program did.
+	greed.option.set("shell-fallback", "sh")
 	local sh = open(t)
 	local block = type_line(
 		t,
@@ -197,6 +200,7 @@ test("a program that catches ctrl-c and exits on its own failed, it wasn't stopp
 	finished(t, block)
 	assert(block.status == "failed" and block.code == 1, `{block.status} {block.code}`)
 	assert(block.signal == nil, tostring(block.signal))
+	greed.option.set("shell-fallback", "")
 end)
 
 test("only the client that ran a block sizes its terminal", function(t)

@@ -161,11 +161,9 @@ test("an error names the line of what you typed, and the shell it ran in", funct
 	greed.option.set("shell-fallback", "sh")
 	local sh = open(t, t:tempdir({}))
 	local block = run(t, sh, "greed_no_such_command_x | cat")
-	assert(
-		string.find(block.output, "sh: line 1: greed_no_such_command_x", 1, true)
-			or string.find(block.output, "sh: 1: greed_no_such_command_x", 1, true),
-		block.output
-	)
+	-- "sh: line 1:" (bash), "sh: 1:" (dash), or "line" in the shell's own
+	-- language, like Swedish's "sh: rad 1:".
+	assert(string.find(block.output, "sh: [%a ]*1: greed_no_such_command_x"), block.output)
 	assert(not string.find(block.output, "greed-shell", 1, true), block.output)
 	greed.option.set("shell-fallback", "")
 end)
