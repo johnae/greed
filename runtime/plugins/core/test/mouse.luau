@@ -1,5 +1,6 @@
 local test = require("@greed/test")
 local greed = require("@greed")
+local ui = require("@core").ui
 
 local function lines(n: number): string
 	local all = {}
@@ -164,4 +165,56 @@ test("ctrl-click goes to where the thing clicked is defined", function(t)
 	t:mouse("press", 2, 0)
 	assert(asked == nil and head() == 2, tostring(asked))
 	armed = false
+end)
+
+-- A read-only buffer in the view, for a plugin's widgets.
+local function widgets(t: test.TestContext): greed.Buffer
+	t:buffer("|")
+	local buffer = greed.create_buffer("test-ui", "", { readonly = true })
+	greed.view():show(buffer)
+	buffer:set_line_numbers(false)
+	return buffer
+end
+
+test("a click on a widget presses it", function(t)
+	local buffer = widgets(t)
+	local pressed = 0
+	ui.mount(buffer, function()
+		return ui.column({
+			ui.text("Press below"),
+			ui.button("Go", function()
+				pressed += 1
+			end),
+		})
+	end, {})
+	t:draw(40, 10)
+	local area = assert(greed.view():area(), "the view is drawn")
+	t:mouse("press", area.x + 2, area.y + 1)
+	t:mouse("release", area.x + 2, area.y + 1)
+	assert(pressed == 1, `one click, one press: {pressed}`)
+	-- Beside it is no widget: a click there only moves the cursor.
+	t:mouse("press", area.x + 20, area.y + 1)
+	t:mouse("release", area.x + 20, area.y + 1)
+	assert(pressed == 1, `nothing pressed: {pressed}`)
+end)
+
+test("a click in text you can edit only moves the cursor, a mark's action or not", function(t)
+	t:buffer("|hello there")
+	local buffer = greed.view():buffer()
+	local ns = "test-click"
+	local ran = 0
+	greed.command({
+		name = "test-click-ran",
+		run = function()
+			ran += 1
+		end,
+	})
+	buffer:decorate(ns, { { from = 0, to = 5, style = "match", action = "test-click-ran" } })
+	t:draw(40, 10)
+	local area = assert(greed.view():area(), "the view is drawn")
+	local gutter = area.width - (select(2, greed.view():size()) or area.width)
+	t:mouse("press", area.x + gutter + 2, area.y)
+	t:mouse("release", area.x + gutter + 2, area.y)
+	assert(ran == 0, "editable text isn't a button")
+	assert(greed.view():cursor() == 2, `the cursor moved: {greed.view():cursor()}`)
 end)

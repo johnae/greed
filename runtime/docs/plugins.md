@@ -985,7 +985,9 @@ greed.tab.set_layout({
     in pieces with styles of their own.
   - `action` (a command name) makes a mark's text a button: clicking it, or
     `enter` on it in normal mode, puts the cursor at the mark and runs the
-    command.
+    command. Over the buffer's own text, a click runs it only in a
+    read-only buffer, like a plugin's view; where you can edit, a click
+    just moves the cursor and `enter` runs it.
   - `scale = 2` (up to 4) makes its text bigger, like a heading: each
     character takes twice the cells across and its row two rows down. The
     window draws it big, and so does kitty; other terminals show it at the

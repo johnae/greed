@@ -177,6 +177,24 @@ local function handle(event: greed.MouseEvent, view: greed.View)
 			return
 		end
 	end
+	-- In a view you can't edit, like a plugin's panel, text a mark gives
+	-- an action is a button too; where you can, a click is for the cursor.
+	if
+		event.kind == "press"
+		and event.button == "left"
+		and pos
+		and not (event.ctrl or event.alt or event.shift)
+		and view:buffer():readonly()
+	then
+		for _, mark in view:buffer():marks_at(pos) do
+			if mark.action then
+				view:focus()
+				point(view, pos)
+				act(mark.action)
+				return
+			end
+		end
+	end
 	-- A panel's title folds it to the title or unfolds it, in a stack.
 	if
 		event.kind == "press"
