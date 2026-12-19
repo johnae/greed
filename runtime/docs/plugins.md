@@ -166,7 +166,9 @@ changes, with no restart. One asking for something you haven't approved
 waits and `:plugins-approve` opens; until you approve, the version that
 was running keeps going as it was. `:plugin-reload NAME` loads any plugin
 again from its folder by hand, Greed's own included, as after changing its
-code.
+code. Either way, the plugins (and config) that `require` it run again
+after it, since what they made went through the old copy: reloading
+`core` runs nearly everything again.
 
 Checking a plugin that isn't approved yet (`greed.plugin.check`, or an
 agent's `plugin_try`) runs its tests with only what you approved for it,

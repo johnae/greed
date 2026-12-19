@@ -429,6 +429,37 @@ fn what_a_plugin_adds_to_anothers_registry_goes_when_it_does() {
 }
 
 #[test]
+fn reloading_a_plugin_runs_again_the_plugins_that_use_it() {
+    let h = host();
+    h.load_str("registry", REGISTRY).unwrap();
+    h.load_str("adder", r#"require("@registry").add("mine")"#)
+        .unwrap();
+    // One that uses the registry through another: reloaded too, after it.
+    h.load_str(
+        "helper",
+        r#"local registry = require("@registry")
+        return { add = function(name) return registry.add(name) end }"#,
+    )
+    .unwrap();
+    h.load_str("deep", r#"require("@helper").add("deep")"#)
+        .unwrap();
+    let sorted = |h: &Host| {
+        let mut all: Vec<String> = names(h).split(',').map(str::to_owned).collect();
+        all.sort();
+        all.join(",")
+    };
+    assert_eq!(sorted(&h), "deep,mine,own");
+    h.reload("registry").unwrap();
+    assert_eq!(sorted(&h), "deep,mine,own", "what they added comes back");
+    // Loading it again from its source does the same.
+    h.load_str("registry", REGISTRY).unwrap();
+    assert_eq!(sorted(&h), "deep,mine,own");
+    // A plugin nobody uses reloads alone.
+    h.reload("adder").unwrap();
+    assert_eq!(sorted(&h), "deep,mine,own");
+}
+
+#[test]
 fn the_caller_is_the_innermost_other_plugin() {
     let h = host();
     h.load_str("registry", REGISTRY).unwrap();

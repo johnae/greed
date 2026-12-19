@@ -182,6 +182,9 @@ pub(crate) struct State {
     /// Each directory plugin's loaded files, so its tests require the same
     /// ones rather than fresh copies.
     loaded: HashMap<PluginId, mlua::Table>,
+    /// The plugins each plugin required as it ran, so reloading one runs
+    /// those that use it again.
+    uses: HashMap<PluginId, BTreeSet<PluginId>>,
     /// Commands and handlers waiting on a timer or a reply.
     pub tasks: tasks::Tasks,
     /// The command waiting for each client's next key press, and the limit
@@ -545,6 +548,7 @@ impl Host {
             sources: HashMap::new(),
             exports: HashMap::new(),
             loaded: HashMap::new(),
+            uses: HashMap::new(),
             tasks: tasks::Tasks::default(),
             key_waiter: HashMap::new(),
             recording: HashMap::new(),
@@ -823,8 +827,10 @@ impl Host {
         if !state(&self.lua).plugins.contains_key(name) {
             return Err(HostError::UnknownPlugin(name.into()));
         }
+        let users = users_of(&self.lua, name);
         let cleaned = unregister(&self.lua, name);
         run_plugin(&self.lua, name)?;
+        rerun(&self.lua, &users)?;
         Ok(cleaned?)
     }
 
@@ -1449,6 +1455,7 @@ pub(crate) fn approve(lua: &Lua, dir: &Path) -> Result<PluginId, HostError> {
 
 /// Adds or replaces a plugin and runs it.
 fn install(lua: &Lua, name: &str, plugin: Plugin) -> Result<(), HostError> {
+    let users = users_of(lua, name);
     // A cleanup that fails still lets the new one run; its error comes after.
     let cleaned = unregister(lua, name);
     let (dir, grant) = match &plugin {
@@ -1461,11 +1468,66 @@ fn install(lua: &Lua, name: &str, plugin: Plugin) -> Result<(), HostError> {
         state.grants.insert(name.into(), grant);
     }
     run_plugin(lua, name)?;
+    rerun(lua, &users)?;
     let payload = lua.create_table()?;
     payload.set("name", name)?;
     payload.set("dir", dir)?;
     api::emit(lua, "plugin.loaded", &payload)?;
     Ok(cleaned?)
+}
+
+/// The loaded plugins that use `name`, directly or through others, each
+/// after the ones it uses: what has to run again when `name` reloads, as
+/// they hold what they made through the old copy.
+fn users_of(lua: &Lua, name: &str) -> Vec<PluginId> {
+    let state = state(lua);
+    let mut found: BTreeSet<PluginId> = BTreeSet::new();
+    let mut todo = vec![PluginId::from(name)];
+    while let Some(used) = todo.pop() {
+        for (user, uses) in &state.uses {
+            if uses.contains(&used)
+                && &**user != name
+                && state.plugins.contains_key(user)
+                && found.insert(user.clone())
+            {
+                todo.push(user.clone());
+            }
+        }
+    }
+    // Each after those it uses among them; a cycle goes in as it is.
+    let mut ordered: Vec<PluginId> = Vec::with_capacity(found.len());
+    while !found.is_empty() {
+        let ready: Vec<PluginId> = found
+            .iter()
+            .filter(|p| {
+                state
+                    .uses
+                    .get(*p)
+                    .is_none_or(|uses| uses.iter().all(|u| !found.contains(u) || u == *p))
+            })
+            .cloned()
+            .collect();
+        let next = if ready.is_empty() {
+            found.iter().take(1).cloned().collect()
+        } else {
+            ready
+        };
+        for plugin in next {
+            found.remove(&plugin);
+            ordered.push(plugin);
+        }
+    }
+    ordered
+}
+
+/// Runs `plugins` again in order, as `Host::reload` does each.
+fn rerun(lua: &Lua, plugins: &[PluginId]) -> Result<(), HostError> {
+    for plugin in plugins {
+        let cleaned = unregister(lua, plugin);
+        run_plugin(lua, plugin)?;
+        cleaned?;
+    }
+    Ok(())
 }
 
 /// The files the plugin in folder `dir` loaded, if one is loaded from there.
@@ -1496,14 +1558,18 @@ fn run_plugin(lua: &Lua, name: &str) -> Result<(), HostError> {
                 .loaded
                 .insert(name.into(), modules.loaded().clone());
             capabilities::running_as(lua, owner.as_ref(), "loading", || {
-                budgeted(lua, || modules.run_file(lua, &file))
+                capabilities::on_its_own(lua, name, || {
+                    budgeted(lua, || modules.run_file(lua, &file))
+                })
             })?
         }
         Plugin::Inline(source) => {
             let modules = Modules::new(lua, name, None, None, &capabilities::Grant::All)?;
             let chunk_name = format!("@{name}");
             let values = capabilities::running_as(lua, owner.as_ref(), "loading", || {
-                budgeted(lua, || modules.eval(lua, &source, &chunk_name))
+                capabilities::on_its_own(lua, name, || {
+                    budgeted(lua, || modules.eval(lua, &source, &chunk_name))
+                })
             })?;
             values.into_iter().next().unwrap_or(Value::Nil)
         }
@@ -1714,6 +1780,8 @@ fn report_selections_of(lua: &Lua, client: ClientId) -> mlua::Result<bool> {
 fn unregister(lua: &Lua, name: &str) -> mlua::Result<()> {
     let (closed, removes) = {
         let state = &mut *state_mut(lua);
+        // Running again records what it uses afresh.
+        state.uses.remove(name);
         (
             remove_owned_by(state, name),
             plugin::take_cleanups(&mut state.cleanups, name),

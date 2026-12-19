@@ -502,6 +502,21 @@ pub(super) fn trusted_eval<R>(lua: &Lua, f: impl FnOnce() -> LuaResult<R>) -> Lu
     result
 }
 
+/// Runs `f`, a plugin `owner` loading, with only its own capabilities: the
+/// code that loaded it and what started that stop counting, as for an
+/// event handler. Loading takes `plugins`, which may let a plugin do
+/// anything, and the plugin's own capabilities were approved for it.
+pub(super) fn on_its_own<R, E: From<mlua::Error>>(
+    lua: &Lua,
+    owner: &str,
+    f: impl FnOnce() -> Result<R, E>,
+) -> Result<R, E> {
+    push_vouch(lua, depth(lua), owner)?;
+    let result = f();
+    pop_vouch(lua)?;
+    result
+}
+
 /// `greed.plugin.within(name, f, ...)`: runs `f` within the limit of the
 /// plugin `name` too, as when it started it, so what a plugin registered
 /// (a formatter, a runner) can do no more than it may when another plugin

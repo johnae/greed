@@ -194,6 +194,13 @@ impl Modules {
                     "can't require {name:?}: add {plugin:?} to `requires` in plugin.toml"
                 ))
             })?;
+            if *self.owner != *plugin {
+                state_mut(lua)
+                    .uses
+                    .entry(self.owner.clone())
+                    .or_default()
+                    .insert(plugin.into());
+            }
             if self.trusted || *self.owner == *plugin {
                 return Ok(module);
             }
