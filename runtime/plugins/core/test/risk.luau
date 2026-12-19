@@ -61,6 +61,11 @@ test("command lines that only look, or build and test, are safe; anything else i
 			"grep -rn x src >/dev/null",
 			"cat $(ls *.md)",
 			"cd crates && ls",
+			"ps aux | head -20",
+			"sqlite3 shop.db .schema",
+			"sqlite3 -header -column shop.db 'select name, price from products limit 5'",
+			'sqlite3 shop.db "with t as (select 1) select * from t"',
+			"sqlite3 -readonly shop.db 'select 1'",
 		}
 	do
 		assert(risk.safe(line), line)
@@ -84,6 +89,14 @@ test("command lines that only look, or build and test, are safe; anything else i
 			"sudo ls",
 			"python3 script.py",
 			"echo hi | tee out",
+			"sqlite3 shop.db 'delete from products'",
+			"sqlite3 shop.db 'with t as (select 1) delete from products'",
+			"sqlite3 shop.db \"select writefile('x', 'y')\"",
+			"sqlite3 shop.db '.output x'",
+			"sqlite3 shop.db '.shell rm x'",
+			"sqlite3 -cmd '.shell rm x' shop.db 'select 1'",
+			"sqlite3 shop.db",
+			"sqlite3 shop.db 'select 1; drop table products'",
 			"",
 		}
 	do

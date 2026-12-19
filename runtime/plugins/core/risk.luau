@@ -480,6 +480,7 @@ for _, program in
 		"seq",
 		"jq",
 		"tokei",
+		"ps",
 	}
 do
 	M.safe_when(program)
@@ -496,6 +497,85 @@ M.safe_when("sed", function(words)
 		end
 	end
 	return not M.has_flag(words, { "-i" })
+end)
+
+-- sqlite3's flags that only change how results look.
+local SQLITE_SHOWS: { [string]: boolean } = {
+	["-readonly"] = true,
+	["-header"] = true,
+	["-noheader"] = true,
+	["-column"] = true,
+	["-csv"] = true,
+	["-json"] = true,
+	["-box"] = true,
+	["-line"] = true,
+	["-list"] = true,
+	["-markdown"] = true,
+	["-table"] = true,
+	["-separator"] = true,
+}
+
+-- sqlite3's dot commands that only look.
+local SQLITE_LOOKS: { [string]: boolean } = {
+	[".schema"] = true,
+	[".tables"] = true,
+	[".indexes"] = true,
+	[".indices"] = true,
+	[".fullschema"] = true,
+	[".dbinfo"] = true,
+}
+
+-- Words in SQL that change the database, write files or load code.
+local SQL_WRITES: { string } = {
+	"insert",
+	"update",
+	"delete",
+	"replace",
+	"create",
+	"drop",
+	"alter",
+	"attach",
+	"detach",
+	"vacuum",
+	"reindex",
+	"pragma",
+	"writefile",
+	"load_extension",
+	"edit",
+}
+
+-- A database's file and what to run on it: safe when every flag only
+-- changes the look, and what runs only reads (no SQL means sqlite3's own
+-- prompt, which waits for input, so not that either).
+M.safe_when("sqlite3", function(words)
+	local i = 2
+	while i <= #words and string.sub(words[i], 1, 1) == "-" do
+		if not SQLITE_SHOWS[words[i]] then
+			return false
+		end
+		i += if words[i] == "-separator" then 2 else 1
+	end
+	local sql = table.concat(words, " ", i + 1)
+	if sql == "" then
+		return false
+	end
+	if string.sub(sql, 1, 1) == "." then
+		return SQLITE_LOOKS[string.match(sql, "^(%S+)") or ""] == true
+			and not string.find(sql, "\n")
+	end
+	local lower = string.lower(sql)
+	for statement in string.gmatch(lower, "[^;]+") do
+		local first = string.match(statement, "^%s*(%a+)")
+		if first and first ~= "select" and first ~= "with" and first ~= "explain" then
+			return false
+		end
+	end
+	for _, word in SQL_WRITES do
+		if string.find(lower, `%f[%w_]{word}%f[^%w_]`) then
+			return false
+		end
+	end
+	return true
 end)
 
 -- What makes `find` change things or write files.
