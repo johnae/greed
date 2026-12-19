@@ -339,6 +339,46 @@ end
 --- `children` side by side, `gap` cells apart, sharing the width evenly
 --- unless `widths` says how wide each is (the last taking what's left), or
 --- with `fit` each as wide as it is, as a row of buttons.
+-- The widest line `node` draws when given `cells`.
+local function natural(node: Node, cells: number): number
+	local widest = 1
+	for _, line in node.lay(cells) do
+		widest = math.max(widest, line_width(line))
+	end
+	return widest
+end
+
+-- Widths for a row's children in `cells`. A child that fills whatever it's
+-- given (a chart, a rule) shares what's left after the others, which get
+-- what they need, so a table beside a chart keeps its columns. When even
+-- they don't fit, the narrowest are served first and the rest split evenly.
+local function shares(children: { Node }, cells: number, gap: number): { number }
+	local n = #children
+	local room = math.max(cells - gap * (n - 1), n)
+	local needs: { number } = {}
+	local fills: { number } = {}
+	local sized: { number } = {}
+	for i, child in children do
+		needs[i] = natural(child, cells)
+		table.insert(if needs[i] >= cells then fills else sized, i)
+	end
+	local budget = room - #fills * math.max(room // (2 * n), 1)
+	table.sort(sized, function(a, b)
+		return needs[a] < needs[b]
+	end)
+	local widths: { number } = {}
+	for k, i in sized do
+		widths[i] = math.max(math.min(needs[i], budget // (#sized - k + 1)), 1)
+		budget -= widths[i]
+		room -= widths[i]
+	end
+	for k, i in fills do
+		widths[i] = math.max(room // (#fills - k + 1), 1)
+		room -= widths[i]
+	end
+	return widths
+end
+
 function M.row(
 	children: { Node },
 	opts: { gap: number?, widths: { number }?, fit: boolean? }?
@@ -349,16 +389,15 @@ function M.row(
 	return {
 		lay = function(cells: number): { Line }
 			local n = #children
+			local widths: { number } = if next(fixed) == nil and not fitted
+				then shares(children, cells, gap)
+				else {}
 			local each = math.max((cells - gap * (n - 1)) // math.max(n, 1), 1)
-			local widths: { number } = {}
 			local used = 0
 			for i = 1, n do
-				local given = fixed[i]
+				local given = widths[i] or fixed[i]
 				if fitted then
-					given = 1
-					for _, line in children[i].lay(cells) do
-						given = math.max(given, line_width(line))
-					end
+					given = natural(children[i], cells)
 				end
 				widths[i] = if given and i < n
 					then given

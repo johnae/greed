@@ -147,6 +147,21 @@ test("a table narrower than its columns gives up room from the widest", function
 	end
 end)
 
+test("a table beside something that fills its room keeps its columns in a row", function()
+	local names = ui.table({
+		columns = { "category", "stock" },
+		rows = {
+			{ category = "garden furniture", stock = 6311 },
+			{ category = "blue tools", stock = 6170 },
+		},
+	})
+	-- A rule fills whatever room it's given, as a chart does.
+	local text = ui.draw(ui.row({ ui.rule(), names }), 40)
+	assert(string.find(text, "garden furniture", 1, true), text)
+	assert(not string.find(text, "…", 1, true), text)
+	assert(string.find(text, "───", 1, true), text)
+end)
+
 test("a grid lines its cells up, its rows' values found under the cursor", function(t)
 	local buffer = shown(t)
 	local view = ui.mount(buffer, function(state)
