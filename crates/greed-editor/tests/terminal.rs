@@ -105,8 +105,11 @@ fn greed_with_a_file_that_isnt_there_yet_opens_it_to_be_written() {
             steps.push(Step::Until("the session", running));
         }
         // Restoring after the crash can take a while on a slow machine, so
-        // it waits for the file instead of a fixed time.
+        // it waits for the file instead of a fixed time. Esc first: a busy
+        // machine's "held the editor up" message, said as plugins load,
+        // takes the status line until a key and crowds out the file's name.
         steps.extend([
+            Step::Keys("\x1b"),
             Step::Shows(file),
             Step::Keys("iwritten\x1b"),
             Step::Shows("written"),
@@ -867,6 +870,9 @@ fn a_session_runs_in_a_session_and_a_scope_of_its_own() {
         &[],
         &[
             Step::Until("the session", running),
+            // Esc clears a busy machine's "held the editor up" message,
+            // which crowds the file's name out of the status line.
+            Step::Keys("\x1b"),
             Step::Shows("a.txt"),
             Step::Keys(":detach\r"),
         ],

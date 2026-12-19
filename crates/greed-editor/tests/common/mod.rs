@@ -32,11 +32,12 @@ impl World {
         }
         // A config of their own, so the first-run setup page stays away,
         // with notes of their own (none), so Hoard's session doesn't start
-        // for the notes in your home.
+        // for the notes in your home, and no effects, so what's drawn doesn't
+        // depend on how far an animation got.
         std::fs::write(
             root.join("config/greed/init.luau"),
             format!(
-                "-- A test world's config.\nrequire(\"@greed\").option.set(\"notes-folder\", {:?})\n",
+                "-- A test world's config.\nrequire(\"@greed\").option.set(\"notes-folder\", {:?})\nrequire(\"@greed\").option.set(\"effects\", false)\n",
                 root.join("notes").display().to_string()
             ),
         )
@@ -163,12 +164,13 @@ impl World {
                 Step::Until(what, check) => self.wait_for(what, check),
                 Step::Shows(text) => {
                     let deadline = Instant::now() + Duration::from_secs(60);
-                    while !shown().contains(text) {
+                    while !visible(&shown()).contains(text) {
                         assert!(
                             Instant::now() < deadline,
                             "gave up after a minute waiting for {text:?} to be drawn; \
-                             the end of what was:\n{}",
-                            visible_tail(&shown(), 1500)
+                             the end of what was:\n{}\nthe sessions' logs:\n{}",
+                            visible_tail(&shown(), 1500),
+                            self.session_logs()
                         );
                         std::thread::sleep(Duration::from_millis(20));
                     }
@@ -249,9 +251,37 @@ pub fn signal_sessions(dir: &Path, which: impl Fn(&str) -> bool, signal: &str) {
     }
 }
 
+impl World {
+    /// What the world's sessions wrote to their logs, to show where a test
+    /// got stuck.
+    fn session_logs(&self) -> String {
+        use std::fmt::Write as _;
+        let Ok(entries) = std::fs::read_dir(self.root.join("run/greed")) else {
+            return String::new();
+        };
+        let mut all = String::new();
+        for path in entries.flatten().map(|entry| entry.path()) {
+            if path.extension().is_some_and(|ext| ext == "log") {
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                let _ = write!(all, "{}:\n{text}\n", path.display());
+            }
+        }
+        all
+    }
+}
+
 /// The last `chars` characters of what a terminal printed, without its
 /// escape sequences, to show where a test got stuck.
 fn visible_tail(printed: &str, chars: usize) -> String {
+    let text = visible(printed);
+    let skip = text.chars().count().saturating_sub(chars);
+    text.chars().skip(skip).collect()
+}
+
+/// What a terminal printed without its escape sequences: text drawn a
+/// cell at a time in changing colours, as the status line's glow draws a
+/// file's name, reads as it shows.
+fn visible(printed: &str) -> String {
     let mut text = String::new();
     let mut chars_in = printed.chars().peekable();
     while let Some(c) = chars_in.next() {
@@ -268,8 +298,7 @@ fn visible_tail(printed: &str, chars: usize) -> String {
             text.push(c);
         }
     }
-    let skip = text.chars().count().saturating_sub(chars);
-    text.chars().skip(skip).collect()
+    text
 }
 
 /// Waits until `done` holds, failing with `what` after a minute: things
