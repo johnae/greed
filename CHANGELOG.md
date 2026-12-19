@@ -62,6 +62,7 @@ the repository's history.
 - core: text drawn plain is left out of the buffer's own parse
 - gui: a line's background reaches its end after prose
 - tree: opening it on another folder keeps its place in the drawer
+- setup: the first-start page closed while its choices were being made no longer errors; before, a client leaving right after attaching left an error behind
 
 ### Faster
 

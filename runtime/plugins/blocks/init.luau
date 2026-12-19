@@ -1242,11 +1242,12 @@ local function runs_by_itself(buffer: greed.Buffer, block: Block): boolean
 end
 
 --- Runs every `output=choices` block in `buffer`, in order, so the choices
---- they make are as they'd be now. Waits until they're done. `by_itself`
---- (as a file opens) runs only those as you last let them run.
+--- they make are as they'd be now. Waits until they're done, or until the
+--- buffer is closed meanwhile. `by_itself` (as a file opens) runs only those
+--- as you last let them run.
 function M.refresh_choices(buffer: greed.Buffer, by_itself: boolean?)
 	local i = 1
-	while true do
+	while buffer:valid() do
 		local list: { Block } = {}
 		for _, block in M.runnable(buffer) do
 			if

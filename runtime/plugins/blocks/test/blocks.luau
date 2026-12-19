@@ -513,6 +513,27 @@ test("output=choices writes its list as choices, keeping the pick when it runs a
 	assert(require("@markdown").questions.answers(buffer).fruit == "apple")
 end)
 
+test("refresh_choices stops when its buffer closes while a block runs", function(t)
+	local buffer = greed.create_buffer(
+		"text",
+		'```sh output=choices\nsleep 0.3; echo apple\n```\n\n```luau output=choices\nreturn { "pear" }\n```\n',
+		{ language = "markdown" }
+	)
+	local done, err = false, nil :: string?
+	greed.spawn(function()
+		local ok, why = pcall(function()
+			blocks.refresh_choices(buffer)
+		end)
+		done, err = true, if ok then nil else tostring(why)
+	end)
+	t:wait(50)
+	buffer:close()
+	t:wait_for(function()
+		return done
+	end)
+	assert(err == nil, err)
+end)
+
 test(
 	"a pick runs the blocks listening to it, with the answer; a button runs with every answer",
 	function(t)
