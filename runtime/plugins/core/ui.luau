@@ -337,9 +337,6 @@ function M.rule(label: string?, style: string?): Node
 	}
 end
 
---- `children` side by side, `gap` cells apart, sharing the width evenly
---- unless `widths` says how wide each is (the last taking what's left), or
---- with `fit` each as wide as it is, as a row of buttons.
 -- The widest line `node` draws when given `cells`.
 local function natural(node: Node, cells: number): number
 	local widest = 1
@@ -380,6 +377,9 @@ local function shares(children: { Node }, cells: number, gap: number): { number 
 	return widths
 end
 
+--- `children` side by side, `gap` cells apart, sharing the width evenly
+--- unless `widths` says how wide each is (the last taking what's left), or
+--- with `fit` each as wide as it is, as a row of buttons.
 function M.row(
 	children: { Node },
 	opts: { gap: number?, widths: { number }?, fit: boolean? }?

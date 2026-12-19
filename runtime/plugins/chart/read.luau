@@ -277,9 +277,10 @@ function M.chart(tbl: Table, ask: Ask, history: History?, now: number): (draw.Ch
 		end
 		-- A column without numbers said with the numbers, as `chart bar
 		-- NAME VALUE` reads: it's what the rows are over or named by.
-		if not numeric(tbl, found) and over == nil and times(tbl, found) then
+		local named = not numeric(tbl, found)
+		if named and over == nil and times(tbl, found) then
 			over = found
-		elseif not numeric(tbl, found) and by == nil then
+		elseif named and by == nil then
 			by = found
 		else
 			table.insert(ys, found)
