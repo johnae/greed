@@ -306,22 +306,37 @@ core.data.source({
 })
 
 --- `body` as sh runs it, each `@name` in it `"$name"` with its value from
---- `values` in the environment, so nothing in a value runs. Gives the
---- command and the environment, or nil and why not.
+--- `values` in the environment, so nothing in a value runs. A list is one
+--- word an item, `"$name_1" "$name_2"`. Gives the command and the
+--- environment, or nil and why not.
 function M.shell(
 	body: string,
 	values: { [string]: any }
 ): ({ string }?, { [string]: string | false }, string?)
 	local env: { [string]: string | false } = {}
+	local words: { [string]: string } = {}
 	for _, name in M.params(body) do
 		local value = values[name]
-		if type(value) == "table" or type(value) == "function" then
-			return nil, env, `@{name}: a {type(value)} can't be a command's value`
+		if type(value) == "table" and #value == 0 and next(value) ~= nil then
+			return nil, env, `@{name}: a record can't be a command's value, only a list or a value`
+		elseif type(value) == "table" then
+			local each: { string } = {}
+			for i, item in ipairs(value :: { any }) do
+				if type(item) == "table" or type(item) == "function" then
+					return nil, env, `@{name}: a list of {type(item)}s can't be a command's value`
+				end
+				env[`{name}_{i}`] = core.data.show(item)
+				table.insert(each, `"${name}_{i}"`)
+			end
+			words[name] = table.concat(each, " ")
+		elseif type(value) == "function" then
+			return nil, env, `@{name}: a function can't be a command's value`
+		else
+			env[name] = if value == nil then "" else core.data.show(value)
 		end
-		env[name] = if value == nil then "" else core.data.show(value)
 	end
 	local command = each_param(body, function(name: string): string
-		return '"$' .. name .. '"'
+		return words[name] or '"$' .. name .. '"'
 	end)
 	return { "sh", "-c", command }, env, nil
 end
