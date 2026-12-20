@@ -305,6 +305,27 @@ core.data.source({
 	end,
 })
 
+--- `body` as sh runs it, each `@name` in it `"$name"` with its value from
+--- `values` in the environment, so nothing in a value runs. Gives the
+--- command and the environment, or nil and why not.
+function M.shell(
+	body: string,
+	values: { [string]: any }
+): ({ string }?, { [string]: string | false }, string?)
+	local env: { [string]: string | false } = {}
+	for _, name in M.params(body) do
+		local value = values[name]
+		if type(value) == "table" or type(value) == "function" then
+			return nil, env, `@{name}: a {type(value)} can't be a command's value`
+		end
+		env[name] = if value == nil then "" else core.data.show(value)
+	end
+	local command = each_param(body, function(name: string): string
+		return '"$' .. name .. '"'
+	end)
+	return { "sh", "-c", command }, env, nil
+end
+
 -- What a command printed as a table: JSON (an array of objects, or an
 -- object a line), columns under a header, or CSV with a header. Nothing,
 -- or an empty JSON array, is a table without rows.
@@ -328,22 +349,11 @@ core.data.source({
 	doc = "What the block's command prints, by sh, read as JSON, CSV or columns; @name is the document's value, as $name",
 	runs = true,
 	read = function(ask: Ask): (Table?, string?)
-		-- Values go in the environment, so nothing in them runs.
-		local env: { [string]: string | false } = {}
-		for _, name in M.params(ask.body) do
-			local value = ask.values[name]
-			if type(value) == "table" or type(value) == "function" then
-				return nil, `@{name}: a {type(value)} can't be a command's value`
-			end
-			env[name] = if value == nil then "" else core.data.show(value)
+		local command, env, why = M.shell(ask.body, ask.values)
+		if command == nil then
+			return nil, why
 		end
-		local command = each_param(ask.body, function(name: string): string
-			return '"$' .. name .. '"'
-		end)
-		local ran, err = greed.process.run(
-			{ "sh", "-c", command },
-			{ env = env, timeout = TIMEOUT, cwd = ask.dir }
-		)
+		local ran, err = greed.process.run(command, { env = env, timeout = TIMEOUT, cwd = ask.dir })
 		if ran == nil then
 			return nil, `sh didn't start: {err}`
 		elseif ran.timed_out then
@@ -351,8 +361,8 @@ core.data.source({
 		elseif ran.code ~= 0 then
 			return nil, failed("sh", ran)
 		end
-		local t, why = from_output(ran.stdout)
-		return if t then page(t, ask) else nil, why
+		local t, unread = from_output(ran.stdout)
+		return if t then page(t, ask) else nil, unread
 	end,
 })
 

@@ -73,6 +73,9 @@ export type View = {
 	soon: (self: View, patch: { [string]: any }?) -> (),
 	--- Draws the view again, as its state says now.
 	redraw: (self: View) -> (),
+	--- Binds `keys` for its buffer alone, e.g. `{ d = "pod-describe" }`, besides
+	--- tab and shift-tab moving between widgets; nil leaves only those.
+	bind: (self: View, keys: { [string]: string }?) -> (),
 	--- Stops drawing it; the buffer stays as it was last drawn.
 	unmount: (self: View) -> (),
 	--- The value of the span at `pos`, else of the line it's on.
@@ -1687,6 +1690,18 @@ function M.mount(
 				end
 			end
 		end,
+		bind = function(_self: View, keys: { [string]: string }?)
+			local all: { [string]: string } = {}
+			if not (opts and opts.keys == false) then
+				all.tab = "ui-next"
+				all["shift-tab"] = "ui-prev"
+			end
+			local given: { [string]: string } = keys or {}
+			for key, command in given do
+				all[key] = command
+			end
+			buffer:set_keys(if next(all) then all else nil)
+		end,
 		unmount = function(self: View)
 			if mounted[buffer:id()] == entry and entry.view == self then
 				mounted[buffer:id()] = nil
@@ -1782,7 +1797,7 @@ function M.mount(
 	} :: Mounted
 	mounted[buffer:id()] = entry
 	if not (opts and opts.keys == false) then
-		buffer:set_keys({ tab = "ui-next", ["shift-tab"] = "ui-prev" })
+		view:bind(nil)
 	end
 	greed.plugin.cleanup(function()
 		view:unmount()

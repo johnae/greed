@@ -148,6 +148,8 @@ click presses the one under the cursor. The cursor is the focus, so each
 client looking at the view has its own. The other keys are the buffer's
 as usual: `/` searches the view, `y` copies from it. With `keys = false`
 in the options, `tab` and `shift-tab` are left to your plugin.
+`view:bind({ d = "pod-describe" })` binds keys of your own for the view's
+buffer alone, next to those two.
 
 ## Values under the cursor
 
