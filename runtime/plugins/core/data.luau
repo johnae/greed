@@ -275,7 +275,9 @@ function M.read(name: string, ask: Ask): (Table?, string?)
 	end
 	local ok, t, why = pcall(source.read, ask)
 	if not ok then
-		return nil, tostring(t)
+		-- The reason, without where in Luau it was raised.
+		local err = tostring(t)
+		return nil, string.match(err, "^(.-)\nstack traceback:") or err
 	elseif t == nil then
 		return nil, why or `{name} gave nothing`
 	end

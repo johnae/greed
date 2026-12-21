@@ -1179,7 +1179,9 @@ local function piece_of(lines: { Line }): Piece
 		for _, span in line do
 			local from = at
 			at += #span.text
-			table.insert(parts, span.text)
+			-- A line is one line of the buffer; a newline in a span would
+			-- throw off where every later piece is. A space is as long.
+			table.insert(parts, (string.gsub(span.text, "\n", " ")))
 			if span.value ~= nil then
 				if values[n - 1] == nil then
 					values[n - 1] = span.value

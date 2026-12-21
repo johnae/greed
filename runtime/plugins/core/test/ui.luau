@@ -144,6 +144,24 @@ test("drawing again changes only the lines that changed, so the cursor stays", f
 	assert(text_of(buffer) == "line 1\nline 2\nline 3\nline 4\nline 5", text_of(buffer))
 end)
 
+test(
+	"a span with newlines in it stays on its line, so drawing again leaves nothing behind",
+	function(t)
+		local buffer = shown(t)
+		local view = ui.mount(buffer, function(state)
+			return ui.column({
+				ui.line({ ui.span("top") }),
+				ui.line({ ui.span(state.why) }),
+				ui.line({ ui.span("bottom") }),
+			})
+		end, { why = "failed\n\tat one\n\tat two" })
+		assert(text_of(buffer) == "top\nfailed \tat one \tat two\nbottom", text_of(buffer))
+		view:set({ why = "failed again\n\tat three" })
+		view:set({ why = "fine" })
+		assert(text_of(buffer) == "top\nfine\nbottom", text_of(buffer))
+	end
+)
+
 test("a cursor kept on a line that changed lands on a whole character", function(t)
 	local buffer = shown(t)
 	local view = ui.mount(buffer, function(state)
