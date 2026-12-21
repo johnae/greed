@@ -148,3 +148,12 @@ test("asking a program Greed knows for its --help or --version only looks", func
 	-- After --, --help is an argument like any other.
 	assert(risk.of("rm -rf -- --help"), "rm -- --help deletes a file")
 end)
+
+test("a config says which of a program's commands only look, as the docs show", function()
+	assert(not risk.safe("gh pr list"), "unknown, it asks")
+	risk.safe_when("gh", function(words)
+		return words[3] == "list" or words[3] == "view" or words[3] == "status"
+	end)
+	assert(risk.safe("gh pr list --json number | jq length"), "its reads run")
+	assert(not risk.safe("gh pr merge 12"), "the rest asks")
+end)

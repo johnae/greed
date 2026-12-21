@@ -99,7 +99,28 @@ Auto mode allows:
   `-exec`, `cargo test`, `go build` and the like. Every command in the line
   has to be one of them (`rg x | head` is, `ls | xargs rm` isn't), and
   nothing may go into a file with `>`. Plugins add their programs' commands
-  (`core.risk.safe_when`).
+  (`core.risk.safe_when`), and so can your config.
+
+A tool Greed doesn't know asks every time, in ui blocks too. To let its
+reading commands run unasked, say which they are in your config:
+
+```luau
+local risk = require("@core").risk
+
+-- gh pr list, gh issue view 12, gh run list: reading only.
+risk.safe_when("gh", function(words)
+	return words[3] == "list" or words[3] == "view" or words[3] == "status"
+end)
+
+-- Every systemctl status and show.
+risk.safe_when("systemctl", function(words)
+	return words[2] == "status" or words[2] == "show"
+end)
+```
+
+The function gets the command's words, the program first, and says
+whether that one only looks. Leave it out to let every command of the
+program run.
 
 Any other command, risky ones like `rm -rf /tmp/scratch` included, goes
 to the `decision` model. It reads your last few messages (never what the
