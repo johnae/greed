@@ -382,6 +382,11 @@ impl Buffer {
         self.marks.values().flat_map(|marks| &marks.list)
     }
 
+    /// Whether any mark highlights its range as a language.
+    pub fn has_marked_languages(&self) -> bool {
+        self.marks.values().any(|marks| marks.languages)
+    }
+
     /// The ranges marks highlight as another language, with the language,
     /// in the order they start in.
     pub fn marked_languages(&self) -> Vec<(Arc<str>, Range<usize>)> {

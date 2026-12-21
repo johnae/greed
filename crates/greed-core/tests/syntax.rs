@@ -444,6 +444,39 @@ fn a_mark_highlights_its_text_as_the_language_it_names() {
 }
 
 #[test]
+fn a_mark_highlights_its_language_in_a_buffer_of_no_language() {
+    let text = "what ran:\nif true; then echo hi; fi\n";
+    let mut ed = editor(text, "output.txt");
+    let id = ed.buffers().next().unwrap().id();
+    assert!(ed.find_buffer(id).unwrap().language().is_none());
+    let mut syntax = Syntax::new();
+    let from = text.find("if").unwrap();
+    ed.decorate(
+        id,
+        "ui",
+        vec![greed_core::Mark {
+            range: from..text.len(),
+            style: "none".into(),
+            language: Some("bash".into()),
+            ..Default::default()
+        }],
+    );
+    syntax.update(&ed);
+    wait(&mut syntax);
+    let buffer = ed.find_buffer(id).unwrap();
+    let all = syntax.highlights(id, buffer.text(), 0..text.len());
+    assert!(
+        captured(&all, from..from + 2).contains(&"keyword"),
+        "the marked text is Bash: {all:?}"
+    );
+    assert!(
+        all.iter().all(|h| h.range.start >= from),
+        "the rest has no language to colour it: {all:?}"
+    );
+    assert!(syntax.tree(buffer).is_none(), "nor a tree of its own");
+}
+
+#[test]
 fn rust_macro_bodies_are_highlighted_as_rust() {
     let text = "fn f() { println!(\"{}\", 1 + 2); }";
     let ed = editor(text, "a.rs");

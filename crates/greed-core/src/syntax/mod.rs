@@ -213,6 +213,10 @@ pub fn language_name(path: &Path) -> Option<&'static str> {
         .map(|(_, name)| *name)
 }
 
+/// The name of the root a buffer in no language is parsed as, for what
+/// marks say is in a language; no language has it.
+const NO_LANGUAGE: &str = "";
+
 /// The languages Greed knows out of the box.
 fn builtin() -> Vec<Arc<Language>> {
     [
@@ -386,6 +390,9 @@ pub struct Syntax {
     /// The languages added at run time: loaded that way, or sharing
     /// another's grammar.
     loaded: Vec<&'static str>,
+    /// What a buffer in no language is parsed as when marks name languages
+    /// for parts of it: a root that colours nothing, for their layers.
+    no_language: Arc<Language>,
     pub max_bytes: usize,
 }
 
@@ -418,6 +425,12 @@ impl Syntax {
             injections,
             wasm: None,
             loaded: Vec::new(),
+            no_language: Arc::new(Language::new(
+                NO_LANGUAGE,
+                tree_sitter_md::LANGUAGE,
+                "",
+                None,
+            )),
             max_bytes: MAX_BYTES,
         }
     }
@@ -525,16 +538,25 @@ impl Syntax {
     /// `None` if it has no language Greed knows or is too big to parse.
     fn state_for(&mut self, buffer: &Buffer) -> Option<&mut BufferSyntax> {
         let id = buffer.id();
-        let Some(name) = buffer.language() else {
-            self.buffers.remove(&id);
-            return None;
+        let name = match buffer.language() {
+            Some(name) => name,
+            None if buffer.has_marked_languages() => NO_LANGUAGE,
+            None => {
+                self.buffers.remove(&id);
+                return None;
+            }
         };
         if self
             .buffers
             .get(&id)
             .is_none_or(|s| s.language.name != name)
         {
-            let Some(language) = self.language_named(name) else {
+            let language = if name == NO_LANGUAGE {
+                Some(self.no_language.clone())
+            } else {
+                self.language_named(name)
+            };
+            let Some(language) = language else {
                 self.buffers.remove(&id);
                 return None;
             };
@@ -659,6 +681,7 @@ impl Syntax {
     /// brings the new one. `None` if it has no language Greed knows or is
     /// too big to parse.
     pub fn tree(&mut self, buffer: &Buffer) -> Option<(Arc<Language>, Tree)> {
+        buffer.language()?;
         let version = buffer.history().applied();
         let state = self.state_for(buffer)?;
         let language = state.language.clone();
