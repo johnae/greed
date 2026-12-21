@@ -739,7 +739,8 @@ by, each line a row:
 So `cargo test | where result = FAILED`, `ss -tlnp | where local ~ :5432`
 and `free -h | select kind,available` work as they do on any table.
 `git status`, `git log`, `jj st` and `jj log` are read too, their rows
-files, commits and changes you can act on.
+files, commits and changes you can act on, and `jj bookmark list` as a
+table of bookmarks.
 
 ### Parsers from plugins
 

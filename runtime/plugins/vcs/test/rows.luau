@@ -296,3 +296,41 @@ test("git branch, remote -v and stash list are read as tables", function()
 	)
 	assert(tables.parse("", "git stash list") == nil, "nothing stashed is no table")
 end)
+
+test("jj log says which change is the working copy's", function()
+	local t = assert(shell.tables.parse(SAMPLES[#SAMPLES].output, "jj log"))
+	local at: { string } = {}
+	for _, row in t.rows do
+		table.insert(at, `{row.CHANGE}={row.AT}`)
+	end
+	assert(
+		table.concat(at, " ") == "kpvxkwkw=@ zuzlzyzv= rstuvwxy= zzzzzzzz=",
+		table.concat(at, " ")
+	)
+end)
+
+test("jj bookmark list reads as a table, a row for each remote", function()
+	local t = assert(shell.tables.parse(
+		[[
+feature (deleted)
+  @origin: rstuvwxy 0a1b2c3d rust stuff
+main: zuzlzyzv 52511424 first: the start
+  @origin (behind by 1 commits): kpvxkwkw fa988274 (no description set)
+]],
+		"jj bookmark list"
+	))
+	local seen: { string } = {}
+	for _, row in t.rows do
+		table.insert(
+			seen,
+			`{row.NAME}|{row.REMOTE}|{row.CHANGE}|{row.COMMIT}|{row.DESCRIPTION}|{row.STATUS}`
+		)
+	end
+	local want = {
+		"feature|||||deleted",
+		"feature|origin|rstuvwxy|0a1b2c3d|rust stuff|",
+		"main||zuzlzyzv|52511424|first: the start|",
+		"main|origin|kpvxkwkw|fa988274|(no description set)|behind by 1 commits",
+	}
+	assert(table.concat(seen, "\n") == table.concat(want, "\n"), table.concat(seen, "\n"))
+end)

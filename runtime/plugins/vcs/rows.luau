@@ -190,50 +190,95 @@ shell.parser(
 -- The symbols `jj log` marks a change's line with.
 local NODES = { "@", "○", "◆", "×", "◉", "◌", "●", "◇" }
 
--- Whether `prefix`, what's before a change id, ends in a change's symbol.
-local function node(prefix: string): boolean
+-- The change's symbol `prefix`, what's before a change id, ends in.
+local function node(prefix: string): string?
 	local trimmed = string.match(prefix, "^(.-)%s*$") or prefix
 	for _, symbol in NODES do
 		if string.sub(trimmed, -#symbol) == symbol then
-			return true
+			return symbol
 		end
 	end
-	return false
+	return nil
 end
 
 -- `jj log`'s changes: the line with the change id, and the description on
--- the line after it.
+-- the line after it. `AT` is "@" for the working copy's.
 local function jj_log(text: string): any
 	local rows: { { [string]: string } } = {}
 	local at: { number } = {}
 	local lines = lines_of(text)
-	-- The change id on `line` and what follows it, when it's a change's.
-	local function change(line: string): (string?, string?)
+	-- The change id on `line`, what follows it and the change's symbol,
+	-- when it's a change's.
+	local function change(line: string): (string?, string?, string?)
 		local prefix, id, rest = string.match(line, "^(.-)%s+([k-z][k-z][k-z][k-z]+)%s+(.*)$")
-		if prefix and id and rest and node(prefix) then
-			return id, rest
+		local symbol = if prefix then node(prefix) else nil
+		if id and rest and symbol then
+			return id, rest, symbol
 		end
-		return nil, nil
+		return nil, nil, nil
 	end
 	for i, line in lines do
-		local id, rest = change(line)
+		local id, rest, symbol = change(line)
 		if id and rest then
 			local next_line = lines[i + 1] or ""
 			local cells: { [string]: string } = {
 				CHANGE = id,
 				DESCRIPTION = if change(next_line) then "" else ungraphed(next_line),
 				COMMIT = string.match(rest, "(%x%x%x%x%x%x%x%x+)%s*$") or "",
+				AT = if symbol == "@" then "@" else "",
 			}
 			table.insert(rows, cells)
 			table.insert(at, i)
 		end
 	end
 	return if #rows > 0
-		then { columns = { "CHANGE", "DESCRIPTION", "COMMIT" }, rows = rows, at = at }
+		then { columns = { "CHANGE", "DESCRIPTION", "COMMIT", "AT" }, rows = rows, at = at }
 		else nil
 end
 shell.parser("^jj log", jj_log)
 shell.parser("^jj%s*$", jj_log)
+
+-- `jj bookmark list`'s bookmarks, a row each and one for each remote under
+-- it: `main: kpvxkwkw fa988274 first`, then `  @origin: ...`. `STATUS`
+-- is what jj says in brackets, like "deleted" or "ahead by 1 commits".
+local function jj_bookmarks(text: string): any
+	local rows: { { [string]: string } } = {}
+	local at: { number } = {}
+	local name = ""
+	for i, line in lines_of(text) do
+		local indent, remote, head, rest = string.match(line, "^(%s*)(@?)([^:]+):?%s*(.*)$")
+		if indent and remote and head and rest and string.match(head, "%S") then
+			local status = string.match(head, "%((.-)%)") or ""
+			local label = string.match(head, "^%S+") or ""
+			if indent == "" and remote == "" then
+				name = label
+			end
+			if indent == "" or remote == "@" then
+				local id, commit, description = string.match(rest, "^([k-z]+)%s+(%x+)%s*(.*)$")
+				local cells: { [string]: string } = {
+					NAME = name,
+					REMOTE = if remote == "@" then label else "",
+					CHANGE = id or "",
+					COMMIT = commit or "",
+					DESCRIPTION = description or "",
+					STATUS = status,
+				}
+				table.insert(rows, cells)
+				table.insert(at, i)
+			end
+		end
+	end
+	return if #rows > 0
+		then {
+			columns = { "NAME", "REMOTE", "CHANGE", "COMMIT", "DESCRIPTION", "STATUS" },
+			rows = rows,
+			at = at,
+		}
+		else nil
+end
+shell.parser("^jj bookmark list", jj_bookmarks)
+shell.parser("^jj bookmark l%s", jj_bookmarks)
+shell.parser("^jj bookmark l$", jj_bookmarks)
 
 -- What a block of a repository's command keeps: the repository's root.
 local function repository(marker: string): (ran: Ran, sh: Shell?) -> any
