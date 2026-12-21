@@ -428,6 +428,9 @@ fn the_default_plugins_leave_each_others_commands_and_keys_alone() {
     let mut editor = greed_core::Editor::new(greed_text::ClientId(1));
     editor.open("file", "", None);
     let host = greed_core::luau::Host::new(editor).unwrap();
+    // Folders of its own, so blocks and plugins saved in your config don't
+    // count as the default plugins'.
+    host.use_test_home(std::env::temp_dir().join(format!("greed-keys-{}", std::process::id())));
     host.load_dirs(&all).unwrap();
     let warnings = host.warnings();
     assert!(warnings.is_empty(), "\n{}", warnings.join("\n"));
