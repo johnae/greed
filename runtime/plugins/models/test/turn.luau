@@ -329,6 +329,18 @@ test("a cache key goes with the request as prompt_cache_key, and only when given
 	assert(plain.prompt_cache_key == nil, "none without one")
 end)
 
+test("OpenAI-like servers are asked for token counts while streaming, unless set not to", function()
+	local said: { any } = { { role = "user", text = "hi" } }
+	local asked = turn.body("openai", "m", { said = said, usage = true }, 100)
+	assert(asked.stream_options and asked.stream_options.include_usage == true, "asked")
+	assert(turn.body("openai", "m", { said = said }, 100).stream_options == nil)
+	assert(turn.body("anthropic", "m", { said = said, usage = true }, 100).stream_options == nil)
+	local mistral = models.providers.mistral
+	assert(mistral and mistral.usage == false, "not Mistral, which counts unasked")
+	local evroc = models.providers.evroc
+	assert(evroc and evroc.usage == nil, "the rest are asked")
+end)
+
 test("Mistral is sent a cache key by default, since it only caches with one", function()
 	local mistral = models.providers.mistral
 	assert(mistral and mistral.cache_key == true, "on for Mistral")

@@ -1510,6 +1510,12 @@ request that names its conversation: `cache_key = true` on a provider has
 Greed's agent send its session's id as `prompt_cache_key`. The `mistral`
 provider has it on. `:usage` shows how much was cached.
 
+OpenAI-like servers only say how many tokens a streamed answer took when
+asked, so Greed asks (`stream_options`), which fills in `:usage` and what a
+session spent. A server that turns the field down gets `usage = false` on
+its provider; the `mistral` provider has it off, since Mistral counts
+without being asked.
+
 Mistral's reasoning models work better when they get back what they
 thought before each answer: `thinking_back = true` on a provider sends it
 back with what the model said, and the `mistral` provider has it on. It

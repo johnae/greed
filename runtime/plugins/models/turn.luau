@@ -315,6 +315,9 @@ export type Request = {
 	--- OpenAI-like servers only: many turn down parts in the model's
 	--- messages.
 	thinking_back: boolean?,
+	--- Asks for the token counts at the stream's end (`stream_options`),
+	--- which OpenAI-like servers only send when asked.
+	usage: boolean?,
 }
 
 --- The body to send to a provider of `kind` for `model`, as a table.
@@ -370,6 +373,9 @@ function M.body(
 	else
 		body.messages = openai_messages(request.system, request.said, request.thinking_back == true)
 		body.prompt_cache_key = request.cache_key
+		if request.usage then
+			body.stream_options = { include_usage = true }
+		end
 	end
 	M.reasoning(kind, model, request.effort, body)
 	return body

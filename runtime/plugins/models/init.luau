@@ -48,7 +48,9 @@ export type TurnRequest = turn.Request
 --- its models think when a role doesn't say (see `M.effort`), and
 --- `efforts` the ones it takes, when it doesn't take them all (some models
 --- known by name take their own, see `M.effort`). `idle` is
---- how many seconds its answers may go quiet (see `M.idle`).
+--- how many seconds its answers may go quiet (see `M.idle`). `usage =
+--- false` stops asking an OpenAI-like server for its token counts while
+--- streaming (`stream_options`), for one that turns the field down.
 export type Provider = {
 	kind: string,
 	url: string,
@@ -62,6 +64,7 @@ export type Provider = {
 	effort: string?,
 	efforts: { string }?,
 	idle: number?,
+	usage: boolean?,
 }
 
 --- Which provider and model play a role, and optionally how many tokens
@@ -122,6 +125,9 @@ M.providers = {
 		-- written is minutes of quiet.
 		idle = 600,
 		efforts = { "none", "high" },
+		-- It counts tokens in its last event unasked, and turns down fields
+		-- it doesn't know.
+		usage = false,
 	},
 	berget = {
 		kind = "openai",
@@ -1285,6 +1291,7 @@ function M.turn(
 		request.cache_key = nil
 	end
 	request.thinking_back = provider.kind ~= "anthropic" and provider.thinking_back == true
+	request.usage = provider.kind ~= "anthropic" and provider.usage ~= false
 	local sent = http_request(provider, chosen.model, { messages = {} }, key)
 	local body = turn.body(provider.kind, chosen.model, request, M.output(role))
 	sent.body = greed.json.encode(body)
