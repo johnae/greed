@@ -359,9 +359,56 @@ local function from_output(text: string): (Table?, string?)
 	return core.data.from_text(read), nil
 end
 
+local SEPARATORS: { [string]: string } = { tab = "\t", ["\\t"] = "\t" }
+
+-- `text`, a line a row, under the columns `names` gives ("ID, AUTHOR,
+-- DESC"), its fields split at `sep` ("tab", "|", ...) or else at runs of
+-- spaces. The last column takes the rest of the line, separators and all.
+local function named_columns(text: string, names: string, sep: string?): Table
+	local columns: { string } = {}
+	for _, name in string.split(names, ",") do
+		local trimmed = core.text.trim(name)
+		if trimmed ~= "" then
+			table.insert(columns, trimmed)
+		end
+	end
+	local split = if sep and sep ~= "" then SEPARATORS[sep] or sep else nil
+	local rows: { { [string]: string } } = {}
+	for _, line in core.text.split_lines(text) do
+		if not string.match(line, "%S") then
+			continue
+		end
+		local row: { [string]: string } = {}
+		local rest = if split then line else core.text.trim(line)
+		for i, name in columns do
+			local cell = rest
+			if i < #columns then
+				local at, after
+				if split then
+					at, after = string.find(rest, split, 1, true)
+				else
+					at, after = string.find(rest, "%s+")
+				end
+				if at == nil or after == nil then
+					rest = ""
+				else
+					cell = string.sub(rest, 1, at - 1)
+					rest = string.sub(rest, after + 1)
+				end
+			end
+			-- An empty field is an empty cell.
+			if cell ~= "" then
+				row[name] = cell
+			end
+		end
+		table.insert(rows, row)
+	end
+	return core.data.from_text({ columns = columns, rows = rows })
+end
+
 core.data.source({
 	name = "command",
-	doc = "What the block's command prints, by sh, read as JSON, CSV or columns; @name is the document's value, as $name",
+	doc = 'What the block\'s command prints, by sh, read as JSON, CSV or columns (or, with columns="A,B" and sep="tab", a line a row under those columns); @name is the document\'s value, as $name',
 	runs = true,
 	read = function(ask: Ask): (Table?, string?)
 		local command, env, why = M.shell(ask.body, ask.values)
@@ -375,6 +422,9 @@ core.data.source({
 			return nil, "the command took longer than 10 seconds"
 		elseif ran.code ~= 0 then
 			return nil, failed("sh", ran)
+		end
+		if ask.args.columns then
+			return page(named_columns(ran.stdout, ask.args.columns, ask.args.sep), ask), nil
 		end
 		local t, unread = from_output(ran.stdout)
 		return if t then page(t, ask) else nil, unread

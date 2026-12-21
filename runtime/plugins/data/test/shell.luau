@@ -60,3 +60,35 @@ test("a query's @name is the shell's variable, bound as a parameter", function(t
 	local rows = assert(block.table, block.output).rows
 	assert(#rows == 1 and rows[1].name == "bob", block.output)
 end)
+
+test(
+	"a command's plain lines read under the columns a block names, split at sep or spaces",
+	function()
+		local core = require("@core")
+		local tabbed = assert(core.data.read("command", {
+			args = { columns = "ID, AGE, DESC", sep = "tab" },
+			body = "printf 'kx\\t3\\tfix: a | b\\tc\\nzz\\t12\\t\\n'",
+			values = {},
+		}))
+		assert(#tabbed.rows == 2, `two rows: {#tabbed.rows}`)
+		local first, second = tabbed.rows[1], tabbed.rows[2]
+		assert(first.ID == "kx" and first.AGE == 3, `{first.ID} {first.AGE}`)
+		assert(first.DESC == "fix: a | b\tc", `the last column takes the rest: {first.DESC}`)
+		assert(second.ID == "zz" and second.AGE == 12, `{second.ID} {second.AGE}`)
+
+		local spaced = assert(core.data.read("command", {
+			args = { columns = "NAME,STATUS,NOTE" },
+			body = "printf '  web   Running   all good here\\ndb Failed\\n'",
+			values = {},
+		}))
+		assert(
+			spaced.rows[1].NAME == "web" and spaced.rows[1].STATUS == "Running",
+			spaced.rows[1].NAME
+		)
+		assert(spaced.rows[1].NOTE == "all good here", spaced.rows[1].NOTE)
+		assert(
+			spaced.rows[2].STATUS == "Failed" and spaced.rows[2].NOTE == nil,
+			tostring(spaced.rows[2].NOTE)
+		)
+	end
+)
