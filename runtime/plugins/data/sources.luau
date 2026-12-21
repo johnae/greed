@@ -469,6 +469,11 @@ core.data.source({
 			read = named_columns(ran.stdout, ask.args.columns, ask.args.sep)
 		else
 			read, unread = from_output(ran.stdout, line)
+			-- Plain lines, like what `hostname` prints, are a column of their
+			-- own; JSON that doesn't read stays a mistake to see.
+			if read == nil and not string.match(ran.stdout, "^%s*[%[{]") then
+				read, unread = named_columns(ran.stdout, "LINE"), nil
+			end
 		end
 		return if read then page(with_things(read, line, ask), ask) else nil, unread
 	end,
