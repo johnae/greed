@@ -43,12 +43,41 @@ local CUT_OFF = "Your answer was cut off: it was longer than one answer may be, 
 	.. "write_file holding its first part, then add the rest with edit_file, a part at a time."
 
 -- What the model hears after a thought it was stopped in, at `size`
--- tokens (the `agent-max-thought` option); such thoughts count as cut
--- off too.
+-- tokens (the `agent-max-thought` option), its end given back just
+-- before; such thoughts count as cut off too. As Qwen closes a thought at
+-- its budget: act on what it has.
 local function thought_cut(size: string): string
-	return `Your thinking ran past {size} tokens before you acted, so it was stopped and nothing `
-		.. "ran. Don't design it all in your head: write a short plan with plan_write if it "
-		.. "helps, then take the first small step now and let tests and tools answer the rest."
+	return `Your thinking ran past {size} tokens, so it was stopped there, and nothing ran yet. `
+		.. "Its end is in your answer above. Don't think it through again: act on what you "
+		.. "have now, with the next tool call or your answer. For a big task, write a short "
+		.. "plan with plan_write first, then take its first step."
+end
+
+-- How much of a stopped thought's end goes back to the model, in bytes.
+local THOUGHT_KEPT = 16000
+
+-- The token count a thought stops at, for `effort` as sent: the option
+-- `agent-max-thought`, or by default twice the effort's thinking budget,
+-- 16k at least; 0 for none.
+local function thought_cap(effort: string?): number
+	local set = greed.option.get("agent-max-thought")
+	if type(set) == "number" and set ~= 0 then
+		return math.max(set, 0)
+	end
+	local budget = if effort then models.BUDGETS[effort] else nil
+	return math.max(16000, 2 * (budget or 0))
+end
+
+-- The end of `thought`, what it came to, from a paragraph's or line's
+-- start: what goes back to the model when it was stopped.
+local function thought_end(thought: string): string
+	if #thought <= THOUGHT_KEPT then
+		return thought
+	end
+	local tail = string.sub(thought, -THOUGHT_KEPT)
+	local _, from = string.find(tail, "\n\n", 1, true)
+	from = from or string.find(tail, "\n", 1, true)
+	return if from then string.sub(tail, from + 1) else tail
 end
 
 -- Empty answers after a tool's result it goes on from in one prompt, and
@@ -1781,8 +1810,7 @@ local function prompt(
 		local waiting = `waiting for {if chosen then chosen.provider else "the model"}`
 		doing(s, waiting)
 		-- A thought past `cap` tokens stops the request; what it thought is kept.
-		local max_thought = greed.option.get("agent-max-thought")
-		local cap = if type(max_thought) == "number" then max_thought else 0
+		local cap = thought_cap(models.effort(state.role, s.effort))
 		local thought: { string } = {}
 		local thought_size = 0
 		local overthought = false
@@ -1831,15 +1859,17 @@ local function prompt(
 		end)
 		state.close = nil
 		-- Stopped for thinking too long, which this prompt treats as an
-		-- answer that ran out of room. The thought goes back to the model,
-		-- with `thinking_back`, without Anthropic's signatures: a thought
-		-- cut short has none.
+		-- answer that ran out of room. The thought's end goes back to the
+		-- model as its answer's text, which every provider sends back
+		-- (thinking only goes back to some, and a thought cut short has no
+		-- Anthropic signature), for it to act on rather than think again.
+		local before = if answer and answer.text ~= "" then answer.text .. "\n\n" else ""
 		local turn: models.Turn? = if answered and overthought
 			then {
-				text = if answer then answer.text else "",
+				text = `{before}(My thinking so far, stopped before I acted:)\n\n`
+					.. thought_end(table.concat(thought)),
 				calls = {},
 				stop = "length",
-				thinking = table.concat(thought),
 			} :: models.Turn
 			else answer
 		if not answered then
@@ -1904,7 +1934,7 @@ local function prompt(
 			if overthought then
 				-- 8k rather than 8.0k.
 				local size = (string.gsub(transcript.tokens(cap), "%.0k$", "k"))
-				note = `stopped a thought at {size} tokens; asking for smaller steps`
+				note = `stopped a thought at {size} tokens; going on from where it got to`
 				heard = thought_cut(size)
 			end
 			table.insert(s.entries, { kind = "note", text = note })

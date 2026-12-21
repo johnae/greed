@@ -287,6 +287,8 @@ end
 --- How hard a model may think before it answers, least first: "none",
 --- "low", "medium", "high".
 M.EFFORTS = turn.EFFORTS
+--- The thinking budget of each effort, in tokens, for models that take one.
+M.BUDGETS = turn.BUDGETS
 
 --- Has the model playing `role` (following its fallback) think as hard as
 --- `effort` says (`EFFORTS`), or as its provider says when nil, kept with

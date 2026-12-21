@@ -622,13 +622,14 @@ answer that runs out of room, such as one writing a long file, runs none of
 its tool calls; the agent is told to go on in smaller pieces, and stops
 after three such answers in a row.
 
-Once one thought passes 8k tokens (counted roughly, four characters each),
-Greed stops the request, shows `stopped a thought at 8k tokens; asking for
-smaller steps`, and tells the model nothing ran and to write a short plan
-with `plan_write` if it helps, then take the first small step. Models that
-are sent their thinking (Mistral's) get the thought back. These count with
-the answers that ran out of room, so three in a row stop the turn.
-`:set agent-max-thought 20000` moves the limit; `0` removes it.
+A thought that runs too long gets stopped: by default at twice the effort's
+thinking budget, 16k tokens at least (counted roughly, four characters
+each). Greed shows `stopped a thought at 16k tokens; going on from where it
+got to`, gives the thought's end back to the model as its own answer, and
+tells it nothing ran and to act on what it has instead of thinking it all
+through again. These count with the answers that ran out of room, so three
+in a row stop the turn. `:set agent-max-thought 20000` sets the limit, `0`
+goes back to following the effort and `-1` removes it.
 
 Limits on a run:
 

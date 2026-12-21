@@ -1903,42 +1903,48 @@ local function musing(pieces: number): any
 	}
 end
 
-test("a thought past agent-max-thought is stopped, and small steps asked for", function(t)
-	local asked = script({ musing(12), { text = "Done.", calls = {}, stop = "done" } })
+test("a thought past 16k tokens is stopped, and closed in the same answer", function(t)
+	local asked = script({ musing(17), { text = "Done.", calls = {}, stop = "done" } })
 	local s, dir = ask(t, "build it")
 	assert(s.status == "idle", s.status)
 	assert(#asked == 2, `the next request went out: {#asked}`)
 	assert(greed.fs.read(`{dir}/b.txt`) == nil, "nothing ran")
 	assert(
-		string.find(
-			said(s),
-			"note: stopped a thought at 8k tokens; asking for smaller steps",
-			1,
-			true
-		),
+		string.find(said(s), "note: stopped a thought at 16k tokens; going on", 1, true),
 		said(s)
 	)
 	local kept = asked[2].said[#asked[2].said - 1]
 	assert(kept.role == "assistant" and #kept.calls == 0, "the stopped turn calls nothing")
-	assert(
-		kept.thinking and #kept.thinking == 9 * 4000,
-		`the thought is kept: {#(kept.thinking or "")}`
-	)
-	assert(string.find(kept.thinking, "^1x"), "from its start")
+	assert(kept.thinking == nil, "the thought goes back as text")
+	assert(string.find(kept.text, "^%(My thinking so far"), kept.text)
+	-- Two-digit pieces are a byte longer, so the 16th already passes 16k.
+	assert(string.find(kept.text, "16x", 1, true), "its end is kept")
+	assert(not string.find(kept.text, ":)\n\n1x", 1, true), "its start isn't")
 	local heard = asked[2].said[#asked[2].said]
-	assert(heard.role == "user" and string.find(heard.text, "past 8k tokens", 1, true), heard.text)
-	assert(string.find(heard.text, "plan_write", 1, true), heard.text)
+	assert(heard.role == "user" and string.find(heard.text, "past 16k tokens", 1, true), heard.text)
+	assert(string.find(heard.text, "act on what you have now", 1, true), heard.text)
 	assert(string.find(said(s), "agent: Done.", 1, true), said(s))
 	assert(s.failed == nil, s.failed)
 end)
 
-test("agent-max-thought at 0 lets a long thought through", function(t)
-	greed.option.set("agent-max-thought", 0)
+test("agent-max-thought sets where a thought stops", function(t)
+	greed.option.set("agent-max-thought", 8000)
 	local asked = script({ musing(12), { text = "Done.", calls = {}, stop = "done" } })
+	local s, dir = ask(t, "build it")
+	greed.option.set("agent-max-thought", 0)
+	assert(s.status == "idle", s.status)
+	assert(greed.fs.read(`{dir}/b.txt`) == nil, "nothing ran")
+	assert(string.find(said(s), "stopped a thought at 8k tokens", 1, true), said(s))
+	assert(#asked == 2, `{#asked}`)
+end)
+
+test("agent-max-thought below 0 lets a long thought through", function(t)
+	greed.option.set("agent-max-thought", -1)
+	local asked = script({ musing(20), { text = "Done.", calls = {}, stop = "done" } })
 	local s, dir = ask(t, "build it")
 	waiting(s).answer:send("once")
 	t:wait(10)
-	greed.option.set("agent-max-thought", 8000)
+	greed.option.set("agent-max-thought", 0)
 	assert(s.status == "idle", s.status)
 	assert(not string.find(said(s), "stopped a thought", 1, true), said(s))
 	assert(greed.fs.read(`{dir}/b.txt`) == "b", "the call ran")
@@ -1946,7 +1952,7 @@ test("agent-max-thought at 0 lets a long thought through", function(t)
 end)
 
 test("thoughts stopped again and again stop it", function(t)
-	local asked = script({ musing(12), musing(12), musing(12), musing(12) })
+	local asked = script({ musing(17), musing(17), musing(17), musing(17) })
 	local s = ask(t, "go")
 	assert(s.status == "idle", s.status)
 	assert(#asked == 3, `it stops after the third: {#asked}`)

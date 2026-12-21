@@ -155,8 +155,10 @@ greed.option.define({
 
 greed.option.define({
 	name = "agent-max-thought",
-	doc = "Stop a thought of Greed's own agent once it passes this many tokens, before it acts, and ask for smaller steps; 0 lets thoughts run on",
-	default = 8000,
+	doc = "Stop a thought of Greed's own agent once it passes this many tokens, and have it act on "
+		.. "what it thought so far; 0 follows the effort (twice its thinking budget, 16k at "
+		.. "least), and less than 0 lets thoughts run on",
+	default = 0,
 })
 
 greed.option.define({
