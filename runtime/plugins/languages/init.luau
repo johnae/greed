@@ -219,16 +219,25 @@ end
 
 --- Sets up the grammar for `language` if Greed knows where to get one,
 --- downloading it the first time, or the one it uses of another
---- language. Returns whether it has one now.
+--- language. Returns whether it has one now. Any plugin may ask for one
+--- of the grammars Greed lists, downloaded from where it says and checked
+--- against its sha256; others need the asking plugin's own capabilities.
 function M.ensure_grammar(language: string): boolean
-	if not grammars.ensure(grammar_of(language), query_files.provides) then
-		return false
+	local grammar = grammar_of(language)
+	local function setup(): boolean
+		if not grammars.ensure(grammar, query_files.provides) then
+			return false
+		end
+		local known = languages[language]
+		if known then
+			share(language, known)
+		end
+		return true
 	end
-	local known = languages[language]
-	if known then
-		share(language, known)
+	if grammars.listed(grammar) then
+		return greed.vouch(setup)
 	end
-	return true
+	return setup()
 end
 
 greed.on("buffer.opened", function(event: greed.BufferChanged)

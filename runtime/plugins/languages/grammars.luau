@@ -113,6 +113,12 @@ M.sources.hcl = {
 	symbol = "hcl",
 	queries = "https://raw.githubusercontent.com/helix-editor/helix/ba40e547426b0f9896c8bdc699a4ab11f2b37dbc/runtime/queries/hcl/{kind}.scm",
 }
+-- Diffs and patches, as `git diff` and `jj diff --git` print them.
+M.sources.diff = {
+	repo = "the-mikedavis/tree-sitter-diff",
+	version = "v0.2.0",
+	sha256 = "81235a285f2964d33767cc76e9511c6694050b73a099afe4c3e401e5f87f9587",
+}
 M.sources.terraform = M.sources.hcl
 M.sources["terraform-vars"] = M.sources.hcl
 
@@ -186,6 +192,23 @@ do
 		url = base .. ".wasm",
 		queries = base .. ".{kind}.scm",
 	}
+end
+
+-- The sources above, frozen so no plugin can point one somewhere else.
+local LISTED: { [string]: Source } = table.clone(M.sources)
+for _, source in LISTED do
+	if not table.isfrozen(source) then
+		table.freeze(source)
+		if source.inherits then
+			table.freeze(source.inherits)
+		end
+	end
+end
+
+--- Whether `name` comes from a source Greed lists, which any plugin may
+--- ask for, as opposed to one a plugin or your config added.
+function M.listed(name: string): boolean
+	return LISTED[name] ~= nil and M.sources[name] == LISTED[name]
 end
 
 -- Capture names other editors use, as Greed's (see the highlighting docs).
