@@ -382,6 +382,84 @@ greed.on("buffer.closed", function(event: greed.BufferClosed)
 	finish(event.id, "done")
 end)
 
+-- The kind of buffer `edit_text` opens.
+local EDIT_KIND = "edit"
+
+-- Buffers `edit_text` opened, by id: whether their text is being applied.
+local editing: { [number]: boolean } = {}
+
+--- How `edit_text` shows the text: its float's `title`, the `language` to
+--- read it as, and `apply`, given the edited text, which says why it
+--- couldn't (nil when it could). It's called where it can wait.
+export type EditText = {
+	title: string,
+	language: string?,
+	apply: (text: string) -> string?,
+}
+
+--- Opens `text` in a float to edit, as a program does through $EDITOR
+--- (`kubectl edit`): `:w`, `:q` or `:wq` there apply it with `how.apply`,
+--- and once that goes well the float closes; when it fails, it says why
+--- and stays open to fix. `:cq`, or text left as it was, leaves without
+--- applying anything.
+function M.edit_text(text: string, how: EditText)
+	local buffer = greed.create_buffer(EDIT_KIND, text, { language = how.language })
+	buffer:set_name(how.title)
+	local id = buffer:id()
+	editing[id] = false
+	local function show()
+		greed.float(
+			buffer,
+			{ title = `{how.title}  :w applies it, :cq leaves it`, width = "80%", height = "80%" }
+		)
+	end
+	show()
+	greed.spawn(function()
+		while M.wait(buffer) == "done" and buffer:valid() do
+			local now = buffer:text()
+			if now == text then
+				greed.echo("nothing changed")
+				break
+			end
+			editing[id] = true
+			local why = how.apply(now)
+			editing[id] = false
+			if why == nil or not buffer:valid() then
+				break
+			end
+			greed.echo(why)
+			if #buffer:views() == 0 then
+				show()
+			end
+		end
+		editing[id] = nil
+		if buffer:valid() then
+			for _, view in buffer:views() do
+				view:close()
+			end
+			if buffer:valid() then
+				buffer:close()
+			end
+		end
+	end)
+end
+
+-- :w applies what's edited, as leaving does.
+M.on_save(EDIT_KIND, function(buffer: greed.Buffer)
+	M.finish(buffer)
+end)
+
+-- A float closed some other way leaves without applying, unless what's
+-- in it is being applied right now.
+greed.on("view.closed", function()
+	for id, applying in editing do
+		local buffer = greed.buffer(id)
+		if buffer and buffer:valid() and #buffer:views() == 0 and not applying then
+			finish(id, "aborted")
+		end
+	end
+end)
+
 -- Closes the window `:q` is in, if there's one to close, or else leaves
 -- the shown project: with others open it closes and the terminal lets go,
 -- leaving the rest running. The last one ends the session or keeps it, as

@@ -189,6 +189,31 @@ function M.approve(key: string, texts: { string }, current: { string }?)
 	save_approved()
 end
 
+--- Asks whether to run `shown`, unless `text` from `key` is as you last
+--- let it run: `y` runs it now, `a` always (`approve`). With `confirm`, a
+--- question of its own, it asks that every time, `y` running it. Only a
+--- key pressed answers, never one a plugin feeds. Whether it may run.
+function M.ask(key: string, text: string, shown: string, confirm: string?): boolean
+	local approved = M.approved(key, text)
+	if approved and not confirm then
+		return true
+	end
+	greed.echo(
+		if confirm
+			then `{confirm} y yes{if approved then "" else ", a always"}, n no`
+			else `run \`{shown}\`? y yes, a always, n no`
+	)
+	local answer = greed.next_key()
+	greed.echo("")
+	if answer == "a" and not approved then
+		M.approve(key, { text })
+	elseif answer ~= "y" then
+		greed.echo("nothing ran")
+		return false
+	end
+	return true
+end
+
 --- Whether the edits to `buffer` since it was read are all yours: none an
 --- agent made, and it wasn't read again after its file changed outside.
 --- What you wrote yourself is let run as it is when you save it.
@@ -1563,11 +1588,6 @@ greed.keymap.bind({ layer = "leader" }, {
 --- Command buttons in Markdown, `[label](run:command)`; see links.luau.
 --- What they're let run is kept with the blocks'.
 M.links = links
-links.use({
-	approved = M.approved,
-	approve = function(key: string, texts: { string })
-		M.approve(key, texts)
-	end,
-})
+links.use({ ask = M.ask })
 
 return M

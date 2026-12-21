@@ -839,3 +839,58 @@ test(":file-rename moves the file and its buffer; :file-delete asks for y first"
 	t:keys(": f i l e - d e l e t e enter y")
 	assert(greed.fs.stat(`{dir}/new.txt`) == nil, "deleted with y")
 end)
+
+test(
+	"edit_text applies what's edited on :w or :q, stays open when that fails, and :cq leaves",
+	function(t)
+		local applied: { string } = {}
+		local fail = true
+		local function edit(text: string): greed.Buffer
+			core.file.edit_text(text, {
+				title = "thing",
+				apply = function(edited: string): string?
+					table.insert(applied, edited)
+					return if fail then "it broke" else nil
+				end,
+			})
+			local buffer = greed.view():buffer()
+			assert(buffer:kind() == "edit" and buffer:text() == text, buffer:text())
+			return buffer
+		end
+		local function change(buffer: greed.Buffer, to: string)
+			buffer:edit(function(e)
+				e:replace(0, #buffer:text(), to)
+			end)
+		end
+
+		local buffer = edit("a")
+		t:run("save")
+		t:wait_for(function()
+			return not buffer:valid()
+		end, 2000)
+		assert(#applied == 0, "nothing changed, nothing applied")
+
+		buffer = edit("a")
+		change(buffer, "b")
+		t:run("save")
+		t:wait_for(function()
+			return #applied == 1
+		end, 2000)
+		assert(buffer:valid() and greed.view():buffer() == buffer, "a failed apply stays open")
+		fail = false
+		change(buffer, "c")
+		t:run("quit")
+		t:wait_for(function()
+			return not buffer:valid()
+		end, 2000)
+		assert(applied[2] == "c", applied[2])
+
+		buffer = edit("a")
+		change(buffer, "d")
+		core.file.finish(buffer, "aborted")
+		t:wait_for(function()
+			return not buffer:valid()
+		end, 2000)
+		assert(#applied == 2, ":cq applies nothing")
+	end
+)

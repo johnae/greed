@@ -729,9 +729,12 @@ runs `hook(buffer, how)` just before a file is written, as formatting does;
 `how.auto` is true when auto-save writes it, so skip what would change the
 text under someone who only paused. A buffer someone types into in turns,
 like a prompt, can let go of its undo history with `buffer:clear_history()`,
-so undo never reaches past the last turn. To tell someone how to set a
-secret, `greed.secrets.variable("anthropic")` is the variable that does
-(`ANTHROPIC_API_KEY`).
+so undo never reaches past the last turn. `core.file.edit_text(text, {
+title, language, apply })` opens text in a float to edit as `kubectl edit`
+does: `:w` or `:q` call `apply(edited)`, which returns why it failed (and
+the float stays open to fix) or nil to close it, and `:cq` leaves. To tell
+someone how to set a secret, `greed.secrets.variable("anthropic")` is the
+variable that does (`ANTHROPIC_API_KEY`).
 
 To show a file to the user, `core.file.open(path)` opens it in the main
 view, as the picture for an image and the pages for a PDF, and

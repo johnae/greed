@@ -18,11 +18,10 @@ local shell = require("@shell")
 
 local M = {}
 
--- What `a` and `y` let run: the approvals blocks keep (`approved`,
--- `approve`), passed in by blocks so the two share them.
+-- How blocks asks before running something (`blocks.ask`), passed in so
+-- the two share what you let run.
 export type Approvals = {
-	approved: (key: string, text: string) -> boolean,
-	approve: (key: string, texts: { string }) -> (),
+	ask: (key: string, text: string, shown: string, confirm: string?) -> boolean,
 }
 
 local approvals: Approvals? = nil
@@ -100,16 +99,8 @@ function M.press(buffer: greed.Buffer, button: Button): shell.Block?
 	local path = buffer:path()
 	local text = `run:{button.command}`
 	local known = approvals
-	if path and known and not known.approved(path, text) then
-		greed.echo(`run \`{line}\`? y yes, a always for this command, n no`)
-		local key = greed.next_key()
-		if key == "a" then
-			known.approve(path, { text })
-		elseif key ~= "y" then
-			greed.echo("nothing ran")
-			return nil
-		end
-		greed.echo("")
+	if path and known and not known.ask(path, text, line) then
+		return nil
 	end
 	-- The project's shell is often out of sight: its output shows in a float
 	-- on the block, following it as it comes. The line runs in `sh`, as
