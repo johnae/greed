@@ -2162,15 +2162,17 @@ they're [things to act on](shell.md#rows-you-can-act-on) like any other
 the kinds naming the command had their turn. A `PID` column is how `ps`
 on Linux and macOS, nu's `ps`, `lsof` and `docker top` all become
 processes.
-`spec.capture(block, shell)` runs once as the block finishes and keeps
+`spec.capture(ran, shell)` runs once as the command finishes and keeps
 what the rows can't say themselves, like the context a command ran
-against; returning nil says the block isn't this kind's after all.
-`spec.row(row, captured, block)` gives `{ kind, label, value, key, cells }`
+against; returning nil says they aren't this kind's after all. `ran` is
+what ran (`command`, `cwd`, `env`, `table`): a shell's block, or a ui
+block's `Data`, where `shell` is nil, so read what you need from `ran`.
+`spec.row(row, captured, ran)` gives `{ kind, label, value, key, cells }`
 for a row (its cells by column, `cells` the things some of them are, by
-column, like a pod's `NODE`), and `spec.called(captured, block)` what one row
+column, like a pod's `NODE`), and `spec.called(captured, ran)` what one row
 and several are called in the block's status ("pod", "pods"). Rows then
-take the actions of their kind, whoever added them; `ls -l` rows are
-`file` things, so every file action works on them.
+take the actions of their kind, whoever added them, in a shell or a ui
+block; `ls -l` rows are `file` things, so every file action works on them.
 
 `key` names the thing as an [object](#objects), `kind:key`: the same for
 the same thing in any block, like a pod's context, namespace and name.

@@ -27,9 +27,20 @@ export type Kind = "text" | "number" | "time" | "bool"
 
 export type Column = { name: string, kind: Kind? }
 
+--- What a row is, as core.actions has things to act on: its kind ("pod"),
+--- how to show it, the value its actions get and its object id.
+export type Thing = { kind: string, label: string, value: any, id: string? }
+
 --- Rows under named columns: each row's values by column name, nil when
---- empty. `more` says there are rows past these, for paging.
-export type Table = { columns: { Column }, rows: { { [string]: any } }, more: boolean? }
+--- empty. `more` says there are rows past these, for paging. `things`
+--- says what rows are, when their source knows: a pod, a commit, to act
+--- on (core.actions), by the row.
+export type Table = {
+	columns: { Column },
+	rows: { { [string]: any } },
+	more: boolean?,
+	things: { [{ [string]: any }]: Thing }?,
+}
 
 --- What a source is asked for: the settings it's given (a document's
 --- block's `db=`, `path=`), its text (a query), the values the text names
@@ -171,7 +182,7 @@ function M.filter(t: Table, text: string): Table
 			end
 		end
 	end
-	return { columns = t.columns, rows = rows, more = t.more }
+	return { columns = t.columns, rows = rows, more = t.more, things = t.things }
 end
 
 -- How a cell sorts: numbers, percentages and ages ("3d4h") by size, ahead
@@ -238,7 +249,7 @@ function M.sort(t: Table, by: string?): Table
 	for i, k in keyed do
 		rows[i] = k.row
 	end
-	return { columns = t.columns, rows = rows, more = t.more }
+	return { columns = t.columns, rows = rows, more = t.more, things = t.things }
 end
 
 -- Whether `t` is a table as sources give them, and if not why.

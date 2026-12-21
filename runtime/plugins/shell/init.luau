@@ -71,6 +71,7 @@ export type Shell = state.Shell
 export type Block = state.Block
 export type Table = tables.Table
 export type Thing = kinds.Thing
+export type Ran = kinds.Ran
 export type SegmentContext = segments.Context
 export type Segment = segments.Segment
 export type EnvironmentProvider = envs.Provider
@@ -184,6 +185,10 @@ M.stage = tables.stage
 --- Says what the rows of some commands' tables are, to act on; see
 --- `kinds.kind`.
 M.kind = kinds.kind
+
+--- What the rows of something that ran outside a shell are, by index, as
+--- a shell's kinds read them (`kinds.things`).
+M.things = kinds.things
 
 --- Adds an action running a command made from a thing; see `kinds.command`.
 M.action_command = kinds.command

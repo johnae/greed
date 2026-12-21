@@ -6,12 +6,12 @@ local state = require("./state")
 local tables = require("./tables")
 local kinds = require("./kinds")
 
-type Block = state.Block
+type Ran = kinds.Ran
 
 kinds.kind({
 	name = "processes",
 	columns = { "PID" },
-	row = function(row: { [string]: string }, _captured: any, block: Block): kinds.Thing?
+	row = function(row: { [string]: string }, _captured: any, block: Ran): kinds.Thing?
 		local tbl = assert(block.table)
 		local pid = row[tables.column(tbl, "PID") or "PID"]
 		if pid == nil or not string.match(pid, "^%d+$") then

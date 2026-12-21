@@ -16,7 +16,7 @@ local parse = shell.parse
 
 local M = {}
 
-type Block = shell.Block
+type Ran = shell.Ran
 type Shell = shell.Shell
 type Thing = shell.Thing
 
@@ -271,7 +271,7 @@ end
 shell.kind({
 	name = "kubernetes",
 	match = "kubectl",
-	capture = function(block: Block, sh: Shell): any
+	capture = function(block: Ran, sh: Shell?): any
 		local words = parse.words(shell.command_line(block), greed.fs.dirs().home)
 		local got = if words then asked(words) else nil
 		if got == nil then

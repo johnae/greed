@@ -24,6 +24,18 @@ local drill = require("./drill")
 type Shell = state.Shell
 type Block = state.Block
 
+--- What ran and what it printed, as kinds read it: a shell's block, or a
+--- command run elsewhere (a ui block's `Data`). `command` is the line
+--- with values filled in, `watching` what a live block runs each time,
+--- `table` its output read as one.
+export type Ran = {
+	command: string,
+	cwd: string,
+	env: { [string]: string | false },
+	table: tables.Table?,
+	watching: string?,
+}
+
 local M = {}
 
 --- A thing to act on, as core.actions has them: its kind ("file",
@@ -51,15 +63,16 @@ export type Kind = {
 	--- ("PID"). Without `match`, whatever printed them: kinds naming the
 	--- command are asked first.
 	columns: { string }?,
-	--- What to keep from `block` as it finishes, for `row`: what the rows
-	--- can't say themselves, like the context a command ran against. Nil
-	--- when the block's rows aren't this kind's after all.
-	capture: ((block: Block, shell: Shell) -> any)?,
+	--- What to keep from what ran (`ran`, in `shell` when a shell ran it)
+	--- as it finishes, for `row`: what the rows can't say themselves, like
+	--- the context a command ran against. Nil when its rows aren't this
+	--- kind's after all.
+	capture: ((ran: Ran, shell: Shell?) -> any)?,
 	--- What `row` (its cells by column) is, given what `capture` kept.
-	row: (row: { [string]: string }, captured: any, block: Block) -> Thing?,
+	row: (row: { [string]: string }, captured: any, ran: Ran) -> Thing?,
 	--- What one of its rows is called and what several are, for the
 	--- block's status ("pod", "pods").
-	called: ((captured: any, block: Block) -> (string, string))?,
+	called: ((captured: any, ran: Ran) -> (string, string))?,
 	--- Which of its things fit the word being completed, by the program
 	--- being completed ("kubectl", "kill"): given the command's words (the
 	--- word being completed last), what to put there for a thing that
@@ -144,7 +157,7 @@ end
 --- block (`watch`) what it runs each time, without the shell's stages
 --- after it (`| where ...`), which keep its rows: they're still what the
 --- program listed, pods after a filter as before it.
-function M.command_line(block: Block): string
+function M.command_line(block: Ran): string
 	local line = block.watching or block.command
 	return tables.after_programs(line) or line
 end
@@ -157,7 +170,7 @@ local read: { [Block]: Read } = setmetatable({}, { __mode = "k" }) :: any
 -- Whether `kind` reads the rows of `block`'s table `tbl`: on the pass by
 -- command, its `match` names the command; on the other, it has columns and
 -- no `match`. Either way the table has its columns.
-local function reads(kind: Kind, block: Block, tbl: tables.Table, by_command: boolean): boolean
+local function reads(kind: Kind, block: Ran, tbl: tables.Table, by_command: boolean): boolean
 	local match = kind.match
 	local columns: { string } = kind.columns or {}
 	if by_command then
@@ -216,49 +229,52 @@ local function reorder(shell: Shell, block: Block, order: { string })
 	log.replace_output(shell, block, lines)
 end
 
+-- The kind that reads what `ran` printed, and what it kept: the first
+-- whose `capture` keeps something, those naming the command first.
+local function kind_for(ran: Ran, shell: Shell?): Read?
+	local tbl = ran.table
+	if tbl == nil then
+		return nil
+	end
+	for _, by_command in { true, false } do
+		for i = #kinds, 1, -1 do
+			local kind = kinds[i]
+			if reads(kind, ran, tbl, by_command) then
+				local ok, captured = true, true
+				if kind.capture then
+					ok, captured = pcall(kind.capture, ran, shell)
+				end
+				if ok and captured ~= nil then
+					return { kind = kind, captured = captured }
+				end
+			end
+		end
+	end
+	return nil
+end
+
 --- Works out what `block`'s rows are, as it finishes, or each time a live
---- block shows new output: the first kind that reads them and whose
---- `capture` keeps something, those naming the command first.
+--- block shows new output (`kind_for`).
 function M.finished(shell: Shell, block: Block)
 	read[block] = nil
 	block.called = nil
-	local tbl = block.table
-	if tbl == nil then
+	if block.table == nil then
 		return
 	end
 	-- `$3 | where ...` keeps block 3's rows, read as block 3's were: pods
 	-- from the cluster block 3 ran against.
 	local from = block.from
-	local before = if from then read[from] else nil
-	if before then
-		read[block] = before
-		block.called = M.called(block)
-		if block.called then
-			log.draw_block(shell, block)
-		end
+	local found = (if from then read[from] else nil) or kind_for(block, shell)
+	if found == nil then
 		return
 	end
-	for _, by_command in { true, false } do
-		for i = #kinds, 1, -1 do
-			local kind = kinds[i]
-			if reads(kind, block, tbl, by_command) then
-				local ok, captured = true, true
-				if kind.capture then
-					ok, captured = pcall(kind.capture, block, shell)
-				end
-				if ok and captured ~= nil then
-					read[block] = { kind = kind, captured = captured }
-					if kind.order then
-						reorder(shell, block, kind.order)
-					end
-					block.called = M.called(block)
-					if block.called then
-						log.draw_block(shell, block)
-					end
-					return
-				end
-			end
-		end
+	read[block] = found
+	if found.kind.order and not from then
+		reorder(shell, block, found.kind.order)
+	end
+	block.called = M.called(block)
+	if block.called then
+		log.draw_block(shell, block)
 	end
 end
 
@@ -374,6 +390,26 @@ local function id_of(thing: Thing): string?
 	return if thing.key
 		then `{thing.kind}:{thing.key}`
 		else core.objects.id_of(thing.kind, thing.value)
+end
+
+--- What each row of what `ran` printed is, by its index, when a kind
+--- reads them, as things to act on: a ui block's `kubectl get pods` rows
+--- are pods, as a shell block's are. Rows no kind reads are left out.
+function M.things(ran: Ran): { [number]: core.Target }
+	local out: { [number]: core.Target } = {}
+	local found = kind_for(ran)
+	local tbl = ran.table
+	if found == nil or tbl == nil then
+		return out
+	end
+	for index, row in tbl.rows do
+		local ok, thing = pcall(found.kind.row, row, found.captured, ran)
+		if ok and thing then
+			out[index] =
+				{ kind = thing.kind, label = thing.label, value = thing.value, id = id_of(thing) }
+		end
+	end
+	return out
 end
 
 -- An object on row `index` of `block`, saying where the row shows in the
@@ -891,7 +927,7 @@ end
 
 -- The folder `ls` listed for `block`: the one it ran in, or the folder
 -- named after its flags when there's one.
-local function listed(block: Block): string?
+local function listed(block: Ran): string?
 	local words = parse.words(M.command_line(block), greed.fs.dirs().home)
 	if words == nil then
 		return nil
@@ -914,7 +950,7 @@ end
 M.kind({
 	name = "ls",
 	match = "ls",
-	capture = function(block: Block): any
+	capture = function(block: Ran): any
 		local tbl = block.table
 		if tbl == nil or tbl.columns[1] ~= "MODE" then
 			return nil
@@ -947,7 +983,7 @@ local FILE_TYPES: { [string]: string } = { file = "file", dir = "folder", symlin
 M.kind({
 	name = "files",
 	columns = { "name", "type" },
-	capture = function(block: Block): any
+	capture = function(block: Ran): any
 		local tbl = assert(block.table)
 		local column = assert(tables.column(tbl, "type"))
 		for _, row in tbl.rows do
@@ -957,7 +993,7 @@ M.kind({
 		end
 		return block.cwd
 	end,
-	row = function(row: { [string]: string }, dir: any, block: Block): Thing?
+	row = function(row: { [string]: string }, dir: any, block: Ran): Thing?
 		local tbl = assert(block.table)
 		local name = row[tables.column(tbl, "name") or "name"]
 		local kind = FILE_TYPES[row[tables.column(tbl, "type") or "type"]]

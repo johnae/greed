@@ -92,3 +92,28 @@ test(
 		)
 	end
 )
+
+test("a command's rows are the things the shell's kinds say, kept through sorting", function(t)
+	local core = require("@core")
+	local dir = t:tempdir()
+	local read = assert(core.data.read("command", {
+		args = {},
+		body = "printf 'PID   COMMAND\\n42    sleep\\n7     %s\\n' @what",
+		values = { what = "top" },
+		dir = dir,
+	}))
+	local things = assert(read.things, "rows a kind reads are things")
+	local first = assert(things[read.rows[1]])
+	assert(first.kind == "process" and first.id == "process:42", `{first.kind} {first.id}`)
+	local sorted = core.data.sort(read, "PID")
+	local seven = assert(sorted.things)[sorted.rows[1]]
+	assert(seven and seven.label == "7 top", seven and seven.label)
+
+	local plain = assert(core.data.read("command", {
+		args = {},
+		body = "printf 'NAME   SIZE\\nweb    3\\n'",
+		values = {},
+		dir = dir,
+	}))
+	assert(plain.things == nil, "rows no kind reads are only rows")
+end)

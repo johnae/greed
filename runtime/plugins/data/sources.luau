@@ -69,7 +69,7 @@ local function page(t: Table, ask: Ask): Table
 	end
 	local from = (ask.offset or 0) + 1
 	local rows = table.move(t.rows, from, math.min(from + limit - 1, #t.rows), 1, {})
-	return { columns = t.columns, rows = rows, more = #t.rows >= from + limit }
+	return { columns = t.columns, rows = rows, more = #t.rows >= from + limit, things = t.things }
 end
 
 -- `text` (CSV with a header) as a table, or why not.
@@ -341,22 +341,24 @@ function M.shell(
 	return { "sh", "-c", command }, env, nil
 end
 
--- What a command printed as a table: JSON (an array of objects, or an
--- object a line), columns under a header, or CSV with a header. Nothing,
--- or an empty JSON array, is a table without rows.
-local function from_output(text: string): (Table?, string?)
+-- What `line` printed as a table of text cells: JSON (an array of
+-- objects, or an object a line), what a plugin's parser for the command
+-- or the shell's look for columns finds (`shell.tables.parse`, so plain
+-- `jj log` is its changes), or CSV with a header. Nothing, or an empty
+-- JSON array, is a table without rows.
+local function from_output(text: string, line: string): (shell.Table?, string?)
 	if string.match(text, "^%s*$") or string.match(text, "^%s*%[%s*%]%s*$") then
 		return { columns = {}, rows = {} }, nil
 	end
 	local read = if string.match(text, "^%s*[%[{]") then shell.tables.from_json(text) else nil
-	read = read or shell.tables.detect(text, nil)
+	read = read or shell.tables.parse(text, line)
 	if read == nil and string.find(text, ",", 1, true) then
 		read = shell.tables.csv(text)
 	end
 	if read == nil then
 		return nil, "its output isn't a table (JSON, CSV or columns)"
 	end
-	return core.data.from_text(read), nil
+	return read, nil
 end
 
 local SEPARATORS: { [string]: string } = { tab = "\t", ["\\t"] = "\t" }
@@ -364,7 +366,7 @@ local SEPARATORS: { [string]: string } = { tab = "\t", ["\\t"] = "\t" }
 -- `text`, a line a row, under the columns `names` gives ("ID, AUTHOR,
 -- DESC"), its fields split at `sep` ("tab", "|", ...) or else at runs of
 -- spaces. The last column takes the rest of the line, separators and all.
-local function named_columns(text: string, names: string, sep: string?): Table
+local function named_columns(text: string, names: string, sep: string?): shell.Table
 	local columns: { string } = {}
 	for _, name in string.split(names, ",") do
 		local trimmed = core.text.trim(name)
@@ -403,12 +405,50 @@ local function named_columns(text: string, names: string, sep: string?): Table
 		end
 		table.insert(rows, row)
 	end
-	return core.data.from_text({ columns = columns, rows = rows })
+	return { columns = columns, rows = rows }
+end
+
+-- `body` as it ran, each `@name` its value quoted for sh, for reading
+-- what the command is about (the shell's kinds read a pod's namespace
+-- from `-n`).
+local function filled(body: string, values: { [string]: any }): string
+	return each_param(body, function(name: string): string
+		local value = values[name]
+		if type(value) == "table" then
+			local words: { string } = {}
+			for _, item in ipairs(value :: { any }) do
+				table.insert(words, shell.quote(core.data.show(item)))
+			end
+			return table.concat(words, " ")
+		end
+		return shell.quote(if value == nil then "" else core.data.show(value))
+	end)
+end
+
+-- `read`, what `line` printed, as values, each row the thing the shell's
+-- kinds say it is when one reads them (`shell.things`): `kubectl get
+-- pods` rows are pods, with the pods' actions.
+local function with_things(read: shell.Table, line: string, ask: Ask): Table
+	local t = core.data.from_text(read)
+	local things = shell.things({
+		command = line,
+		cwd = ask.dir or greed.fs.cwd(),
+		env = {},
+		table = read,
+	})
+	if next(things) then
+		local by_row: { [{ [string]: any }]: core.DataThing } = {}
+		for index, thing in things do
+			by_row[t.rows[index]] = thing
+		end
+		t.things = by_row
+	end
+	return t
 end
 
 core.data.source({
 	name = "command",
-	doc = 'What the block\'s command prints, by sh, read as JSON, CSV or columns (or, with columns="A,B" and sep="tab", a line a row under those columns); @name is the document\'s value, as $name',
+	doc = 'What the block\'s command prints, by sh, read as the shell reads output: JSON, CSV, columns or what a plugin knows it prints, its rows the things Greed knows (or, with columns="A,B" and sep="tab", a line a row under those columns); @name is the document\'s value, as $name',
 	runs = true,
 	read = function(ask: Ask): (Table?, string?)
 		local command, env, why = M.shell(ask.body, ask.values)
@@ -423,11 +463,14 @@ core.data.source({
 		elseif ran.code ~= 0 then
 			return nil, failed("sh", ran)
 		end
+		local line = filled(ask.body, ask.values)
+		local read: shell.Table?, unread: string? = nil, nil
 		if ask.args.columns then
-			return page(named_columns(ran.stdout, ask.args.columns, ask.args.sep), ask), nil
+			read = named_columns(ran.stdout, ask.args.columns, ask.args.sep)
+		else
+			read, unread = from_output(ran.stdout, line)
 		end
-		local t, unread = from_output(ran.stdout)
-		return if t then page(t, ask) else nil, unread
+		return if read then page(with_things(read, line, ask), ask) else nil, unread
 	end,
 })
 

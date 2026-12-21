@@ -8,7 +8,7 @@ local greed = require("@greed")
 local core = require("@core")
 local shell = require("@shell")
 
-type Block = shell.Block
+type Ran = shell.Ran
 type Shell = shell.Shell
 type Table = shell.Table
 type Thing = shell.Thing
@@ -236,8 +236,8 @@ shell.parser("^jj log", jj_log)
 shell.parser("^jj%s*$", jj_log)
 
 -- What a block of a repository's command keeps: the repository's root.
-local function repository(marker: string): (block: Block, sh: Shell) -> any
-	return function(block: Block, _sh: Shell): any
+local function repository(marker: string): (ran: Ran, sh: Shell?) -> any
+	return function(block: Ran, _sh: Shell?): any
 		return core.project.nearest(block.cwd, marker)
 	end
 end
@@ -246,7 +246,7 @@ end
 local function changed_file(
 	row: { [string]: string },
 	root: string,
-	block: Block,
+	block: Ran,
 	vcs: string
 ): Thing?
 	local path = row.PATH
@@ -267,7 +267,7 @@ shell.kind({
 	name = "git-status",
 	match = "^git status",
 	capture = repository(".git"),
-	row = function(row: { [string]: string }, root: any, block: Block): Thing?
+	row = function(row: { [string]: string }, root: any, block: Ran): Thing?
 		return changed_file(row, root, block, "git")
 	end,
 	called = function(): (string, string)
@@ -279,7 +279,7 @@ shell.kind({
 	name = "jj-status",
 	match = "^jj st",
 	capture = repository(".jj"),
-	row = function(row: { [string]: string }, root: any, block: Block): Thing?
+	row = function(row: { [string]: string }, root: any, block: Ran): Thing?
 		return changed_file(row, root, block, "jj")
 	end,
 	called = function(): (string, string)

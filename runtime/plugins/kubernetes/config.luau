@@ -8,13 +8,13 @@ type Shell = shell.Shell
 
 local M = {}
 
---- The kubeconfig files kubectl would read for `sh`: those KUBECONFIG
---- names, else `~/.kube/config`. KUBECONFIG from the editor counts only
---- when Greed's home is the editor's, so a test's own home never reads
---- yours.
-function M.files(sh: Shell): { string }
+--- The kubeconfig files kubectl would read for `sh`, or the editor
+--- without one: those KUBECONFIG names, else `~/.kube/config`.
+--- KUBECONFIG from the editor counts only when Greed's home is the
+--- editor's, so a test's own home never reads yours.
+function M.files(sh: Shell?): { string }
 	local home = greed.fs.dirs().home
-	local own = sh.env.KUBECONFIG
+	local own = if sh then sh.env.KUBECONFIG else nil
 	local inherited = shell.editor_environment()
 	local list = if type(own) == "string"
 		then own
@@ -113,7 +113,7 @@ function M.read(yaml: string): (string?, string?)
 end
 
 --- The context and namespace kubectl's config makes current for `sh`.
-function M.current(sh: Shell): (string?, string?)
+function M.current(sh: Shell?): (string?, string?)
 	for _, path in M.files(sh) do
 		local context, namespace = M.read(greed.fs.read(path) or "")
 		if context then

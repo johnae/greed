@@ -10,7 +10,7 @@ local shell = require("@shell")
 
 local parse = shell.parse
 
-type Block = shell.Block
+type Ran = shell.Ran
 type Shell = shell.Shell
 type Thing = shell.Thing
 
@@ -179,7 +179,7 @@ end
 shell.kind({
 	name = "docker",
 	match = "docker",
-	capture = function(block: Block): any
+	capture = function(block: Ran): any
 		local words = parse.words(shell.command_line(block), greed.fs.dirs().home)
 		if words == nil then
 			return nil

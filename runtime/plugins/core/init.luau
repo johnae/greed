@@ -113,6 +113,7 @@ export type Formula = formula.Formula
 export type FormulaScope = formula.Scope
 --- A table of data, where it comes from and what's asked of it (data.luau).
 export type DataTable = data.Table
+export type DataThing = data.Thing
 export type DataColumn = data.Column
 export type DataSource = data.Source
 export type DataAction = data.Action
