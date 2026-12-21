@@ -161,8 +161,9 @@ fn injection<'t>(
 pub type Marked = Vec<(Arc<str>, Range<usize>)>;
 
 /// The layers inside `tree`, a parse of `text` as `language`, then those
-/// `marked` asks for, each with the layers inside it. The marked ones come
-/// last, so they draw over the rest.
+/// `marked` asks for, each with the layers inside it, less what's `plain`
+/// (sorted), like the border of a box drawn around the text. The marked
+/// ones come last, so they draw over the rest.
 pub fn layers(
     parser: &mut Parser,
     text: &Rope,
@@ -170,6 +171,7 @@ pub fn layers(
     tree: &Tree,
     injections: &Injections,
     marked: &Marked,
+    plain: &[Range<usize>],
 ) -> Vec<Layer> {
     let mut found = Vec::new();
     inject(parser, text, language, tree, injections, 0, &mut found);
@@ -180,10 +182,10 @@ pub fn layers(
             continue;
         };
         let range = range.start.min(len)..range.end.min(len);
-        if range.is_empty() {
-            continue;
-        }
-        let ranges = [ts_range(text, range)];
+        let ranges: Vec<_> = between(range, plain)
+            .into_iter()
+            .map(|range| ts_range(text, range))
+            .collect();
         parse_layer(
             parser,
             text,
@@ -196,6 +198,25 @@ pub fn layers(
     }
     for layer in &mut found[unmarked..] {
         layer.marked = true;
+    }
+    found
+}
+
+/// The parts of `range` that `left_out` (sorted) doesn't cover.
+pub(super) fn between(range: Range<usize>, left_out: &[Range<usize>]) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    let mut from = range.start;
+    for out in left_out {
+        if out.start >= range.end {
+            break;
+        }
+        if out.start > from {
+            found.push(from..out.start);
+        }
+        from = from.max(out.end);
+    }
+    if from < range.end {
+        found.push(from..range.end);
     }
     found
 }

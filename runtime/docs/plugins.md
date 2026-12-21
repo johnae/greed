@@ -1248,6 +1248,9 @@ greed.tab.set_layout({
   `ui.mount(..., { key = function(value) return value.id end })` each
   cursor stays on its item as the lines change places. A span's `tag` is
   found with `view:spots(tag)`, and its `line` styles its whole line.
+  A span's `language` (`"diff"`) highlights it, the spans of that language
+  on the lines around it as one text; `plain` ones, like a box's border,
+  are left out of it, so code in a `ui.box` colours as it would outside.
 
   For a long view that changes at one end, like a chat streaming in, wrap
   each part in `ui.keyed(key, version, build)`: a part whose version is

@@ -941,3 +941,37 @@ test("a rule goes across the width, its label in the middle", function()
 	local bare = ui.rule().lay(5)[1]
 	assert(bare[1].text .. bare[2].text .. bare[3].text == "─────")
 end)
+
+test("a language's lines in a box are one text to highlight, the border left out", function()
+	local lines: { core.UiLine } = {
+		{ { text = "if true; then", language = "bash" } },
+		{ { text = "  echo hi", language = "bash" } },
+		{ { text = "fi", language = "bash" } },
+	}
+	local node = ui.box("", {
+		lay = function()
+			return lines
+		end,
+	})
+	local text, marks = ui.draw(node, 30)
+	local languages: { greed.Mark }, plain: { string } = {}, {}
+	for _, mark in marks do
+		if mark.language then
+			table.insert(languages, mark)
+		elseif mark.plain then
+			table.insert(plain, string.sub(text, mark.from + 1, mark.to))
+		end
+	end
+	assert(#languages == 1, `{#languages} language marks`)
+	local covered = string.sub(text, languages[1].from + 1, languages[1].to)
+	assert(string.sub(covered, 1, 13) == "if true; then", covered)
+	assert(string.sub(covered, -2) == "fi", covered)
+	assert(table.find(plain, "│ ") and table.find(plain, " │"), table.concat(plain, "|"))
+	-- What isn't left out is the code and its newlines.
+	local kept = covered
+	for _, border in plain do
+		kept = string.gsub(kept, (string.gsub(border, "%p", "%%%0")), "")
+	end
+	kept = string.gsub(kept, " +\n", "\n")
+	assert(kept == "if true; then\n  echo hi\nfi", kept)
+end)

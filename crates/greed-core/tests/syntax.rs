@@ -811,3 +811,51 @@ fn the_tree_as_parsed_stands_in_after_an_edit_without_parsing_again() {
         "the worker's parse"
     );
 }
+
+#[test]
+fn a_marked_language_leaves_out_what_marks_draw_plain_like_a_box_border() {
+    let text = "│ if true; then │\n│   echo hi     │\n│ fi            │\n";
+    let mut ed = editor(text, "output.txt");
+    let id = ed.buffers().next().unwrap().id();
+    let mut marks = vec![greed_core::Mark {
+        range: 0..text.len(),
+        style: "none".into(),
+        language: Some("bash".into()),
+        ..Default::default()
+    }];
+    // Each row's "│ " and its padding up to " │", as a box draws them.
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let left = "│ ".len();
+        let right = line
+            .trim_end_matches('\n')
+            .trim_end_matches('│')
+            .trim_end()
+            .len();
+        for range in [at..at + left, at + right..at + line.len() - 1] {
+            marks.push(greed_core::Mark {
+                range,
+                style: "none".into(),
+                plain: true,
+                ..Default::default()
+            });
+        }
+        at += line.len();
+    }
+    ed.decorate(id, "ui", marks);
+    let mut syntax = Syntax::new();
+    syntax.update(&ed);
+    wait(&mut syntax);
+    let buffer = ed.find_buffer(id).unwrap();
+    let all = syntax.highlights(id, buffer.text(), 0..text.len());
+    let at_if = text.find("if").unwrap();
+    let at_fi = text.find("fi").unwrap();
+    assert!(
+        captured(&all, at_if..at_if + 2).contains(&"keyword"),
+        "the box's border isn't in what's parsed: {all:?}"
+    );
+    assert!(
+        captured(&all, at_fi..at_fi + 2).contains(&"keyword"),
+        "{all:?}"
+    );
+}

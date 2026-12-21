@@ -987,6 +987,7 @@ fn parse_worker(inbox: &Receiver<Request>, outbox: &Sender<Parsed>) {
                 &tree,
                 &request.injections,
                 &request.marked,
+                &request.plain,
             );
             let parsed = Parsed {
                 buffer: request.buffer,
@@ -1012,17 +1013,12 @@ fn leave_out(parser: &mut Parser, text: &Rope, left_out: &[Range<usize>]) {
         return;
     }
     let len = text.len_bytes();
-    let mut ranges = Vec::with_capacity(left_out.len() + 1);
-    let mut from = 0;
-    for range in left_out {
-        let start = range.start.min(len);
-        if start > from {
-            ranges.push(injections::ts_range(text, from..start));
-        }
-        from = from.max(range.end.min(len));
-    }
-    if from < len || ranges.is_empty() {
-        ranges.push(injections::ts_range(text, from..len));
+    let mut ranges: Vec<_> = injections::between(0..len, left_out)
+        .into_iter()
+        .map(|range| injections::ts_range(text, range))
+        .collect();
+    if ranges.is_empty() {
+        ranges.push(injections::ts_range(text, len..len));
     }
     let _ = parser.set_included_ranges(&ranges);
 }

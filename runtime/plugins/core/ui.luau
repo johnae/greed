@@ -38,7 +38,9 @@ local M = {}
 --- found under the cursor with `View:value_at`; `tag` names where it is,
 --- for `View:spots`; `line` is a style for the whole line it's on. `marks`
 --- are marks of its own, counted from its start, like a bar drawn over its
---- first cell.
+--- first cell. `language` highlights it as that language, with the spans
+--- of that language on the lines around it as one text; `plain` spans,
+--- like a box's border, aren't part of it.
 export type Span = {
 	text: string,
 	style: string?,
@@ -47,6 +49,8 @@ export type Span = {
 	tag: string?,
 	line: string?,
 	marks: { greed.Mark }?,
+	language: string?,
+	plain: boolean?,
 }
 
 --- A line of spans.
@@ -612,12 +616,13 @@ function M.box(title: string, child: Node, style: string?): Node
 			local out: { Line } = { top_border(title, inner, border) }
 			for _, laid in child.lay(inner) do
 				local line = fit(laid, inner)
-				local row: Line = { { text = "│ ", style = border } }
+				local row: Line = { { text = "│ ", style = border, plain = true } }
 				for _, span in line do
 					table.insert(row, span)
 				end
-				table.insert(row, { text = string.rep(" ", math.max(inner - line_width(line), 0)) })
-				table.insert(row, { text = " │", style = border })
+				local pad = string.rep(" ", math.max(inner - line_width(line), 0))
+				table.insert(row, { text = pad, plain = true })
+				table.insert(row, { text = " │", style = border, plain = true })
 				table.insert(out, row)
 			end
 			table.insert(
@@ -1172,13 +1177,32 @@ local function piece_of(lines: { Line }): Piece
 	local at = 0
 	-- Where the last pressable span ended, to join the next if it does the same.
 	local last_press_end: number? = nil
+	-- Text of one language so far, as one mark: it ends at a line with
+	-- none of it.
+	local run: greed.Mark? = nil
 	for n, line in lines do
 		local parts: { string } = {}
 		local start = at
 		local line_style: string? = nil
+		local in_run = false
 		for _, span in line do
 			local from = at
 			at += #span.text
+			local language = span.language
+			if language then
+				if run and run.language == language then
+					run.to = at
+				else
+					local started: greed.Mark =
+						{ from = from, to = at, style = "", language = language }
+					run = started
+					table.insert(marks, started)
+				end
+				in_run = true
+			end
+			if span.plain and span.text ~= "" then
+				table.insert(marks, { from = from, to = at, style = "", plain = true })
+			end
 			-- A line is one line of the buffer; a newline in a span would
 			-- throw off where every later piece is. A space is as long.
 			table.insert(parts, (string.gsub(span.text, "\n", " ")))
@@ -1226,6 +1250,9 @@ local function piece_of(lines: { Line }): Piece
 				marks,
 				{ from = start, to = at, style = line_style :: string, line = true }
 			)
+		end
+		if not in_run then
+			run = nil
 		end
 		table.insert(texts, table.concat(parts))
 		at += 1
