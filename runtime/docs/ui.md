@@ -131,7 +131,7 @@ ends.
 | `ui.toggle(label, on, on_change)` | A check box |
 | `ui.list(items, spans, { open, current, meta, cut })` | An item a line; pressing one calls `open`, `cut` keeps each to one line |
 | `ui.grid(rows, { gap })` | Columns lined up without borders |
-| `ui.table({ columns, rows, on_open })` | A table with borders |
+| `ui.table({ columns, rows, on_open, plain, sort, style, marked, more })` | A table with borders, or `plain` as a terminal tool lists things; `sort = "-AGE"` sorts as `core.data.sort` does, `style(row)` and `marked(row)` style rows |
 | `ui.keyed(key, version, build)` | A part drawn again only when its version changes |
 
 A span can carry more than text: `press` makes it a widget of its own,

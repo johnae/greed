@@ -205,6 +205,53 @@ test("a table's columns take the room they're given, as wide as it gets", functi
 	assert(core.text.width(string.split(ui.draw(capped, 200), "\n")[4]) == 24)
 end)
 
+test("a plain table has a header line and rows spread over the width, sorted as asked", function()
+	local rows = {
+		{ name = "web", age = "3d" },
+		{ name = "db", age = "40m" },
+		{ name = "cache", age = "2h" },
+	}
+	local styled: { string } = {}
+	local node = ui.table({
+		columns = { "name", "age" },
+		rows = rows,
+		plain = true,
+		sort = "-age",
+		style = function(row)
+			table.insert(styled, row.name)
+			return if row.name == "db" then "error" else nil
+		end,
+		marked = function(row)
+			return row.name == "cache"
+		end,
+		more = true,
+	})
+	local text, marks = ui.draw(node, 30)
+	local lines = string.split(text, "\n")
+	assert(not string.find(text, "│", 1, true), text)
+	assert(string.find(lines[1], "^name%s+age↓"), lines[1])
+	assert(core.text.width(lines[2]) >= 29, "spread over the width")
+	assert(string.find(lines[2], "^web") and string.find(lines[3], "^cache"), text)
+	assert(string.find(lines[4], "^db") and lines[5] == "…", text)
+	-- Unmarked rows are asked for their style, in the order shown.
+	assert(table.concat(styled, ",") == "web,db", table.concat(styled, ","))
+	local function style_on(line: number): string?
+		local start = 0
+		for i = 1, line - 1 do
+			start += #lines[i] + 1
+		end
+		for _, mark in marks do
+			if mark.from == start and mark.style ~= "" then
+				return mark.style
+			end
+		end
+		return nil
+	end
+	assert(style_on(3) == "ui.chip.active", "a marked row")
+	assert(style_on(4) == "error", "a row's own style")
+	assert(style_on(2) == nil, "no style, no mark")
+end)
+
 test("a table cell with tabs or line breaks stays one line, lined up", function()
 	local node = ui.table({
 		columns = { "message", "unit" },

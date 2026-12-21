@@ -23,23 +23,38 @@ function M.age(seconds: number): string
 	return `{whole}s`
 end
 
+-- Units a duration is written in, in seconds.
+local SIZES: { [string]: number } = {
+	ms = 0.001,
+	s = 1,
+	m = 60,
+	h = 3600,
+	d = 86400,
+	w = 604800,
+	y = 31536000,
+}
+
 --- How many seconds `text` says, written as an age is or in parts of
---- one: `90s`, `30m`, `1h`, `2d`, `1h30m`; a bare number is minutes. Nil
---- when it isn't one.
-function M.seconds(text: string): number?
+--- one: `90s`, `500ms`, `30m`, `1.5h`, `2d`, `1w`, `1h30m`. A bare number
+--- counts `bare` seconds each (60, so minutes). Nil when it isn't one.
+function M.seconds(text: string, bare: number?): number?
 	local trimmed = string.lower((string.gsub(text, "%s", "")))
-	if string.match(trimmed, "^%d+$") then
-		return tonumber(trimmed) :: number * 60
-	elseif trimmed == "" then
+	if trimmed == "" then
 		return nil
+	elseif string.match(trimmed, "^%d+%.?%d*$") then
+		return tonumber(trimmed) :: number * (bare or 60)
 	end
-	local sizes: { [string]: number } = { d = 86400, h = 3600, m = 60, s = 1 }
-	local total = 0
-	for count, unit in string.gmatch(trimmed, "(%d+)([smhd])") do
-		total += (tonumber(count) :: number) * sizes[unit :: string]
+	local total, at = 0, 1
+	while at <= #trimmed do
+		local count, unit, after = string.match(trimmed, "^(%d+%.?%d*)(%a+)()", at)
+		local n, size, next_at = tonumber(count), SIZES[unit or ""], tonumber(after)
+		if n == nil or size == nil or next_at == nil then
+			return nil
+		end
+		total += n * size
+		at = next_at
 	end
-	local rest = string.gsub(trimmed, "%d+[smhd]", "")
-	return if rest == "" then total else nil
+	return total
 end
 
 --- How long ago something `seconds` back was, roughly, in words: "just

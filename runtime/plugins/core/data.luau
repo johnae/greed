@@ -17,6 +17,7 @@
 local greed = require("@greed")
 local registry = require("./registry")
 local formula = require("./formula")
+local time = require("./time")
 
 local M = {}
 
@@ -155,6 +156,89 @@ function M.names(t: Table): { string }
 		table.insert(out, column.name)
 	end
 	return out
+end
+
+--- `t`'s rows with `text` in one of their cells, whatever the case.
+function M.filter(t: Table, text: string): Table
+	local wanted = string.lower(text)
+	local rows: { { [string]: any } } = {}
+	for _, row in t.rows do
+		for _, column in t.columns do
+			local v = row[column.name]
+			if v ~= nil and string.find(string.lower(M.show(v)), wanted, 1, true) then
+				table.insert(rows, row)
+				break
+			end
+		end
+	end
+	return { columns = t.columns, rows = rows, more = t.more }
+end
+
+-- How a cell sorts: numbers, percentages and ages ("3d4h") by size, ahead
+-- of text by its letters, ahead of empty cells.
+local function sort_key(v: any): (number, any)
+	if type(v) == "number" then
+		return 1, v
+	elseif v == nil or v == "" then
+		return 3, ""
+	end
+	local text = M.show(v)
+	local n = tonumber(text) or tonumber(string.match(text, "^%s*(-?[%d.]+)%s*%%%s*$"))
+	if n == nil and string.find(text, "%a") then
+		n = time.seconds(text)
+	end
+	if n then
+		return 1, n
+	end
+	return 2, string.lower(text)
+end
+
+--- The column `by` names in `t`, whatever the case ("AGE", or "-AGE" for
+--- the largest first), and whether it goes the largest first; nil when
+--- `t` has no such column.
+function M.sort_column(t: Table, by: string?): (string?, boolean)
+	if by == nil or by == "" then
+		return nil, false
+	end
+	local desc = string.sub(by, 1, 1) == "-"
+	local wanted = string.lower(if desc then string.sub(by, 2) else by)
+	for _, column in t.columns do
+		if string.lower(column.name) == wanted then
+			return column.name, desc
+		end
+	end
+	return nil, false
+end
+
+type Keyed = { row: { [string]: any }, rank: number, key: any, at: number }
+
+--- `t`'s rows in the order `by` asks for (`sort_column`), equal ones as
+--- they were: numbers, percentages and ages by size, then text, then
+--- empty cells. `t` itself when `by` names no column.
+function M.sort(t: Table, by: string?): Table
+	local name, desc = M.sort_column(t, by)
+	if name == nil then
+		return t
+	end
+	local keyed: { Keyed } = {}
+	for i, row in t.rows do
+		local rank, key = sort_key(row[name])
+		table.insert(keyed, { row = row, rank = rank, key = key, at = i })
+	end
+	table.sort(keyed, function(a: Keyed, b: Keyed): boolean
+		local ak: any, bk: any = a.key, b.key
+		if a.rank ~= b.rank then
+			return a.rank < b.rank
+		elseif ak ~= bk then
+			return if desc then ak > bk else ak < bk
+		end
+		return a.at < b.at
+	end)
+	local rows: { { [string]: any } } = {}
+	for i, k in keyed do
+		rows[i] = k.row
+	end
+	return { columns = t.columns, rows = rows, more = t.more }
 end
 
 -- Whether `t` is a table as sources give them, and if not why.

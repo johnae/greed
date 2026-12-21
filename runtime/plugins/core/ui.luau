@@ -24,6 +24,7 @@ local text_helpers = require("./text")
 local buttons = require("./buttons")
 local prompt = require("./prompt")
 local formula = require("./formula")
+local data = require("./data")
 local atomic = require("./atomic")
 local tables = require("./tables")
 local writable = require("./writable")
@@ -817,18 +818,35 @@ end
 -- A table's column, as it's drawn.
 type TableColumn = { name: string, title: string, right: boolean }
 
---- A table: `columns` (names, or `{ name, title?, right? }`) over `rows`,
---- each a row of values by column name, lined up in boxes; pressing a row
---- calls `on_open` with it. A column holding only numbers lines up on the
---- right. Columns take the room they're given, the widest giving some up
---- when there's too little; `widest` caps each at that many cells.
-function M.table(spec: {
+--- How `ui.table` draws: `columns` (names, or `{ name, title?, right? }`)
+--- over `rows`, each a row of values by column name; pressing a row calls
+--- `on_open` with it. `widest` caps each column at that many cells.
+---
+--- `plain` draws it as a terminal tool lists things: a header line, then a
+--- row a line with no borders, the columns spread over the width, each
+--- row its line's value (`View:value_at`). `sort` ("AGE", or "-AGE" for the
+--- largest first) sorts the rows as `core.data.sort` does and shows which
+--- way by the column's title. `style` gives a row's style; `marked` says
+--- which rows are marked, drawn as an active chip. `more` adds a line
+--- saying there's more than shown.
+export type TableSpec = {
 	columns: { any },
 	rows: { { [string]: any } },
 	on_open: ((row: { [string]: any }, index: number) -> ())?,
 	widest: number?,
-}): Node
+	plain: boolean?,
+	sort: string?,
+	style: ((row: { [string]: any }) -> string?)?,
+	marked: ((row: { [string]: any }) -> boolean)?,
+	more: boolean?,
+}
+
+--- A table, as `TableSpec` says. A column holding only numbers lines up
+--- on the right. Columns take the room they're given, the widest giving
+--- some up when there's too little.
+function M.table(spec: TableSpec): Node
 	local columns: { TableColumn } = {}
+	local named: { data.Column } = {}
 	for _, given in spec.columns do
 		local c: any = if type(given) == "string" then { name = given } else given
 		local right = c.right
@@ -840,31 +858,55 @@ function M.table(spec: {
 			end
 		end
 		table.insert(columns, { name = c.name, title = c.title or c.name, right = right })
+		table.insert(named, { name = c.name })
+	end
+	local rows = spec.rows
+	if spec.sort then
+		local t: data.Table = { columns = named, rows = rows }
+		rows = data.sort(t, spec.sort).rows
+		local by, desc = data.sort_column(t, spec.sort)
+		for _, c in columns do
+			if c.name == by then
+				c.title ..= if desc then "↓" else "↑"
+			end
+		end
 	end
 	-- A cell is one line: tabs and line breaks (a log line's, say) become
 	-- spaces, so its width is what's drawn.
 	local function show(value: any): string
-		return (string.gsub(formula.show(value), "%c", " "))
+		return if value == nil then "" else (string.gsub(formula.show(value), "%c", " "))
 	end
+	local plain = spec.plain == true
+	local cell_style = if plain then nil else "markdown.table.cell"
+	local styles: { [number]: string? } = {}
+	for i, row in rows do
+		styles[i] = if spec.marked and spec.marked(row)
+			then "ui.chip.active"
+			else (spec.style and spec.style(row)) or cell_style
+	end
+	-- Room taken besides the cells: borders and padding, or gaps.
+	local around = if plain then 2 else 3
+	local header = if plain then "shell.table.header" else "markdown.table.header"
+	local border = "markdown.table"
 	return {
 		lay = function(cells: number): { Line }
 			local widest = spec.widest or math.huge
 			local widths: { number } = {}
 			for i, c in columns do
 				local w = width(c.title)
-				for _, row in spec.rows do
+				for _, row in rows do
 					w = math.max(w, width(show(row[c.name])))
 				end
 				widths[i] = math.clamp(w, 1, widest)
 			end
-			-- Narrower until it fits: the widest columns give up room first.
 			local function total(): number
-				local n = 1
+				local n = if plain then -around else 1
 				for _, w in widths do
-					n += w + 3
+					n += w + around
 				end
 				return n
 			end
+			-- Narrower until it fits: the widest columns give up room first.
 			while total() > cells do
 				local most, at = 0, 0
 				for i, w in widths do
@@ -877,19 +919,48 @@ function M.table(spec: {
 				end
 				widths[at] -= 1
 			end
-			local border = "markdown.table"
+			if plain and #widths > 0 and total() < cells then
+				local extra = (cells - total()) // #widths
+				for i in widths do
+					widths[i] += extra
+				end
+			end
 			local function rule(left: string, middle: string, right: string): Line
 				return { { text = M.border(widths, left, middle, right), style = border } }
 			end
-			local function cells_of(values: { string }, style: string, press: (() -> ())?): Line
+			local function padded(value: string, i: number, style: string?): string
+				local shown = clip(value, widths[i])
+				local room = widths[i] - width(shown)
+				return if columns[i].right and style ~= header
+					then string.rep(" ", room) .. shown
+					else shown .. string.rep(" ", room)
+			end
+			local function cells_of(
+				values: { string },
+				style: string?,
+				press: (() -> ())?,
+				row: any?
+			): Line
+				if plain then
+					local parts: { string } = {}
+					for i, value in values do
+						parts[i] = padded(value, i, style)
+					end
+					return {
+						{
+							text = table.concat(parts, "  "),
+							style = style,
+							press = press,
+							value = row,
+						},
+					}
+				end
 				local line: Line = { { text = "│ ", style = border } }
 				for i, value in values do
-					local shown = clip(value, widths[i])
-					local room = widths[i] - width(shown)
-					local padded = if columns[i].right and style ~= "markdown.table.header"
-						then string.rep(" ", room) .. shown
-						else shown .. string.rep(" ", room)
-					table.insert(line, { text = padded, style = style, press = press })
+					table.insert(
+						line,
+						{ text = padded(value, i, style), style = style, press = press }
+					)
 					table.insert(
 						line,
 						{ text = if i < #values then " │ " else " │", style = border }
@@ -901,13 +972,15 @@ function M.table(spec: {
 			for _, c in columns do
 				table.insert(titles, c.title)
 			end
-			local out: { Line } = {
-				rule("┌", "┬", "┐"),
-				cells_of(titles, "markdown.table.header"),
-				rule("├", "┼", "┤"),
-			}
+			local out: { Line } = if plain
+				then { cells_of(titles, header) }
+				else {
+					rule("┌", "┬", "┐"),
+					cells_of(titles, header),
+					rule("├", "┼", "┤"),
+				}
 			local open = spec.on_open
-			for index, row in spec.rows do
+			for index, row in rows do
 				local values: { string } = {}
 				for _, c in columns do
 					table.insert(values, show(row[c.name]))
@@ -917,9 +990,14 @@ function M.table(spec: {
 						open(row, index)
 					end
 					else nil
-				table.insert(out, cells_of(values, "markdown.table.cell", press))
+				table.insert(out, cells_of(values, styles[index], press, row))
 			end
-			table.insert(out, rule("└", "┴", "┘"))
+			if not plain then
+				table.insert(out, rule("└", "┴", "┘"))
+			end
+			if spec.more then
+				table.insert(out, { M.span("…", "comment") })
+			end
 			return out
 		end,
 	}

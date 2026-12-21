@@ -75,3 +75,29 @@ test("text cells read as values, numbers where a column is all numbers, and back
 	assert(back.rows[1].amount == "900" and back.rows[2].amount == "12.5", back.rows[2].amount)
 	assert(data.value("42") == 42 and data.value("x") == "x" and data.value("") == nil)
 end)
+
+test("a table sorts by a column, numbers and ages by size, empty cells last", function()
+	local t: core.DataTable = {
+		columns = { { name = "Name" }, { name = "AGE" } },
+		rows = {
+			{ Name = "a", AGE = "2h" },
+			{ Name = "b" },
+			{ Name = "c", AGE = "3d" },
+			{ Name = "d", AGE = "90s" },
+			{ Name = "e", AGE = "2h" },
+		},
+	}
+	local function names(sorted: core.DataTable): string
+		local out: { string } = {}
+		for _, row in sorted.rows do
+			table.insert(out, row.Name)
+		end
+		return table.concat(out)
+	end
+	assert(names(data.sort(t, "age")) == "daecb", names(data.sort(t, "age")))
+	assert(names(data.sort(t, "-AGE")) == "caedb", "largest first, equal ones as they were")
+	assert(data.sort(t, "nope") == t and data.sort(t, nil) == t)
+	local by, desc = data.sort_column(t, "-age")
+	assert(by == "AGE" and desc)
+	assert(names(data.filter(t, "C")) == "c", "filters whatever the case")
+end)
