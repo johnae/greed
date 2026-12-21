@@ -24,6 +24,9 @@ struct Marks {
     /// Whether `list` is in the order the marks start in, as plugins mostly
     /// set them, so those near a range are found by halving.
     sorted: bool,
+    /// When it isn't, where each mark is in `list`, in the order they
+    /// start in, to find them by halving all the same.
+    by_start: Vec<u32>,
     /// At least the longest mark's length in bytes.
     longest: usize,
     /// Whether any mark has a sign or folds, which drawing looks for in
@@ -49,6 +52,13 @@ impl Marks {
 
     fn measure(&mut self) {
         self.sorted = self.list.is_sorted_by_key(|m| m.range.start);
+        self.by_start.clear();
+        if !self.sorted {
+            self.by_start
+                .extend((0..self.list.len()).filter_map(|i| u32::try_from(i).ok()));
+            self.by_start
+                .sort_by_key(|&i| self.list[i as usize].range.start);
+        }
         self.longest = self.list.iter().map(|m| m.range.len()).max().unwrap_or(0);
         self.signs = self.list.iter().any(|m| m.sign.is_some());
         self.folds = self.list.iter().any(|m| m.fold);
@@ -62,16 +72,20 @@ impl Marks {
         self.plain.sort_by_key(|range| range.start);
     }
 
-    /// The marks that may touch `range`, among others, in their order:
-    /// all of them unless they're sorted.
-    fn near(&self, range: Range<usize>) -> &[Mark] {
-        if !self.sorted {
-            return &self.list;
-        }
+    /// The marks that may touch `range`, among others, in their order.
+    fn near(&self, range: Range<usize>) -> Near<'_> {
         let from = range.start.saturating_sub(self.longest);
-        let first = self.list.partition_point(|m| m.range.start < from);
-        let past = self.list.partition_point(|m| m.range.start <= range.end);
-        &self.list[first..past.max(first)]
+        if self.sorted {
+            let first = self.list.partition_point(|m| m.range.start < from);
+            let past = self.list.partition_point(|m| m.range.start <= range.end);
+            return Near::Slice(self.list[first..past.max(first)].iter());
+        }
+        let start = |i: &u32| self.list[*i as usize].range.start;
+        let first = self.by_start.partition_point(|i| start(i) < from);
+        let past = self.by_start.partition_point(|i| start(i) <= range.end);
+        let mut picked = self.by_start[first..past.max(first)].to_vec();
+        picked.sort_unstable();
+        Near::Picked(picked.into_iter(), &self.list)
     }
 
     /// Moves the marks through `changes`, whose first change is at `first`,
@@ -106,6 +120,23 @@ impl Marks {
             self.longest = self.longest.max(longest);
         } else {
             self.measure();
+        }
+    }
+}
+
+/// The marks [`Marks::near`] finds, in their namespace's order.
+enum Near<'a> {
+    Slice(std::slice::Iter<'a, Mark>),
+    Picked(std::vec::IntoIter<u32>, &'a [Mark]),
+}
+
+impl<'a> Iterator for Near<'a> {
+    type Item = &'a Mark;
+
+    fn next(&mut self) -> Option<&'a Mark> {
+        match self {
+            Near::Slice(marks) => marks.next(),
+            Near::Picked(at, list) => at.next().map(|i| &list[i as usize]),
         }
     }
 }
@@ -420,7 +451,6 @@ impl Buffer {
         self.marks.iter().flat_map(move |(ns, marks)| {
             marks
                 .near(pos..pos)
-                .iter()
                 .filter(move |m| {
                     m.range.contains(&pos) || (m.range.is_empty() && m.range.start == pos)
                 })
@@ -1053,6 +1083,27 @@ mod tests {
         };
         assert_eq!((ranges("sorted"), ranges("unsorted")), want);
         check(&buffer);
+    }
+
+    #[test]
+    fn unsorted_marks_near_a_range_are_found_without_going_through_all() {
+        // Short marks in no order, as a plugin drawing a long transcript's
+        // pieces as they come sets them.
+        let mut buffer = Buffer::new(BufferId(1), "file", &"x".repeat(20_000));
+        let marks: Vec<Mark> = (0..2000)
+            .map(|i| {
+                let start = (i * 7919) % 19_990;
+                Mark {
+                    range: start..start + 5,
+                    ..Mark::default()
+                }
+            })
+            .collect();
+        buffer.set_marks("unsorted", marks);
+        let marks = buffer.marks.get("unsorted").unwrap();
+        assert!(!marks.sorted);
+        let near = marks.near(10_000..10_080).count();
+        assert!(near < 40, "{near} of 2000 looked at for 80 bytes");
     }
 
     #[test]
