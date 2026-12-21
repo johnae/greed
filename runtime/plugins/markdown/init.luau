@@ -84,10 +84,6 @@ export type Parts = { [string]: boolean }
 
 local claims: { (buffer: greed.Buffer) -> Parts? } = {}
 
--- Lines of each buffer, by its id, that aren't Markdown and show as they
--- are, from `M.plain`.
-local plain_lines: { [number]: { [number]: boolean } } = {}
-
 -- What others claimed in `buffer`.
 local function claimed(buffer: greed.Buffer): Parts
 	local parts: Parts = {}
@@ -586,7 +582,7 @@ local function marks(
 	local out: { greed.Mark } = {}
 	local parts = claimed(buffer)
 	local shows: Reveal = if read then "never" else "auto"
-	local left_plain = plain_lines[buffer:id()]
+	local left_plain = s.plain
 	local n = first
 	while n <= last do
 		local at = s.starts[n + 1]
@@ -865,14 +861,11 @@ end
 
 --- Says which lines of `buffer` (0-based) aren't Markdown, like a tool's
 --- output in an agent's transcript: they show exactly as they are, their
---- stars and backticks untouched. Nil takes that back. Call it before
---- changing the text, so the redraw the change brings knows.
+--- stars and backticks untouched, and a code block neither opens on one
+--- nor runs past it. Nil takes that back. Call it before changing the
+--- text, so the redraw the change brings knows.
 function M.plain(buffer: greed.Buffer, lines: { [number]: boolean }?)
-	if lines then
-		plain_lines[buffer:id()] = lines
-	else
-		plain_lines[buffer:id()] = nil
-	end
+	structure.set_plain(buffer:id(), lines)
 end
 
 --- Whether `buffer` is in the reading view.
@@ -1051,7 +1044,7 @@ local typed_from: { [number]: number } = {}
 greed.on("buffer.closed", function(event: greed.BufferClosed)
 	typed_from[event.id] = nil
 	looks[event.id] = nil
-	plain_lines[event.id] = nil
+	structure.set_plain(event.id, nil)
 	forget(event.id)
 end)
 greed.on("mode.changed", function(event: greed.ModeChanged)

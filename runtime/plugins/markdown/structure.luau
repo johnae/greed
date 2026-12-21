@@ -93,7 +93,13 @@ export type Structure = {
 	table_at: { [number]: Table },
 	--- The lines a code block, a table or a list item spans.
 	inside: { [number]: boolean },
+	--- The lines that aren't Markdown (`set_plain`): no code block opens
+	--- on one, and one ends a block.
+	plain: { [number]: boolean }?,
 }
+
+-- Each buffer's lines that aren't Markdown, by its id.
+local plains: { [number]: { [number]: boolean } } = {}
 
 local function blank(text: string): boolean
 	return string.find(text, "^%s*$") ~= nil
@@ -272,6 +278,7 @@ local function scan(
 	stop: ((n: number, reach: number) -> boolean)?
 ): number
 	local lines = s.lines
+	local plain = s.plain
 	local count = #lines
 	-- Where the paragraph being read began, for underlined headings.
 	local paragraph: number? = nil
@@ -297,10 +304,15 @@ local function scan(
 			n += 1
 			continue
 		end
-		local ticks = fence_of(text)
+		local ticks = if plain and plain[n] then nil else fence_of(text)
 		if ticks then
 			local close = n + 1
 			while close < count and not closes(lines[close + 1], ticks) do
+				if plain and plain[close] then
+					-- Text that isn't Markdown ends it, unclosed.
+					close -= 1
+					break
+				end
 				close += 1
 			end
 			table.insert(s.code, code(s, n, math.min(close, count - 1)))
@@ -554,6 +566,7 @@ end
 local function build(text: string, buffer: greed.Buffer?, version: number): Structure
 	local lines, starts = core_text.buffer_lines(text)
 	local s = empty(lines, starts, version)
+	s.plain = if buffer then plains[buffer:id()] else nil
 	if not (buffer and from_tree(s, buffer)) then
 		scan(s)
 	end
@@ -633,6 +646,7 @@ local function splice(
 		return nil
 	end
 	local s = empty(lines, starts, version)
+	s.plain = plains[buffer:id()]
 	if s.front ~= old.front then
 		return nil
 	end
@@ -787,6 +801,18 @@ function M.update(buffer: greed.Buffer, old: Structure, from: number, to: number
 end
 
 function M.forget(id: number)
+	cache[id] = nil
+	plains[id] = nil
+end
+
+--- Says which lines of buffer `id` (0-based) aren't Markdown (see
+--- `markdown.plain`), nil taking it back. Structures have them as `plain`.
+function M.set_plain(id: number, lines: { [number]: boolean }?)
+	if lines then
+		plains[id] = lines
+	else
+		plains[id] = nil
+	end
 	cache[id] = nil
 end
 

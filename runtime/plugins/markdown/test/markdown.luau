@@ -885,3 +885,22 @@ test("a long page drawn first shows what's in sight at once, the rest just after
 	t:wait(10)
 	assert(bold(250), "and is drawn just after")
 end)
+
+test("a fence on a line that isn't Markdown opens no code block, and one ends a block", function()
+	local structure = require("../structure")
+	-- Read line by line, as text the tree doesn't cover is: a thought's
+	-- indented fence, then the box you write in.
+	local text = "Answer:\n    ```sh\n    ps -eo pid,\nwhat you write"
+	local buffer = greed.create_buffer("plain-fence", text)
+	assert(structure.of(buffer).code_at[3] ~= nil, "read as Markdown, it runs to the end")
+	markdown.plain(buffer, { [1] = true, [2] = true })
+	local s = structure.of(buffer)
+	assert(s.code_at[1] == nil and s.code_at[3] == nil, "no block from a plain line")
+	-- An answer's code left open stops where a plain line starts.
+	buffer = greed.create_buffer("plain-fence", "```sh\nls\n  ⏺ a tool's row\nwhat you write")
+	markdown.plain(buffer, { [2] = true })
+	s = structure.of(buffer)
+	assert(s.code_at[1] ~= nil, "the code is a block")
+	assert(s.code_at[2] == nil and s.code_at[3] == nil, "which ends at the plain line")
+	markdown.plain(buffer, nil)
+end)
