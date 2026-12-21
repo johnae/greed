@@ -507,20 +507,63 @@ do
 	M.safe_when(program)
 end
 
--- awk reads unless its program writes or pipes (`>` and `|` in a print,
--- where a comparison needs parentheses), runs something (`system`,
--- `getline` from a command) or comes from a file it can't see (`-f`).
+-- Whether an awk program sends a print into a file or a command: a `>`
+-- or `|` (not `||`) in a print statement, outside parentheses and
+-- strings, where awk reads it as a comparison or text instead.
+local function awk_redirects(program: string): boolean
+	local at = 1
+	while true do
+		local start, stop = string.find(program, "print", at, true)
+		if start == nil or stop == nil then
+			return false
+		end
+		local depth, quoted, i, last = 0, false, stop + 1, ""
+		while i <= #program do
+			local ch = string.sub(program, i, i)
+			-- A statement goes on past a line ending in a comma, `&&`, `||`
+			-- or a backslash.
+			local goes_on = last == "," or last == "&" or last == "|" or last == "\\"
+			if not string.find(ch, "%s") then
+				last = ch
+			end
+			if quoted then
+				if ch == "\\" then
+					i += 1
+				elseif ch == '"' then
+					quoted = false
+				end
+			elseif ch == '"' then
+				quoted = true
+			elseif ch == "(" then
+				depth += 1
+			elseif ch == ")" then
+				depth -= 1
+			elseif ch == ";" or ch == "}" or ch == "{" or (ch == "\n" and not goes_on) then
+				break
+			elseif depth <= 0 and ch == ">" then
+				return true
+			elseif depth <= 0 and ch == "|" then
+				if string.sub(program, i + 1, i + 1) ~= "|" then
+					return true
+				end
+				i += 1
+			end
+			i += 1
+		end
+		at = stop + 1
+	end
+end
+
+-- awk reads unless its program writes or pipes (`awk_redirects`), runs
+-- something (`system`, `getline` from a command) or comes from a file it
+-- can't see (`-f`).
 M.safe_when("awk", function(words)
 	if M.has_flag(words, { "-f", "--file" }) then
 		return false
 	end
 	for i = 2, #words do
 		local word = words[i]
-		if
-			string.find(word, "print[^;{}]*[>|]")
-			or string.find(word, "system")
-			or string.find(word, "getline")
-		then
+		if awk_redirects(word) or string.find(word, "system") or string.find(word, "getline") then
 			return false
 		end
 	end

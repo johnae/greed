@@ -326,4 +326,17 @@ core.risk.rule("docker", function(words: { string }): string?
 	return `changes containers, images or volumes (docker {command})`
 end)
 
+-- Looking runs unasked; `docker config` alone is swarm's configs, which
+-- it also creates and removes.
+core.risk.safe_when("docker", function(words: { string }): boolean
+	local rest = read_line(words)
+	local command = rest[1]
+	if command == "config" then
+		return false
+	elseif command and GROUPS[command] then
+		command = rest[2]
+	end
+	return command ~= nil and LOOKS[command] == true
+end)
+
 return {}

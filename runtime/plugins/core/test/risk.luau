@@ -69,6 +69,11 @@ test("command lines that only look, or build and test, are safe; anything else i
 			[[ps -eo pid,pcpu,comm | awk 'NR>1{print $1","$2","$3}' | head -11]],
 			[[awk -v lvl="WARN" '$2==lvl' app.log | tail -n 15 | tac]],
 			[[awk -F, '{ c[$3]++ } END { for (p in c) print p","c[p] }' app.log]],
+			[[awk '{ printf "%s,%.1f\n", $1, ($2 > 0 ? $3 * 100 / $2 : 0) }' /proc/meminfo]],
+			[[awk '{ printf "%s -> %s|%s\n", $1, $2, $3 }' app.log]],
+			[[awk '{ print ($1 > 5 || $2 > 5) }' app.log]],
+			[[awk 'END { print "A"
+  if (n > 1) x = 1 }' app.log]],
 			[[{ echo "time,level"; tail -n 5 app.log; }]],
 		}
 	do
@@ -106,6 +111,10 @@ test("command lines that only look, or build and test, are safe; anything else i
 			[[awk 'BEGIN { system("rm x") }']],
 			[[awk 'BEGIN { "date" | getline d }']],
 			"awk -f prog.awk app.log",
+			[[awk '{ print $1, $2 > $3 }' app.log]],
+			[[awk '{ print ($1) > "out" }' app.log]],
+			[[awk '{ print $1,
+  $2 > "out" }' app.log]],
 			"{ echo hi; rm x; }",
 			"",
 		}

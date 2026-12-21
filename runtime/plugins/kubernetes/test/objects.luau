@@ -587,3 +587,31 @@ test("merged logs show each line's pod as a field, and deployments have them", f
 	local all = table.concat(names, ",")
 	assert(string.find(all, ",logs,", 1, true) and string.find(all, "follow logs", 1, true), all)
 end)
+
+test("kubectl that only looks is safe to run unasked; the rest isn't", function()
+	local risk = core.risk
+	for _, line in
+		{
+			"kubectl get pods -A -o json",
+			"kubectl top nodes --no-headers",
+			"kubectl --context prod describe pod x",
+			"kubectl config view --minify -o json",
+			"kubectl auth can-i list pods",
+			"kubectl get pods -o json | jq '.items'",
+		}
+	do
+		assert(risk.safe(line), line)
+	end
+	for _, line in
+		{
+			"kubectl delete pod x",
+			"kubectl port-forward svc/api 8080",
+			"kubectl auth reconcile -f rbac.yaml",
+			"kubectl config use-context prod",
+			"kubectl exec -it api -- sh",
+			"kubectl",
+		}
+	do
+		assert(not risk.safe(line), line)
+	end
+end)

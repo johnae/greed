@@ -120,3 +120,17 @@ test("docker that changes containers is risky for an agent; looking isn't", func
 		assert(why and string.find(why, says, 1, true), `{line}: {why}`)
 	end
 end)
+
+test("docker that only looks is safe to run unasked; the rest isn't", function()
+	local risk = core.risk
+	for _, line in
+		{ "docker ps -a", "docker compose logs web", "docker image ls", "docker stats --no-stream" }
+	do
+		assert(risk.safe(line), line)
+	end
+	for _, line in
+		{ "docker rm -f web", "docker config create c f", "docker compose up -d", "docker" }
+	do
+		assert(not risk.safe(line), line)
+	end
+end)

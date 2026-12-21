@@ -738,6 +738,19 @@ core.risk.rule("kubectl", function(words: { string }): string?
 	return `changes the cluster (kubectl {command})`
 end)
 
+-- Of the looking commands, those an agent or a ui block runs unasked:
+-- not port-forward, which opens a port, nor `auth` beyond asking.
+core.risk.safe_when("kubectl", function(words: { string }): boolean
+	local args = read_line(words).args
+	local command = args[1] or ""
+	if command == "config" then
+		return CONFIG_LOOKS[args[2] or ""] == true
+	elseif command == "auth" then
+		return args[2] == "can-i" or args[2] == "whoami"
+	end
+	return LOOKS[command] == true and command ~= "port-forward"
+end)
+
 M.VALUED = VALUED
 
 return M
