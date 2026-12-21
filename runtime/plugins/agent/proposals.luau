@@ -683,13 +683,11 @@ type Prepared = {
 	at: { Span },
 }
 
--- The hunks of `edits` to the file at `path`, checked: each `old_text`
--- has to appear exactly once, and no two may overlap.
-local function prepare(path: string, edits: { Edit }): Prepared
-	local full = core.project.resolve(path)
-	local buffer = greed.load(full)
-	local text = buffer:text()
-	local hunks: { Hunk }, at: { Span } = {}, {}
+--- Where each of `edits` goes in `text` (named `where` in errors): byte
+--- spans, in the edits' order, and that order sorted by position. Errors
+--- unless each `old_text` appears exactly once and no two overlap.
+function M.place(text: string, edits: { Edit }, where: string): ({ Span }, { number })
+	local at: { Span } = {}
 	for i, edit in edits do
 		local old = edit.old_text
 		if old == "" and text ~= "" then
@@ -697,34 +695,61 @@ local function prepare(path: string, edits: { Edit }): Prepared
 		end
 		local from = string.find(text, old, 1, true)
 		if from == nil then
-			error(`change {i}: old_text isn't in {path}`, 0)
+			error(`change {i}: old_text isn't in {where}`, 0)
 		end
 		if old ~= "" and string.find(text, old, from + 1, true) then
 			error(
-				`change {i}: old_text appears more than once in {path}; include more of the text around it`,
+				`change {i}: old_text appears more than once in {where}; include more of the text around it`,
 				0
 			)
 		end
-		next_id += 1
-		table.insert(
-			hunks,
-			{ id = next_id, old = edit.old_text, new = edit.new_text, status = "pending" }
-		)
 		table.insert(at, { from = from - 1, to = from - 1 + #old })
 	end
 	-- Sorted by where they are, so overlaps show up as neighbours.
 	local order: { number } = {}
-	for i in hunks do
+	for i in at do
 		order[i] = i
 	end
 	table.sort(order, function(a: number, b: number)
 		return at[a].from < at[b].from
 	end)
-	local pending: { Hunk } = {}
 	for n, i in order do
 		if n > 1 and at[i].from < at[order[n - 1]].to then
 			error(`change {i} overlaps another change`, 0)
 		end
+	end
+	return at, order
+end
+
+--- `text` with `edits` made, checked as `place` checks them.
+function M.apply(text: string, edits: { Edit }, where: string): string
+	local at, order = M.place(text, edits, where)
+	local parts: { string } = {}
+	local pos = 0
+	for _, i in order do
+		table.insert(parts, string.sub(text, pos + 1, at[i].from))
+		table.insert(parts, edits[i].new_text)
+		pos = at[i].to
+	end
+	table.insert(parts, string.sub(text, pos + 1))
+	return table.concat(parts)
+end
+
+-- The hunks of `edits` to the file at `path`, checked as `place` does.
+local function prepare(path: string, edits: { Edit }): Prepared
+	local full = core.project.resolve(path)
+	local buffer = greed.load(full)
+	local at, order = M.place(buffer:text(), edits, path)
+	local hunks: { Hunk } = {}
+	for _, edit in edits do
+		next_id += 1
+		table.insert(
+			hunks,
+			{ id = next_id, old = edit.old_text, new = edit.new_text, status = "pending" }
+		)
+	end
+	local pending: { Hunk } = {}
+	for n, i in order do
 		pending[n] = hunks[i]
 	end
 	return { path = full, buffer = buffer, pending = pending, hunks = hunks, at = at }

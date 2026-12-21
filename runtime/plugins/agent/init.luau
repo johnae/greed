@@ -129,6 +129,9 @@ return table.freeze({
 	propose_files = proposals.propose_files,
 	propose_changes = proposals.propose_changes,
 	propose_ranges = proposals.propose_ranges,
+	--- `text` with old_text/new_text edits made, each old_text found
+	--- exactly once, as `propose` checks them (proposals.luau).
+	apply_edits = proposals.apply,
 	--- What the language servers report in buffers just changed (problems.luau).
 	problems_after = problems.after_edits,
 	pending = proposals.pending,
