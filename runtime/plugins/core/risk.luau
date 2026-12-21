@@ -22,13 +22,14 @@ type Entry = { program: string, rule: Rule }
 
 local rules: { Entry } = {}
 
--- Whether `words` only ask a program for its help: `--help` before any
--- `--`, which programs answer by printing it and doing nothing else.
+-- Whether `words` only ask a program for its help or version: `--help` or
+-- `--version` before any `--`, which programs answer by printing it and
+-- doing nothing else.
 local function asks_help(words: { string }): boolean
 	for i = 2, #words do
 		if words[i] == "--" then
 			return false
-		elseif words[i] == "--help" then
+		elseif words[i] == "--help" or words[i] == "--version" then
 			return true
 		end
 	end
