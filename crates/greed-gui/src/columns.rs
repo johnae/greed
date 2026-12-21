@@ -132,6 +132,13 @@ fn flow(row: &[Cell], looks: &[Look], snaps: &[bool], fonts: &mut Fonts) -> Vec<
         let x = col as f32 * cw - shift;
         if col >= tail || !looks[col].prose || row[col].text.is_empty() {
             xs[col] = x;
+            // A prose space past the text is as wide as one within it, so
+            // the cursor after it is where the next character typed goes.
+            if col >= tail && looks[col].prose && row[col].text == " " {
+                let (glyphs, _) = fonts.shape(" ", style_of(&row[col], &looks[col]));
+                let space = glyphs.first().map_or(cw, |g| g.w);
+                shift += (cw - space).max(0.0);
+            }
             col += 1;
             continue;
         }
@@ -318,6 +325,24 @@ mod tests {
             columns.x(0, 20),
             20.0 * cw,
             "the margin starts where it did"
+        );
+    }
+
+    #[test]
+    fn a_character_typed_after_a_space_goes_where_the_cursor_was() {
+        let mut fonts = Fonts::new(None, 16.0);
+        let lay = |text: &str, fonts: &mut Fonts| {
+            let (row, looks) = cells(text, Some(Font::Prose));
+            let snaps = vec![false; row.len()];
+            lay_out(&[row], &[looks], &[snaps], fonts)
+        };
+        let before = lay("Illuminate a    ", &mut fonts);
+        let after = lay("Illuminate a w  ", &mut fonts);
+        assert!(
+            (before.x(0, 13) - after.x(0, 13)).abs() < 0.01,
+            "the cell after the space: {} before, {} once typed",
+            before.x(0, 13),
+            after.x(0, 13)
         );
     }
 
