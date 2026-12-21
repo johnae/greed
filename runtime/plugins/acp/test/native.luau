@@ -2121,6 +2121,73 @@ test("a fork of Greed's own session goes on from what was said, apart from it", 
 	acp.close(s)
 end)
 
+test("clearing Greed's own session starts afresh, the old one kept to take up again", function(t)
+	local asked = script({
+		{ text = "Blue.", calls = {}, stop = "done" },
+		{ text = "Hi.", calls = {}, stop = "done" },
+	})
+	local dir = t:tempdir({})
+	local s = assert(acp.start(GREED, dir))
+	s.effort = "low"
+	acp.prompt(s, "pick a colour")
+	local fresh = assert(acp.clear(s))
+	assert(fresh ~= s and said(fresh) == "", said(fresh))
+	assert(fresh.model == s.model and fresh.effort == "low", "same model and effort")
+	assert(table.find(acp.sessions(), s) == nil and #acp.sessions() == 1, "the old one stopped")
+	acp.prompt(fresh, "hello")
+	local sent = asked[2].said
+	assert(#sent == 1 and untimed(sent[1].text) == "hello", tostring(#sent))
+	acp.stop(fresh)
+	local kept = acp.saved(dir)
+	assert(#kept == 2 and kept[1].session_id == fresh.session_id, `{#kept} kept`)
+	assert(kept[2].session_id == s.session_id, "the old one can be taken up")
+	acp.close(fresh)
+end)
+
+test("clearing a session nothing was said in yet just replaces it", function(t)
+	script({})
+	local dir = t:tempdir({})
+	local s = assert(acp.start(GREED, dir))
+	local fresh = assert(acp.clear(s))
+	assert(fresh ~= s and #acp.sessions() == 1 and acp.sessions()[1] == fresh, "replaced")
+	acp.close(fresh)
+	assert(#acp.saved(dir) == 0, "nothing kept")
+end)
+
+test("Greed's own session can't be cleared half way through a turn", function(t)
+	script({
+		{
+			text = "",
+			calls = {
+				{
+					id = "c1",
+					name = "edit_file",
+					input = { path = "a.txt", old_text = "two", new_text = "2" },
+				},
+			},
+			stop = "tools",
+		},
+	})
+	local s = ask(t, "hi")
+	local fresh, err = acp.clear(s)
+	assert(fresh == nil and err == "it's working; wait for it or stop it first", tostring(err))
+	assert(#acp.sessions() == 1, "nothing new started")
+	acp.close(s)
+end)
+
+test("/clear in the box swaps the transcript for a fresh session's", function(t)
+	script({ { text = "Blue.", calls = {}, stop = "done" } })
+	local s = assert(acp.start(GREED, t:tempdir({})))
+	acp.prompt(s, "pick a colour")
+	acp.show(s)
+	local view = greed.view()
+	t:run("agent-clear")
+	local fresh = acp.of(view:buffer())
+	assert(fresh and fresh ~= s, "the view shows the new one")
+	assert(not string.find(view:buffer():text(), "Blue.", 1, true), view:buffer():text())
+	acp.close(fresh)
+end)
+
 test("agent-max-tokens stops a session once it has used that many, until raised", function(t)
 	local function step(i: number): any
 		return {

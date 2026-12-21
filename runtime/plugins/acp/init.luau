@@ -406,7 +406,8 @@ end)
 
 -- Starts a session of `agent` in `workspace` (or the project at `root`),
 -- with `extra` saying what to take up or fork: the agent's session id to
--- fork, or for Greed's own agent the session itself (`from`).
+-- fork, or for Greed's own agent the session itself (`from`), and the
+-- model to use over the agent's own.
 local function launch(
 	agent: Agent,
 	root: string,
@@ -416,6 +417,7 @@ local function launch(
 		fork: string?,
 		from: Session?,
 		entries: { session.Entry }?,
+		model: string?,
 	}?
 ): (Session?, string?)
 	local command = agents.command_of(agent)
@@ -423,6 +425,7 @@ local function launch(
 		return nil, agents.missing(agent)
 	end
 	local name = fresh_name(agent.title or agent.name)
+	local model = (extra and extra.model) or agent.model
 	-- Unguessable: with it, a client's risky calls are asked in this session.
 	local key = greed.hash.random(16)
 	local s: Session
@@ -442,7 +445,7 @@ local function launch(
 			agent = agent.name,
 			root = root,
 			workspace = workspace,
-			role = agent.model,
+			role = model,
 			resume = extra and extra.load,
 			from = extra and extra.from,
 			entries = extra and extra.entries,
@@ -477,8 +480,7 @@ local function launch(
 	buffers[s.id] = buffer
 	by_buffer[buffer:id()] = s
 	list.render()
-	local model = if agent.native then nil else agent.model
-	if model then
+	if model and not agent.native then
 		-- The model asked for, once the agent says which it has.
 		greed.spawn(function()
 			if session.ready(s) and s.model ~= model then
@@ -1561,6 +1563,38 @@ local function untouched(s: Session): boolean
 	return true
 end
 
+--- Starts `s` over: a new session of its agent with its model and effort,
+--- in its workspace, and nothing said yet. `s` stops and is kept to take
+--- up again, unless nothing was said in it. Nil and why when it can't.
+function M.clear(s: Session): (Session?, string?)
+	local agent = agent_of[s.id]
+	if s.agent == IN_TERMINAL then
+		return nil, "Claude Code in a terminal is cleared in its terminal"
+	elseif agent == nil then
+		return nil, "no agent is registered for it"
+	elseif s.status == "working" or s.status == "waiting" then
+		return nil, "it's working; wait for it or stop it first"
+	end
+	local fresh, err = launch(agent, s.root, s.workspace, { model = s.model })
+	if fresh == nil then
+		return nil, err
+	end
+	fresh.effort = s.effort
+	if saved.first_asked(s) == nil then
+		saved.remember(s, true)
+	elseif agent.native then
+		native.keep_now(s)
+	else
+		saved.remember(s)
+	end
+	session.stop(s)
+	drop(s)
+	kept = nil
+	list.render()
+	participants.draw(sessions)
+	return fresh, nil
+end
+
 --- Offers the sessions kept for the project of `s` (or the one you're in),
 --- newest first, those with `query` in them when given, and takes up the
 --- one picked in `view`. `s` goes if nothing was said in it yet, as it'd
@@ -2020,6 +2054,31 @@ greed.command({
 			return
 		end
 		M.show(fork)
+	end,
+})
+
+greed.command({
+	name = "agent-clear",
+	doc = "Start the session over with nothing said, in its place; the old one is kept to take up again",
+	run = function(ctx)
+		local s = current(ctx)
+		if s == nil then
+			return
+		end
+		leave_list(ctx)
+		local here = by_buffer[ctx.buffer:id()] == s
+		local fresh, err = M.clear(s)
+		if fresh == nil then
+			say(`can't clear: {err}`)
+			return
+		end
+		if here and ctx.view:valid() then
+			ctx.view:show(buffer_of(fresh))
+			ctx.view:focus()
+			transcript.focus_prompt(ctx.view)
+		else
+			M.show(fresh)
+		end
 	end,
 })
 

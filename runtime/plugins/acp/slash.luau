@@ -121,6 +121,11 @@ M.COMMANDS = {
 		when = native.drives,
 	},
 	{
+		name = "clear",
+		doc = "Start over with nothing said; this session is kept for /resume",
+		command = "agent-clear",
+	},
+	{
 		name = "resume",
 		doc = "Pick a saved session of this project to take up here",
 		hint = "words in it",
