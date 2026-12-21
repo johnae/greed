@@ -34,7 +34,7 @@ end
 -- The innermost `@fold` node around `line` spanning several lines.
 local function from_query(buffer: Buffer, line: number, source: string): (number?, number)
 	local first, last = nil, line
-	local range: { from: number?, to: number? } =
+	local range: { from: number?, to: number?, parse: boolean? } =
 		{ from = buffer:line_start(line), to = buffer:line_end(line) }
 	for _, match in buffer:query(source, range) do
 		local node = match.fold

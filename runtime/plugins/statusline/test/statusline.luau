@@ -546,6 +546,8 @@ test("shows the function and type the cursor is in, outermost first", function(t
 	)
 	t:buffer("impl Server {\n    fn listen() {\n        x|\n    }\n}\n\nfn other() {}\n")
 	greed.view():buffer():set_language("rust")
+	-- The piece never parses; the editor does, and draws again after.
+	greed.view():buffer():tree()
 	local left = t:status()
 	assert(left and string.find(left, "Server › listen", 1, true), left)
 	-- On the blank line out of both, set directly rather than with keys.
@@ -577,6 +579,7 @@ test(
 		t:buffer("fn listen() {\n    x|\n}\n\nfn other() {\n    y\n}\n")
 		local buffer = greed.view():buffer()
 		buffer:set_language("rust")
+		buffer:tree()
 		local left = t:status()
 		assert(left and string.find(left, "listen", 1, true), left)
 		-- Built again for a frame with nothing changed, it still says so.

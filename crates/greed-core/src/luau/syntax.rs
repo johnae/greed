@@ -194,8 +194,14 @@ impl UserData for NodeRef {
     }
 }
 
-/// The buffer's current tree and its version, or `None` without one.
-fn tree_of(lua: &Lua, buffer: &BufferRef) -> LuaResult<Option<(Arc<Language>, Tree, usize)>> {
+/// The buffer's tree and its version, or `None` without one: as its text
+/// is now, parsing here if the worker is behind, or with `parse` false the
+/// last one parsed, moved along with the edits since.
+fn tree_of(
+    lua: &Lua,
+    buffer: &BufferRef,
+    parse: bool,
+) -> LuaResult<Option<(Arc<Language>, Tree, usize)>> {
     // Parsing here, when the worker hasn't caught up, is the editor's own
     // work, timed apart from the plugin code that asked.
     super::stalls::timed(lua, None, "parsing", || {
@@ -205,10 +211,12 @@ fn tree_of(lua: &Lua, buffer: &BufferRef) -> LuaResult<Option<(Arc<Language>, Tr
             .find_buffer(buffer.buffer)
             .ok_or_else(|| mlua::Error::runtime("this buffer was closed"))?;
         let version = found.history().applied();
-        Ok(state
-            .syntax
-            .tree(found)
-            .map(|(language, tree)| (language, tree, version)))
+        let tree = if parse {
+            state.syntax.tree(found)
+        } else {
+            state.syntax.parsed_tree(found)
+        };
+        Ok(tree.map(|(language, tree)| (language, tree, version)))
     })
     .0
 }
@@ -219,11 +227,11 @@ fn query(lua: &Lua, buffer: &BufferRef, source: &str, range: Option<Table>) -> L
     let matches = lua.create_table()?;
     // Read before the editor is borrowed: reading a table can run Luau,
     // its `__index`, which can call back in.
-    let (from, to): (Option<usize>, Option<usize>) = match range {
-        Some(range) => (range.get("from")?, range.get("to")?),
-        None => (None, None),
+    let (from, to, parse): (Option<usize>, Option<usize>, Option<bool>) = match range {
+        Some(range) => (range.get("from")?, range.get("to")?, range.get("parse")?),
+        None => (None, None, None),
     };
-    let Some((language, tree, version)) = tree_of(lua, buffer)? else {
+    let Some((language, tree, version)) = tree_of(lua, buffer, parse.unwrap_or(true))? else {
         return Ok(matches);
     };
     let compiled = state_mut(lua)
@@ -378,13 +386,13 @@ pub(super) fn tags_to_lua(lua: &Lua, files: Vec<FileTags>) -> LuaResult<Table> {
 /// `buffer:tree()`, `buffer:node_at()` and `buffer:query()`.
 pub(super) fn add_methods<M: UserDataMethods<BufferRef>>(methods: &mut M) {
     methods.add_method("tree", |lua, this, NoArgs| {
-        Ok(tree_of(lua, this)?
+        Ok(tree_of(lua, this, true)?
             .map(|(_, tree, version)| NodeRef::new(this.buffer, version, tree, Vec::new())))
     });
     methods.add_method(
         "node_at",
         |lua, this, (from, to): (usize, Option<usize>)| {
-            let Some((_, tree, version)) = tree_of(lua, this)? else {
+            let Some((_, tree, version)) = tree_of(lua, this, true)? else {
                 return Ok(None);
             };
             let to = to.unwrap_or(from);

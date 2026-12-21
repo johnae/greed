@@ -781,3 +781,33 @@ fn a_parse_that_runs_out_of_time_keeps_the_tree_before_with_the_edit_applied() {
     assert_eq!(tree.root_node().named_child_count(), 1);
     assert_fn_keywords(&syntax, &ed, buffer, &[0, 1, mid, LINES]);
 }
+
+#[test]
+fn the_tree_as_parsed_stands_in_after_an_edit_without_parsing_again() {
+    let mut ed = Editor::new(ClientId(1));
+    let (buffer, view) = ed.open("file", "fn a() {}\n", Some("t.rs".into()));
+    let mut syntax = Syntax::new();
+    assert!(
+        syntax.parsed_tree(ed.buffer(buffer)).is_none(),
+        "nothing before a first parse"
+    );
+    syntax.update(&ed);
+    wait(&mut syntax);
+    let len = ed.buffer(buffer).text().len_bytes();
+    edit(&mut ed, view, &[(len, len, "fn b() {}\n")]);
+    let (_, tree) = syntax.parsed_tree(ed.buffer(buffer)).unwrap();
+    assert!(
+        tree.root_node().has_changes(),
+        "the tree before, told about the edit"
+    );
+    assert_eq!(tree.root_node().named_child_count(), 1);
+    syntax.update(&ed);
+    wait(&mut syntax);
+    let (_, tree) = syntax.parsed_tree(ed.buffer(buffer)).unwrap();
+    assert!(!tree.root_node().has_changes());
+    assert_eq!(
+        tree.root_node().named_child_count(),
+        2,
+        "the worker's parse"
+    );
+}

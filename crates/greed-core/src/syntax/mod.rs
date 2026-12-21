@@ -681,14 +681,8 @@ impl Syntax {
     /// brings the new one. `None` if it has no language Greed knows or is
     /// too big to parse.
     pub fn tree(&mut self, buffer: &Buffer) -> Option<(Arc<Language>, Tree)> {
-        buffer.language()?;
+        let (language, before) = self.held_tree(buffer)?;
         let version = buffer.history().applied();
-        let state = self.state_for(buffer)?;
-        let language = state.language.clone();
-        let before = state.held.as_mut().map(|held| {
-            held.follow(buffer);
-            (held.parsed == version, held.tree.clone())
-        });
         let edited = match before {
             Some((true, tree)) => return Some((language, tree)),
             Some((false, edited)) => Some(edited),
@@ -725,6 +719,33 @@ impl Syntax {
             }
             (None, None) => None,
         }
+    }
+
+    /// Like [`Syntax::tree`], but never parses here: while the worker is
+    /// behind, the tree from before the latest edits, told about them,
+    /// stands in, and the worker is asked to parse. `None` until a first
+    /// parse is in.
+    pub fn parsed_tree(&mut self, buffer: &Buffer) -> Option<(Arc<Language>, Tree)> {
+        let (language, held) = self.held_tree(buffer)?;
+        if let Some((true, tree)) = held {
+            return Some((language, tree));
+        }
+        self.send(buffer);
+        held.map(|(_, tree)| (language, tree))
+    }
+
+    /// The buffer's language and, once a first parse is in, its tree as
+    /// followed. `None` without a language or a state for the buffer.
+    fn held_tree(&mut self, buffer: &Buffer) -> Option<(Arc<Language>, Option<Followed>)> {
+        buffer.language()?;
+        let version = buffer.history().applied();
+        let state = self.state_for(buffer)?;
+        let language = state.language.clone();
+        let held = state.held.as_mut().map(|held| {
+            held.follow(buffer);
+            (held.parsed == version, held.tree.clone())
+        });
+        Some((language, held))
     }
 
     /// `source` compiled as a query for `language`. Compiled queries are
@@ -901,6 +922,10 @@ impl Syntax {
 /// A buffer's last parse in the worker: its language, tree, text and what
 /// it left out.
 type LastParse = (&'static str, Tree, Rope, Vec<Range<usize>>);
+
+/// The tree last parsed, told about the edits since, and whether it's as
+/// the text is now.
+type Followed = (bool, Tree);
 
 /// Parses requests as they come, skipping versions that are already stale.
 fn parse_worker(inbox: &Receiver<Request>, outbox: &Sender<Parsed>) {

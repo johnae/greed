@@ -146,8 +146,11 @@ export type Buffer = {
 	--- `"(function_item name: (identifier) @name) @fn"`. One table per
 	--- match, from capture name to node. Errors on a query the language's
 	--- grammar can't compile; a buffer without a grammar has no matches, so
-	--- any query gives an empty list there.
-	query: (self: Buffer, source: string, range: { from: number?, to: number? }?) -> { { [string]: Node } },
+	--- any query gives an empty list there. With `parse = false` it never
+	--- parses to catch up with the latest edits: the tree last parsed,
+	--- moved along with the edits since, stands in (nothing before a first
+	--- parse), for what runs on every frame, like a breadcrumb.
+	query: (self: Buffer, source: string, range: { from: number?, to: number?, parse: boolean? }?) -> { { [string]: Node } },
 	--- Edits the buffer: `f` records edits on `e`, and they are applied
 	--- together, as one undoable change, when it returns. With `undo = false`
 	--- the change isn't kept to undo, like output streaming in above where

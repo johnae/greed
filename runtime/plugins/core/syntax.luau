@@ -42,6 +42,8 @@ local SYMBOLS_KEPT = 4
 
 --- The functions and types around `at`, outermost first, as the
 --- language's textobjects query finds them: `Server › listen`; nil in none.
+--- It never waits for a parse, so right after an edit it may tell what
+--- was there before.
 function M.symbols(buffer: Buffer, at: number): string?
 	local version, source = buffer:version(), M.query(buffer, "textobjects")
 	for _, seen in symbols_seen do
@@ -56,7 +58,7 @@ function M.symbols(buffer: Buffer, at: number): string?
 	end
 	local around: { Node } = {}
 	if source then
-		for _, captures in buffer:query(source, { from = at, to = at + 1 }) do
+		for _, captures in buffer:query(source, { from = at, to = at + 1, parse = false }) do
 			local node = captures["function.around"] or captures["type.around"]
 			if node and node.from <= at and at < node.to then
 				table.insert(around, node)
@@ -103,7 +105,9 @@ function M.objects(buffer: Buffer, object: string, from: number?, to: number?): 
 	if source == nil then
 		return {}
 	end
-	local range: { from: number?, to: number? }? = if from then { from = from, to = to } else nil
+	local range: { from: number?, to: number?, parse: boolean? }? = if from
+		then { from = from, to = to }
+		else nil
 	local found = {}
 	for _, captures in buffer:query(source, range) do
 		local around = captures[`{object}.around`]
