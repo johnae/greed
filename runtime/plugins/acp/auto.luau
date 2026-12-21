@@ -42,6 +42,14 @@ greed.option.define({
 	default = "",
 })
 
+greed.option.define({
+	name = "agent-auto-unsafe",
+	doc = "What auto mode does with a command the decision model thinks unsafe: ask you, "
+		.. "saying so, or block it and let the agent find another way (for when you're away)",
+	default = "ask",
+	choices = { "ask", "block" },
+})
+
 --- How many blocks in a row before auto mode asks you instead, and how
 --- many in a session, as an agent that keeps trying what it shouldn't
 --- between allowed steps would.
@@ -341,23 +349,29 @@ function M.verdict(safe: number): Verdict?
 		else nil
 end
 
--- What the decision model says of `s` running `command`, or nil when
--- there's no model or no clear answer: you're asked, and it's asked again
--- next time.
-local function judge(s: Session, command: string, outside: boolean): Verdict?
+-- What the decision model says of `s` running `command`, or nil and why
+-- when there's no model or no clear answer: you're asked, and it's asked
+-- again next time.
+local function judge(s: Session, command: string, outside: boolean): (Verdict?, string?)
 	local now, before, count = asked(s)
 	local known = decided[s] or {}
 	decided[s] = known
 	local key = `{count}\0{outside}\0{command}`
 	if known[key] then
-		return known[key]
+		return known[key], nil
 	end
-	local safe = M.judged(s.cwd, now, before, command, outside)
-	local result = if safe then M.verdict(safe) else nil
+	local safe, err = M.judged(s.cwd, now, before, command, outside)
+	if safe == nil then
+		return nil, `the decision model failed: {err or "no answer"}`
+	end
+	local result = M.verdict(safe)
 	if result then
 		known[key] = result
 	end
-	return result
+	return result,
+		if result
+			then nil
+			else `the decision model isn't sure ({math.floor(safe * 100 + 0.5)}% safe)`
 end
 
 --- Whether `why`, a policy's reason for an answer, is auto mode's.
@@ -373,8 +387,9 @@ function M.refusal(why: string): string
 end
 
 --- What auto mode says of `s` doing what `permission` asks: "allow" or
---- "block" and why, or nil to leave it to you. It may wait for the decision
---- model.
+--- "block" and why, or nil to leave it to you, with what the decision
+--- model said of it, if anything, to show with the question. It may wait
+--- for the decision model.
 function M.decide(s: Session, permission: session.Permission): ("allow" | "block" | nil, string?)
 	if not M.on(s) then
 		return nil, nil
@@ -430,12 +445,14 @@ function M.decide(s: Session, permission: session.Permission): ("allow" | "block
 		-- until you've answered or switched auto mode off and on.
 		return nil, nil
 	end
-	local verdict = judge(s, action :: string, outside)
+	local verdict, unsure = judge(s, action :: string, outside)
 	if verdict == nil then
-		return nil, nil
+		return nil, unsure
 	elseif verdict.allow then
 		s.auto_blocks = 0
 		return "allow", `auto: {verdict.why}`
+	elseif greed.option.get("agent-auto-unsafe") ~= "block" then
+		return nil, `the decision model thinks it's {verdict.why}`
 	end
 	s.auto_blocks = (s.auto_blocks or 0) + 1
 	s.auto_blocked = (s.auto_blocked or 0) + 1

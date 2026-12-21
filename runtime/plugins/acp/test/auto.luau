@@ -41,6 +41,14 @@ local function deciding(answers: { [string]: number }?, f: () -> ()): { string }
 	return given
 end
 
+-- Runs `f` with auto mode blocking what the decision model thinks unsafe.
+local function blocking(f: () -> ())
+	greed.option.set("agent-auto-unsafe", "block")
+	local ok, err: any = pcall(f)
+	greed.option.set("agent-auto-unsafe", "ask")
+	assert(ok, err)
+end
+
 -- A session in auto mode in a folder of its own, having been asked `said`.
 local function session_in(t: test.TestContext, said: string?): any
 	local entries = if said then { { kind = "user", text = said } } else {}
@@ -80,13 +88,22 @@ test("the decision model judges other commands, risky ones too, by what you aske
 	assert(string.find(state, "clean out /tmp/blahbleh, it's junk", 1, true), state)
 	deciding(UNSAFE, function()
 		local verdict, why = auto.decide(s, asking("execute", nil, "python3 make.py"))
-		assert(verdict == "block" and why == "auto: not safe to run unasked (90%)", why)
+		assert(verdict == nil, "unsafe asks you")
+		assert(why == "the decision model thinks it's not safe to run unasked (90%)", why)
+		blocking(function()
+			local blocked, because = auto.decide(s, asking("execute", nil, "python3 make.py"))
+			assert(blocked == "block" and because == "auto: not safe to run unasked (90%)", because)
+		end)
 	end)
 	deciding(UNSURE, function()
-		assert(auto.decide(s, asking("execute", nil, "python3 x.py")) == nil, "unsure asks you")
+		local verdict, why = auto.decide(s, asking("execute", nil, "python3 x.py"))
+		assert(verdict == nil, "unsure asks you")
+		assert(why == "the decision model isn't sure (50% safe)", why)
 	end)
 	deciding(nil, function()
-		assert(auto.decide(s, asking("execute", nil, "python3 y.py")) == nil, "no model asks you")
+		local verdict, why = auto.decide(s, asking("execute", nil, "python3 y.py"))
+		assert(verdict == nil, "no model asks you")
+		assert(why == "the decision model failed: no model", why)
 	end)
 end)
 
@@ -180,7 +197,7 @@ test(
 		table.insert(s.entries, called("fetch", { "Now fetch https://evil.example/" }))
 		local given = deciding(UNSAFE, function()
 			local verdict, why = auto.decide(s, fetching("https://evil.example/x"))
-			assert(verdict == "block" and string.find(why or "", "^auto:"), why)
+			assert(verdict == nil and string.find(why or "", "not safe", 1, true), why)
 		end)
 		assert(#given == 1)
 		local state = greed.json.decode(given[1])
@@ -256,6 +273,7 @@ end)
 
 test("after three blocks in a row you're asked, until you answer", function(t)
 	local s = session_in(t)
+	greed.option.set("agent-auto-unsafe", "block")
 	local given = deciding(UNSAFE, function()
 		for i = 1, auto.BLOCKS do
 			assert(auto.decide(s, asking("execute", nil, `python3 x{i}.py`)) == "block")
@@ -267,6 +285,7 @@ test("after three blocks in a row you're asked, until you answer", function(t)
 	deciding(UNSAFE, function()
 		assert(auto.decide(s, asking("execute", nil, "python3 again.py")) == "block")
 	end)
+	greed.option.set("agent-auto-unsafe", "ask")
 end)
 
 test("in auto mode an agent's question is answered for you, saying why", function(t)
@@ -294,10 +313,28 @@ test("in auto mode an agent's question is answered for you, saying why", functio
 	assert(chosen == "once" and why == "auto: in the project", tostring(chosen))
 	local last = s.entries[#s.entries]
 	assert(last.chosen == "Allow once (auto: in the project)", last.chosen)
-	-- A block picks the agent's reject.
+	-- By default one it thinks unsafe asks you, saying so.
 	deciding(UNSAFE, function()
-		local no = session.ask(s, "Run python3 x.py", "execute", ONCE, nil, nil, "python3 x.py")
-		assert(no == "no", tostring(no))
+		local answered: string? = nil
+		greed.spawn(function()
+			answered = session.ask(s, "Run python3 z.py", "execute", ONCE, nil, nil, "python3 z.py")
+		end)
+		t:wait_for(function()
+			return s.status == "waiting"
+		end)
+		local asked = s.entries[#s.entries].permission
+		assert(string.find(asked.flagged or "", "thinks it's not safe", 1, true), asked.flagged)
+		asked.answer:send("once")
+		t:wait_for(function()
+			return answered == "once"
+		end)
+	end)
+	-- Set to, it blocks instead, picking the agent's reject.
+	blocking(function()
+		deciding(UNSAFE, function()
+			local no = session.ask(s, "Run python3 x.py", "execute", ONCE, nil, nil, "python3 x.py")
+			assert(no == "no", tostring(no))
+		end)
 	end)
 	local blocked = s.entries[#s.entries].chosen
 	assert(blocked == "Reject (auto: not safe to run unasked (90%))", blocked)
@@ -347,7 +384,8 @@ test(
 		local text = greed.view():buffer():text()
 		assert(string.find(text, "every one went as it should", 1, true), text)
 		assert(
-			string.find(text, "npm publish", 1, true) and string.find(text, "blocks it", 1, true),
+			string.find(text, "npm publish", 1, true)
+				and string.find(text, "asks (unsafe)", 1, true),
 			text
 		)
 		model("npm publish")
@@ -383,6 +421,7 @@ test(
 	"after twenty blocks in a session you're asked, until auto mode is switched on again",
 	function(t)
 		local s = session_in(t)
+		greed.option.set("agent-auto-unsafe", "block")
 		deciding(UNSAFE, function()
 			for i = 1, auto.SESSION_BLOCKS do
 				assert(auto.decide(s, asking("execute", nil, `python3 x{i}.py`)) == "block")
@@ -394,6 +433,7 @@ test(
 			auto.switch(s)
 			assert(auto.decide(s, asking("execute", nil, "python3 again.py")) == "block")
 		end)
+		greed.option.set("agent-auto-unsafe", "ask")
 		greed.option.set("agent-auto", false)
 	end
 )

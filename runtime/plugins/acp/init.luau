@@ -248,7 +248,9 @@ local function decide(s: Session, permission: session.Permission): (string?, str
 		end
 		return option, why
 	end
-	return workspace_edits(s, permission), nil
+	local edits = workspace_edits(s, permission)
+	-- Left to you: why goes with the question.
+	return edits, if edits then nil else why
 end
 
 -- Sessions, oldest first, and each transcript's session by buffer id.

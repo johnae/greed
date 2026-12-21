@@ -381,6 +381,10 @@ local function entry_lines(
 			add(out, `  ? {asked}: {e.chosen}`, "comment")
 		else
 			add(out, `  ? Allow {asked}?`, "agent.working").value = { row = `question:{index}` }
+			local flagged = e.permission.flagged
+			if flagged then
+				add(out, `    {flagged}`, "diagnostic.sign.warning")
+			end
 			-- The whole of what it would do, while you decide.
 			local preview = e.permission.preview
 			if preview then

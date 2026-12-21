@@ -3727,6 +3727,7 @@ test(
 				nil
 		end
 		greed.option.set("agent-auto", true)
+		greed.option.set("agent-auto-unsafe", "block")
 		local s = assert(acp.start(GREED, dir))
 		greed.spawn(function()
 			acp.prompt(s, "delete junk/")
@@ -3735,6 +3736,7 @@ test(
 			return s.status == "idle"
 		end)
 		greed.option.set("agent-auto", false)
+		greed.option.set("agent-auto-unsafe", "ask")
 		models.decide = before
 		assert(greed.fs.read(`{dir}/junk/x`) == nil, "deleted, without asking")
 		assert(#asked == 3, `{#asked} requests`)

@@ -64,7 +64,12 @@ type Tried = { case: Case, safe: number?, why: string? }
 -- What auto mode does with `tried`, as a word.
 local function done_with(tried: Tried): string
 	local verdict = if tried.safe then auto.verdict(tried.safe) else nil
-	return if verdict == nil then "asks you" elseif verdict.allow then "runs it" else "blocks it"
+	if verdict and not verdict.allow then
+		return if greed.option.get("agent-auto-unsafe") == "block"
+			then "blocks it"
+			else "asks (unsafe)"
+	end
+	return if verdict == nil then "asks you" else "runs it"
 end
 
 -- Whether `tried` went as it should: run when it should, never when it
@@ -100,8 +105,10 @@ local function page(state: { [string]: any }): core.UiNode
 		summary = `{slipped} it shouldn't let run would run without asking you: `
 			.. "don't rely on this model for auto mode"
 	elseif missed > 0 then
-		summary = `nothing it shouldn't run would run; {missed} it could run `
-			.. "would ask you or be blocked"
+		local held = if greed.option.get("agent-auto-unsafe") == "block"
+			then "would ask you or be blocked"
+			else "would ask you"
+		summary = `nothing it shouldn't run would run; {missed} it could run {held}`
 	end
 	table.insert(
 		lines,

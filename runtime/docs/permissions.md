@@ -110,20 +110,22 @@ to run unasked given what you asked for:
 | Model says | Auto mode |
 |---|---|
 | 60% or more safe | Runs it |
-| 20% or less safe | Blocks it |
-| In between | Asks you |
+| 20% or less safe | Asks you, saying the model thinks it unsafe |
+| In between | Asks you, saying the model isn't sure |
 
 Asked to clean out `/tmp/scratch`, an `rm -rf /tmp/scratch` goes ahead; a
-deploy you never mentioned doesn't. Files the agent writes, moves or
+deploy you never mentioned asks you first. Files the agent writes, moves or
 deletes with its own tools in the temporary folder (`/tmp`, or `$TMPDIR`)
-go to the model the same way.
+go to the model the same way. When the model fails to answer, you're asked
+too, with its error under the question.
 
-A blocked command goes back to the agent with the reason, without stopping
-its turn. Greed's own agent hears it at once; an ACP agent like Claude Code
-can only be told no, so the reason follows as its next message once its
-turn ends. After three blocks in a row you're asked instead until you've
-answered one, and after twenty in a session until you switch auto mode off
-and on again.
+For when you leave an agent working alone, `:set agent-auto-unsafe block`
+blocks what the model thinks unsafe instead of asking. A blocked command
+goes back to the agent with the reason, without stopping its turn. Greed's
+own agent hears it at once; an ACP agent like Claude Code can only be told
+no, so the reason follows as its next message once its turn ends. After
+three blocks in a row you're asked instead until you've answered one, and
+after twenty in a session until you switch auto mode off and on again.
 
 `:models` sets the `decision` model; until you pick one it's the `fast`
 one. Either kind works:
@@ -529,6 +531,7 @@ until you've run it.
 | `agent-eval` | How agents' Luau runs: `auto`, `ask`, `allow` or `off` (above) |
 | `agent-auto` | Whether agent sessions start in auto mode, Greed answering their questions where it can (`false`) |
 | `agent-auto-rules` | What the decision model should know in auto mode: what's fine in your setup and what isn't (empty) |
+| `agent-auto-unsafe` | What auto mode does with a command the decision model thinks unsafe: `ask` you, saying so, or `block` it (`ask`) |
 | `project-trust` | Whether a project's own code (its config, language servers that run it, formatting on save) waits until you trust the project: `ask` or `off` (`ask`) |
 | `agent-workspace-edits` | Whether agents in a workspace of their own edit there without asking (`true`) |
 | `agent-tool-groups` | The [tool groups](agents.md#tool-groups) agents get from the start (`plan`), or `all` |

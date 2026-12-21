@@ -86,6 +86,9 @@ function M.question(entry: any): string
 		return `{if no then "✗" else "✓"} **{literal(permission.title, 200)}** - {name}`
 	end
 	local lines = { `❓ **{literal(permission.title, 200)}**` }
+	if permission.flagged then
+		table.insert(lines, `⚠️ {literal(permission.flagged, 200)}`)
+	end
 	if permission.command then
 		table.insert(lines, fenced(permission.command))
 	elseif permission.url then

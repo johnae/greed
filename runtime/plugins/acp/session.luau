@@ -82,6 +82,9 @@ export type Permission = {
 	firm: boolean?,
 	--- What you wrote with a rejection: what to do instead.
 	note: string?,
+	--- Why a policy left it to you after all, like auto mode's decision
+	--- model thinking it unsafe: shown with the question.
+	flagged: string?,
 }
 
 --- A mode the agent works in, like "plan" or "accept edits".
@@ -1206,6 +1209,7 @@ function M.ask(
 		session.changed()
 		return decided, nil, why or "by policy"
 	end
+	permission.flagged = why
 	local before: Status = session.status
 	session.status = "waiting"
 	session.changed()
