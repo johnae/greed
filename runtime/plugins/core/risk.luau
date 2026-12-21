@@ -22,6 +22,19 @@ type Entry = { program: string, rule: Rule }
 
 local rules: { Entry } = {}
 
+-- Whether `words` only ask a program for its help: `--help` before any
+-- `--`, which programs answer by printing it and doing nothing else.
+local function asks_help(words: { string }): boolean
+	for i = 2, #words do
+		if words[i] == "--" then
+			return false
+		elseif words[i] == "--help" then
+			return true
+		end
+	end
+	return false
+end
+
 --- Adds `rule` for commands running `program` (its name, without a
 --- folder), until the plugin that added it goes.
 function M.rule(program: string, rule: Rule)
@@ -199,7 +212,7 @@ function M.of(line: string): string?
 	for _, words in found do
 		local program = M.program(words)
 		for _, entry in rules do
-			if entry.program == program then
+			if entry.program == program and not asks_help(words) then
 				local ok, why = pcall(entry.rule, words)
 				if ok and why then
 					return why
@@ -300,8 +313,9 @@ function M.safe(line: string): boolean
 		local known = false
 		for _, entry in safe_rules do
 			if entry.program == program then
+				-- A program Greed knows answers `--help` with its help.
 				local ok, safe = pcall(entry.safe, words)
-				known = known or (ok and safe == true)
+				known = known or asks_help(words) or (ok and safe == true)
 			end
 		end
 		if not known then

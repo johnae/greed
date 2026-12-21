@@ -127,3 +127,13 @@ test("a plugin says which of its program's commands are safe", function(t)
 	greed.plugin.unload("frob")
 	assert(not risk.safe("frob show"))
 end)
+
+test("asking a program Greed knows for its --help only looks", function()
+	for _, line in { "jj git push --help", "git push --help", "rm -rf --help" } do
+		assert(risk.of(line) == nil, line)
+	end
+	assert(risk.safe("jj git push --help"), "jj's help is safe")
+	assert(not risk.safe("my-script --help"), "a program Greed doesn't know may not answer it")
+	-- After --, --help is an argument like any other.
+	assert(risk.of("rm -rf -- --help"), "rm -- --help deletes a file")
+end)
