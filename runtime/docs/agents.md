@@ -961,7 +961,7 @@ of going to the agent:
 | `/clear` | Starts over in the same view: a new session of the same agent with its model and effort, in its workspace, with nothing said. The old one stops and stays in `/resume` |
 | `/claude` | Claude Code over ACP: goes on with this session in Claude Code itself, in a terminal (`claude --resume`), stopping it here. Also `continue in Claude Code` in `space .` on a session. Claude Code's own `/resume` doesn't seem to list sessions Greed started, so this is the way across |
 | `/rename [name]` | Names the session, as the list, its transcript and a room following it show it; without a name, asks. An empty name goes back to the title a model wrote, or what it was asked first |
-| `/resume [words]` | Picks a saved session of this project, newest first, and takes it up in this view; words narrow the picker |
+| `/resume [words]` | Picks another session of this project, running or saved, last used first, and shows it in this view (a saved one is taken up); words narrow the picker |
 | `/effort [none\|low\|medium\|high\|max]` | Greed's own agent: how hard its model thinks, for this session; without a word, a picker |
 | `/compact` | Greed's own agent: summarises all but its last few turns, to save room |
 | `/remote` | Follows this session in a Matrix room, to talk to it from your phone or any Matrix app ([Agents from anywhere](remote.md)) |
@@ -1205,7 +1205,9 @@ Sessions are kept in the cache folder until you close them with `x`. After
 a restart, `space i l` lists them and takes one up: the agent replays the
 conversation into a new transcript, and its workspace is still there.
 `/resume` in a transcript does the same from a picker, in the view you're
-in. The session you typed it in closes if nothing was said there yet.
+in. It lists sessions still running too, so one you closed the transcript
+of is there, and sorts them all by when they were last used. The session
+you typed it in closes if nothing was said there yet.
 Agents that can't take up or fork a session say so. Greed's own agent
 keeps its sessions itself, as described above.
 

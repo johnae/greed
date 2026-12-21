@@ -1595,26 +1595,49 @@ function M.clear(s: Session): (Session?, string?)
 	return fresh, nil
 end
 
---- Offers the sessions kept for the project of `s` (or the one you're in),
---- newest first, those with `query` in them when given, and takes up the
---- one picked in `view`. `s` goes if nothing was said in it yet, as it'd
---- only be left empty.
+--- Offers the other sessions of the project of `s` (or the one you're in),
+--- running and kept, by when they were last used, those with `query` in
+--- them when given. One picked shows in `view`, taken up first if kept.
+--- `s` goes if nothing was said in it yet, as it'd only be left empty.
 function M.resume_picked(view: greed.View, s: Session?, query: string?)
-	local entries = M.saved((s and s.root) or core.project.root())
-	if #entries == 0 then
-		say("no saved sessions to take up here")
-		return
+	local root = (s and s.root) or core.project.root()
+	local key = repository(root)
+	type Choice = { time: number, label: string, running: Session?, entry: Saved? }
+	local choices: { Choice } = {}
+	for _, other in sessions do
+		if other ~= s and other.status ~= "exited" and repository(other.root) == key then
+			table.insert(choices, {
+				time = active[other.id] or os.time(),
+				label = `{other.name} · {saved.title(other)}`,
+				running = other,
+			})
+		end
 	end
-	local now = os.time()
-	local items: { picker.Item } = {}
-	for _, entry in entries do
-		table.insert(items, {
-			label = `{agent_title(entry)} · {entry.title} · {core.time.ago(now - entry.time)}`,
-			value = entry,
+	for _, entry in M.saved(root) do
+		table.insert(choices, {
+			time = entry.time,
+			label = `{agent_title(entry)} · {entry.title}`,
+			entry = entry,
 		})
 	end
+	if #choices == 0 then
+		say("no other sessions to take up here")
+		return
+	end
+	table.sort(choices, function(a: Choice, b: Choice)
+		return a.time > b.time
+	end)
+	local now = os.time()
+	local items: { picker.Item } = {}
+	for _, choice in choices do
+		local when = if choice.running then "running" else core.time.ago(now - choice.time)
+		table.insert(items, { label = `{choice.label} · {when}`, value = choice })
+	end
 	picker.pick("Take up a session", items, function(chosen)
-		local again, err = M.resume(chosen.value)
+		local again: Session?, err: string? = chosen.value.running, nil
+		if again == nil then
+			again, err = M.resume(chosen.value.entry)
+		end
 		if again == nil then
 			say(`can't take it up: {err}`)
 			return
@@ -1632,7 +1655,7 @@ end
 
 greed.command({
 	name = "agent-resume-pick",
-	doc = "Pick a saved session of this project and take it up here, as /resume in a transcript does",
+	doc = "Pick another session of this project, running or saved, and show it here, as /resume in a transcript does",
 	args = { { name = "query", type = "string", optional = true } },
 	run = function(ctx)
 		local query = ctx.values.query

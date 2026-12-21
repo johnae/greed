@@ -565,6 +565,41 @@ test("/resume picks a saved session and takes it up in place of a new one", func
 	close_all()
 end)
 
+test("/resume offers sessions still running, newest first, and shows the one picked", function(t)
+	local dir = t:tempdir({})
+	keep(dir, "old1", "an earlier task", 7200)
+	local first = start(t, dir)
+	send(t, first, "hello")
+	local fresh = start(t, dir)
+	local view = greed.view()
+	resume(t, "")
+	assert(acp.of(view:buffer()) == first, "the running one, shown here")
+	assert(#acp.sessions() == 1, "not started twice, and the new one nothing was said in goes")
+	assert(not table.find(acp.sessions(), fresh))
+	close_all()
+end)
+
+test("a session of an agent over ACP is kept as of its last turn", function(t)
+	local dir = t:tempdir({})
+	local s = start(t, dir)
+	send(t, s, "hello")
+	-- As if it started two hours ago, and another was kept since.
+	local file = `{assert(greed.fs.dirs().cache)}/agents.json`
+	local all = greed.json.decode((assert(greed.fs.read(file))))
+	for _, entry in all do
+		if entry.session_id == s.session_id then
+			entry.time = os.time() - 7200
+		end
+	end
+	greed.fs.write(file, greed.json.encode(greed.json.array(all)))
+	keep(dir, "old1", "an earlier task", 60)
+	send(t, s, "hello again")
+	acp.stop(s)
+	local kept = acp.saved(dir)
+	assert(kept[1].session_id == s.session_id, kept[1].title)
+	close_all()
+end)
+
 test("/resume leaves a session something was said in running", function(t)
 	local dir = t:tempdir({})
 	keep(dir, "old1", "an earlier task", 7200)

@@ -285,9 +285,12 @@ end
 local kept_as: { [number]: string } = {}
 
 --- Keeps `s` to take up again once it has an ACP session, again when
---- its title changes.
+--- its title changes and when a turn ends, so it's listed by when it was
+--- last used.
 function M.keep(s: Session)
-	local key = `{s.session_id}\0{M.title(s)}`
+	local last = s.entries[#s.entries]
+	local turn = if last and last.kind == "turn" then #s.entries else 0
+	local key = `{s.session_id}\0{M.title(s)}\0{turn}`
 	if s.session_id and not (s.driver and s.driver.keeps) and kept_as[s.id] ~= key then
 		kept_as[s.id] = key
 		M.remember(s)

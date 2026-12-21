@@ -127,7 +127,7 @@ M.COMMANDS = {
 	},
 	{
 		name = "resume",
-		doc = "Pick a saved session of this project to take up here",
+		doc = "Pick another session of this project, running or saved, to show here",
 		hint = "words in it",
 		command = "agent-resume-pick",
 	},
