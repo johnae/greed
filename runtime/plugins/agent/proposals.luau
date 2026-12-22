@@ -685,10 +685,19 @@ type Prepared = {
 
 --- Where each of `edits` goes in `text` (named `where` in errors): byte
 --- spans, in the edits' order, and that order sorted by position. Errors
---- unless each `old_text` appears exactly once and no two overlap.
+--- unless each is an old and a new text, each `old_text` appears exactly once and no two overlap.
 function M.place(text: string, edits: { Edit }, where: string): ({ Span }, { number })
 	local at: { Span } = {}
 	for i, edit in edits do
+		-- Models send plain text for a change, or names of their own.
+		local given: any = edit
+		if
+			type(given) ~= "table"
+			or type(given.old_text) ~= "string"
+			or type(given.new_text) ~= "string"
+		then
+			error(`change {i}: a change is \{"old_text": "...", "new_text": "..."}, both text`, 0)
+		end
 		local old = edit.old_text
 		if old == "" and text ~= "" then
 			error(`change {i}: old_text is empty; quote the text to replace`, 0)
