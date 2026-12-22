@@ -237,12 +237,12 @@ local thumbnails: { [string]: { image: number? } } = {}
 -- How wide a picture in a room is drawn at most, in cells.
 local PICTURE_COLS = 40
 
--- The picture `item` carries, drawn over the rows under its line, once
--- it's here; until then nothing, and it's fetched.
-local function picture(r: Open, item: backend.Item): core.UiNode?
+-- The picture `item` carries, drawn over the rows under its line, and a
+-- string saying which it is and how big; nothing and "" until it's fetched.
+local function picture(r: Open, item: backend.Item): (core.UiNode?, string)
 	local media = item.media
 	if media == nil or not media.thumbnail or item.event == nil then
-		return nil
+		return nil, ""
 	end
 	local key = `{r.account} {r.room} {item.event}`
 	local known = thumbnails[key]
@@ -256,15 +256,15 @@ local function picture(r: Open, item: backend.Item): core.UiNode?
 				r.view:soon()
 			end
 		end)
-		return nil
+		return nil, ""
 	end
 	local image = known.image
 	if image == nil then
-		return nil
+		return nil, ""
 	end
 	local natural_cols, natural_rows = greed.image.cells(image)
 	if natural_cols == nil or natural_rows == nil then
-		return nil
+		return nil, ""
 	end
 	local scale = math.min(1, PICTURE_COLS / math.max(natural_cols, 1))
 	local cols = math.max(1, math.round(natural_cols * scale))
@@ -279,11 +279,12 @@ local function picture(r: Open, item: backend.Item): core.UiNode?
 	for _ = 2, rows do
 		table.insert(lines, { ui.span("", nil) })
 	end
-	return {
+	local node: core.UiNode = {
 		lay = function(_cells: number): { core.UiLine }
 			return table.clone(lines)
 		end,
 	}
+	return node, `{image} {cols}x{rows}`
 end
 
 greed.option.define({
@@ -380,6 +381,20 @@ function M.map_link(location: backend.Location): string
 	return `https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=16/{lat}/{lon}`
 end
 
+-- Whether `item` goes on under `previous`'s sender without a name of its
+-- own, as chat clients show a run of someone's messages, and whether a
+-- blank line comes before it: between people, and after Markdown that would
+-- run on into what comes next (a quote, a list, code).
+local function follows(item: backend.Item, previous: backend.Item?): (boolean, boolean)
+	if previous == nil then
+		return false, false
+	end
+	local same = M.is_message(previous)
+		and previous.sender.id == item.sender.id
+		and item.at - previous.at < 5 * 60 * 1000
+	return same, not same or M.runs_on(said(previous))
+end
+
 --- How an item reads in a room.
 function M.item_node(
 	item: backend.Item,
@@ -405,14 +420,8 @@ function M.item_node(
 		return valued(ui.text(`{clock(item.at)}  {what}`, "message.meta"), item, false)
 	end
 	local parts: { core.UiNode } = {}
-	-- The sender over a run of their messages, as chat clients show it.
-	local same = previous ~= nil
-		and M.is_message(previous)
-		and previous.sender.id == item.sender.id
-		and item.at - previous.at < 5 * 60 * 1000
-	-- A blank line between people, and after Markdown that would run on
-	-- into what comes next (a quote, a list, code).
-	if previous and (not same or M.runs_on(said(previous))) then
+	local same, apart = follows(item, previous)
+	if apart then
 		table.insert(parts, ui.gap())
 	end
 	if not same then
@@ -621,6 +630,67 @@ function M.answered(
 	return if shown then { name = shown.sender.name, text = shown.text } else nil
 end
 
+-- A number of its own for each item and preview: a change puts a new one in
+-- the old one's place, so the number says whether it's still the same.
+local numbers: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
+local last_number = 0
+
+local function number_of(one: any): number
+	local n = numbers[one]
+	if n == nil then
+		last_number += 1
+		n = last_number
+		numbers[one] = n
+	end
+	return n
+end
+
+-- `item` in `r` after `previous`, laid out again only when something it
+-- shows changed, whatever else goes on in the room.
+local function drawn(
+	r: Open,
+	key: string,
+	item: backend.Item,
+	previous: backend.Item?,
+	in_thread: boolean,
+	answered: { name: string, text: string }?
+): core.UiNode
+	local shown, looks = picture(r, item)
+	local preview = link_preview(r, item)
+	local same, apart = follows(item, previous)
+	local seen = if preview then number_of(preview) else 0
+	local quoted = if answered then `{answered.name}: {answered.text}` else ""
+	-- "today" is yesterday a day later.
+	local today = if item.kind == "day" then core.dates.today() else ""
+	local version = `{number_of(item)}|{same}|{apart}|{looks}|{seen}|{today}|{quoted}`
+	return ui.keyed(key, version, function()
+		return M.item_node(item, previous, in_thread, shown, preview, answered) or ui.column({})
+	end)
+end
+
+-- What a run of changes in a row says (joined, named the room, ...), as one
+-- faint line however many there are.
+local function changes_line(run: { backend.Item }): core.UiNode
+	local first = run[1]
+	local ids: { number } = {}
+	for i, item in run do
+		ids[i] = number_of(item)
+	end
+	return ui.keyed(`changes:{first.id}`, table.concat(ids, " "), function()
+		local texts: { string } = {}
+		for i, item in run do
+			texts[i] = item.text
+		end
+		local line: core.UiNode = {
+			lay = function(cells: number): { core.UiLine }
+				local text = `{clock(first.at)}  {table.concat(texts, " · ")}`
+				return { { ui.span(core.text.clip(text, cells - 1), "message.meta") } }
+			end,
+		}
+		return valued(line, first, false)
+	end)
+end
+
 local function render(r: Open): core.UiNode
 	local parts: { core.UiNode } = {}
 	local top = bar(r)
@@ -636,10 +706,7 @@ local function render(r: Open): core.UiNode
 	end
 	if shown then
 		local started = first :: backend.Item
-		table.insert(
-			parts,
-			M.item_node(started, nil, true, picture(r, started), link_preview(r, started)) :: core.UiNode
-		)
+		table.insert(parts, drawn(r, "first", started, nil, true, nil))
 		previous = first
 	end
 	-- The messages here by their ids, for the replies among them to quote.
@@ -649,42 +716,27 @@ local function render(r: Open): core.UiNode
 			by_event[item.event] = item
 		end
 	end
-	-- What a run of changes in a row says (joined, named the room, ...),
-	-- shown as one faint line however many there are.
-	local run: { string }? = nil
+	local run: { backend.Item } = {}
+	local function flush()
+		if #run > 0 then
+			table.insert(parts, changes_line(run))
+			run = {}
+		end
+	end
 	for _, item in r.items do
 		if item.kind == "change" then
-			if run then
-				table.insert(run, item.text)
-			else
-				local said = { item.text }
-				run = said
-				local at = clock(item.at)
-				local line: core.UiNode = {
-					lay = function(cells: number): { core.UiLine }
-						local text = core.text.clip(`{at}  {table.concat(said, " · ")}`, cells - 1)
-						return { { ui.span(text, "message.meta") } }
-					end,
-				}
-				table.insert(parts, valued(line, item, false))
-			end
-			previous = item
-			continue
-		end
-		run = nil
-		local node = M.item_node(
-			item,
-			previous,
-			r.thread ~= nil,
-			picture(r, item),
-			link_preview(r, item),
-			M.answered(item, by_event)
-		)
-		if node then
-			table.insert(parts, node)
+			table.insert(run, item)
+		else
+			flush()
+			local answered = M.answered(item, by_event)
+			table.insert(
+				parts,
+				drawn(r, `item:{item.id}`, item, previous, r.thread ~= nil, answered)
+			)
 		end
 		previous = item
 	end
+	flush()
 	table.insert(parts, ui.gap())
 	local writing = M.writing(r.typing)
 	if writing then

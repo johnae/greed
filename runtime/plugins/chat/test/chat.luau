@@ -2082,6 +2082,78 @@ test("an account's trouble takes one line of the list, however long", function(t
 	assert(not string.find(text, "didn't like", 1, true), "cut, not wrapped: " .. text)
 end)
 
+test("a change in a room draws that message again, and what shows some of it", function(t)
+	local notify = fake()
+	t:buffer("|x")
+	t:run("chat")
+	t:wait(50)
+	t:keys("enter")
+	t:wait(50)
+	local room = greed.view():buffer()
+	local function message(id: string, who: string, text: string, reply_to: string?): any
+		return {
+			id = id,
+			event = `${id}`,
+			kind = "message",
+			at = 1792660100000,
+			sender = { id = `@{who}:x`, name = who },
+			text = text,
+			reply_to = reply_to,
+			replies = 0,
+			reactions = {},
+			edited = false,
+			mine = false,
+		}
+	end
+	local function change(changes: { any })
+		notify("timeline.changed", { account = "@anna:x", room = "!plans:x", changes = changes })
+		t:wait(50)
+	end
+	-- Which messages are laid out, by id.
+	local rooms: any = chat.rooms
+	local laid: { string } = {}
+	local item_node = rooms.item_node
+	greed.plugin.cleanup(function()
+		rooms.item_node = item_node
+	end)
+	rooms.item_node = function(item: any, ...: any): any
+		table.insert(laid, item.id)
+		return item_node(item, ...)
+	end
+
+	change({
+		{ op = "insert", at = 5, item = message("ma", "Cal", "first words") },
+		{ op = "insert", at = 6, item = message("mb", "Cal", "and then") },
+		{ op = "insert", at = 7, item = message("mc", "Dan", "sure", "$ma") },
+		{ op = "insert", at = 8, item = message("md", "Dan", "bye") },
+	})
+	assert(
+		table.concat(laid, " ") == "ma mb mc md",
+		"only the new ones: " .. table.concat(laid, " ")
+	)
+
+	table.clear(laid)
+	change({ { op = "set", at = 5, item = message("ma", "Cal", "other words") } })
+	assert(table.concat(laid, " ") == "ma mc", "it and its reply: " .. table.concat(laid, " "))
+	local text = room:text()
+	assert(string.find(text, "↳ Cal: other words", 1, true), text)
+	assert(not string.find(text, "first words", 1, true), text)
+
+	-- Without the message before it, the next says who wrote it.
+	table.clear(laid)
+	change({ { op = "remove", at = 5 } })
+	assert(table.concat(laid, " ") == "mb mc", table.concat(laid, " "))
+	text = room:text()
+	assert(string.find(text, "Cal  %d%d:%d%d\nand then"), text)
+	assert(string.find(text, "↳ a message further back", 1, true), text)
+
+	table.clear(laid)
+	notify("typing.changed", { account = "@anna:x", room = "!plans:x", who = { "Bea" } })
+	t:wait(50)
+	assert(#laid == 0, "someone writing draws no message: " .. table.concat(laid, " "))
+	rooms.item_node = item_node
+end)
+
 test("a reply shows a line of what it answers above it", function(t)
 	local notify = fake()
 	t:buffer("|x")
