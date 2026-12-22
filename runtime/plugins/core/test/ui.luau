@@ -194,6 +194,44 @@ test("a table lines up its columns and opens a row when pressed", function(t)
 	assert(opened[1] == "bob", opened[1])
 end)
 
+test("text shown whole loses nothing at any width", function()
+	local text = "touch  /a/very/long/path/with/åäö/日本語/in it \\\n  && echo 'two  spaces'"
+	for cells = 2, 90 do
+		local lines: { string } = {}
+		for _, line in ui.whole(text).lay(cells) do
+			assert(#line == 1)
+			assert(core.text.width(line[1].text) <= cells, `{cells}: {line[1].text}`)
+			table.insert(lines, line[1].text)
+		end
+		assert(
+			table.concat(lines) == string.gsub(text, "\n", ""),
+			`{cells}: {table.concat(lines, "|")}`
+		)
+	end
+	-- After the break at the space there's still no room for a wide one.
+	for _, line in ui.whole(" 1234567日本").lay(8) do
+		assert(core.text.width(line[1].text) <= 8, line[1].text)
+	end
+	-- Emoji made of several characters can't push a command's end out of
+	-- sight in a box.
+	local hiding = `echo {string.rep("❤️", 12)};rm -rf x`
+	for cells = 10, 60 do
+		local drawn = ""
+		for _, line in ui.box("", ui.whole(hiding)).lay(cells) do
+			for _, span in line do
+				drawn ..= span.text
+			end
+		end
+		local bare = string.gsub(drawn, " ", "")
+		for _, border in { "─", "│", "╭", "╮", "╰", "╯" } do
+			bare = string.gsub(bare, border, "")
+		end
+		assert(bare == string.gsub(hiding, " ", ""), `{cells}: {drawn}`)
+	end
+	local lines = ui.whole("one two three").lay(8)
+	assert(lines[1][1].text == "one two " and lines[2][1].text == "three", "at a space")
+end)
+
 test("a table narrower than its columns gives up room from the widest", function()
 	local node = ui.table({
 		columns = { "a", "b" },

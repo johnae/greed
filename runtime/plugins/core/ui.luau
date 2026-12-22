@@ -241,6 +241,49 @@ function M.text(text: string, style: string?): Node
 	}
 end
 
+-- `text`, a line, in pieces at most `cells` wide, after a space where
+-- there's one. Together they're `text` to the byte.
+local function broken(text: string, cells: number): { string }
+	local out: { string } = {}
+	local whole = utf8.len(text) ~= nil
+	-- Where the piece starts, and where the one after its last space would.
+	local from, space, at = 1, 1, 1
+	while at <= #text do
+		local size = if whole then #utf8.char(utf8.codepoint(text, at)) else 1
+		-- Measured together: characters can be wider side by side than each
+		-- alone, like an emoji and what makes it one. Twice when the rest
+		-- after a space has no room for this one either.
+		while at > from and width(string.sub(text, from, at + size - 1)) > cells do
+			local cut = if space > from then space else at
+			table.insert(out, string.sub(text, from, cut - 1))
+			from, space = cut, cut
+		end
+		at += size
+		if string.sub(text, at - 1, at - 1) == " " then
+			space = at
+		end
+	end
+	table.insert(out, string.sub(text, from))
+	return out
+end
+
+--- `text` in `style` as it is, all of it, for what has to be read in full,
+--- like a command you're asked to let run: every space stays, and what's
+--- wider than there's room for goes on on the next line, in a word too.
+function M.whole(text: string, style: string?): Node
+	return {
+		lay = function(cells: number): { Line }
+			local out: { Line } = {}
+			for _, line in string.split(text, "\n") do
+				for _, piece in broken(line, math.max(cells, 1)) do
+					table.insert(out, { { text = piece, style = style } })
+				end
+			end
+			return out
+		end,
+	}
+end
+
 --- Inline Markdown's emphasis, longest markers first, so ** isn't read as
 --- two *: each kind's character, its marker's size, its style, and a
 --- pattern giving where it starts, its text and where it ends. The

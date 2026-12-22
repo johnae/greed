@@ -116,6 +116,7 @@ ends.
 | Node | What it draws |
 |---|---|
 | `ui.text(text, style?)` | Text, wrapped to the width |
+| `ui.whole(text, style?)` | Text shown in full, every space kept, for what has to be read before you say yes, like a command; a word that's too wide goes on on the next line instead of being cut |
 | `ui.markdown(text)` | Markdown: prose wrapped like `ui.text`, with `code`, bold, italic and ~~struck~~ text styled and their markers left out, but code blocks and tables keep their lines (cut with `…` at the edge), and a table's columns line up. Chat messages use it |
 | `ui.inline(text, style?)` | One line of inline Markdown as spans, for a `ui.line` of your own |
 | `ui.span(text, style?)` | A piece of a line, for `line`, `list` and `grid` |

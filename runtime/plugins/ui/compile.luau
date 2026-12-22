@@ -789,7 +789,7 @@ local function allow_button(
 				again()
 				inst.redraw()
 			end),
-			ui.text(body, "comment"),
+			ui.whole(body, "comment"),
 		}),
 		key
 	)
@@ -835,7 +835,7 @@ local function allow_all(inst: Instance): UiNode
 		end),
 	}
 	for _, asked in inst.asks do
-		table.insert(rows, ui.text(asked.shown, "comment"))
+		table.insert(rows, ui.whole(asked.shown, "comment"))
 	end
 	return named(ui.column(rows), `{inst.id}/allow-all`)
 end

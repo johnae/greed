@@ -1506,7 +1506,8 @@ return Text(`on {host[1].LINE}`)]],
 	end, 5000)
 	assert(string.find(found, 'Data "host" read 1 row as LINE\n  LINE=neptune', 1, true), found)
 	assert(not string.find(found, "One column", 1, true), `no fields, no hint: {found}`)
-	assert(string.find(greed.view():buffer():text(), "on neptune", 1, true) ~= nil)
+	-- It's drawn a moment after it's read.
+	shows(t, greed.view():buffer(), "on neptune")
 	greed.view():close()
 end)
 
@@ -1565,7 +1566,9 @@ return {
 	local buffer = shown.view.buffer
 	shows(t, buffer, "n: 1")
 	local text = shows(t, buffer, "▶ Allow all 3 commands")
-	assert(string.find(text, `touch {dir}/run`, 1, true), `the Run is listed:\n{text}`)
+	-- A long path goes on on the next line, and none of it is left out.
+	local listed = string.gsub(text, "\n", "")
+	assert(string.find(listed, `touch {dir}/run`, 1, true), `the Run is listed:\n{text}`)
 	assert(not string.find(text, "echo hi", 1, true), `a Run that only looks isn't:\n{text}`)
 	t:wait(200)
 	assert(greed.fs.read(`{dir}/out`) == nil and greed.fs.read(`{dir}/data`) == nil)
@@ -1578,6 +1581,19 @@ return {
 	local blocks = require("@blocks")
 	assert(blocks.approved(`test:{dir}`, `run touch {dir}/run`), "the Run may run now too")
 	assert(#shown.inst.asks == 0)
+end)
+
+test("what you're asked to let run shows whole, however long", function(t)
+	local long = `touch /nowhere/{string.rep("long", 60)}/end  "two  spaces"`
+	for _, more in { "", 'Run({ id = "r", command = "rm x" })\n' } do
+		local shown = ui.open(
+			`{more}return Output(\{ id = "o", command = [[{long}]] \})`,
+			{ origin = `test:{t:tempdir()}` }
+		)
+		local text = string.gsub(shows(t, shown.view.buffer, "▶ Allow"), "\n", "")
+		assert(string.find(text, long, 1, true), text)
+		greed.view():close()
+	end
 end)
 
 test("a block saved after it was tried keeps what was let run", function(t)
