@@ -6825,9 +6825,9 @@ dependencies = [
 
 [[package]]
 name = "sikt"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "857a7d5b546447f33cbaf81c35fbd6c89ecf6326ca6e50030e4d451933eaaf8f"
+checksum = "3e3f7a7c936f531c526fd45e551296fef7e09c78335b9b5e7cb4a0d98eaf959a"
 dependencies = [
  "memchr",
  "miette",
