@@ -5,3 +5,5 @@ runtime/types/greed/test.luau
 runtime/plugins/core/menu.luau
 runtime/plugins/cmdline/init.luau
 runtime/plugins/theme/test/theme.luau
+# Examples of ui blocks, which show how short one can be.
+runtime/docs/examples/
