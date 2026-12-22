@@ -1799,6 +1799,58 @@ test("an image sent alone while the agent asks waits, and leaves the question be
 	acp.close(s)
 end)
 
+test("a ui block in an answer is live, and keeps what you picked as more streams in", function(t)
+	local s = start(t)
+	local entry =
+		{ kind = "agent", text = "Here you go:\n\n```ui\nstate({ on = false })\nreturn {\n" }
+	table.insert(s.entries, entry)
+	s.changed()
+	t:wait(30)
+	local drawn = screen(t, 70)
+	assert(string.find(drawn, "writing an interface, 3 lines", 1, true), drawn)
+	entry.text ..= [[
+	Toggle({ bind = "on", label = "Verbose" }),
+	Value({ label = "now", of = if state.on then "on" else "off" }),
+}
+```
+]]
+	s.changed()
+	t:wait(30)
+	drawn = screen(t, 70)
+	assert(string.find(drawn, "☐ Verbose", 1, true), drawn)
+	assert(not string.find(drawn, "Toggle(", 1, true), "the block's text isn't shown: " .. drawn)
+	local view = greed.view()
+	local at = assert((string.find(view:buffer():text(), "Verbose", 1, true)))
+	view:set_selection({ ranges = { { anchor = at - 1, head = at - 1 } }, primary = 1 })
+	t:keys("enter")
+	t:wait(50)
+	assert(string.find(screen(t, 70), "☑ Verbose", 1, true), screen(t, 70))
+	entry.text ..= "\nThat's it."
+	s.changed()
+	t:wait(50)
+	drawn = screen(t, 70)
+	assert(string.find(drawn, "☑ Verbose", 1, true), drawn)
+	assert(string.find(drawn, "now: on", 1, true), drawn)
+	assert(string.find(drawn, "That's it.", 1, true), drawn)
+end)
+
+test("enter on a field's label in an answer asks for the field, not a question", function(t)
+	local s = start(t)
+	table.insert(s.entries, {
+		kind = "agent",
+		text = '```ui\nstate({ q = "" })\nreturn { Field({ bind = "q", label = "Search" }), Value({ label = "got", of = state.q }) }\n```\n',
+	})
+	s.changed()
+	t:wait(30)
+	local view = greed.view()
+	local at = assert((string.find(view:buffer():text(), "Search", 1, true)))
+	view:set_selection({ ranges = { { anchor = at - 1, head = at - 1 } }, primary = 1 })
+	t:keys("enter")
+	t:keys("l a m p enter")
+	t:wait(50)
+	assert(string.find(screen(t, 70), "got: lamp", 1, true), screen(t, 70))
+end)
+
 test(
 	"a question about a command full of quotes and percent signs shows, in auto mode too",
 	function(t)

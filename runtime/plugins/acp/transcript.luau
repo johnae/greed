@@ -31,6 +31,7 @@ local greed = require("@greed")
 local core = require("@core")
 local markdown = require("@markdown")
 local service = require("@service")
+local blocks_ui = require("@ui")
 local session = require("./session")
 local question = require("./question")
 local code = require("./code")
@@ -562,7 +563,67 @@ greed.option.define({
 -- The history of `s`: its title, then each entry a part of its own, so
 -- only the one that changed is drawn again, then what you sent while it
 -- worked.
-local function history(s: Session): { core.UiNode }
+-- An answer with ```ui fences in it (`e`, entry `index`), into `parts`:
+-- its prose as usual, each fence a live block once it's written, which
+-- keeps what you picked in it as the answer goes on streaming in.
+local function ui_parts(
+	parts: { core.UiNode },
+	buffer: greed.Buffer,
+	s: Session,
+	index: number,
+	e: any,
+	before: ("user" | "agent")?,
+	said: string
+)
+	local speaker: ("user" | "agent")? = before
+	for n, piece in blocks_ui.split(e.text) do
+		local key = `entry:{index}:{said}:{n}`
+		if piece.ui then
+			local version, build = blocks_ui.inline(
+				`{buffer:id()}:{index}:{n}`,
+				piece.text,
+				piece.closed,
+				"agent",
+				function()
+					local view = ui.of(buffer)
+					if view then
+						view:soon()
+					end
+				end
+			)
+			table.insert(
+				parts,
+				ui.keyed(key, version, function()
+					local node = build()
+					-- Indented as the answer's lines are.
+					return {
+						lay = function(cells: number): { core.UiLine }
+							local lines = node.lay(math.max(cells - 2, 10))
+							for _, line in lines do
+								table.insert(line, 1, { text = "  " })
+							end
+							return lines
+						end,
+					}
+				end)
+			)
+		else
+			local shown = { kind = "agent", text = piece.text }
+			local from: ("user" | "agent")? = speaker
+			table.insert(
+				parts,
+				ui.keyed(key, `{e}|{from}|{#piece.text}|{string.sub(piece.text, -16)}`, function()
+					return part(function(cells: number)
+						return entry_lines(s, index, shown, from, cells)
+					end)
+				end, { any_width = true })
+			)
+		end
+		speaker = "agent"
+	end
+end
+
+local function history(buffer: greed.Buffer, s: Session): { core.UiNode }
 	local title = M.title(s)
 	local parts: { core.UiNode } = {}
 	if title ~= "" then
@@ -626,6 +687,10 @@ local function history(s: Session): { core.UiNode }
 		-- Everything is the same at any width but a thought still coming
 		-- in, the last entry, whose newest lines are cut to fit.
 		local wraps = e.kind ~= "thought" or index < #s.entries
+		if e.kind == "agent" and string.find(e.text, "```ui", 1, true) then
+			ui_parts(parts, buffer, s, index, e, before, said)
+			continue
+		end
 		table.insert(
 			parts,
 			ui.keyed(`entry:{index}:{said}`, version(s, index, e, before), function()
@@ -1344,7 +1409,7 @@ end
 -- box's head, what you write coming under it.
 local function render(buffer: greed.Buffer, state: { [string]: any }): core.UiNode
 	local s: Session = state.s
-	local parts = history(s)
+	local parts = history(buffer, s)
 	table.insert(
 		parts,
 		part(function(cells: number)

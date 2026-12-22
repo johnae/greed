@@ -58,6 +58,7 @@
 		"git-plugins": "./plugins/git-plugins",
 		"slides": "./plugins/slides",
 		"watch": "./plugins/watch",
-		"remote": "./plugins/remote"
+		"remote": "./plugins/remote",
+		"ui": "./plugins/ui"
 	}
 }

@@ -1968,6 +1968,7 @@ background, so typing never waits for it.
 |---|---|
 | `csv` | a CSV file with a header (`path=sales.csv`, from the document's folder), or the block's own lines |
 | `sqlite` | a query over the SQLite database `db=FILE`, by the `sqlite3` program |
+| `command` | what the block's command prints, by `sh`, read as JSON, CSV or columns; `@name` is `$name` in its environment |
 | `psql` | a query over PostgreSQL by `psql`, `db=` a connection (else psql's own settings) |
 
 - `@name` in a query is the document's value of that name (a field, a `let`,

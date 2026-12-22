@@ -231,6 +231,11 @@ core.data.source({
 	name = "sqlite",
 	doc = "A query over the SQLite database db=FILE, by sqlite3; @name is the document's value",
 	runs = true,
+	-- sqlite3 opens it read-only and safe, which leaves its own commands
+	-- (`.output`, `.shell`) the only way to do more.
+	looks = function(ask: Ask): boolean
+		return ask.args.write ~= "true" and not string.find("\n" .. ask.body, "[\r\n]%s*%.")
+	end,
 	read = function(ask: Ask): (Table?, string?)
 		local db = ask.args.db
 		if db == nil then

@@ -1207,11 +1207,7 @@ local function system(
 			.. "there first for what they cover, like the user's notes and todos, rather than "
 			.. "searching the project:\n"
 			.. agent.groups_text(),
-		"When the user asks for something new in Greed itself (a command, keys, a panel, an "
-			.. "integration like a GitHub client), build it as a plugin with the plugins group: "
-			.. "plugin_guide, then plugin_try until it passes, then plugin_install, which installs "
-			.. "it in their own config after they review it. Don't write it into the project, even "
-			.. "when the project is Greed's own code, unless they ask you to change the project.",
+		agent.building_note,
 		config_note(),
 		"Keep your plan for bigger tasks with plan_read and plan_write, where the user sees and "
 			.. "changes it. Follow the decisions the decisions tool lists as accepted.",

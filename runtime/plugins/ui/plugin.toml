@@ -1,0 +1,6 @@
+name = "ui"
+requires = ["core", "agent", "blocks", "data", "chart", "markdown", "terminal", "picker", "languages"]
+# Data blocks run sqlite3, psql or a command once you've let them; saved blocks
+# are files in the config folder. command() runs a Greed command a plugin
+# adds, once you've let it, with what that plugin may do.
+capabilities = ["proc", "fs.read", "fs.write", "commands"]

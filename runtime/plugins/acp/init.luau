@@ -2256,6 +2256,13 @@ greed.command({
 		if s and by_buffer[ctx.buffer:id()] == s and open_row(ctx, s) then
 			return
 		end
+		-- A widget of a ui block in an answer.
+		for _, button in core.buttons.at(ctx.buffer, ctx.view:cursor()) do
+			if button.action == "ui-press" then
+				greed.run("press-button")
+				return
+			end
+		end
 		local buffer = s and buffers[s.id]
 		if s == nil or buffer == nil or not question.waits(s) then
 			if #core.buttons.at(ctx.buffer, ctx.view:cursor()) > 0 then

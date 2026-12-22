@@ -123,6 +123,9 @@ return table.freeze({
 	--- what a model is told once about those tags (untrusted.luau).
 	untrusted = untrusted.wrap,
 	untrusted_note = untrusted.NOTE,
+	--- What an agent is told about building something new: a ui block or
+	--- a plugin, and how they combine (registry.luau).
+	building_note = registry.BUILDING,
 	--- `text` with the secrets it holds hidden, and how many (redact.luau).
 	redact = require("@self/redact").redact,
 	propose = proposals.propose,

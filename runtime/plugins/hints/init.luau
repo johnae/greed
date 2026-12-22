@@ -26,6 +26,7 @@ M.leader_groups = {
 	n = "notes",
 	o = "proposals, shells and tasks",
 	u = "operations and undo",
+	U = "saved ui blocks",
 	w = "panes",
 	["w n"] = "new pane",
 } :: { [string]: string }

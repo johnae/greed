@@ -688,15 +688,28 @@ function M.call(name: string, arguments: { [string]: any }, caller: Caller)
 	return M.result(M.as_text(result))
 end
 
+--- What an agent is told about building something new in Greed for the
+--- user: a ui block for what they look at and act on, a plugin for how
+--- the editor behaves, and how the two combine.
+M.BUILDING = "When the user asks for something new in Greed: for something they look at and act "
+	.. "on (a tool over a CLI, API or database like a terminal UI for kubectl or a GitHub client, "
+	.. "a dashboard, a form), write a ui block: switch on the ui tool group and use ui_guide, "
+	.. "ui_show to try it, and ui_save to make it a command and a key. To change how the editor "
+	.. "itself behaves (editing commands, keys for what's there, hooks on events, language "
+	.. "settings, a new data source), write a plugin: switch on the plugins tool group and use "
+	.. "plugin_guide, then plugin_try until it passes, then plugin_install, which installs it in "
+	.. "their own config after they review it. The two combine: a block runs a plugin's commands "
+	.. "with command() and reads its data sources, so when a block can't do something, add that "
+	.. "piece as a plugin and keep the interface a block. Don't write either into the project, "
+	.. "even when the project is Greed's own code, unless they ask you to change the project."
+
 --- What an MCP client is told about Greed as it connects: where the
 --- user's config is, and how to add to Greed, for agents that come with
 --- their own system prompt.
 function M.instructions(): string
 	local lines = {
 		"Greed is the editor the user is working in; these tools see what they see, unsaved changes included.",
-		"To add something to Greed itself (a command, keys, a panel), switch on the plugins tool group "
-			.. "and use plugin_guide, then plugin_try until it passes, then plugin_install, which the "
-			.. "user reviews. Don't write plugins into the project unless they ask.",
+		M.BUILDING,
 		untrusted.NOTE,
 		"More tools come in groups, switched on with the tools tool. Look there first for what "
 			.. "they cover, like the user's notes and todos, rather than searching the project:\n"

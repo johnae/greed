@@ -59,7 +59,9 @@ export type Ask = {
 --- there's none. `watch`, if given, calls `changed` when the table may be
 --- different (its file changed) and gives back what stops watching.
 --- `runs` says it runs programs or reaches a service, so what asks for it
---- in a file asks you first, as a code block does. `actions` are what can
+--- in a file asks you first, as a code block does. `looks` says whether
+--- one ask only reads, whatever its text says, so a ui block needn't ask
+--- before it. `actions` are what can
 --- be done with a row, offered under it when it's opened: each `run` gets
 --- the row (with any values it carries besides its columns) and may say
 --- what it did.
@@ -67,6 +69,7 @@ export type Source = {
 	name: string,
 	doc: string?,
 	runs: boolean?,
+	looks: ((ask: Ask) -> boolean)?,
 	read: (ask: Ask) -> (Table?, string?),
 	watch: ((ask: Ask, changed: () -> ()) -> () -> ())?,
 	actions: { Action }?,

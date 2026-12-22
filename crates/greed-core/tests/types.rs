@@ -255,7 +255,10 @@ fn collect_luau(dir: &Path, files: &mut Vec<PathBuf>) {
         let path = entry.unwrap().path();
         if path.is_dir() {
             collect_luau(&path, files);
-        } else if path.extension().is_some_and(|e| e == "luau") {
+        } else if path.extension().is_some_and(|e| e == "luau")
+            // A ui block's elements are given to it as it runs.
+            && !path.to_string_lossy().ends_with(".ui.luau")
+        {
             files.push(path);
         }
     }

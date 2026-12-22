@@ -9,6 +9,7 @@
   - [The shell](shell.md)
   - [Boards](boards.md)
   - [Charts](charts.md)
+  - [UI blocks](ui-blocks.md)
   - [Mail](mail.md)
   - [Chat](chat.md)
 - [Editing styles](editing-styles.md)

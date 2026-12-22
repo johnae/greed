@@ -1351,6 +1351,14 @@ it every time, whatever you allowed always, since it would act as you.
 
 ## Plugins written by agents
 
+Agents are told to pick by what you asked for. Something you look at and
+act on, like a tool over kubectl, a dashboard or a form, becomes a
+[ui block](ui-blocks.md), saved as a command and a key. A change to how the
+editor behaves becomes a plugin. The two combine: when a block needs
+something it can't do, the agent adds that piece as a plugin (a command
+the block runs with `command()`, or a data source) and keeps the interface
+a block.
+
 Ask for something like "a command that jumps from a `use` line to the
 crate's entry in Cargo.toml" and the agent goes through these steps:
 

@@ -95,6 +95,14 @@ local tries = 0
 local GUIDE = [[
 # Writing a Greed plugin
 
+Showing the user something to look at and act on, like a table over a
+command's output with keys, a dashboard or a form? A ui block does that
+without a plugin and is quicker to write and try (ui_guide). Write a
+plugin to change how the editor behaves, or to add the piece a block is
+missing: a command, which a block runs with `command("name", ...)`, or a
+data source (`require("@core").data.source`), which a block reads with
+`Data({ source = "..." })`.
+
 A plugin is a folder with plugin.toml (`name = "my-plugin"`, optionally
 `requires = ["core"]` to use `require("@core")`, and `capabilities` for
 what it uses beyond the editor), an init.luau, and tests in
@@ -534,7 +542,8 @@ registry.tool({
 		.. "then its tests. Returns what failed; fix and try again until it passes, giving only the "
 		.. "files that change: the rest are kept from the last try (or from the installed plugin, "
 		.. 'when that is newer), and a file given as "" is dropped. This is how '
-		.. "to add anything new to Greed for the user: the plugin is kept apart from the project "
+		.. "to change how Greed behaves for the user (an interface they look at and act on is "
+		.. "quicker as a ui block, see ui_guide): the plugin is kept apart from the project "
 		.. "and installed in their config with plugin_install, so don't write plugins into the "
 		.. "project's files unless they ask you to change the project",
 	input = object({

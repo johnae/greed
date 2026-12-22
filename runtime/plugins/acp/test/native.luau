@@ -1000,10 +1000,10 @@ test("a group switched on in one turn is offered in the next", function(t)
 		string.find(asked[1].system, require("@agent").untrusted_note, 1, true),
 		"and what marks text from outside"
 	)
-	-- Asked for something new in Greed, it builds a plugin apart from the project.
+	-- Asked for something new in Greed, it builds a ui block or a plugin
+	-- apart from the project.
 	assert(
-		string.find(asked[1].system, "plugin_try until it passes", 1, true)
-			and string.find(asked[1].system, "Don't write it into the project", 1, true),
+		string.find(asked[1].system, require("@agent").building_note, 1, true),
 		"and how new things for Greed are made"
 	)
 end)
