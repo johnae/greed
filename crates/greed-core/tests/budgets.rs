@@ -924,6 +924,122 @@ fn session_for_minutes() {
 }
 
 // ---------------------------------------------------------------------------
+// Long conversations
+
+/// A room of 2000 messages from a chat service made up here, shown, with
+/// `change(i)` for someone to react to its `i`th message.
+const LONG_ROOM: &str = "local greed = require('@greed')
+local chat = require('@chat')
+local function message(i, reactions)
+    return { id = 'm' .. i, event = '$m' .. i, kind = 'message', at = 1792660000000 + i * 60000,
+        sender = { id = '@u' .. i % 5 .. ':x', name = 'User ' .. i % 5 },
+        text = 'Message **' .. i .. '** about `thing` and lunch, see you there',
+        replies = 0, reactions = reactions, edited = false, mine = i % 5 == 0 }
+end
+local items = {}
+for i = 1, 2000 do items[i] = message(i, {}) end
+local notify = chat.backend.use('matrix', {
+    timeline = function() return { items = items } end,
+    read = function() return nil end,
+    typing = function() return nil end,
+}, {})
+local count = 0
+function change(i)
+    count += 1
+    notify('timeline.changed', { account = '@anna:x', room = '!r:x', changes = {
+        { op = 'set', at = i - 1, item = message(i, { { key = '+', count = count, mine = false } }) } } })
+end
+shown = chat.rooms.open('matrix @anna:x', '!r:x', 'Room').buffer";
+
+/// A session of 5000 entries with an agent that only starts, shown, with
+/// `change(i)` for the next bit of its answer to stream in.
+const LONG_TRANSCRIPT: &str = "local greed = require('@greed')
+local acp = require('@acp')
+local s = assert(acp.start({ name = 'fake', title = 'Fake', commands = {
+    { 'sh', greed.plugin.dirs().acp .. '/test/fake-agent.sh' } } }, FOLDER))
+for i = 1, 5000 do
+    table.insert(s.entries, if i % 4 == 1
+        then { kind = 'user', text = 'Please fix number ' .. i .. ' in the pager' }
+        else { kind = 'agent', text = 'Found **it** in `pager.rs`, line ' .. i
+            .. '.\\n\\n- first `thing`\\n- second thing\\n\\n```rust\\nlet x = ' .. i .. ';\\n```' })
+end
+local answer = { kind = 'agent', text = 'So' }
+table.insert(s.entries, answer)
+function change()
+    answer.text ..= ' then `it` goes'
+    s.changed()
+end
+acp.show(s)
+shown = greed.view():buffer()";
+
+/// Shows the conversation `code` makes, then finds what a change to it
+/// costs, to the frame after, and what a key typed in its box does.
+fn conversation(found: &mut Found, code: &str, lines: usize) {
+    let dir = Temp::new("conversation");
+    let mut driven = Driven::new(host("", None));
+    driven.frame();
+    driven.eval(&format!("FOLDER = {:?}", dir.display().to_string()));
+    driven.eval(code);
+    let count = "return tostring(shown:line_count())";
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while driven.eval(count).parse::<usize>().unwrap() < lines {
+        assert!(Instant::now() < deadline, "it wasn't drawn");
+        driven.host.settle().unwrap();
+        driven.frame();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    driven.parsed();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut changes = Vec::new();
+    for i in 0..15 {
+        let before = driven.eval("return tostring(shown:version())");
+        let ((), cpu, _) = timed(|| {
+            driven.eval(&format!("change({})", 1000 + i * 7));
+            // Changes gather for a moment before they're drawn.
+            while driven.eval("return tostring(shown:version())") == before {
+                assert!(Instant::now() < deadline, "the change wasn't drawn");
+                std::thread::sleep(Duration::from_millis(5));
+                driven.frame();
+            }
+            driven.frame();
+        });
+        changes.push(ms(cpu));
+    }
+    found.set("change_cpu_ms", median(changes));
+    driven.eval("require('@greed').view():set_cursor(shown:len())");
+    driven.keys("i");
+    found.set("key_cpu_ms", per_key(&mut driven, "a b c", 9));
+    assert_eq!(
+        driven.eval("return shown:slice(shown:len() - 6, shown:len())"),
+        "abcabc",
+        "the keys went in the box"
+    );
+}
+
+/// A reaction in a long chat room, and writing in it.
+#[test]
+fn chat_room() {
+    budget(
+        "chat_room",
+        |found| conversation(found, LONG_ROOM, 6000),
+        &[("change_cpu_ms", 300.0, 550.0), ("key_cpu_ms", 45.0, 150.0)],
+    );
+}
+
+/// An agent's answer streaming into a long session, and writing in it.
+#[test]
+fn transcript() {
+    budget(
+        "transcript",
+        |found| conversation(found, LONG_TRANSCRIPT, 25000),
+        &[
+            ("change_cpu_ms", 1100.0, 2400.0),
+            ("key_cpu_ms", 400.0, 1600.0),
+        ],
+    );
+}
+
+// ---------------------------------------------------------------------------
 // Project grep
 
 /// 2000 files of 300 lines, in 40 folders.
