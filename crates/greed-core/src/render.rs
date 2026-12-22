@@ -1736,7 +1736,7 @@ impl<M: Measure> Renderer<M> {
         let mut inserted: Vec<(&Mark, &str)> = buffer
             .marks_over(view.id, view.hidden_marks.clone(), start..end)
             .filter(|m| !m.eol && !m.overlay && (start..=end).contains(&m.range.start))
-            .filter(|m| !m.conceal || !reveals(text, view, m, line, editor))
+            .filter(|m| !m.conceal || !reveals(buffer, view, m, line, editor))
             .filter_map(|m| Some((m, m.text.as_deref()?)))
             .collect();
         inserted.sort_by_key(|(m, _)| m.range.start);
@@ -3199,10 +3199,14 @@ fn virtual_lines<'a>(
 }
 
 /// Whether concealing mark `mark` on `line` shows its text now, as its
-/// `reveal` says, `Auto` and `Typing` as `editor` has them.
-fn reveals(text: &Rope, view: &View, mark: &Mark, line: usize, editor: &Editor) -> bool {
+/// `reveal` says, `Auto` and `Typing` as `editor` has them. `Line` is for
+/// typing on the line, so text that's read-only stays hidden.
+fn reveals(buffer: &crate::Buffer, view: &View, mark: &Mark, line: usize, editor: &Editor) -> bool {
     match editor.resolve_reveal(mark.reveal) {
-        Reveal::Line => cursor_lines(text, view).any(|l| l == line),
+        Reveal::Line => {
+            buffer.can_type_at(mark.range.start)
+                && cursor_lines(buffer.text(), view).any(|l| l == line)
+        }
         Reveal::Cursor => view
             .selection
             .ranges()
@@ -3223,7 +3227,7 @@ fn concealed<'a>(
     buffer
         .marks_over(view.id, view.hidden_marks.clone(), bytes.clone())
         .filter(|m| m.conceal && m.range.start < bytes.end && m.range.end > bytes.start)
-        .filter(|m| !reveals(buffer.text(), view, m, line, editor))
+        .filter(|m| !reveals(buffer, view, m, line, editor))
         .collect()
 }
 

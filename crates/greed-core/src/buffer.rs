@@ -655,6 +655,11 @@ impl Buffer {
         self.readonly_before = pos.map(|pos| pos.min(self.text.len_bytes()));
     }
 
+    /// Whether typing can change the text at `pos`.
+    pub(crate) fn can_type_at(&self, pos: usize) -> bool {
+        !self.readonly && self.readonly_before.is_none_or(|before| pos >= before)
+    }
+
     /// Whether `changes` reach into the read-only start of the text.
     pub(crate) fn touches_readonly_start(&self, changes: &ChangeSet) -> bool {
         let first = changes.changed_range().map(|range| range.start);

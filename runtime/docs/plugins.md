@@ -972,6 +972,8 @@ greed.tab.set_layout({
     the cursor's line while typing, otherwise once the cursor is inside it
     past its start (as the `markup-reveal` option says), or `"typing"`, as
     `"auto"` while typing and never otherwise, as for a table's borders.
+    Text you can't edit (a read-only buffer, the history over a chat's box)
+    stays hidden on the cursor's line.
     Markdown and notes use `"auto"`, so their marks stay as they are when
     the mode changes (`greed.reveal(how, typing)` is what core calls as it
     does).

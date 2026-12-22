@@ -2207,6 +2207,39 @@ fn markup_shown_only_while_typing_follows_the_editors_typing_reveal() {
 }
 
 #[test]
+fn markup_you_cant_edit_stays_hidden_while_typing() {
+    use greed_core::{Mark, Reveal};
+    // An agent's answer over the box you type in: the cursor clicked up into
+    // the answer doesn't open its table's markup.
+    let mut ed = editor("a [|] b\nc [] d");
+    let buffer = ed.view(ed.main()).buffer;
+    let mark = |at: usize, reveal: Reveal| Mark {
+        range: at..at + 2,
+        style: "table".into(),
+        conceal: true,
+        text: Some("│".into()),
+        reveal,
+        ..Mark::default()
+    };
+    ed.set_reveal(Reveal::Line);
+    ed.set_typing_reveal(Reveal::Line);
+    for reveal in [Reveal::Auto, Reveal::Typing] {
+        ed.decorate(buffer, "md", vec![mark(2, reveal), mark(9, reveal)]);
+        let main = ed.main();
+        ed.set_readonly_before(buffer, Some(7));
+        ed.view_mut(main).selection = greed_text::Selection::point(3);
+        assert_eq!(body(&frame(&mut ed, 20, 3))[..2], ["a │ b", "c │ d"]);
+        // In the part you write, it shows as written.
+        ed.view_mut(main).selection = greed_text::Selection::point(10);
+        assert_eq!(body(&frame(&mut ed, 20, 3))[..2], ["a │ b", "c [] d"]);
+        ed.set_readonly_before(buffer, None);
+        ed.set_readonly(buffer, true);
+        assert_eq!(body(&frame(&mut ed, 20, 3))[..2], ["a │ b", "c │ d"]);
+        ed.set_readonly(buffer, false);
+    }
+}
+
+#[test]
 fn a_cursor_on_hidden_text_shows_where_the_text_drawn_there_starts() {
     use greed_core::{Mark, Reveal};
     // "a [  ] b": the brackets and spaces are bytes 2-5, drawn as a border.
