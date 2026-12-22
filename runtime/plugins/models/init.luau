@@ -362,6 +362,7 @@ local WINDOWS: { { pattern: string, tokens: number } } = {
 	{ pattern = "^o[134]", tokens = 200000 },
 	{ pattern = "llama%-?3%.[123]", tokens = 131072 },
 	{ pattern = "mistral%-small", tokens = 131072 },
+	{ pattern = "mistral%-medium%-3[%-.]5", tokens = 262144 },
 	{ pattern = "mistral%-large%-4", tokens = 1048576 },
 	{ pattern = "devstral", tokens = 131072 },
 	{ pattern = "glm%-4%.[6-9]", tokens = 200000 },

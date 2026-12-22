@@ -440,6 +440,15 @@ test("Mistral Large 4 is known: its window, and that it sees images", function()
 	assert(sees, "sees images")
 end)
 
+test("Mistral Medium 3.5 is known by name, whoever serves it", function()
+	for _, model in { "mistralai/Mistral-Medium-3.5-128B", "mistral-medium-3-5" } do
+		models.roles.test_mistral = { provider = "mistral", model = model }
+		local window, known = models.window("test_mistral")
+		models.roles.test_mistral = nil
+		assert(window == 262144 and known, `{model}: {window}`)
+	end
+end)
+
 test("GLM 5 is known by name, as Mistral or Z.ai calls it", function()
 	local function window(model: string): (number, boolean)
 		models.roles.test_glm = { provider = "mistral", model = model }
