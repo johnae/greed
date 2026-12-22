@@ -148,8 +148,9 @@ end
 --- under its `if` line, which says when it shows. With the cursor on that
 --- line the part opens, dimmed, to read and edit.
 function M.marks(buffer: greed.Buffer, s: Structure, first: number, last: number): { greed.Mark }
-	local hidden = M.state(buffer)
 	local sections = M.sections(buffer)
+	-- Without parts there's nothing to hide, nor answers to look up.
+	local hidden: { [number]: boolean } = if #sections > 0 then M.state(buffer) else {}
 	-- The `if` line of each hidden part, and the part.
 	local folded: { [number]: Section } = {}
 	for _, section in sections do

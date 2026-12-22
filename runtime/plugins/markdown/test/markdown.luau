@@ -614,6 +614,25 @@ test("after an edit only what changed is read and drawn again, as if all of it w
 	end
 end)
 
+-- The lines only one of two texts has.
+local function differing(a: string, b: string): string
+	local out: { string } = {}
+	local function only(these: string, others: string, sign: string)
+		local there: { [string]: boolean } = {}
+		for _, line in string.split(others, "\n") do
+			there[line] = true
+		end
+		for _, line in string.split(these, "\n") do
+			if not there[line] then
+				table.insert(out, sign .. line)
+			end
+		end
+	end
+	only(a, b, "-")
+	only(b, a, "+")
+	return table.concat(out, "\n")
+end
+
 test("after many edits anywhere the lines read again in part are the whole text's", function(t)
 	local parts: { string } = {}
 	for i = 1, 12 do
@@ -634,8 +653,13 @@ test("after many edits anywhere the lines read again in part are the whole text'
 	for i = 1, 120 do
 		local from = random(buffer:len() + 1)
 		local to = math.min(from + random(4) * random(6), buffer:len())
+		local piece = pieces[random(#pieces) + 1]
+		if from == to and piece == "" then
+			-- Changes nothing, so nothing is drawn again.
+			continue
+		end
 		buffer:edit(function(e)
-			e:replace(from, to, pieces[random(#pieces) + 1])
+			e:replace(from, to, piece)
 		end)
 		t:wait(0)
 		local read = markdown.structure(buffer)
@@ -659,6 +683,45 @@ test("after many edits anywhere the lines read again in part are the whole text'
 				`edit {i}, line {n} starts at {read.starts[n]}`
 			)
 		end
+		-- What's on each line is what the lists say.
+		local on: { [string]: { [number]: any } } = {
+			heading_at = {},
+			code_at = {},
+			item_at = {},
+			table_at = {},
+			inside = {},
+		}
+		local function put(
+			list: { any },
+			key: string?,
+			first: string,
+			last: string,
+			inside: boolean
+		)
+			for _, each in list do
+				for n = each[first], each[last] do
+					if key then
+						on[key][n] = on[key][n] or each
+					end
+					on.inside[n] = on.inside[n] or inside or nil
+				end
+			end
+		end
+		put(read.headings, "heading_at", "line", "last", false)
+		put(read.code, "code_at", "open", "close", true)
+		put(read.items, "item_at", "line", "line", true)
+		put(read.items, nil, "line", "last", true)
+		put(read.tables, "table_at", "first", "last", true)
+		for key, wanted in on do
+			local has = (read :: any)[key]
+			for n = 0, #read.lines + 5 do
+				assert(has[n] == wanted[n], `edit {i}: {key} on line {n}`)
+			end
+		end
+		local partly = marks_of("markdown")
+		markdown.refresh()
+		local all = marks_of("markdown")
+		assert(partly == all, `edit {i}: {differing(partly, all)}`)
 	end
 end)
 

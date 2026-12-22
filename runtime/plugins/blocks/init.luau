@@ -934,27 +934,19 @@ end
 
 --- The blocks in `buffer` that have a runner, in order.
 function M.runnable(buffer: greed.Buffer): { Block }
-	local list = {}
-	for _, block in parse.blocks(buffer) do
-		if runners.get(block.lang) then
-			table.insert(list, block)
-		end
-	end
-	return list
+	return parse.blocks(buffer, function(lang: string): boolean
+		return runners.get(lang) ~= nil
+	end)
 end
 
 --- The blocks in `buffer` that run once they're let, in order: those with
 --- a runner, and those reading a data source that runs a program or
 --- reaches a service (see `core.data`), which a file shows as it's drawn.
 function M.approvable(buffer: greed.Buffer): { Block }
-	local list = {}
-	for _, block in parse.blocks(buffer) do
-		local source = core.data.get(block.lang)
-		if runners.get(block.lang) or (source and source.runs) then
-			table.insert(list, block)
-		end
-	end
-	return list
+	return parse.blocks(buffer, function(lang: string): boolean
+		local source = core.data.get(lang)
+		return runners.get(lang) ~= nil or (source ~= nil and source.runs == true)
+	end)
 end
 
 --- Asks whether what the file at `path` holds may run (`what`, "code

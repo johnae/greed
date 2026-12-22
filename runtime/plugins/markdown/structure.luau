@@ -535,26 +535,53 @@ local function empty(lines: { string }, starts: { number }, version: number): St
 	}
 end
 
--- Fills in what's on each line.
-local function index(s: Structure)
-	for _, heading in s.headings do
+-- How many of `list`'s entries, in order by `line`, start before `limit`.
+local function count_before<T>(list: { T }, line: (T) -> number, limit: number): number
+	local low, high = 0, #list
+	while low < high do
+		local mid = (low + high + 1) // 2
+		if line(list[mid]) < limit then
+			low = mid
+		else
+			high = mid - 1
+		end
+	end
+	return low
+end
+
+-- Fills in what's on each line from line `from` on, before which `s` has
+-- what's there already.
+local function index(s: Structure, from: number)
+	for i = count_before(s.headings, function(h: Heading)
+		return h.line
+	end, from) + 1, #s.headings do
+		local heading = s.headings[i]
 		for n = heading.line, heading.last do
 			s.heading_at[n] = heading
 		end
 	end
-	for _, block in s.code do
+	for i = count_before(s.code, function(c: Code)
+		return c.open
+	end, from) + 1, #s.code do
+		local block = s.code[i]
 		for n = block.open, block.close do
 			s.code_at[n] = block
 			s.inside[n] = true
 		end
 	end
-	for _, found in s.items do
+	for i = count_before(s.items, function(each: Item)
+		return each.line
+	end, from) + 1, #s.items do
+		local found = s.items[i]
 		s.item_at[found.line] = s.item_at[found.line] or found
 		for n = found.line, found.last do
 			s.inside[n] = true
 		end
 	end
-	for _, found in s.tables do
+	for i = count_before(s.tables, function(t: Table)
+		return t.first
+	end, from) + 1, #s.tables do
+		local found = s.tables[i]
 		for n = found.first, found.last do
 			s.table_at[n] = found
 			s.inside[n] = true
@@ -587,24 +614,10 @@ local function build(text: string, buffer: greed.Buffer?, version: number): Stru
 		s.items = after(s.items, "line")
 		s.tables = after(s.tables, "first")
 	end
-	index(s)
+	index(s, 0)
 	find_links(s, 0, #lines - 1)
 	find_comments(s, 0, #lines - 1)
 	return s
-end
-
--- How many of `list`'s entries, in order by `line`, start before `limit`.
-local function count_before<T>(list: { T }, line: (T) -> number, limit: number): number
-	local low, high = 0, #list
-	while low < high do
-		local mid = (low + high + 1) // 2
-		if line(list[mid]) < limit then
-			low = mid
-		else
-			high = mid - 1
-		end
-	end
-	return low
 end
 
 -- `old`'s entries in `list` (in order by `line`) that start at or before
@@ -732,7 +745,20 @@ local function splice(
 			return { first = t.first + delta, last = t.last + delta }
 		end
 	)
-	index(s)
+	-- Nothing spans line `start`, so what's on the lines to it stays.
+	local function until_start<T>(at: { [number]: T }): { [number]: T }
+		local out = table.clone(at)
+		for n = start + 1, #old.lines - 1 do
+			out[n] = nil
+		end
+		return out
+	end
+	s.heading_at = until_start(old.heading_at)
+	s.code_at = until_start(old.code_at)
+	s.item_at = until_start(old.item_at)
+	s.table_at = until_start(old.table_at)
+	s.inside = until_start(old.inside)
+	index(s, start + 1)
 	find_links(s, start + 1, stop - 1)
 	s.links = join(
 		old.links,
@@ -856,31 +882,41 @@ end
 
 -- What else, besides the changed lines themselves, is drawn again when
 -- they change: blocks spanning lines, whose look depends on all of them.
--- A table's border goes on the line above it.
-type Span = { first: number, last: number, key: string }
+-- For each kind of them: a block's first and last line, and whether two
+-- look the same but for where they are.
+type Kind = {
+	lines: (block: any) -> (number, number),
+	alike: (a: any, b: any) -> boolean,
+}
 
-local function spans(s: Structure): { Span }
-	local out: { Span } = {}
-	for _, block in s.code do
-		table.insert(out, {
-			first = block.open,
-			last = block.close,
-			key = `code {block.closed} {block.info}`,
-		})
-	end
-	for _, found in s.tables do
-		table.insert(
-			out,
-			{ first = math.max(found.first - 1, 0), last = found.last, key = "table" }
-		)
-	end
-	for _, heading in s.headings do
-		if heading.underlined then
-			table.insert(out, { first = heading.line, last = heading.last, key = "heading" })
-		end
-	end
-	return out
-end
+local CODE: Kind = {
+	lines = function(block: Code): (number, number)
+		return block.open, block.close
+	end,
+	alike = function(a: Code, b: Code): boolean
+		return a.closed == b.closed and a.info == b.info
+	end,
+}
+
+-- A table's border goes on the line above it.
+local TABLE: Kind = {
+	lines = function(found: Table): (number, number)
+		return math.max(found.first - 1, 0), found.last
+	end,
+	alike = function(): boolean
+		return true
+	end,
+}
+
+-- Of the headings, the underlined.
+local HEADING: Kind = {
+	lines = function(heading: Heading): (number, number)
+		return heading.line, heading.last
+	end,
+	alike = function(): boolean
+		return true
+	end,
+}
 
 --- The lines to draw again in a buffer whose structure went from `old` to
 --- `new` when lines `from` to `to` (as they are now) changed: those, a line
@@ -891,51 +927,90 @@ function M.affected(old: Structure, new: Structure, from: number, to: number): (
 	local delta = count - #old.lines
 	local old_to = to - delta
 	local first, last = math.max(from - 1, 0), math.min(to + 1, count - 1)
-	local now = spans(new)
 	local function cover(a: number, b: number)
 		first, last = math.min(first, a), math.max(last, b)
 	end
-	-- The blocks away from the change, as they'd be if nothing else moved.
-	local kept: { [string]: Span } = {}
-	for _, span in spans(old) do
-		local a, b = span.first, span.last
-		if b < from then
-			-- Above the change: where it was.
-		elseif a > old_to then
-			a, b = a + delta, b + delta
-		else
-			cover(math.min(a, from), if b > old_to then b + delta else to)
-			continue
+	-- Covers what differs between the blocks that were and those there now,
+	-- both in order. Those before and after what changed are the same, but
+	-- moved, so only the ones between are looked at one by one.
+	local function compare(was: { any }, now: { any }, kind: Kind)
+		local lines = kind.lines
+		local function same(i: number, k: number, moved: number): boolean
+			local a, b = lines(was[i])
+			local c, d = lines(now[k])
+			return a + moved == c and b + moved == d and kind.alike(was[i], now[k])
 		end
-		kept[`{a} {b} {span.key}`] = { first = a, last = b, key = span.key }
-	end
-	for _, span in now do
-		local key = `{span.first} {span.last} {span.key}`
-		if span.last >= from and span.first <= to then
-			cover(span.first, span.last)
-		elseif kept[key] then
-			kept[key] = nil
-		else
-			cover(span.first, span.last)
+		local head = 0
+		while head < #was and head < #now do
+			local block = was[head + 1]
+			local _, b = lines(block)
+			-- What `update` kept is the same table.
+			if b >= from or not (block == now[head + 1] or same(head + 1, head + 1, 0)) then
+				break
+			end
+			head += 1
 		end
-	end
-	for _, span in kept do
-		cover(span.first, span.last)
-	end
-	-- Blocks are drawn whole, so those reaching into the lines are too.
-	local grown = true
-	while grown do
-		grown = false
-		for _, span in now do
-			if
-				span.last >= first
-				and span.first <= last
-				and (span.first < first or span.last > last)
-			then
-				cover(span.first, span.last)
-				grown = true
+		local tail = 0
+		while tail < #was - head and tail < #now - head do
+			local i, k = #was - tail, #now - tail
+			if (lines(was[i])) <= old_to or not same(i, k, delta) then
+				break
+			end
+			tail += 1
+		end
+		for i = head + 1, #was - tail do
+			local a, b = lines(was[i])
+			if b < from then
+				-- Above the change: where it was.
+				cover(a, b)
+			elseif a > old_to then
+				cover(a + delta, b + delta)
+			else
+				cover(math.min(a, from), if b > old_to then b + delta else to)
 			end
 		end
+		for k = head + 1, #now - tail do
+			local a, b = lines(now[k])
+			cover(a, b)
+		end
+	end
+	local function with_underline(list: { Heading }): { Heading }
+		local out: { Heading } = {}
+		for _, heading in list do
+			if heading.underlined then
+				table.insert(out, heading)
+			end
+		end
+		return out
+	end
+	local headings = with_underline(new.headings)
+	compare(old.code, new.code, CODE)
+	compare(old.tables, new.tables, TABLE)
+	compare(with_underline(old.headings), headings, HEADING)
+	-- Blocks are drawn whole, so those reaching into the lines are too.
+	local grown = true
+	local function reach(list: { any }, kind: Kind)
+		-- From the last that starts by `last` back to the first that
+		-- ends before `first`: blocks of a kind don't overlap.
+		local i = count_before(list, function(block: any): number
+			return (kind.lines(block))
+		end, last + 1)
+		while i > 0 do
+			local a, b = kind.lines(list[i])
+			if b < first then
+				break
+			elseif a < first or b > last then
+				cover(a, b)
+				grown = true
+			end
+			i -= 1
+		end
+	end
+	while grown do
+		grown = false
+		reach(new.code, CODE)
+		reach(new.tables, TABLE)
+		reach(headings, HEADING)
 	end
 	return math.max(first, 0), math.min(last, count - 1)
 end

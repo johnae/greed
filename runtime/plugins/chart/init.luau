@@ -389,6 +389,9 @@ markdown.conceal({
 	wants = markdown.drawn,
 	draw = function(buffer, s, first, last): { greed.Mark }
 		local out: { greed.Mark } = {}
+		if #s.comments == 0 then
+			return out
+		end
 		-- Whether a block ending on line `n` may have chart lines among
 		-- `first` to `last`: they're comments right under it.
 		local function may(n: number): boolean

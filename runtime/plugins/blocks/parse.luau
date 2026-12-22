@@ -31,6 +31,9 @@ export type Block = {
 function M.info(info: string): (string, { [string]: string })
 	local lang = string.match(info, "^%s*([^%s]+)") or ""
 	local opts: { [string]: string } = {}
+	if not string.find(info, "=", 1, true) then
+		return lang, opts
+	end
 	local rest = string.match(info, "^%s*[^%s]+(.*)$") or ""
 	for key, quoted, plain in string.gmatch(rest, '([%w_-]+)=(%b"")([^%s]*)') do
 		opts[key] = string.sub(quoted :: string, 2, -2) .. (plain or "")
@@ -45,8 +48,9 @@ end
 
 --- Every closed fenced block in `buffer`, in order. A block right under
 --- another whose language is `result` is that block's result, and isn't
---- listed on its own.
-function M.blocks(buffer: greed.Buffer): { Block }
+--- listed on its own. With `wants`, only those in a language it says yes
+--- to, which in a long file of others is much quicker.
+function M.blocks(buffer: greed.Buffer, wants: ((lang: string) -> boolean)?): { Block }
 	local s = markdown.structure(buffer)
 	local blocks: { Block } = {}
 	local i = 1
@@ -54,6 +58,19 @@ function M.blocks(buffer: greed.Buffer): { Block }
 		local code = s.code[i]
 		i += 1
 		if not code.closed then
+			continue
+		end
+		-- Its result: a `result` block on the next line, or after one blank line.
+		local after = s.code[i]
+		local gap = if after then after.open - code.close else 0
+		local answered = after
+			and after.closed
+			and (gap == 1 or (gap == 2 and string.find(s.lines[code.close + 2], "^%s*$")))
+			and string.find(after.info, "^result")
+		if answered then
+			i += 1
+		end
+		if wants and not wants(code.lang) then
 			continue
 		end
 		local lang, opts = M.info(code.info)
@@ -68,22 +85,13 @@ function M.blocks(buffer: greed.Buffer): { Block }
 			code_from = code.code_from,
 			code_to = code.code_to,
 		}
-		-- Its result: a `result` block on the next line, or after one blank line.
-		local after = s.code[i]
-		local gap = if after then after.open - code.close else 0
-		if
-			after
-			and after.closed
-			and string.find(after.info, "^result")
-			and (gap == 1 or (gap == 2 and string.find(s.lines[code.close + 2], "^%s*$")))
-		then
+		if answered then
 			block.result = {
 				from = block.to,
 				to = after.to,
 				text = buffer:slice(after.code_from, after.code_to),
 				info = after.info,
 			}
-			i += 1
 		end
 		table.insert(blocks, block)
 	end
