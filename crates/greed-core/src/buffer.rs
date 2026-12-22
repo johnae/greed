@@ -59,17 +59,17 @@ impl Marks {
             self.by_start
                 .sort_by_key(|&i| self.list[i as usize].range.start);
         }
+        self.look();
+        self.plain = plain_of(&self.list).collect();
+        self.plain.sort_by_key(|range| range.start);
+    }
+
+    /// Finds the longest mark and what the marks have among them.
+    fn look(&mut self) {
         self.longest = self.list.iter().map(|m| m.range.len()).max().unwrap_or(0);
         self.signs = self.list.iter().any(|m| m.sign.is_some());
         self.folds = self.list.iter().any(|m| m.fold);
         self.languages = self.list.iter().any(|m| m.language.is_some());
-        self.plain = self
-            .list
-            .iter()
-            .filter(|m| m.plain && !m.range.is_empty())
-            .map(|m| m.range.clone())
-            .collect();
-        self.plain.sort_by_key(|range| range.start);
     }
 
     /// The marks that may touch `range`, among others, in their order.
@@ -88,40 +88,173 @@ impl Marks {
         Near::Picked(picked.into_iter(), &self.list)
     }
 
-    /// Moves the marks through `changes`, whose first change is at `first`,
-    /// dropping those whose text went. Sorted, those ending before it
-    /// stay as they are, so a terminal adding at its end moves few.
-    fn map(&mut self, changes: &ChangeSet, first: usize) {
-        let kept = if self.sorted {
-            self.list
-                .partition_point(|m| m.range.start.saturating_add(self.longest) < first)
+    /// Replaces the marks starting in `range` with `marks`, putting them
+    /// where those were in the list: what it costs is mostly what it
+    /// replaces. Gives `marks` back when it can't: one starts outside
+    /// `range`, or those it would take away aren't side by side in the
+    /// list and only `view`'s, or `range` ends before it starts.
+    fn replace(
+        &mut self,
+        view: Option<ViewId>,
+        range: &Range<usize>,
+        marks: Vec<Mark>,
+    ) -> Result<(), Vec<Mark>> {
+        if range.start > range.end || !marks.iter().all(|m| range.contains(&m.range.start)) {
+            return Err(marks);
+        }
+        // Where those in `range` are in the order marks start in, and in
+        // the list.
+        let (from, to, gone) = if self.sorted {
+            let from = self.list.partition_point(|m| m.range.start < range.start);
+            let to = self.list.partition_point(|m| m.range.start < range.end);
+            (from, to, from..to)
         } else {
-            0
+            let start = |i: &u32| self.list[*i as usize].range.start;
+            let from = self.by_start.partition_point(|i| start(i) < range.start);
+            let to = self.by_start.partition_point(|i| start(i) < range.end);
+            let picked = &self.by_start[from..to];
+            let gone =
+                if let (Some(&first), Some(&last)) = (picked.iter().min(), picked.iter().max()) {
+                    first as usize..last as usize + 1
+                } else {
+                    // Before all of those that start after it, which may
+                    // be in any order among themselves.
+                    let next = self.by_start[to..].iter().min();
+                    let at = next.map_or(self.list.len(), |&i| i as usize);
+                    at..at
+                };
+            if gone.len() != picked.len() {
+                return Err(marks);
+            }
+            (from, to, gone)
         };
-        let mut moved = self.list.split_off(kept);
-        let mut longest = 0;
-        moved.retain_mut(|mark| {
+        if self.list[gone.clone()].iter().any(|m| m.view != view) {
+            return Err(marks);
+        }
+
+        let longest = |marks: &[Mark]| marks.iter().map(|m| m.range.len()).max().unwrap_or(0);
+        let mut plain: Vec<_> = plain_of(&marks).collect();
+        plain.sort_by_key(|r| r.start);
+        let first = self.plain.partition_point(|r| r.start < range.start);
+        let past = self.plain.partition_point(|r| r.start < range.end);
+        self.plain.splice(first..past, plain);
+
+        let added = gone.start..gone.start + marks.len();
+        let longest_now = longest(&marks);
+        let was_longest = longest(&self.list[gone.clone()]) == self.longest;
+        let in_order = marks.is_sorted_by_key(|m| m.range.start);
+        let old: Vec<Mark> = self.list.splice(gone.clone(), marks).collect();
+        self.longest = if was_longest && longest_now < self.longest {
+            longest(&self.list)
+        } else {
+            self.longest.max(longest_now)
+        };
+        let any = |had: bool, test: fn(&Mark) -> bool| {
+            self.list[added.clone()].iter().any(test)
+                || had && (!old.iter().any(test) || self.list.iter().any(test))
+        };
+        self.signs = any(self.signs, |m| m.sign.is_some());
+        self.folds = any(self.folds, |m| m.fold);
+        self.languages = any(self.languages, |m| m.language.is_some());
+
+        if self.sorted && in_order {
+            return Ok(());
+        }
+        let index = |i: usize| u32::try_from(i).unwrap_or(u32::MAX);
+        if self.sorted {
+            self.sorted = false;
+            self.by_start = (0..self.list.len()).map(index).collect();
+        } else {
+            for i in &mut self.by_start {
+                let at = *i as usize;
+                if at >= gone.end {
+                    *i = index(at - gone.end + added.end);
+                }
+            }
+            self.by_start.splice(from..to, added.clone().map(index));
+        }
+        let list = &self.list;
+        self.by_start[from..from + added.len()].sort_by_key(|&i| list[i as usize].range.start);
+        Ok(())
+    }
+
+    /// Moves the marks through `changes`, whose first change is at `first`,
+    /// dropping those whose text went. Those ending before it stay as they
+    /// are, so a terminal adding at its end moves few.
+    fn map(&mut self, changes: &ChangeSet, first: usize) {
+        let mut longest = self.longest;
+        // Whether one went that what's known of them all may be due to.
+        let mut told = false;
+        // Whether the mark is still there.
+        let mut moved = |mark: &mut Mark| {
             let was_empty = mark.range.is_empty();
+            let was_longest = mark.range.len() == self.longest;
             let start = changes.map_pos(mark.range.start, Assoc::After);
             let end = changes.map_pos(mark.range.end, Assoc::Before);
             mark.range = start..end.max(start);
             longest = longest.max(mark.range.len());
-            was_empty || start < end
-        });
-        self.list.append(&mut moved);
+            let there = was_empty || start < end;
+            told |= !there
+                && (was_longest || mark.sign.is_some() || mark.fold || mark.language.is_some());
+            there
+        };
+        let before = |m: &Mark| m.range.start.saturating_add(self.longest) < first;
+        if self.sorted {
+            let kept = self.list.partition_point(before);
+            let mut after = self.list.split_off(kept);
+            after.retain_mut(&mut moved);
+            self.list.append(&mut after);
+        } else {
+            let list = &mut self.list;
+            let kept = self
+                .by_start
+                .partition_point(|&i| before(&list[i as usize]));
+            let mut dropped: Vec<u32> = self.by_start[kept..]
+                .iter()
+                .copied()
+                .filter(|&i| !moved(&mut list[i as usize]))
+                .collect();
+            if !dropped.is_empty() {
+                dropped.sort_unstable();
+                let mut at = 0..;
+                list.retain(|_| {
+                    at.next()
+                        .is_some_and(|i| dropped.binary_search(&i).is_err())
+                });
+                self.by_start
+                    .retain_mut(|i| match dropped.binary_search(i) {
+                        Ok(_) => false,
+                        Err(under) => {
+                            *i -= u32::try_from(under).unwrap_or(0);
+                            true
+                        }
+                    });
+            }
+        }
+        // Moving keeps the order; the longest can only be guessed high.
+        self.longest = longest;
+        if told {
+            self.look();
+        }
         self.plain.retain_mut(|range| {
+            if range.end < first {
+                return true;
+            }
             let start = changes.map_pos(range.start, Assoc::After);
             let end = changes.map_pos(range.end, Assoc::Before);
             *range = start..end.max(start);
             start < end
         });
-        // Moving keeps the order; the longest can only be guessed high.
-        if self.sorted {
-            self.longest = self.longest.max(longest);
-        } else {
-            self.measure();
-        }
     }
+}
+
+/// The ranges of those of `marks` that draw their text without syntax
+/// highlighting.
+fn plain_of(marks: &[Mark]) -> impl Iterator<Item = Range<usize>> {
+    marks
+        .iter()
+        .filter(|m| m.plain && !m.range.is_empty())
+        .map(|m| m.range.clone())
 }
 
 /// The marks [`Marks::near`] finds, in their namespace's order.
@@ -513,8 +646,19 @@ impl Buffer {
         ns: &str,
         view: Option<ViewId>,
         range: Option<Range<usize>>,
-        marks: Vec<Mark>,
+        mut marks: Vec<Mark>,
     ) {
+        if let (Some(range), Some(there)) = (&range, self.marks.get_mut(ns)) {
+            match there.replace(view, range, marks) {
+                Ok(()) => {
+                    if there.list.is_empty() {
+                        self.marks.remove(ns);
+                    }
+                    return;
+                }
+                Err(back) => marks = back,
+            }
+        }
         let range = range.unwrap_or(0..usize::MAX);
         let mut kept = self
             .marks
@@ -1088,6 +1232,153 @@ mod tests {
         };
         assert_eq!((ranges("sorted"), ranges("unsorted")), want);
         check(&buffer);
+    }
+
+    /// What `marks` says about its list holds.
+    fn sound(marks: &Marks) {
+        let fresh = Marks::new(marks.list.clone());
+        assert!(!marks.sorted || fresh.sorted);
+        if !marks.sorted {
+            let starts = |by: &[u32]| -> Vec<usize> {
+                by.iter()
+                    .map(|&i| marks.list[i as usize].range.start)
+                    .collect()
+            };
+            assert!(starts(&marks.by_start).is_sorted());
+            let mut all = marks.by_start.clone();
+            all.sort_unstable();
+            assert!(all.iter().map(|&i| i as usize).eq(0..marks.list.len()));
+        }
+        assert!(marks.longest >= fresh.longest);
+        let ranges = |marks: &Marks| {
+            let mut plain: Vec<_> = marks.plain.iter().map(|r| (r.start, r.end)).collect();
+            assert!(plain.is_sorted_by_key(|r| r.0));
+            plain.sort_unstable();
+            plain
+        };
+        assert_eq!(ranges(marks), ranges(&fresh));
+        assert_eq!(
+            (marks.signs, marks.folds, marks.languages),
+            (fresh.signs, fresh.folds, fresh.languages)
+        );
+    }
+
+    #[test]
+    fn marks_replaced_in_a_range_are_as_if_all_were_set() {
+        // A few marks a line of ten bytes, in order or not within it, as
+        // the Markdown look sets them.
+        let line = |n: usize, seed: usize| -> Vec<Mark> {
+            (0..(n + seed) % 4)
+                .map(|i| Mark {
+                    range: n * 10 + (i * (seed % 3 + 5)) % 9..n * 10 + 9,
+                    style: Arc::from(format!("{seed}.{n}.{i}")),
+                    plain: (n + i).is_multiple_of(5),
+                    sign: (n * 7 + seed).is_multiple_of(90).then(|| Arc::from("!")),
+                    fold: (n * 3 + seed).is_multiple_of(80),
+                    ..Mark::default()
+                })
+                .collect()
+        };
+        let mut lines: Vec<Vec<Mark>> = (0..100).map(|n| line(n, 1)).collect();
+        let mut buffer = Buffer::new(BufferId(1), "file", &"x".repeat(1000));
+        buffer.set_marks("look", lines.concat());
+        for seed in 2..400 {
+            let first = (seed * 37) % 100;
+            let last = (first + seed % 5).min(99);
+            for (n, marks) in lines.iter_mut().enumerate().take(last + 1).skip(first) {
+                *marks = line(n, seed);
+            }
+            buffer.set_marks_in(
+                "look",
+                None,
+                Some(first * 10..(last + 1) * 10),
+                lines[first..=last].concat(),
+            );
+            assert_eq!(buffer.marks("look"), lines.concat(), "after {seed}");
+            sound(&buffer.marks["look"]);
+        }
+        check(&buffer);
+
+        // All of them gone leaves nothing, and one can come back.
+        buffer.set_marks_in("look", None, Some(0..1000), Vec::new());
+        assert!(!buffer.marks.contains_key("look"));
+        buffer.set_marks_in("look", None, Some(0..10), line(0, 3));
+        assert_eq!(buffer.marks("look"), line(0, 3));
+    }
+
+    #[test]
+    fn marks_replaced_in_a_range_leave_another_views_alone() {
+        let mark = |start: usize, view: Option<ViewId>| Mark {
+            range: start..start + 2,
+            view,
+            ..Mark::default()
+        };
+        let own = Some(ViewId(1));
+        let mut buffer = Buffer::new(BufferId(1), "file", &"x".repeat(100));
+        buffer.set_marks("ns", vec![mark(10, None), mark(12, own), mark(14, None)]);
+        buffer.set_marks_in("ns", None, Some(10..20), vec![mark(16, None)]);
+        assert_eq!(buffer.marks("ns"), [mark(12, own), mark(16, None)]);
+        sound(&buffer.marks["ns"]);
+    }
+
+    #[test]
+    fn marks_new_to_a_range_go_between_those_before_and_after() {
+        let mark = |range: Range<usize>| Mark {
+            range,
+            ..Mark::default()
+        };
+        let mut buffer = Buffer::new(BufferId(1), "file", &"x".repeat(100));
+        // The later line's marks don't start with the one that comes first.
+        buffer.set_marks("ns", vec![mark(25..29), mark(20..29)]);
+        buffer.set_marks_in("ns", None, Some(10..20), vec![mark(10..12)]);
+        assert_eq!(
+            buffer.marks("ns"),
+            [mark(10..12), mark(25..29), mark(20..29)]
+        );
+        sound(&buffer.marks["ns"]);
+
+        // A range that ends before it starts has none in it.
+        let (from, to) = (40, 10);
+        buffer.set_marks_in("ns", None, Some(from..to), Vec::new());
+        assert_eq!(buffer.marks("ns").len(), 3);
+        sound(&buffer.marks["ns"]);
+    }
+
+    #[test]
+    fn edits_move_marks_in_any_order() {
+        let mut buffer = Buffer::new(BufferId(1), "file", &"x".repeat(2000));
+        for seed in 0..40 {
+            let mut marks = spread(seed, 300);
+            for (i, mark) in marks.iter_mut().enumerate() {
+                mark.plain = i % 3 == 0;
+            }
+            // The only ones of their kind, for some edits to take away.
+            let own = usize::try_from(seed).unwrap() * 45 + 5;
+            marks.push(Mark {
+                range: own..own + 9,
+                sign: Some(Arc::from("!")),
+                fold: true,
+                language: Some(Arc::from("sh")),
+                ..Mark::default()
+            });
+            buffer.set_marks("ns", marks.clone());
+            let at = usize::try_from(seed).unwrap() * 45;
+            let mut changes = ChangeSet::default();
+            changes.retain(at);
+            changes.delete(60);
+            changes.insert("some words");
+            changes.retain(1940 - at);
+            marks.retain_mut(|m| {
+                let was_empty = m.range.is_empty();
+                let start = changes.map_pos(m.range.start, Assoc::After);
+                let end = changes.map_pos(m.range.end, Assoc::Before);
+                m.range = start..end.max(start);
+                was_empty || start < end
+            });
+            buffer.map_marks(&changes);
+            assert_eq!(buffer.marks("ns"), marks);
+            sound(&buffer.marks["ns"]);
+        }
     }
 
     #[test]
