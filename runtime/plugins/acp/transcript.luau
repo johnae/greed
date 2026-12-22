@@ -429,6 +429,20 @@ local function version(s: Session, index: number, e: any, speaker: string?): str
 	return v
 end
 
+-- Per transcript buffer: the node the message at each index drew last and
+-- what it was for, so the many that didn't change cost next to nothing in a
+-- long history.
+type Kept = {
+	s: Session,
+	entry: any,
+	kind: string,
+	text: string,
+	speaker: string?,
+	said: string,
+	node: core.UiNode,
+}
+local kept: { [number]: { [number]: Kept } } = {}
+
 -- `lines` as a view's lines: a running tool's mark tagged "spin".
 local function laid(lines: { Said }): { core.UiLine }
 	local out: { core.UiLine } = {}
@@ -636,6 +650,8 @@ local function history(buffer: greed.Buffer, s: Session): { core.UiNode }
 			end)
 		)
 	end
+	local nodes = kept[buffer:id()] or {}
+	kept[buffer:id()] = nodes
 	local thoughts = greed.option.get("agent-thoughts") ~= false
 	-- The agent's headings say this, so a change draws its entries again.
 	local said = M.speaker(s)
@@ -687,18 +703,43 @@ local function history(buffer: greed.Buffer, s: Session): { core.UiNode }
 		-- Everything is the same at any width but a thought still coming
 		-- in, the last entry, whose newest lines are cut to fit.
 		local wraps = e.kind ~= "thought" or index < #s.entries
+		local message = e.kind == "agent" or e.kind == "user"
+		if message then
+			local was = nodes[index]
+			if
+				was
+				and was.text == e.text
+				and was.entry == e
+				and was.speaker == before
+				and was.kind == e.kind
+				and was.said == said
+				and was.s == s
+			then
+				table.insert(parts, was.node)
+				continue
+			end
+		end
 		if e.kind == "agent" and string.find(e.text, "```ui", 1, true) then
 			ui_parts(parts, buffer, s, index, e, before, said)
 			continue
 		end
-		table.insert(
-			parts,
-			ui.keyed(`entry:{index}:{said}`, version(s, index, e, before), function()
-				return part(function(cells: number)
-					return entry_lines(s, index, e, before, cells)
-				end)
-			end, { any_width = wraps })
-		)
+		local node = ui.keyed(`entry:{index}:{said}`, version(s, index, e, before), function()
+			return part(function(cells: number)
+				return entry_lines(s, index, e, before, cells)
+			end)
+		end, { any_width = wraps })
+		if message then
+			nodes[index] = {
+				s = s,
+				entry = e,
+				kind = e.kind,
+				text = e.text,
+				speaker = before,
+				said = said,
+				node = node,
+			}
+		end
+		table.insert(parts, node)
 	end
 	table.insert(
 		parts,
@@ -1254,6 +1295,9 @@ end
 -- The highlighted row of `buffer`, if one is.
 local function picked_row(buffer: greed.Buffer): Row?
 	local key = picked[buffer:id()]
+	if key == nil then
+		return nil
+	end
 	for _, row in rows_of(buffer) do
 		if row.key == key then
 			return row
@@ -1279,7 +1323,7 @@ end
 -- Draws the highlight over the row picked in `buffer`, dropping it when the
 -- row went.
 local function draw_pick(buffer: greed.Buffer)
-	local row = if picked[buffer:id()] then picked_row(buffer) else nil
+	local row = picked_row(buffer)
 	if row == nil then
 		picked[buffer:id()] = nil
 		buffer:decorate("acp-pick", {})
@@ -1683,6 +1727,7 @@ greed.on("buffer.closed", function(event: greed.BufferClosed)
 	heads[event.id] = nil
 	owned[event.id] = nil
 	drawing[event.id] = nil
+	kept[event.id] = nil
 	actionable[event.id] = nil
 	picked[event.id] = nil
 	picked_from[event.id] = nil

@@ -1032,10 +1032,7 @@ fn transcript() {
     budget(
         "transcript",
         |found| conversation(found, LONG_TRANSCRIPT, 25000),
-        &[
-            ("change_cpu_ms", 1100.0, 2400.0),
-            ("key_cpu_ms", 400.0, 1600.0),
-        ],
+        &[("change_cpu_ms", 350.0, 850.0), ("key_cpu_ms", 60.0, 260.0)],
     );
 }
 

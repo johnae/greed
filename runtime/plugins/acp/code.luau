@@ -30,7 +30,9 @@ function M.blocks(buffer: greed.Buffer, stop: number?, plain: { [number]: boolea
 	end
 	local shell = require("@shell")
 	for _, code in markdown.structure(buffer).code do
+		-- Most code is no shell's, which its language says at once.
 		local wanted = code.closed
+			and shell.commands(code.lang, "") ~= nil
 			and (stop == nil or code.to <= stop)
 			and not (plain and plain[code.open])
 		local text = if wanted
