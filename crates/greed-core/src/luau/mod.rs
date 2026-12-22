@@ -23,6 +23,7 @@ mod html;
 mod http;
 mod images;
 mod index;
+mod isolate;
 mod jobs;
 mod json;
 mod languages;

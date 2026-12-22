@@ -1056,7 +1056,11 @@ mod tests {
         "grammars",
         "handlers",
         "hostname",
+        // A script run apart reaches only what it's given, and neither
+        // works longer than the call around it may.
+        "isolate",
         "language_of",
+        "limited",
         "line_numbers",
         "messages",
         "next_key",

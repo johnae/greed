@@ -605,6 +605,8 @@ pub(super) fn greed_module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
         })?,
     )?;
 
+    super::isolate::add_functions(lua, &greed)?;
+
     let o = owner.clone();
     greed.set(
         "statusline",

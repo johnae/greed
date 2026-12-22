@@ -149,6 +149,13 @@ plugin to another:
   the code in a fresh environment that can read the editor and edit
   buffers and nothing else: running programs or commands, changing keys
   or reaching files fails with an error starting "needs approval:".
+- `greed.isolate(source)` is for scripts someone else wrote that shouldn't
+  see Greed at all, as a ui block's. It gives a function that runs the
+  script with Luau's libraries and the names you pass it, like
+  `run({ rows = rows, press = press })`, stopped after 100 ms of work or
+  the limit you give. Your functions run as your plugin's code, so check
+  what the script asks them for. Call the functions it hands back with
+  `greed.limited(ms, f, ...)`, which stops them the same way.
 
 And they limit plugins only: an agent that runs commands in a shell of its
 own isn't affected.

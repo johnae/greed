@@ -2949,6 +2949,153 @@ fn assert_needs_approval(h: &Host, code: &str, would: &str) {
     );
 }
 
+/// What `greed.isolate` makes of `source`, given `names` (a table's inside),
+/// as the values it returns.
+fn isolated(h: &Host, source: &str, names: &str) -> String {
+    h.eval(&format!(
+        "(function() \
+             local run, err = require('@greed').isolate([==[{source}]==]) \
+             if run == nil then return 'syntax', err end \
+             return run({{ {names} }}, 50) \
+         end)()"
+    ))
+    .unwrap()
+}
+
+#[test]
+fn a_limited_call_gets_no_longer_than_the_call_around_it() {
+    let h = host("hello");
+    let started = std::time::Instant::now();
+    h.eval(
+        "local limited = require('@greed').limited \
+         return limited(20, function() \
+             return limited(10 ^ 12, function() while true do end end) \
+         end)",
+    )
+    .unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(3));
+}
+
+#[test]
+fn an_isolated_script_has_luau_and_what_it_is_given_and_nothing_else() {
+    let h = host("hello");
+    assert_eq!(
+        isolated(
+            &h,
+            "local t = { 3, 1, 2 } table.sort(t) return twice(t[3]), ('x'):rep(2), math.max(1, 2)",
+            "twice = function(n) return n * 2 end"
+        ),
+        "true\t6\txx\t2"
+    );
+    // Names it could reach Greed, or its caller, through.
+    for name in [
+        "require",
+        "loadstring",
+        "getfenv",
+        "setfenv",
+        "getmetatable",
+        "newproxy",
+        "coroutine",
+        "debug",
+        "print",
+        "greed",
+        "test",
+        "_G",
+        "io",
+        "os.execute",
+        "os.getenv",
+        "collectgarbage",
+        "gcinfo",
+    ] {
+        assert_eq!(
+            isolated(&h, &format!("return {name}"), ""),
+            "true\tnil",
+            "{name}"
+        );
+    }
+    // The libraries are everyone's: it can't change them, nor what's given
+    // read-only.
+    for change in [
+        "string.rep = nil",
+        "table.insert = 1",
+        "os.time = nil",
+        "given.x = 1",
+    ] {
+        let said = isolated(&h, change, "given = table.freeze({ x = 0 })");
+        assert!(said.starts_with("false\tscript:1:"), "{change}: {said}");
+    }
+    assert_eq!(h.eval("string.rep('a', 2)").unwrap(), "aa");
+}
+
+#[test]
+fn an_isolated_scripts_globals_go_with_each_run() {
+    let h = host("hello");
+    let ran = h
+        .eval(
+            "(function() \
+                 local run = require('@greed').isolate('n = (n or 0) + 1 return n') \
+                 local _, a = run({}) local _, b = run({}) local _, c = run({ n = 5 }) \
+                 return a, b, c, n \
+             end)()",
+        )
+        .unwrap();
+    assert_eq!(ran, "1\t1\t6\tnil");
+}
+
+#[test]
+fn an_isolated_scripts_mistakes_say_where() {
+    let h = host("hello");
+    let said = isolated(&h, "local a = 1\nreturn (a", "");
+    assert!(said.starts_with("syntax\tscript:2: Expected ')'"), "{said}");
+    let said = isolated(&h, "local a\nreturn a.b", "");
+    assert_eq!(said, "false\tscript:2: attempt to index nil with 'b'");
+    // Bytecode isn't source.
+    let said = isolated(&h, "\u{6}\u{3}", "");
+    assert!(said.starts_with("syntax"), "{said}");
+}
+
+#[test]
+fn an_isolated_script_is_stopped_and_what_called_it_goes_on() {
+    let h = host("hello");
+    for (script, why) in [
+        ("while true do end", "stopped after running for more than"),
+        (
+            "while true do pcall(function() while true do end end) end",
+            "stopped after running for more than",
+        ),
+        ("return ('x'):rep(2 ^ 30)", "not enough memory"),
+        (
+            "local function f() return f() + 1 end return f()",
+            "stack overflow",
+        ),
+        (
+            "error(setmetatable({}, { __tostring = function() while true do end end }))",
+            "a table raised as an error",
+        ),
+    ] {
+        let said = isolated(&h, script, "");
+        assert!(
+            said.starts_with("false\t") && said.contains(why),
+            "{script}: {said}"
+        );
+    }
+    // A function it handed back, stopped by `limited`, and then work of the
+    // plugin's own.
+    let ran = h
+        .eval(
+            "(function() \
+                 local greed = require('@greed') \
+                 local _, f = greed.isolate('return function(n) if n then return n end while true do end end')({}) \
+                 local fine, n = greed.limited(50, f, 7) \
+                 local stopped = greed.limited(50, f) \
+                 local sum = 0 for i = 1, 1e6 do sum += 1 end \
+                 return fine, n, stopped, sum \
+             end)()",
+        )
+        .unwrap();
+    assert_eq!(ran, "true\t7\tfalse\t1000000");
+}
+
 #[test]
 fn sandboxed_eval_needs_approval_to_change_what_you_see() {
     let h = host("hello");

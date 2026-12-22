@@ -2098,6 +2098,20 @@ export type Greed = {
 	--- beyond that (run programs or commands, change keys, reach files) fails
 	--- with an error starting "needs approval:".
 	eval: (source: string, opts: { sandbox: boolean? }?) -> (boolean, string),
+	--- Compiles `source`, a script someone else wrote, to run apart from
+	--- Greed: it sees Luau's own libraries and the names you give it, and
+	--- nothing else (no `require`, no `greed`, no `getmetatable`), so all it
+	--- can do is what the functions you give it do. Returns a function that
+	--- runs it with those names as its globals, new ones each time, for at
+	--- most `ms` of work (100 if not said), and returns as `greed.limited`
+	--- does; or nil and what's wrong with the source. Errors name its lines
+	--- as "script:3: ...".
+	isolate: (source: string) -> (((names: { [string]: any }, ms: number?) -> (boolean, ...any))?, string?),
+	--- Calls `f` with `...`, stopping it once it has worked for `ms` (100 if
+	--- nil) or taken too much memory. Returns true and what it returns, or
+	--- false and the error as text. For functions an isolated script handed
+	--- you; `f` can't wait.
+	limited: (ms: number?, f: (...any) -> ...any, ...any) -> (boolean, ...any),
 	--- Calls `handler` every time `event` happens, until `greed.off` removes
 	--- it or the plugin unloads.
 	on: ((event: "mode.changed", handler: (event: ModeChanged) -> ()) -> ())
