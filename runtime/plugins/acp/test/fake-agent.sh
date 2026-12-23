@@ -82,6 +82,8 @@ while IFS= read -r line; do
 	*'"method":"session/load"'*)
 		cwd=$(field "$line" cwd)
 		update '{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"an earlier question"}}'
+		# The session "slow" takes its time half way, and "dies" ends there.
+		case "$line" in *'"sessionId":"slow"'*) sleep 0.4 ;; *'"sessionId":"dies"'*) exit 1 ;; esac
 		update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"an earlier answer"}}'
 		update '{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"[Request interrupted by user]"}}'
 		update '{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"<editor-context>\nIn: a terminal\n</editor-context>\n\n<shell-run>\nThe user ran make\n</shell-run>"}}'

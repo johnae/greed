@@ -1203,7 +1203,9 @@ bringing both in may clash`), once per file.
 
 Sessions are kept in the cache folder until you close them with `x`. After
 a restart, `space i l` lists them and takes one up: the agent replays the
-conversation into a new transcript, and its workspace is still there.
+conversation into a new transcript, which shows once all of it is there
+(until then the line under the box says it's loading), and its workspace is
+still there.
 `/resume` in a transcript does the same from a picker, in the view you're
 in. It lists sessions still running too, so one you closed the transcript
 of is there, and sorts them all by when they were last used. The session

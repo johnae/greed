@@ -170,6 +170,9 @@ export type Session = {
 	decide: ((permission: Permission) -> (string?, string?))?,
 	--- While set, updates from the agent are left out.
 	quiet: boolean?,
+	--- Set until the agent has told all of an earlier session it takes up:
+	--- the transcript shows the conversation once it's whole.
+	loading: boolean?,
 	--- Called whenever there's something new to show.
 	changed: () -> (),
 	--- What runs an agent that isn't a program speaking ACP, like Greed's
@@ -971,11 +974,14 @@ local function handlers(session: Session): Handlers
 	local h: Handlers = {}
 
 	h["session/update"] = function(params: any): (any, string?)
-		if not session.quiet then
-			update(session, params.update)
-			went_on(session, params.update)
+		if session.quiet then
+			return nil
 		end
-		session.changed()
+		update(session, params.update)
+		went_on(session, params.update)
+		if not session.loading then
+			session.changed()
+		end
 		return nil
 	end
 
@@ -1362,6 +1368,7 @@ function M.start(
 		cwd = opts.cwd,
 		workspace = opts.workspace,
 		status = "starting",
+		loading = opts.load ~= nil,
 		entries = opts.entries or {},
 		tools = {},
 		modes = {},
@@ -1377,6 +1384,7 @@ function M.start(
 	end
 	-- Says why it can't start, to the transcript and whoever waits for it.
 	local function failed(text: string)
+		session.loading = false
 		-- Its exit said why already; the requests it left unanswered fail too.
 		if session.status == "exited" and session.failed then
 			return
@@ -1466,6 +1474,7 @@ function M.start(
 			failed(`the agent couldn't start a session: {refused}`)
 			return
 		end
+		session.loading = false
 		session.session_id = new.sessionId or opts.load
 		-- A fork is a new session the agent hasn't opened yet: it's taken up,
 		-- without telling the conversation again where the agent can.

@@ -390,6 +390,51 @@ test("sessions are kept to take up again, until closed", function(t)
 	assert(#acp.saved(dir) == 0, "closing forgets it")
 end)
 
+test("a session taken up shows once the agent has told all of it", function(t)
+	local dir = t:tempdir({})
+	local entry: any =
+		{ agent = "fake", root = dir, session_id = "slow", title = "a task", time = 1 }
+	local s, err = acp.resume(entry)
+	assert(s, err)
+	acp.show(s)
+	local buffer = greed.view():buffer()
+	t:wait_for(function()
+		return #s.entries > 0
+	end)
+	t:wait(60)
+	assert(s.status == "starting", s.status)
+	assert(string.find(under_box(), "loading the conversation", 1, true), under_box())
+	assert(not string.find(shown(), "an earlier question", 1, true), "not drawn as it comes")
+	-- Something else drawing it meanwhile, as a resize does, shows no half.
+	transcript.render(buffer, s)
+	assert(not string.find(shown(), "an earlier question", 1, true), "nor by another draw")
+	local version = buffer:version()
+	t:wait_for(function()
+		return buffer:version() ~= version
+	end)
+	local text = shown()
+	assert(string.find(text, "\n  an earlier question\n", 1, true), text)
+	assert(string.find(text, "\n  try again\n", 1, true), "all of it in one go: " .. text)
+	assert(not string.find(under_box(), "loading", 1, true), under_box())
+	acp.close(s)
+end)
+
+test("a session the agent stops telling shows what came, and why", function(t)
+	local dir = t:tempdir({})
+	local entry: any =
+		{ agent = "fake", root = dir, session_id = "dies", title = "a task", time = 1 }
+	local s, err = acp.resume(entry)
+	assert(s, err)
+	acp.show(s)
+	t:wait_for(function()
+		return s.status == "exited"
+	end)
+	t:wait(60)
+	assert(string.find(shown(), "\n  an earlier question\n", 1, true), shown())
+	assert(string.find(shown(), "the agent didn't start", 1, true), shown())
+	acp.close(s)
+end)
+
 test("a fork starts with everything said so far", function(t)
 	local dir = t:tempdir({})
 	local s = start(t, dir)

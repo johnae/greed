@@ -650,6 +650,9 @@ local function history(buffer: greed.Buffer, s: Session): { core.UiNode }
 			end)
 		)
 	end
+	if s.loading then
+		return parts
+	end
 	local nodes = kept[buffer:id()] or {}
 	kept[buffer:id()] = nodes
 	local thoughts = greed.option.get("agent-thoughts") ~= false
@@ -1065,7 +1068,7 @@ function M.bottom(s: Session, cells: number, now: number?, hint: string?): { any
 			piece(` {hint}`, "agent.hint")
 		end
 	elseif s.status == "starting" then
-		piece("starting…", "agent.hint")
+		piece(if s.loading then "loading the conversation…" else "starting…", "agent.hint")
 	elseif s.status == "exited" then
 		piece("exited", "agent.failed")
 	elseif s.problem then
