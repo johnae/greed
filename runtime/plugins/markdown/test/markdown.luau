@@ -633,15 +633,23 @@ local function differing(a: string, b: string): string
 	return table.concat(out, "\n")
 end
 
-test("after many edits anywhere the lines read again in part are the whole text's", function(t)
-	local parts: { string } = {}
+-- A document of a few of everything, `top` before it.
+local function document(top: string): string
+	local parts: { string } = { top }
 	for i = 1, 12 do
 		table.insert(
 			parts,
 			`## Part {i}\n\nSome *text* and a [link](x{i}.md).\n\n- one\n  - two\n\n\`\`\`sh\necho {i}\n\`\`\`\n\n| a | b |\n|---|---|\n| 1 | 2 |\n`
 		)
 	end
-	shown(t, table.concat(parts, "\n"))
+	return table.concat(parts, "\n")
+end
+
+-- Makes `count` edits to `text`, each starting in its first `within` bytes
+-- if that's given, checking after each that what was read and drawn again
+-- is what the whole text gives.
+local function edited(t: test.TestContext, text: string, count: number, within: number?)
+	shown(t, text)
 	local buffer = greed.view():buffer()
 	local pieces = { "x", "\n", "\n\n", "- item\n", "```\n", "# h\n", "| c |\n", "", "[a](b)" }
 	-- The same edits each run.
@@ -650,8 +658,8 @@ test("after many edits anywhere the lines read again in part are the whole text'
 		seed = (seed * 1103515245 + 12345) % 2147483648
 		return seed % n
 	end
-	for i = 1, 120 do
-		local from = random(buffer:len() + 1)
+	for i = 1, count do
+		local from = random(math.min(within or math.huge, buffer:len() + 1))
 		local to = math.min(from + random(4) * random(6), buffer:len())
 		local piece = pieces[random(#pieces) + 1]
 		if from == to and piece == "" then
@@ -675,6 +683,7 @@ test("after many edits anywhere the lines read again in part are the whole text'
 		ordered(read.items, "line")
 		ordered(read.tables, "first")
 		ordered(read.links, "line")
+		assert(read.front == whole.front, `edit {i}: front matter to {read.front}`)
 		assert(#read.lines == #whole.lines, `edit {i}: {#read.lines} lines, not {#whole.lines}`)
 		for n, line in whole.lines do
 			assert(read.lines[n] == line, `edit {i}, line {n}: {read.lines[n]} not {line}`)
@@ -723,6 +732,30 @@ test("after many edits anywhere the lines read again in part are the whole text'
 		local all = marks_of("markdown")
 		assert(partly == all, `edit {i}: {differing(partly, all)}`)
 	end
+end
+
+test("after many edits anywhere the lines read again in part are the whole text's", function(t)
+	edited(t, document(""), 120)
+end)
+
+test("so they are after edits at the top, on its first lines or under front matter", function(t)
+	edited(t, document("First *line*\nand more\n"), 60, 40)
+	edited(t, document("---\ntitle: a\n---\nFirst *line*\nand more\n"), 60, 60)
+end)
+
+test("a file shown as written keeps what was read up to date as it's edited", function(t)
+	greed.option.set("markdown-look", false)
+	shown(t, "# One\n\nwords\n\n# Two\n\nlast")
+	local buffer = greed.view():buffer()
+	local before = markdown.structure(buffer)
+	buffer:edit(function(e)
+		e:insert(buffer:len() - 1, "\n\n# Three")
+	end)
+	t:wait(0)
+	local after = markdown.structure(buffer)
+	assert(#after.headings == 3 and after.headings[3].text == "Three", `{#after.headings} headings`)
+	-- What's before the edit is what it was, not read again.
+	assert(after.headings[1] == before.headings[1])
 end)
 
 test("buffer.changed says which lines changed", function(t)

@@ -175,6 +175,9 @@ greed.on("buffer.changed", function(event: greed.BufferChanged)
 		first, last = structure.affected(old, s, from, to)
 	elseif not wanted then
 		seen[id] = nil
+		if from and to then
+			structure.follow(buffer, from, to)
+		end
 	end
 	for _, entry in entries do
 		paint(entry, buffer, first, last)

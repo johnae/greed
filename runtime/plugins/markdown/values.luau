@@ -186,24 +186,11 @@ function M.found(s: Structure): Found
 	end
 	local result: Found = { lets = {}, fields = {}, tables = {}, key = "" }
 	local key: { string } = {}
-	for i, line in s.lines do
-		local n = i - 1
-		if s.code_at[n] then
-			continue
-		end
+	for _, n in s.comments do
+		local line = s.lines[n + 1]
 		for name, source in string.gmatch(line, "<!%-%-%s*let%s+([%a_][%w_]*)%s*=%s*(.-)%s*%-%->") do
 			result.lets[name :: string] = source :: string
 			table.insert(key, `let {name}={source}`)
-		end
-		for at, value, name in string.gmatch(line, "()%[([^%]]*)%]%(field:([%a_][%w_]*)%)") do
-			local from = s.starts[i] + (at :: number)
-			table.insert(result.fields, {
-				name = name :: string,
-				value = value :: string,
-				from = from,
-				to = from + #(value :: string),
-			})
-			table.insert(key, `field {name}={value}`)
 		end
 		local id = string.match(line, "^%s*<!%-%-%s*id=([%w_]+)%s*%-%->%s*$")
 		local below = s.table_at[n + 1]
@@ -214,6 +201,17 @@ function M.found(s: Structure): Found
 			for row = below.first, below.last + #columns do
 				table.insert(key, s.lines[row + 1])
 			end
+		end
+	end
+	for _, link in s.links do
+		local name = string.match(link.target, "^field:([%a_][%w_]*)$")
+		if name then
+			local from = link.from + (if link.image then 2 else 1)
+			table.insert(
+				result.fields,
+				{ name = name, value = link.text, from = from, to = from + #link.text }
+			)
+			table.insert(key, `field {name}={link.text}`)
 		end
 	end
 	-- A table something's drawn from below (formulas, a chart), named or

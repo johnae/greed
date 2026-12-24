@@ -521,6 +521,51 @@ fn hundred_mb() {
 }
 
 // ---------------------------------------------------------------------------
+// Long documents
+
+/// Markdown of about `lines` lines with some of everything, live values
+/// too, starting with a paragraph.
+fn markdown_file(lines: usize) -> String {
+    let mut text = String::from(
+        "Some words to start with.\nAnd some more.\n\nBill: [40](field:bill)\n<!-- let tip = bill * 0.1 -->\nTip: {{ tip }}\n\n",
+    );
+    for i in 0..lines / 20 {
+        let _ = write!(
+            text,
+            "## Part {i}\n\nSome *text* with `code` and a [link](x{i}.md),\nover two lines.\n\n- one\n  - two **bold**\n- three\n\n```sh\necho {i}\n```\n\n| a | b |\n|---|---|\n| {i} | 2 |\n\nMore words here.\n\n\n"
+        );
+    }
+    text
+}
+
+/// Typing in a long Markdown file, on its first line and half way down.
+#[test]
+fn long_markdown() {
+    budget(
+        "long_markdown",
+        |found| {
+            let dir = Temp::new("markdown");
+            let path = dir.join("long.md");
+            let text = markdown_file(4000);
+            std::fs::write(&path, &text).unwrap();
+            let mut driven = Driven::new(host("", None));
+            driven.frame();
+            driven
+                .host
+                .with_editor_mut(|ed| ed.open("file", &text, Some(path.clone())));
+            driven.host.announce_open_files().unwrap();
+            driven.frame();
+            let words = "x y space ".repeat(10);
+            driven.keys("g g i");
+            found.set("top_cpu_ms", per_key(&mut driven, &words, 3));
+            driven.keys("esc 2 0 2 3 g g i");
+            found.set("middle_cpu_ms", per_key(&mut driven, &words, 3));
+        },
+        &[("top_cpu_ms", 45.0, 115.0), ("middle_cpu_ms", 35.0, 95.0)],
+    );
+}
+
+// ---------------------------------------------------------------------------
 // Web pages
 
 /// A 10 MB page, as a long one with its menus and scripts: reading it for

@@ -644,9 +644,9 @@ end
 
 -- The structure of `buffer`, which was `old` until lines `from` to `to`
 -- (as they are now) changed: lines are read again from a blank line before
--- them that no block spans to one after them where old and new agree
--- again, and the rest is moved. Nil when that can't be told, near front
--- matter say.
+-- them that no block spans (or the top, under any front matter) to one
+-- after them where old and new agree again, and the rest is moved. Nil when
+-- that can't be told, in the front matter say.
 local function splice(
 	buffer: greed.Buffer,
 	old: Structure,
@@ -663,12 +663,14 @@ local function splice(
 	if s.front ~= old.front then
 		return nil
 	end
+	-- The line before the first that can be read again.
+	local top = s.front or -1
 	local start = math.min(from, #old.lines) - 1
-	while start > 0 and not (blank(old.lines[start + 1]) and not old.inside[start]) do
-		start -= 1
-	end
-	if start <= 0 or (s.front and start <= s.front) then
+	if start < top then
 		return nil
+	end
+	while start > top and not (blank(old.lines[start + 1]) and not old.inside[start]) do
+		start -= 1
 	end
 	local count, delta = #lines, #lines - #old.lines
 	local stop = scan(s, start + 1, function(n: number, reach: number): boolean
@@ -824,6 +826,16 @@ function M.update(buffer: greed.Buffer, old: Structure, from: number, to: number
 	local s = splice(buffer, old, from, to, version) or build(buffer:text(), buffer, version)
 	cache[buffer:id()] = s
 	return s
+end
+
+--- Keeps the structure of `buffer`, if something asked for it before lines
+--- `from` to `to` (as they are now) changed, up to date with them, so
+--- asking again doesn't read the whole buffer.
+function M.follow(buffer: greed.Buffer, from: number, to: number)
+	local kept = cache[buffer:id()]
+	if kept then
+		M.update(buffer, kept, from, to)
+	end
 end
 
 function M.forget(id: number)

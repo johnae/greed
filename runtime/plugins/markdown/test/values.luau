@@ -76,6 +76,11 @@ test("a let that names itself, and an empty field", function(t)
 	assert(string.find(rows, "Name: [      ]", 1, true), rows)
 end)
 
+test("a field written as code is an example, and names nothing", function(t)
+	local rows = shown(t, "Like `[1](field:bill)`.\n\nBill: [40](field:bill)\n\nIt's {{ bill }}.")
+	assert(string.find(rows, "It's 40.", 1, true), rows)
+end)
+
 local BUDGET = [[
 Income: [3000](field:income)
 
