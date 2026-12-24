@@ -5,6 +5,7 @@
 -- In the review:  a  install, approve and load it    r  reject it
 
 local greed = require("@greed")
+local answer_keys = require("@core").keys
 local registry = require("./registry")
 local approvals = require("@approvals")
 local pages = require("./pages")
@@ -425,6 +426,12 @@ local function review_and_install(name: string, s: Staged): string
 		greed.create_buffer("plugin-review", table.concat(lines, "\n"), { readonly = true })
 	-- A float over everything, so it reads at full width whatever panels are open.
 	local view = greed.float(buffer, { title = `Install {name}?`, width = "80%", height = "85%" })
+	answer_keys.hold(buffer, {
+		a = "plugin-review-accept",
+		r = "plugin-review-reject",
+		q = "plugin-review-reject",
+		esc = "plugin-review-reject",
+	})
 	local r = { done = greed.signal(), view = view }
 	review = r
 	greed.echo(`an agent wants to install the plugin {name} - a installs it, r rejects it`)
@@ -500,13 +507,6 @@ greed.command({
 	run = function()
 		finish(false)
 	end,
-})
-
-greed.keymap.bind({ kind = "plugin-review" }, {
-	a = "plugin-review-accept",
-	r = "plugin-review-reject",
-	q = "plugin-review-reject",
-	esc = "plugin-review-reject",
 })
 
 local object = registry.schema.object

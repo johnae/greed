@@ -267,7 +267,7 @@ local function ask_you(code: string, needs: string, why: string?, lasting: boole
 	end
 	table.insert(marks, button("Deny", "eval-deny"))
 	buffer:decorate("eval", marks)
-	buffer:set_keys(keys)
+	core.keys.hold(buffer, keys)
 	a.view = greed.float(buffer, { title = "Run this?", width = "80%", height = "70%" })
 	-- Out of typing, as you may have been in the agent's chat, so the
 	-- cursor moves and r, s and d answer.

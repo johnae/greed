@@ -465,6 +465,13 @@ function M.connection(): number?
 	return call and call.connection
 end
 
+--- Whether the call this thread runs for was taken back, so nothing should
+--- be asked for it any more.
+function M.taken_back(): boolean
+	local call = M.current_call()
+	return call ~= nil and call.cancelled
+end
+
 --- Calls `listener` once `call` is taken back. Returns what stops it.
 function M.on_cancel(call: Call, listener: () -> ()): () -> ()
 	return registry.put(call.listeners, listener)

@@ -42,7 +42,12 @@ You answer it from there in any mode and editing style:
 
 Clicking a choice picks it too. Once the box has text in it, letters type
 as usual so a message you're writing doesn't answer by accident; `enter`
-and `tab` still work. What you typed stays unless you reject with `esc`.
+and `tab` still work. A key answers only once you've paused for half a
+second after the question came or you typed something, so one that shows
+up mid-sentence doesn't take your next letter for a yes; the first choice
+lights up when keys answer. `answer-pause` sets how long, in milliseconds
+(`0` for no pause). Trusting a project and signing with your ssh key wait
+for the pause too. What you typed stays unless you reject with `esc`.
 The box's bottom line shows which keys answer now.
 
 To say no and what to do instead, write it in the box and press `esc` or
@@ -440,7 +445,9 @@ reviewer's reason:
 | `d` (**Deny**) | Don't run it; closing the page, or leaving it five minutes, does the same |
 
 Pages like this show one at a time; a second waits until you've answered
-the first. `:eval-log` lists every run past the sandbox and who let it.
+the first. They wait while you're typing, and their keys answer once
+you've paused, as in the chat. `:eval-log` lists every run past the
+sandbox and who let it.
 
 What `eval` edits is one operation you can review and undo in one step
 (see [Operations](using.md#operations)).

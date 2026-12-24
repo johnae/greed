@@ -170,6 +170,7 @@ fn invoke_running(lua: &Lua, name: &str, how: Invocation) -> Result<Option<usize
 pub(super) fn press(lua: &Lua, key: Key) -> Result<(), HostError> {
     let (client, answers) = {
         let state = &mut *state_mut(lua);
+        state.key_at = Some(state.tasks.now());
         let client = state.editor.client();
         let recordings = state.recording.get_mut(&client).into_iter();
         for recording in recordings.flat_map(HashMap::values_mut) {
@@ -2405,6 +2406,16 @@ fn keys_module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
                 .recording
                 .get(&client)
                 .is_some_and(|r| r.contains_key(&name.unwrap_or_default())))
+        })?,
+    )?;
+    keys.set(
+        "idle",
+        lua.create_function(|lua, NoArgs| {
+            let state = state(lua);
+            let now = state.tasks.now();
+            Ok(state.key_at.map_or(f64::INFINITY, |at| {
+                now.saturating_duration_since(at).as_secs_f64() * 1000.0
+            }))
         })?,
     )?;
     let owner = owner.clone();

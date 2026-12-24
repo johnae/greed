@@ -189,12 +189,17 @@ core.actions.set_default("questions", "show")
 --- Shows `questions` as a page and waits until you send or cancel it.
 --- Returns the answers by id and whether you cancelled. With `until_gone`,
 --- the page also goes, as if cancelled, once that says so: the questions
---- are being asked somewhere else instead.
+--- are being asked somewhere else instead. It comes once you've stopped
+--- typing, unless they're gone, or the agent's call taken back, by then.
 function M.ask(
 	title: string,
 	questions: { Question },
 	until_gone: (() -> boolean)?
 ): ({ [string]: string }, boolean)
+	core.keys.wait_while_typing()
+	if registry.taken_back() or (until_gone and until_gone()) then
+		return {}, true
+	end
 	local buffer = greed.create_buffer("file", page(title, questions), { language = "markdown" })
 	asked += 1
 	local a: Asking = {
@@ -219,7 +224,7 @@ function M.ask(
 		}
 	end
 	buffer:decorate("ask", { button("Send", "ask-send"), button("Cancel", "ask-cancel") })
-	buffer:set_keys({ enter = "ask-enter", ["ctrl-s"] = "ask-send" })
+	core.keys.hold(buffer, { enter = "ask-enter", ["ctrl-s"] = "ask-send" })
 	-- As big as the questions, with room for the buttons and to type an
 	-- answer; a float bigger than the screen is drawn to fit it.
 	local widest = 0

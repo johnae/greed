@@ -10,7 +10,10 @@
 -- the rejection as what to do instead (alt-enter does the same). Letters
 -- answer unless you're typing with something in the box already, so a
 -- message you're writing never answers by accident; other answers leave
--- what's in the box as it was.
+-- what's in the box as it was. No key answers until you've paused
+-- (`answer-pause`), counted from when the question came or the box last
+-- changed: what you were typing goes on into the box, and the highlight
+-- shows once keys answer.
 --
 -- The keys are bound for the transcript buffer alone (`buffer:set_keys`)
 -- and only while the row shows, so every style's keys work as always
@@ -46,9 +49,16 @@ local function keys_of(permission: Permission): { string }
 	return keys
 end
 
--- Per session: the question shown, its highlighted option, and whether
--- you answered it, which hides the row before the agent hears.
-type State = { permission: Permission, index: number, answered: boolean }
+-- Per session: the question shown, its highlighted option, whether you
+-- answered it, which hides the row before the agent hears, whether keys
+-- answer it yet, and what the box held when last looked at.
+type State = {
+	permission: Permission,
+	index: number,
+	answered: boolean,
+	ready: boolean,
+	draft: string?,
+}
 local states: { [number]: State } = {}
 
 -- Each transcript buffer's session, as last drawn.
@@ -77,6 +87,27 @@ function M.on_box(text: (buffer: greed.Buffer) -> string, clear: (buffer: greed.
 	box.text, box.clear = text, clear
 end
 
+-- Has keys answer `state`, the question of `s`, once you've paused.
+local function settle(s: Session, state: State)
+	state.ready = core.keys.pause() <= 0
+	if state.ready then
+		return
+	end
+	greed.spawn(function()
+		core.keys.wait_for_pause()
+		state.ready = true
+		if states[s.id] ~= state or state.answered then
+			return
+		end
+		for id, shown in sessions do
+			local buffer = greed.buffer(id)
+			if shown == s and buffer and buffer:valid() then
+				redraw(buffer, s)
+			end
+		end
+	end)
+end
+
 -- The state for `s`'s first pending question, fresh when that question is
 -- new; nil when there's none.
 local function state_of(s: Session): State?
@@ -87,8 +118,10 @@ local function state_of(s: Session): State?
 	end
 	local state = states[s.id]
 	if state == nil or state.permission ~= permission then
-		state = { permission = permission, index = 1, answered = false }
-		states[s.id] = state
+		local new: State = { permission = permission, index = 1, answered = false, ready = false }
+		state = new
+		states[s.id] = new
+		settle(s, new)
 	end
 	return state
 end
@@ -127,7 +160,7 @@ function M.row(buffer: greed.Buffer, s: Session, cells: number): (string?, { gre
 		local button: greed.Mark = {
 			from = #text,
 			to = #text + #choice,
-			style = if i == state.index then "ui.menu.selected" else "agent.hint",
+			style = if state.ready and i == state.index then "ui.menu.selected" else "agent.hint",
 			text = choice,
 			conceal = true,
 			reveal = "never",
@@ -149,9 +182,17 @@ end
 --- The row's keys for `buffer`, whose box holds `draft`, while it shows,
 --- for the transcript to bind (`buffer:set_keys`); nil when it doesn't.
 function M.keys(buffer: greed.Buffer, draft: string): { [string]: string }?
-	local _, state = shown_in(buffer)
-	if state == nil then
+	local s, state = shown_in(buffer)
+	if s == nil or state == nil then
 		return nil
+	end
+	-- Typing starts the pause again.
+	if state.ready and state.draft ~= nil and state.draft ~= draft then
+		settle(s, state)
+	end
+	state.draft = draft
+	if not state.ready and core.style.is_typing() then
+		return {}
 	end
 	local keys: { [string]: string } = {
 		enter = "agent-choice-pick",
@@ -166,6 +207,11 @@ function M.keys(buffer: greed.Buffer, draft: string): { [string]: string }?
 			keys[key] = "agent-choice-key"
 		end
 	end
+	if not state.ready then
+		for key in keys do
+			keys[key] = "key-held"
+		end
+	end
 	return keys
 end
 
@@ -174,6 +220,9 @@ function M.hint(s: Session, draft: string): string
 	local state = state_of(s)
 	if state == nil or state.answered then
 		return ""
+	end
+	if not state.ready then
+		return "pause to answer"
 	end
 	local keys = `{table.concat(keys_of(state.permission), "/")} or enter answers`
 	if not string.match(draft, "%S") then
@@ -296,6 +345,14 @@ function M.waits(s: Session): boolean
 	return state ~= nil and not state.answered
 end
 
+-- The state for the row shown in `buffer` when its keys answer. Checked as
+-- a key's command runs too: the question may have changed since the keys
+-- were bound.
+local function answerable(buffer: greed.Buffer): State?
+	local _, state = shown_in(buffer)
+	return if state and state.ready then state else nil
+end
+
 -- Moves the highlight of the row in `buffer` by `by` and redraws it.
 local function move(buffer: greed.Buffer, by: number)
 	local s, state = shown_in(buffer)
@@ -310,7 +367,7 @@ greed.command({
 	name = "agent-choice-pick",
 	doc = "Answer the agent's question with the highlighted choice",
 	run = function(ctx)
-		local _, state = shown_in(ctx.buffer)
+		local state = answerable(ctx.buffer)
 		if state then
 			pick(ctx.buffer, state.index)
 		end
@@ -321,7 +378,7 @@ greed.command({
 	name = "agent-choice-key",
 	doc = "Answer the agent's question with the choice of the key pressed",
 	run = function(ctx)
-		local _, state = shown_in(ctx.buffer)
+		local state = answerable(ctx.buffer)
 		local index = state and table.find(keys_of(state.permission), ctx.char or ctx.keys or "")
 		if index then
 			pick(ctx.buffer, index)

@@ -248,7 +248,8 @@ function M.confirm(action: Action, targets: { Target }, by: string?): { Target }
 		})
 	end
 	local who = if by == "agent" then "An agent asks to " else ""
-	local ticked = require("./review").ask(`{who}{action.name} {#targets}`, items) or {}
+	local ticked = require("./review").ask(`{who}{action.name} {#targets}`, items, by == "agent")
+		or {}
 	local out = {}
 	for i, target in targets do
 		if ticked[i] then

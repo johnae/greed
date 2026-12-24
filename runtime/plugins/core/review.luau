@@ -5,6 +5,7 @@
 -- ticked ones and `esc` (or `q`) runs none.
 
 local greed = require("@greed")
+local keys = require("./keys")
 
 local M = {}
 
@@ -94,8 +95,12 @@ end
 
 --- Shows `items` under `title` to review, every one ticked, and waits:
 --- which were left ticked when `enter` ran them, by place, or nil when
---- `esc` ran none.
-function M.ask(title: string, items: { Item }): { boolean }?
+--- `esc` ran none. With `unasked`, an agent's doing rather than yours, it
+--- waits while you're typing, and takes keys once you've paused.
+function M.ask(title: string, items: { Item }, unasked: boolean?): { boolean }?
+	if unasked then
+		keys.wait_while_typing()
+	end
 	local current = mine()
 	if current then
 		finish(current, false)
@@ -112,13 +117,18 @@ function M.ask(title: string, items: { Item }): { boolean }?
 		done = greed.signal(),
 	}
 	opened[greed.client.id()] = o
-	buffer:set_keys({
+	local bound = {
 		space = "review-tick",
 		a = "review-tick-all",
 		enter = "review-run",
 		esc = "review-none",
 		q = "review-none",
-	})
+	}
+	if unasked then
+		keys.hold(buffer, bound)
+	else
+		buffer:set_keys(bound)
+	end
 	draw(o)
 	local answer = o.done:wait()
 	return if answer then answer else nil

@@ -191,6 +191,8 @@ pub(crate) struct State {
     /// The command waiting for each client's next key press, and the limit
     /// it runs within.
     pub key_waiter: HashMap<ClientId, (u64, capabilities::Limit)>,
+    /// When someone last pressed a key, in any client.
+    pub key_at: Option<std::time::Instant>,
     /// What each `greed.keys.record` is keeping, by client and name.
     pub recording: HashMap<ClientId, HashMap<String, api::Recording>>,
     /// Language servers.
@@ -552,6 +554,7 @@ impl Host {
             uses: HashMap::new(),
             tasks: tasks::Tasks::default(),
             key_waiter: HashMap::new(),
+            key_at: None,
             recording: HashMap::new(),
             lsp: crate::lsp::Lsp::default(),
             lsp_calls: LspCalls::default(),

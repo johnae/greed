@@ -603,6 +603,8 @@ export type Keys = {
 	--- Stops the recording `name` and returns the keys typed, e.g. `{ "i", "x", "esc" }`, or nil if it wasn't recording.
 	stop: (name: string?) -> { string }?,
 	recording: (name: string?) -> boolean,
+	--- How long ago someone last pressed a key, in any client, in milliseconds; `math.huge` before the first. For not putting something in front of someone typing.
+	idle: () -> number,
 	--- Presses the keys of a space-separated sequence as if they were
 	--- typed. Only recordings started with `fed` keep them. What they run
 	--- can do only what this plugin may (unless it has "commands"), and they

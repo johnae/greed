@@ -1,9 +1,12 @@
 -- Pages that ask you something for an agent, like a plugin's install
 -- review or code it wants to run, show one at a time: an agent can ask for
 -- two at once, and a page hidden behind another would wait, or time out,
--- unseen. The next shows when the one before is answered.
+-- unseen. The next shows when the one before is answered, and none while
+-- you're typing.
 
 local greed = require("@greed")
+local core = require("@core")
+local registry = require("./registry")
 
 local M = {}
 
@@ -12,7 +15,9 @@ local showing = false
 local waiting: { greed.Signal } = {}
 
 --- Runs `ask`, which shows a page and waits for your answer, once no other
---- page is up, and returns what it returns. Waits like greed.sleep.
+--- page is up and you've stopped typing, and returns what it returns. An
+--- error when the agent's call was taken back by then. Waits like
+--- greed.sleep.
 function M.one_at_a_time<T>(ask: () -> T): T
 	if showing then
 		local turn = greed.signal()
@@ -20,7 +25,13 @@ function M.one_at_a_time<T>(ask: () -> T): T
 		turn:wait()
 	end
 	showing = true
-	local ok, result = pcall(ask)
+	local ok, result = pcall(function(): T
+		core.keys.wait_while_typing()
+		if registry.taken_back() then
+			error("the agent stopped before this was asked", 0)
+		end
+		return ask()
+	end)
 	local next_one = table.remove(waiting, 1)
 	if next_one then
 		next_one:send(true)

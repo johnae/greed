@@ -5,6 +5,7 @@
 -- machine: never, the first time since the client attached, or every time.
 
 local greed = require("@greed")
+local keys = require("./keys")
 
 greed.option.define({
 	name = "ssh-agent-confirm",
@@ -67,12 +68,17 @@ local function pass_turn(client: number)
 end
 
 -- Asks you whether a program may sign with your key from `host`; only a
--- key you press answers, never keys a plugin feeds.
+-- key you press answers, never keys a plugin feeds, and only once you've
+-- paused: the program may be an agent's, asking while you type.
 local function ask(host: string?, until_detach: boolean): boolean
 	local here = greed.hostname() or "the other machine"
 	local yours = if host then ` on {host}` else ""
 	local scope = if until_detach then " (until you detach)" else ""
-	greed.echo(`a program on {here} asks to sign with your ssh key{yours}: allow{scope}? y/n`)
+	local question = `a program on {here} asks to sign with your ssh key{yours}: allow{scope}? y/n`
+	greed.echo(question)
+	keys.wait_for_pause()
+	-- Again, as a key pressed meanwhile takes the message away.
+	greed.echo(question)
 	local yes = greed.next_key() == "y"
 	greed.echo(if yes then "" else "refused the ssh key")
 	return yes

@@ -10,6 +10,7 @@
 --     table.insert(require("@core").project.markers, 1, "Cargo.lock")
 
 local greed = require("@greed")
+local keys = require("./keys")
 local unsaved = require("./unsaved")
 local text_width = require("./text").width
 
@@ -572,6 +573,8 @@ function M.ask_trust(root: string): boolean
 		anchor = "center",
 		focus = false,
 	})
+	-- The file may be one an agent opened while you were typing.
+	keys.wait_for_pause()
 	local key
 	repeat
 		key = greed.next_key()
