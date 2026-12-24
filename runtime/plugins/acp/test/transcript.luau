@@ -536,7 +536,7 @@ test("a question shows as choices in the box; letters answer outside typing", fu
 	assert(not string.find(greed.view():buffer():text(), "[y]", 1, true), "the row is gone")
 end)
 
-test("while you type, enter answers and what you typed stays in the box", function(t)
+test("while you type, tab then enter answers and what you typed stays in the box", function(t)
 	local s = start(t)
 	ask(t, s)
 	-- An empty box takes letters as answers, but h and i aren't any.
@@ -545,7 +545,7 @@ test("while you type, enter answers and what you typed stays in the box", functi
 	assert(
 		string.find(
 			bottom(),
-			" waiting for you  enter answers · esc rejects with your message",
+			" waiting for you  tab to answer · esc rejects with your message",
 			1,
 			true
 		),
@@ -555,13 +555,40 @@ test("while you type, enter answers and what you typed stays in the box", functi
 	t:keys("y")
 	local status = s.status
 	assert(status == "waiting", "y typed rather than answered")
-	assert(highlighted() == "[y] Allow once", tostring(highlighted()))
+	-- So does enter, and the arrows move in the text.
+	assert(highlighted() == nil, tostring(highlighted()))
+	t:keys("enter left right a")
+	status = s.status
+	assert(status == "waiting", "enter typed rather than answered")
+	assert(draft() == "hiy\na", draft())
+	-- Tab highlights a choice, and typing on drops it.
 	t:keys("tab")
+	assert(highlighted() == "[y] Allow once", tostring(highlighted()))
+	assert(string.find(bottom(), "enter answers · esc", 1, true), bottom())
+	t:keys("b")
+	assert(highlighted() == nil, tostring(highlighted()))
+	t:keys("enter")
+	status = s.status
+	assert(status == "waiting", "typed on, so enter types again")
+	t:keys("tab tab")
 	assert(highlighted() == "[n] Reject", tostring(highlighted()))
 	t:keys("enter")
 	assert(answered(t, s) == "Reject", greed.view():buffer():text())
-	assert(draft() == "hiy", draft())
+	assert(draft() == "hiy\nab\n", draft())
 	assert(greed.mode.get() == "helix-insert", greed.mode.get())
+end)
+
+test("a choice moved to in normal mode isn't highlighted once you type again", function(t)
+	local s = start(t)
+	ask(t, s)
+	t:keys("i h i esc tab")
+	assert(highlighted() == "[n] Reject", tostring(highlighted()))
+	t:keys("i")
+	assert(highlighted() == nil, tostring(highlighted()))
+	-- Typing on drops the highlight for the very next key too.
+	t:keys("tab b enter")
+	local status = s.status
+	assert(status == "waiting", "enter typed rather than answered")
 end)
 
 test("esc rejects the question, and with an empty box nothing more is sent", function(t)
@@ -633,7 +660,7 @@ test("clicking a choice answers with it", function(t)
 	assert(answered(t, s) == "Reject", greed.view():buffer():text())
 end)
 
-test("in Vim's style letters answer in normal mode, enter while typing", function(t)
+test("in Vim's style letters answer in normal mode, tab and enter while typing", function(t)
 	greed.option.set("editing-style", "vim")
 	local s = start(t)
 	ask(t, s)
@@ -644,7 +671,7 @@ test("in Vim's style letters answer in normal mode, enter while typing", functio
 	t:keys("i")
 	t:keys("o")
 	t:keys("k")
-	t:keys("enter")
+	t:keys("tab enter")
 	assert(answered(t, s) == "Allow once", greed.view():buffer():text())
 	assert(draft() == "ok", draft())
 	greed.option.set("editing-style", "helix")
@@ -661,7 +688,7 @@ test("in the vscode style letters answer only while the box is empty", function(
 	t:keys("n")
 	local status = s.status
 	assert(status == "waiting", "n typed rather than answered")
-	t:keys("enter")
+	t:keys("tab enter")
 	assert(answered(t, s) == "Allow once", greed.view():buffer():text())
 	assert(draft() == "on", draft())
 	-- With the box empty again, a letter answers.

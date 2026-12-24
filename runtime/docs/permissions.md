@@ -40,15 +40,17 @@ You answer it from there in any mode and editing style:
 | `y`, `a`, `n`, `N` | Allow once, allow always, reject, and reject always when the agent offers it; a choice of some other kind goes by its number |
 | `esc` | Reject; what's in the box goes along as what to do instead (in insert mode, the first `esc` leaves it) |
 
-Clicking a choice picks it too. Once the box has text in it, letters type
-as usual so a message you're writing doesn't answer by accident; `enter`
-and `tab` still work. A key answers only once you've paused for half a
-second after the question came or you typed something, so one that shows
-up mid-sentence doesn't take your next letter for a yes; the first choice
-lights up when keys answer. `answer-pause` sets how long, in milliseconds
-(`0` for no pause). Trusting a project and signing with your ssh key wait
-for the pause too. What you typed stays unless you reject with `esc`.
-The box's bottom line shows which keys answer now.
+Clicking a choice picks it too. While you're typing with text in the box,
+letters, `enter` and the arrows go to your message, so it doesn't answer
+by accident. Press `tab` to highlight a choice and `enter` to pick it, or
+leave insert mode; typing on drops the highlight.
+
+A key answers only once you've paused for half a second after the question
+came or you typed something, so one that shows up mid-sentence doesn't
+take your next letter for a yes. `answer-pause` sets how long, in
+milliseconds (`0` for no pause). Trusting a project and signing with your
+ssh key wait for the pause too. What you typed stays unless you reject
+with `esc`. The box's bottom line shows which keys answer now.
 
 To say no and what to do instead, write it in the box and press `esc` or
 `alt-enter`. Greed's own agent gets it with the rejection, in the same

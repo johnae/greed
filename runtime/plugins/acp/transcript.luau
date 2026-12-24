@@ -18,7 +18,7 @@
 --   ╭─ Claude · Plan · Sonnet ────── alt-enter sends · ctrl-c stops ─╮
 --   │ Allow Run cargo test?  [y] Allow once  [n] Reject              │
 --   │ now add a test                                                 │
---   ╰─  waiting for you  enter answers · esc rejects with your message ─╯
+--   ╰─  waiting for you  tab to answer · esc rejects with your message ─╯
 --
 -- The box's top line is in the buffer and marks where the history ends,
 -- with the row of choices for a question under it (question.luau); its

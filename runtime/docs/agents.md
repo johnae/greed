@@ -866,7 +866,8 @@ Allow Edit a.txt?  [y] Allow once  [a] Allow always  [n] Reject
 `enter` picks the highlighted choice, `tab` moves, a choice's letter picks
 it, and `esc` rejects, sending what you wrote in the box as what to do
 instead (`alt-enter` with a message does the same). In insert mode the
-first `esc` only leaves insert mode. [Answering an
+first `esc` only leaves insert mode, and with a message in the box `enter`
+and letters go there until you press `tab` to choose. [Answering an
 agent](permissions.md#answering-an-agent) has the keys and what "Allow
 always" covers for each agent.
 

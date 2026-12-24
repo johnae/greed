@@ -7,13 +7,13 @@
 --
 -- Enter picks the highlighted choice, tab and the arrows move it, and a
 -- choice's letter picks it. Esc rejects, and what's in the box goes with
--- the rejection as what to do instead (alt-enter does the same). Letters
--- answer unless you're typing with something in the box already, so a
--- message you're writing never answers by accident; other answers leave
--- what's in the box as it was. No key answers until you've paused
--- (`answer-pause`), counted from when the question came or the box last
--- changed: what you were typing goes on into the box, and the highlight
--- shows once keys answer.
+-- the rejection as what to do instead (alt-enter does the same). While
+-- you're typing with something in the box already, letters, enter and the
+-- arrows go to your message and no choice is highlighted, so it never
+-- answers by accident; tab highlights one for enter to pick, until you
+-- type on. Answers other than a rejection leave what's in the box as it
+-- was. No key answers until you've paused (`answer-pause`), counted from
+-- when the question came or the box last changed.
 --
 -- The keys are bound for the transcript buffer alone (`buffer:set_keys`)
 -- and only while the row shows, so every style's keys work as always
@@ -51,13 +51,17 @@ end
 
 -- Per session: the question shown, its highlighted option, whether you
 -- answered it, which hides the row before the agent hears, whether keys
--- answer it yet, and what the box held when last looked at.
+-- answer it yet, what the box held when last looked at, whether you've
+-- highlighted a choice (tab) since it changed, and whether the row was
+-- last drawn with a highlight.
 type State = {
 	permission: Permission,
 	index: number,
 	answered: boolean,
 	ready: boolean,
 	draft: string?,
+	chosen: boolean,
+	lit: boolean,
 }
 local states: { [number]: State } = {}
 
@@ -118,7 +122,14 @@ local function state_of(s: Session): State?
 	end
 	local state = states[s.id]
 	if state == nil or state.permission ~= permission then
-		local new: State = { permission = permission, index = 1, answered = false, ready = false }
+		local new: State = {
+			permission = permission,
+			index = 1,
+			answered = false,
+			ready = false,
+			chosen = false,
+			lit = false,
+		}
 		state = new
 		states[s.id] = new
 		settle(s, new)
@@ -136,6 +147,18 @@ local function shown_in(buffer: greed.Buffer): (Session?, State?)
 	return nil, nil
 end
 
+-- Whether letters answer now: not while you're typing with something in
+-- the box.
+local function letters_answer(draft: string): boolean
+	return not core.style.is_typing() or string.match(draft, "^%s*$") ~= nil
+end
+
+-- Whether a choice is highlighted, for enter to pick, with `draft` in the
+-- box.
+local function is_lit(state: State, draft: string): boolean
+	return state.ready and (state.chosen or letters_answer(draft))
+end
+
 --- The row for `s` in `buffer`, at most `cells` wide where the title can
 --- give way, and its marks from the row's start: each choice a button
 --- drawn over its own text, the highlighted one picked out. Nil when no
@@ -146,6 +169,7 @@ function M.row(buffer: greed.Buffer, s: Session, cells: number): (string?, { gre
 	if state == nil or state.answered then
 		return nil, {}
 	end
+	state.lit = is_lit(state, box.text(buffer))
 	local permission = state.permission
 	local keys = keys_of(permission)
 	local choices = ""
@@ -160,7 +184,7 @@ function M.row(buffer: greed.Buffer, s: Session, cells: number): (string?, { gre
 		local button: greed.Mark = {
 			from = #text,
 			to = #text + #choice,
-			style = if state.ready and i == state.index then "ui.menu.selected" else "agent.hint",
+			style = if state.lit and i == state.index then "ui.menu.selected" else "agent.hint",
 			text = choice,
 			conceal = true,
 			reveal = "never",
@@ -173,12 +197,6 @@ function M.row(buffer: greed.Buffer, s: Session, cells: number): (string?, { gre
 	return text, marks
 end
 
--- Whether letters answer now: not while you're typing with something in
--- the box.
-local function letters_answer(draft: string): boolean
-	return not core.style.is_typing() or string.match(draft, "^%s*$") ~= nil
-end
-
 --- The row's keys for `buffer`, whose box holds `draft`, while it shows,
 --- for the transcript to bind (`buffer:set_keys`); nil when it doesn't.
 function M.keys(buffer: greed.Buffer, draft: string): { [string]: string }?
@@ -186,22 +204,37 @@ function M.keys(buffer: greed.Buffer, draft: string): { [string]: string }?
 	if s == nil or state == nil then
 		return nil
 	end
-	-- Typing starts the pause again.
-	if state.ready and state.draft ~= nil and state.draft ~= draft then
-		settle(s, state)
+	-- Typing starts the pause again, and drops the highlight.
+	if state.draft ~= nil and state.draft ~= draft then
+		state.chosen = false
+		if state.ready then
+			settle(s, state)
+		end
 	end
 	state.draft = draft
+	local lit = is_lit(state, draft)
+	if state.lit ~= lit then
+		state.lit = lit
+		-- After the draw this may be part of.
+		greed.spawn(function()
+			if buffer:valid() then
+				redraw(buffer, s)
+			end
+		end)
+	end
 	if not state.ready and core.style.is_typing() then
 		return {}
 	end
 	local keys: { [string]: string } = {
-		enter = "agent-choice-pick",
 		tab = "agent-choice-next",
-		right = "agent-choice-next",
 		["shift-tab"] = "agent-choice-prev",
-		left = "agent-choice-prev",
 		esc = "agent-choice-reject",
 	}
+	if lit or not state.ready then
+		keys.enter = "agent-choice-pick"
+		keys.right = "agent-choice-next"
+		keys.left = "agent-choice-prev"
+	end
 	if letters_answer(draft) then
 		for _, key in keys_of(state.permission) do
 			keys[key] = "agent-choice-key"
@@ -229,7 +262,10 @@ function M.hint(s: Session, draft: string): string
 		return `{keys} · esc rejects`
 	end
 	-- Short, so the narrow box has room for what esc does with your message.
-	local answers = if letters_answer(draft) then keys else "enter answers"
+	local answers = if letters_answer(draft)
+		then keys
+		elseif state.chosen then "enter answers"
+		else "tab to answer"
 	return `{answers} · esc rejects with your message`
 end
 
@@ -353,12 +389,17 @@ local function answerable(buffer: greed.Buffer): State?
 	return if state and state.ready then state else nil
 end
 
--- Moves the highlight of the row in `buffer` by `by` and redraws it.
+-- Moves the highlight of the row in `buffer` by `by`, or shows it where it
+-- was when there's none, and redraws the row.
 local function move(buffer: greed.Buffer, by: number)
 	local s, state = shown_in(buffer)
-	if s and state then
-		local count = #state.permission.options
-		state.index = (state.index - 1 + by) % count + 1
+	if s and state and state.ready then
+		if is_lit(state, box.text(buffer)) then
+			local count = #state.permission.options
+			state.index = (state.index - 1 + by) % count + 1
+		else
+			state.chosen = true
+		end
 		redraw(buffer, s)
 	end
 end
@@ -368,7 +409,7 @@ greed.command({
 	doc = "Answer the agent's question with the highlighted choice",
 	run = function(ctx)
 		local state = answerable(ctx.buffer)
-		if state then
+		if state and is_lit(state, box.text(ctx.buffer)) then
 			pick(ctx.buffer, state.index)
 		end
 	end,

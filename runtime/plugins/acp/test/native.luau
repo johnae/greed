@@ -4051,9 +4051,9 @@ test("what you were typing when a question came goes in the box, and answers not
 	local typed = require("../transcript").prompt(greed.view():buffer())
 	assert(typed == "yes\nno", typed)
 	assert(string.find(bottom_line(), "pause to answer", 1, true), bottom_line())
-	-- Paused, enter answers, with the message left in the box.
+	-- Paused, tab and enter answer, with the message left in the box.
 	t:wait(600)
-	t:keys("enter")
+	t:keys("tab enter")
 	t:wait_for(function()
 		return status_of(s) == "idle"
 	end)
