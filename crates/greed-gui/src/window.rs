@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::thread::JoinHandle;
 use std::time::Instant;
 
 use crossbeam_channel::{Receiver, Sender};
@@ -14,7 +15,9 @@ use greed_core::server::{Input, Output};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use winit::event_loop::{
+    ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle,
+};
 use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey};
 use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
 use winit::window::{Window, WindowId};
@@ -91,6 +94,11 @@ pub fn host<T: Send + 'static>(
     let mut app = App::new(&event_loop);
     let ran = event_loop.run_app_on_demand(&mut app);
     *host_slot() = None;
+    // No window ever opened: a driver may crash if the program exits while
+    // the GPU is starting.
+    if let Some(starting) = app.starting.take() {
+        let _ = starting.join();
+    }
     // A session still showing hears the window is gone.
     drop(app);
     ran?;
@@ -167,6 +175,40 @@ struct Attached {
     stop: Sender<()>,
 }
 
+fn instance(display: OwnedDisplayHandle) -> wgpu::Instance {
+    wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle(Box::new(
+        display,
+    )))
+}
+
+/// The GPU, ready to draw with.
+struct Started {
+    instance: wgpu::Instance,
+    adapter: wgpu::Adapter,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+}
+
+impl Started {
+    /// The first GPU the system offers that can show on `surface`, or the
+    /// first of all while there's no surface yet.
+    fn on(instance: wgpu::Instance, surface: Option<&wgpu::Surface<'static>>) -> Option<Self> {
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            compatible_surface: surface,
+            ..Default::default()
+        }))
+        .ok()?;
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
+        Some(Self {
+            instance,
+            adapter,
+            device,
+            queue,
+        })
+    }
+}
+
 /// The window's drawing state, made once it exists.
 struct Shown {
     window: Arc<Window>,
@@ -179,6 +221,9 @@ struct Shown {
 
 struct App {
     input: Sender<Input>,
+    /// The GPU for the first window, starting on a thread of its own while
+    /// the fonts are found: each takes about as long as the other.
+    starting: Option<JoinHandle<Option<Started>>>,
     shown: Option<Shown>,
     painter: Painter,
     /// Where the last frame put each row's cells, for the mouse.
@@ -223,7 +268,10 @@ impl App {
     }
 
     fn new(event_loop: &EventLoop<Event>) -> Self {
+        let display = event_loop.owned_display_handle();
         Self {
+            // Before the painter, which finds the fonts.
+            starting: Some(std::thread::spawn(|| Started::on(instance(display), None))),
             // Nothing listens until a session attaches.
             input: crossbeam_channel::unbounded().0,
             shown: None,
@@ -635,7 +683,11 @@ impl App {
         };
         window.set_ime_allowed(true);
         let window = Arc::new(window);
-        let Some(shown) = Shown::new(window.clone(), event_loop) else {
+        let started = self
+            .starting
+            .take()
+            .and_then(|starting| starting.join().ok().flatten());
+        let Some(shown) = Shown::new(window.clone(), event_loop, started) else {
             eprintln!("greed: no GPU to draw the window with");
             self.end(Output::Detached);
             return;
@@ -792,18 +844,33 @@ impl ApplicationHandler<Event> for App {
 }
 
 impl Shown {
-    fn new(window: Arc<Window>, event_loop: &ActiveEventLoop) -> Option<Self> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle(
-            Box::new(event_loop.owned_display_handle()),
-        ));
-        let surface = instance.create_surface(window.clone()).ok()?;
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        }))
-        .ok()?;
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
+    /// Draws with the GPU `started`. Without one, or when it can't show on
+    /// this window (a machine may have several), finds one that can.
+    fn new(
+        window: Arc<Window>,
+        event_loop: &ActiveEventLoop,
+        started: Option<Started>,
+    ) -> Option<Self> {
+        let early = started.and_then(|started| {
+            let surface = started.instance.create_surface(window.clone()).ok()?;
+            started
+                .adapter
+                .is_surface_supported(&surface)
+                .then_some((started, surface))
+        });
+        let (started, surface) = if let Some(early) = early {
+            early
+        } else {
+            let instance = instance(event_loop.owned_display_handle());
+            let surface = instance.create_surface(window.clone()).ok()?;
+            (Started::on(instance, Some(&surface))?, surface)
+        };
+        let Started {
+            instance,
+            adapter,
+            device,
+            queue,
+        } = started;
         let caps = surface.get_capabilities(&adapter);
         let format = surface_format(&caps.formats)?;
         let size = window.inner_size();
