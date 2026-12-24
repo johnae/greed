@@ -850,6 +850,25 @@ test("a label too long for its column is cut, so the details still line up", fun
 	assert(long_at - 2 == short_at, `{long_at} vs {short_at}:\n{table.concat(shown, "\n")}`)
 end)
 
+test("the outline indents what's nested under what holds it, and only that", function(t)
+	require("@greed").syntax.set_query(
+		"rust",
+		"textobjects",
+		"(function_item) @function.around (struct_item) @type.around"
+	)
+	t:buffer("|fn a() {\n fn b() {\n  struct C;\n  fn d() {}\n }\n fn e() {}\n}\nfn f() {}\n")
+	greed.view():buffer():set_language("rust")
+	t:keys("space s")
+	local depths = ""
+	for _, row in rows() do
+		local indent, name = string.match(row, "^ ( *)(%a)%s+%a+%s+line")
+		if indent and name then
+			depths ..= `{name}{#indent // 2} `
+		end
+	end
+	assert(depths == "a0 b1 C2 d2 e1 f0 ", depths)
+end)
+
 test("the outline names what each thing is in plain words, its line beside it", function(t)
 	require("@greed").syntax.set_query(
 		"rust",

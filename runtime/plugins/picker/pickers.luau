@@ -159,40 +159,66 @@ greed.command({
 	end,
 })
 
+-- A function or type for the outline: the bytes it spans, its name and
+-- where that is, and how many others hold it.
+type Outlined = {
+	from: number,
+	to: number,
+	name: greed.Node,
+	at: number,
+	object: string,
+	depth: number,
+}
+
 greed.command({
 	name = "pick-outline",
 	doc = "Jump to a function or type in the file, from its syntax tree",
 	run = function(ctx)
 		local buffer, view = ctx.buffer, ctx.view
 		local syntax = require("@core").syntax
-		local found: { { node: greed.Node, name: greed.Node, object: string } } = {}
-		for _, object in { "function", "type" } do
-			for _, o in syntax.objects(buffer, object) do
-				local name = o.around:child("name")
-				if name then
-					table.insert(found, { node = o.around, name = name, object = object })
-				end
+		local found: { Outlined } = {}
+		for _, o in syntax.objects(buffer, { "function", "type" }) do
+			local node, name = o.around, o.around:child("name")
+			if name then
+				table.insert(found, {
+					from = node.from,
+					to = node.to,
+					name = name,
+					at = name.from,
+					object = o.object,
+					depth = 0,
+				})
 			end
 		end
-		table.sort(found, function(a: { name: greed.Node }, b: { name: greed.Node })
-			return a.name.from < b.name.from
+		-- Nested items are indented under what holds them: in the order they
+		-- start (the longer first), those not ended yet.
+		table.sort(found, function(a: Outlined, b: Outlined)
+			return if a.from == b.from then a.to > b.to else a.from < b.from
+		end)
+		local open: { Outlined } = {}
+		for _, f in found do
+			while #open > 0 and open[#open].to < f.to do
+				table.remove(open)
+			end
+			for _, other in open do
+				if other.from < f.from then
+					f.depth += 1
+				end
+			end
+			table.insert(open, f)
+		end
+		table.sort(found, function(a: Outlined, b: Outlined)
+			return a.at < b.at
 		end)
 		-- What each is, then its line, the numbers lined up on the right.
 		local digits = #tostring(buffer:line_count())
 		local items = {}
 		for _, f in found do
-			-- Nested items are indented under what holds them.
-			local depth = 0
-			for _, other in found do
-				if other.node.from < f.node.from and f.node.to <= other.node.to then
-					depth += 1
-				end
-			end
-			local line = buffer:line_of(f.name.from)
+			local line = buffer:line_of(f.at)
 			table.insert(items, {
-				label = `{string.rep("  ", depth)}{f.name:text()}`,
+				label = `{string.rep("  ", f.depth)}{f.name:text()}`,
 				detail = string.format(`%-8s  line %{digits}d`, f.object, line + 1),
-				value = f.name.from,
+				value = f.at,
 			})
 		end
 		local text, language = buffer:text(), buffer:language()

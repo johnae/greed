@@ -331,17 +331,15 @@ agent.tool({
 	run = function(args)
 		local buffer = syntax_buffer(args.path)
 		local list: { { name: string, kind: string, line: number, end_line: number } } = {}
-		for _, object in { "function", "type" } do
-			for _, found in core.syntax.objects(buffer, object) do
-				local name = found.around:child("name")
-				if name then
-					table.insert(list, {
-						name = name:text(),
-						kind = found.around.kind,
-						line = position(buffer, found.around.from).line,
-						end_line = position(buffer, found.around.to).line,
-					})
-				end
+		for _, found in core.syntax.objects(buffer, { "function", "type" }) do
+			local name = found.around:child("name")
+			if name then
+				table.insert(list, {
+					name = name:text(),
+					kind = found.around.kind,
+					line = position(buffer, found.around.from).line,
+					end_line = position(buffer, found.around.to).line,
+				})
 			end
 		end
 		table.sort(list, function(a: { line: number }, b: { line: number })

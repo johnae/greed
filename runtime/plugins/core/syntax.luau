@@ -96,11 +96,16 @@ M.OBJECTS = {
 	e = "entry",
 } :: { [string]: string }
 
-export type Object = { around: Node, inside: Node? }
+export type Object = { object: string, around: Node, inside: Node? }
 
---- Every `object` ("function", "type", ...) in the buffer, or those
---- overlapping `from`..`to`, in order.
-function M.objects(buffer: Buffer, object: string, from: number?, to: number?): { Object }
+--- Every `object` ("function", "type", ... or several, read in one go) in
+--- the buffer, or those overlapping `from`..`to`, in order.
+function M.objects(
+	buffer: Buffer,
+	object: string | { string },
+	from: number?,
+	to: number?
+): { Object }
 	local source = M.query(buffer, "textobjects")
 	if source == nil then
 		return {}
@@ -108,11 +113,21 @@ function M.objects(buffer: Buffer, object: string, from: number?, to: number?): 
 	local range: { from: number?, to: number?, parse: boolean? }? = if from
 		then { from = from, to = to }
 		else nil
-	local found = {}
+	local names: { { object: string, around: string, inside: string } } = {}
+	local objects: { string } = if type(object) == "table" then object else { object }
+	for _, name in objects do
+		table.insert(names, { object = name, around = `{name}.around`, inside = `{name}.inside` })
+	end
+	local found: { Object } = {}
 	for _, captures in buffer:query(source, range) do
-		local around = captures[`{object}.around`]
-		if around then
-			table.insert(found, { around = around, inside = captures[`{object}.inside`] })
+		for _, name in names do
+			local around = captures[name.around]
+			if around then
+				table.insert(
+					found,
+					{ object = name.object, around = around, inside = captures[name.inside] }
+				)
+			end
 		end
 	end
 	return found
