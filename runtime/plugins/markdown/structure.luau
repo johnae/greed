@@ -930,6 +930,47 @@ local HEADING: Kind = {
 	end,
 }
 
+local function with_underline(list: { Heading }): { Heading }
+	local out: { Heading } = {}
+	for _, heading in list do
+		if heading.underlined then
+			table.insert(out, heading)
+		end
+	end
+	return out
+end
+
+--- Lines `first` to `last` of `s`, and all of every block spanning lines
+--- that reaches into them: what's drawn together.
+function M.covering(s: Structure, first: number, last: number): (number, number)
+	local headings = with_underline(s.headings)
+	local grown = true
+	local function reach(list: { any }, kind: Kind)
+		-- From the last that starts by `last` back to the first that
+		-- ends before `first`: blocks of a kind don't overlap.
+		local i = count_before(list, function(block: any): number
+			return (kind.lines(block))
+		end, last + 1)
+		while i > 0 do
+			local a, b = kind.lines(list[i])
+			if b < first then
+				break
+			elseif a < first or b > last then
+				first, last = math.min(first, a), math.max(last, b)
+				grown = true
+			end
+			i -= 1
+		end
+	end
+	while grown do
+		grown = false
+		reach(s.code, CODE)
+		reach(s.tables, TABLE)
+		reach(headings, HEADING)
+	end
+	return math.max(first, 0), math.min(last, #s.lines - 1)
+end
+
 --- The lines to draw again in a buffer whose structure went from `old` to
 --- `new` when lines `from` to `to` (as they are now) changed: those, a line
 --- either side, and every block spanning lines that changed, moved or
@@ -986,45 +1027,11 @@ function M.affected(old: Structure, new: Structure, from: number, to: number): (
 			cover(a, b)
 		end
 	end
-	local function with_underline(list: { Heading }): { Heading }
-		local out: { Heading } = {}
-		for _, heading in list do
-			if heading.underlined then
-				table.insert(out, heading)
-			end
-		end
-		return out
-	end
-	local headings = with_underline(new.headings)
 	compare(old.code, new.code, CODE)
 	compare(old.tables, new.tables, TABLE)
-	compare(with_underline(old.headings), headings, HEADING)
+	compare(with_underline(old.headings), with_underline(new.headings), HEADING)
 	-- Blocks are drawn whole, so those reaching into the lines are too.
-	local grown = true
-	local function reach(list: { any }, kind: Kind)
-		-- From the last that starts by `last` back to the first that
-		-- ends before `first`: blocks of a kind don't overlap.
-		local i = count_before(list, function(block: any): number
-			return (kind.lines(block))
-		end, last + 1)
-		while i > 0 do
-			local a, b = kind.lines(list[i])
-			if b < first then
-				break
-			elseif a < first or b > last then
-				cover(a, b)
-				grown = true
-			end
-			i -= 1
-		end
-	end
-	while grown do
-		grown = false
-		reach(new.code, CODE)
-		reach(new.tables, TABLE)
-		reach(headings, HEADING)
-	end
-	return math.max(first, 0), math.min(last, count - 1)
+	return M.covering(new, first, last)
 end
 
 return M

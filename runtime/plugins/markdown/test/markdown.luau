@@ -982,6 +982,116 @@ test("a long page drawn first shows what's in sight at once, the rest just after
 	assert(bold(250), "and is drawn just after")
 end)
 
+-- A long Markdown file with a table over the lines where one part drawn
+-- ends and the next starts, opened in a view already on screen.
+local function open_long(t: test.TestContext): greed.Buffer
+	local lines = {}
+	for i = 1, 190 do
+		table.insert(lines, `**line {i}**`)
+	end
+	table.insert(lines, "")
+	table.insert(lines, "| a | b |")
+	table.insert(lines, "| - | - |")
+	for i = 1, 30 do
+		table.insert(lines, `| {i} | **{i * 1000}** |`)
+	end
+	table.insert(lines, "")
+	for i = 1, 300 do
+		table.insert(lines, `**line {i}**`)
+	end
+	local dir = t:tempdir({ ["long.md"] = table.concat(lines, "\n") })
+	t:draw(60, 12)
+	greed.open(`{dir}/long.md`)
+	return greed.view():buffer()
+end
+
+local function drawn_at(buffer: greed.Buffer): { string }
+	local out = {}
+	for _, mark in buffer:decorations("markdown") do
+		table.insert(out, `{mark.from}-{mark.to} {mark.style} {mark.text}`)
+	end
+	table.sort(out)
+	return out
+end
+
+test("a long file opened shows what's in sight at once, the rest after, all alike", function(t)
+	local buffer = open_long(t)
+	local last = buffer:line_start(buffer:line_count() - 1)
+	local function reaches(from: number): boolean
+		for _, mark in buffer:decorations("markdown") do
+			if mark.from >= from then
+				return true
+			end
+		end
+		return false
+	end
+	assert(#buffer:decorations("markdown") > 0, "what's in sight is drawn")
+	assert(not reaches(buffer:line_start(100)), "the rest waits")
+	t:wait(50)
+	assert(reaches(last), "and is drawn just after")
+	local parts = drawn_at(buffer)
+	markdown.refresh(buffer)
+	assert(table.concat(parts, "\n") == table.concat(drawn_at(buffer), "\n"), "as in one go")
+end)
+
+test("the look turned off while a long file is being drawn leaves nothing drawn", function(t)
+	local buffer = open_long(t)
+	greed.option.set("markdown-look", false)
+	t:wait(50)
+	local left = #buffer:decorations("markdown")
+	greed.option.set("markdown-look", true)
+	assert(left == 0, `{left} marks are left`)
+end)
+
+test("a long file with lone carriage returns is drawn once, not over and over", function(t)
+	local buffer = greed.create_buffer("page", string.rep("**a**\rb\n", 300), {
+		language = "markdown",
+	})
+	local draws = 0
+	local redraw = markdown.conceal({
+		ns = "counted",
+		wants = function(other)
+			return other:id() == buffer:id()
+		end,
+		draw = function()
+			draws += 1
+			return {}
+		end,
+	})
+	redraw(buffer)
+	t:wait(50)
+	local before = draws
+	assert(before > 0, "it's drawn")
+	t:wait(50)
+	assert(draws == before, `drawn {draws - before} more times`)
+	buffer:close()
+end)
+
+test("a plugin unloaded while a long file is being drawn leaves nothing drawn", function(t)
+	local dir = t:tempdir({
+		["starry/plugin.toml"] = 'name = "starry"\nrequires = ["markdown"]\n',
+		["starry/init.luau"] = [[
+			require("@markdown").conceal({
+				ns = "starry",
+				wants = function(buffer)
+					return buffer:language() == "markdown"
+				end,
+				draw = function(_, s, first)
+					local from = s.starts[first + 1]
+					return { { from = from, to = from + 1, style = "markdown.bold" } }
+				end,
+			})
+		]],
+	})
+	greed.plugin.load(dir .. "/starry")
+	local buffer = open_long(t)
+	assert(#buffer:decorations("starry") > 0, "what's in sight is drawn")
+	greed.plugin.unload("starry")
+	t:wait(50)
+	local left = #buffer:decorations("starry")
+	assert(left == 0, `{left} marks are left`)
+end)
+
 test("a fence on a line that isn't Markdown opens no code block, and one ends a block", function()
 	local structure = require("../structure")
 	-- Read line by line, as text the tree doesn't cover is: a thought's

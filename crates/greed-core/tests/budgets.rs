@@ -538,7 +538,7 @@ fn markdown_file(lines: usize) -> String {
     text
 }
 
-/// Typing in a long Markdown file, on its first line and half way down.
+/// Opening a long Markdown file, and typing in it, on its first line and half way down.
 #[test]
 fn long_markdown() {
     budget(
@@ -550,18 +550,26 @@ fn long_markdown() {
             std::fs::write(&path, &text).unwrap();
             let mut driven = Driven::new(host("", None));
             driven.frame();
-            driven
-                .host
-                .with_editor_mut(|ed| ed.open("file", &text, Some(path.clone())));
-            driven.host.announce_open_files().unwrap();
-            driven.frame();
+            // What's in sight; the rest is drawn after the frame.
+            let ((), cpu, _) = timed(|| {
+                driven
+                    .host
+                    .with_editor_mut(|ed| ed.open("file", &text, Some(path.clone())));
+                driven.host.announce_open_files().unwrap();
+                driven.frame();
+            });
+            found.set("open_cpu_ms", ms(cpu));
             let words = "x y space ".repeat(10);
             driven.keys("g g i");
             found.set("top_cpu_ms", per_key(&mut driven, &words, 3));
             driven.keys("esc 2 0 2 3 g g i");
             found.set("middle_cpu_ms", per_key(&mut driven, &words, 3));
         },
-        &[("top_cpu_ms", 45.0, 115.0), ("middle_cpu_ms", 35.0, 95.0)],
+        &[
+            ("open_cpu_ms", 90.0, 300.0),
+            ("top_cpu_ms", 45.0, 115.0),
+            ("middle_cpu_ms", 35.0, 95.0),
+        ],
     );
 }
 
