@@ -27,8 +27,9 @@ export type Caller = {
 	kind: "shell" | "socket" | "ide" | "agent",
 	groups: { [string]: boolean },
 	connection: number?,
-	--- The agent session in the editor that an MCP connection is for, as
-	--- `greed mcp` started for an agent of the editor's says.
+	--- The key of the agent's session in the editor, where its questions are
+	--- asked: Greed's own agent's, or the one a `greed mcp` started for an
+	--- agent of the editor's says its connection is for.
 	agent_session: string?,
 	--- Whether the MCP client can ask its user itself (elicitation), as it
 	--- said when it connected, and its name (`clientInfo`). Whether it may
@@ -530,25 +531,31 @@ function M.check(tool: Tool, arguments: any): string?
 	return nil
 end
 
---- A risky call an agent made through MCP, to ask the user about.
+--- What a tool asks the user about: a risky call an agent made through
+--- MCP, or something of its own (`ask_in_session`).
 export type Question = {
 	--- What the call does, like "Send a chat message".
 	title: string,
 	--- Why it's asked: what makes it risky.
-	why: string,
+	why: string?,
 	--- All of what it would do, to read before answering.
 	preview: string,
 	kind: Kind?,
+	--- What yes and no are called, for a `title` that is the whole question
+	--- ("Remember for this project: ..."); without it the user is asked
+	--- whether to allow `title`.
+	answers: { yes: string, no: string }?,
 }
 
 --- Asks the user about `question` in the agent session `agent_session` of
 --- the editor: true or false for their answer, nil when it isn't one it
---- knows.
-export type Asker = (agent_session: string, question: Question) -> boolean?
+--- knows. What they wrote with a no comes second, unless the agent gets it
+--- as their next message.
+export type Asker = (agent_session: string, question: Question) -> (boolean?, string?)
 
 local askers: { Asker } = {}
 
---- Has `asker` ask about risky calls from the agents the editor runs, in
+--- Has `asker` ask the questions of the agents the editor runs in
 --- their own sessions, where you see and answer the rest of what they ask
 --- (Matrix included). It goes when the plugin that added it does.
 function M.asker(asker: Asker)
@@ -585,22 +592,31 @@ local function let_ask_itself(caller: Caller): boolean
 	return #core.actions.confirm(action, { target }, "agent") > 0
 end
 
+--- Asks the user `question` in the session of `caller`'s agent, when the
+--- editor runs it: their answer, and what they wrote with a no, as an
+--- `Asker` gives them. Nil when it has no session here to ask in.
+function M.ask_in_session(caller: Caller, question: Question): (boolean?, string?)
+	local agent_session = caller.agent_session
+	if agent_session then
+		for _, asker in askers do
+			local answer, note = asker(agent_session, question)
+			if answer ~= nil then
+				return answer, note
+			end
+		end
+	end
+	return nil, nil
+end
+
 -- Asks the user about `question` where `caller`'s agent works: in its
 -- session in the editor, or in the MCP client itself when it can ask
 -- (elicitation), like Claude Code in a terminal. True or false for the
 -- answer, nil when there's no such place, or asking there failed.
 local function asked_where_it_works(caller: Caller, question: Question): boolean?
-	local agent_session = caller.agent_session
-	if agent_session then
-		for _, asker in askers do
-			local answer = asker(agent_session, question)
-			if answer ~= nil then
-				return answer
-			end
-		end
+	if caller.agent_session then
 		-- The editor runs it: it asks you here, never through its own UI,
 		-- which the editor may not show.
-		return nil
+		return (M.ask_in_session(caller, question))
 	end
 	local connection = caller.connection
 	if not caller.elicits or connection == nil then

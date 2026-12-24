@@ -76,16 +76,17 @@ M.REACTIONS = { allow_once = "👍", allow_always = "🚀", reject_once = "👎"
 function M.question(entry: any): string
 	local permission = entry.permission
 	if entry.chosen then
-		local name, no = entry.chosen, false
+		local name, no = entry.chosen, entry.chosen == "cancelled"
 		for _, option in permission.options do
-			if option.id == entry.chosen then
+			if option.id == entry.chosen or option.name == entry.chosen then
 				name = option.name
 				no = string.sub(option.kind or "", 1, 6) == "reject"
 			end
 		end
 		return `{if no then "✗" else "✓"} **{literal(permission.title, 200)}** - {name}`
 	end
-	local lines = { `❓ **{literal(permission.title, 200)}**` }
+	-- Room for the whole of a memory to keep.
+	local lines = { `❓ **{literal(permission.title, 400)}**` }
 	if permission.flagged then
 		table.insert(lines, `⚠️ {literal(permission.flagged, 200)}`)
 	end

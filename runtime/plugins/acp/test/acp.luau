@@ -1100,3 +1100,27 @@ test("a turn the agent went on with by itself ends when it falls quiet, said or 
 	session.QUIET_TURN = quiet
 	acp.close(s)
 end)
+
+test("a memory an agent proposes through its greed mcp is asked in its session", function(t)
+	local agent = require("@agent")
+	local s = start(t, t:tempdir({}))
+	local caller: any = { kind = "socket", groups = {}, agent_session = s.asks_key }
+	local path = agent.memory.personal_path()
+	for _, answer in { "no", "once" } do
+		local result: any = nil
+		greed.spawn(function()
+			local args = { text = "Use jj, not git", where = "personal" }
+			result = agent.call("memory_propose", args, caller)
+		end)
+		local q = asked(t, s)
+		assert(q.title == "Remember for every project: Use jj, not git", q.title)
+		assert(agent.pending() == 0, "nothing to find in another file")
+		q.answer:send(answer)
+		t:wait_for(function()
+			return result ~= nil
+		end)
+		assert((greed.fs.stat(path) ~= nil) == (answer == "once"), agent.as_text(result))
+	end
+	greed.fs.remove(path)
+	acp.close(s)
+end)

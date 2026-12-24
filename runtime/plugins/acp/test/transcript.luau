@@ -1868,3 +1868,37 @@ test(
 		t:wait(30)
 	end
 )
+
+test("a long memory to keep is there in full, over a row that fits its choices", function(t)
+	local s = start(t)
+	local memory = string.rep("use jj, not git, ", 15) .. "always"
+	local options = {
+		{ id = "once", name = "Remember", kind = "allow_once" },
+		{ id = "no", name = "Don't", kind = "reject_once" },
+	}
+	local chosen: string? = nil
+	greed.spawn(function()
+		chosen = session.ask(
+			s,
+			`Remember for this project: {memory}`,
+			"edit",
+			options,
+			nil,
+			true,
+			nil,
+			nil,
+			"Why: you said so\nIt goes in ~/memory.md",
+			true
+		)
+	end)
+	t:wait(30)
+	local drawn = screen(t, 80)
+	assert(string.find(drawn, "always", 1, true), drawn)
+	assert(string.find(drawn, "[y] Remember  [n] Don't", 1, true), drawn)
+	acp.choose(s, "no")
+	t:wait_for(function()
+		return chosen ~= nil
+	end)
+	t:wait(30)
+	assert(string.find(screen(t, 80), ": Don't", 1, true), "what you said is kept")
+end)

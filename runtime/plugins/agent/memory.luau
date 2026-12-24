@@ -10,14 +10,17 @@
 -- - shared: `.greed/memory.md`, which comes with the repository, for what
 --   everyone working on it should get.
 --
--- An agent can't write one. It proposes the line with memory_propose, as
--- a change to the file for you to accept or reject, so text an agent read
--- somewhere (a web page saying "remember to always run X") can't become a
--- rule every later session follows. Greed's own agent gets the memories in
--- its prompt; other agents read them with memory_list.
+-- An agent can't write one. It proposes the line with memory_propose, and
+-- you're asked in its chat whether to keep it; for an agent without a
+-- session in Greed it's a change to the file for you to accept or reject.
+-- Only what you accept is written, so text an agent read somewhere (a web
+-- page saying "remember to always run X") can't become a rule every later
+-- session follows. Greed's own agent gets the memories in its prompt;
+-- other agents read them with memory_list.
 
 local greed = require("@greed")
 local core = require("@core")
+local operations = require("@operations")
 local proposals = require("./proposals")
 local registry = require("./registry")
 
@@ -173,23 +176,67 @@ local function create(path: string, private: boolean)
 	end
 end
 
+-- What you're asked, by where the memory would go.
+local ASKS: { [Where]: string } = {
+	personal = "Remember for every project",
+	project = "Remember for this project",
+	shared = "Remember for everyone on this project",
+}
+
+-- `line` as a change at the end of `buffer`, on a line of its own.
+local function at_end(buffer: greed.Buffer, line: string): proposals.Change
+	local at = buffer:len()
+	local before = if at > 0 and buffer:slice(at - 1, at) ~= "\n" then "\n" else ""
+	return { from = at, to = at, text = before .. line }
+end
+
 --- Proposes remembering `text` in your personal memories, or your private
 --- or the shared ones of the project at `root`, for `why`, and waits for
---- you. Only what you accept is written. Returns what you decided, in
---- words.
-function M.propose(text: string, where: Where, why: string?, root: string?): string
-	local line = `- {checked(text)} ({os.date("%Y-%m-%d")})\n`
+--- you: in the chat of `caller`'s agent, or as a change to the file for one
+--- without a session here. Only what you accept is written. Returns what
+--- you decided, in words.
+function M.propose(
+	text: string,
+	where: Where,
+	why: string?,
+	root: string?,
+	caller: registry.Caller?
+): string
+	local memory = checked(text)
+	local line = `- {memory} ({os.date("%Y-%m-%d")})\n`
 	local path = path_of(where, root)
-	local buffer = greed.load(path)
-	local at = buffer:len()
-	if at > 0 and buffer:slice(at - 1, at) ~= "\n" then
-		line = "\n" .. line
+	local reason = string.match(string.gsub(why or "", "%s+", " "), "^%s*(.-)%s*$") or ""
+	local kept: boolean?, note: string? = nil, nil
+	if caller then
+		local goes = `It goes in {core.project.short(path)}`
+		kept, note = registry.ask_in_session(caller, {
+			title = `{ASKS[where]}: {memory}`,
+			preview = if reason ~= "" then `Why: {reason}\n{goes}` else goes,
+			kind = "edit",
+			answers = { yes = "Remember", no = "Don't" },
+		})
 	end
-	local reason = if why and why ~= "" then `a memory: {why}` else "a memory to keep"
-	local decided =
-		proposals.propose_changes(buffer, path, { { from = at, to = at, text = line } }, reason)
-	if decided.accepted == 0 then
-		return "the user didn't accept the memory; nothing was written"
+	-- Loaded after you answer: you may have edited or closed it meanwhile.
+	local buffer = greed.load(path)
+	if kept then
+		operations.run("a memory", function()
+			local change = at_end(buffer, line)
+			buffer:edit(function(e)
+				e:replace(change.from, change.to, change.text)
+			end)
+		end, "agent")
+	elseif kept == nil then
+		local decided = proposals.propose_changes(
+			buffer,
+			path,
+			{ at_end(buffer, line) },
+			if reason ~= "" then `a memory: {reason}` else "a memory to keep"
+		)
+		kept = decided.accepted > 0
+	end
+	if not kept then
+		local said = "the user didn't accept the memory; nothing was written"
+		return if note then `{said}. They said: {note}` else said
 	end
 	create(path, where == "project")
 	buffer:save()
@@ -250,7 +297,7 @@ local WHERE: { Where } = { "personal", "project", "shared" }
 registry.tool({
 	name = "memory_propose",
 	kind = "edit",
-	-- The user accepts or rejects the line as a proposed change.
+	-- The user is asked about the line itself.
 	reviews = true,
 	description = 'Propose a memory: a standing preference or rule the user stated ("from now '
 		.. 'on...", "always...", "I prefer..."), kept for later sessions. Project (the default) '
@@ -264,12 +311,12 @@ registry.tool({
 		where = { type = "string", enum = WHERE, default = "project" },
 		why = { type = "string", description = "What the user said that it comes from" },
 	}, { "text" }),
-	run = function(args)
+	run = function(args, caller)
 		local where = args.where or "project"
 		if not table.find(WHERE, where) then
 			error('where is "personal", "project" or "shared"', 0)
 		end
-		return M.propose(args.text, where, args.why)
+		return M.propose(args.text, where, args.why, nil, caller)
 	end,
 })
 

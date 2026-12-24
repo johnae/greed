@@ -486,3 +486,30 @@ end })
 	t:keys("space o a")
 	assert(buffer:text() == "one 2 three\n", "you can")
 end)
+
+test("deciding in a file without proposals says where they wait", function(t)
+	local dir = t:tempdir({ ["a.txt"] = "one two three\n", ["b.txt"] = "b\n" })
+	local path = dir .. "/a.txt"
+	greed.open(`{dir}/b.txt`)
+	local function said(keys: string): string
+		t:keys(keys)
+		local messages = t:messages()
+		return messages[#messages]
+	end
+	assert(said("space o a") == "no proposed changes in this file", said("space o a"))
+	propose(t, path, { { old_text = "two", new_text = "2" } })
+	for _, keys in
+		{ "space o a", "space o r", "space o n", "space o A", "space o R", "space o N", "] o" }
+	do
+		local message = said(keys)
+		assert(
+			string.find(message, "in this file; there are some in", 1, true)
+				and string.find(message, "a.txt: space o o lists them", 1, true),
+			`{keys}: {message}`
+		)
+	end
+	assert(agent.pending() == 1, "and decides nothing")
+	t:keys("space o o enter")
+	t:keys("space o a")
+	assert(greed.view():buffer():text() == "one 2 three\n", greed.view():buffer():text())
+end)

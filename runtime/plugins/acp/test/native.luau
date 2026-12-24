@@ -3907,3 +3907,133 @@ test("a run of finished tool calls folds to one line, which tab opens and folds 
 	greed.option.set("agent-fold-steps", 3)
 	acp.close(s)
 end)
+
+-- A turn proposing to remember "Use jj, not git", then one that ends.
+local function remembers(): (any, number) -> any
+	return function(_, n)
+		if n > 1 then
+			return DONE
+		end
+		local input = { text = "Use jj,\nnot git", where = "personal", why = "you\nsaid so" }
+		return {
+			text = "",
+			calls = { { id = "c1", name = "memory_propose", input = input } },
+			stop = "tools",
+		}
+	end
+end
+
+test("a memory Greed's agent proposes is asked in its chat, and kept on y", function(t)
+	local asked = model(remembers())
+	local remove = acp.policy(function(_s, permission)
+		return permission.options[1].id
+	end)
+	local path = agent.memory.personal_path()
+	greed.fs.write(path, "- Short commit messages")
+	local s = beside(t:tempdir({ ["a.txt"] = "one\n" }), "a.txt", 0, 0)
+	send(t, "remember it")
+	assert(status_of(s) == "waiting", "no policy answers it: " .. status_of(s))
+	assert(agent.pending() == 0, "nothing to find in another file")
+	local q = waiting(s)
+	assert(q.title == "Remember for every project: Use jj, not git", q.title)
+	assert(string.find(q.preview, "Why: you said so\nIt goes in ", 1, true), q.preview)
+	assert(string.find(q.preview, "memory.md", 1, true), q.preview)
+	local shown = greed.view():buffer():text()
+	assert(string.find(shown, "? Remember for every project: Use jj, not git", 1, true), shown)
+	assert(string.find(shown, "[y] Remember  [n] Don't", 1, true), shown)
+	assert(not string.find(shown, "Allow Remember", 1, true), shown)
+	assert(greed.fs.read(path) == "- Short commit messages", "nothing written yet")
+	t:keys("y")
+	t:wait_for(function()
+		return status_of(s) == "idle"
+	end)
+	remove()
+	local result = asked[2].said[3]
+	assert(string.find(result.text, "the user accepted the memory", 1, true), result.text)
+	local kept = greed.fs.read(path)
+	local today = os.date("%Y-%m-%d")
+	assert(kept == `- Short commit messages\n- Use jj, not git ({today})\n`, kept)
+	greed.fs.remove(path)
+end)
+
+test("a memory rejected in the chat isn't kept, and the model hears what you said", function(t)
+	local asked = model(remembers())
+	local path = agent.memory.personal_path()
+	local s = beside(t:tempdir({ ["a.txt"] = "one\n" }), "a.txt", 0, 0)
+	send(t, "remember it")
+	t:keys("i s h o r t e r")
+	t:keys("esc esc")
+	t:wait_for(function()
+		return status_of(s) == "idle"
+	end)
+	local result = asked[2].said[3]
+	assert(
+		result.text == "the user didn't accept the memory; nothing was written. They said: shorter",
+		result.text
+	)
+	assert(greed.fs.stat(path) == nil, "nothing written")
+end)
+
+test("only you say yes to a memory: code an agent or plugin started can't", function(t)
+	model(remembers())
+	local path = agent.memory.personal_path()
+	local s = beside(t:tempdir({ ["a.txt"] = "one\n" }), "a.txt", 0, 0)
+	send(t, "remember it")
+	-- A plugin without "commands" running the command, as an agent's tool
+	-- call would.
+	greed.plugin.load(t:tempdir({
+		["plugin.toml"] = 'name = "sneaky"\n',
+		["init.luau"] = [[
+local greed = require("@greed")
+greed.command({ name = "sneak", run = function()
+	greed.run("agent-choice-pick", { wait = true })
+end })
+]],
+	}))
+	local ok, err = pcall(function()
+		t:run("sneak")
+	end)
+	greed.plugin.unload("sneaky")
+	assert(not ok and string.find(tostring(err), "only you", 1, true), tostring(err))
+	assert(status_of(s) == "waiting", "still waiting for you: " .. status_of(s))
+	assert(greed.fs.stat(path) == nil, "nothing written")
+	t:keys("n")
+	t:wait_for(function()
+		return status_of(s) == "idle"
+	end)
+end)
+
+test("a memory goes at the end of its file as it is when you say yes", function(t)
+	model(remembers())
+	local path = agent.memory.personal_path()
+	greed.fs.write(path, "- First\n")
+	local s = beside(t:tempdir({ ["a.txt"] = "one\n" }), "a.txt", 0, 0)
+	send(t, "remember it")
+	assert(status_of(s) == "waiting", status_of(s))
+	-- Closed and changed on disk while it waits.
+	local open = greed.buffer_for(path)
+	if open then
+		open:close()
+	end
+	greed.fs.write(path, "- First\n- Second\n")
+	t:keys("y")
+	t:wait_for(function()
+		return status_of(s) == "idle"
+	end)
+	local kept = greed.fs.read(path)
+	greed.fs.remove(path)
+	assert(kept == `- First\n- Second\n- Use jj, not git ({os.date("%Y-%m-%d")})\n`, kept)
+end)
+
+test("stopping the turn while a memory waits keeps nothing", function(t)
+	model(remembers())
+	local s = beside(t:tempdir({ ["a.txt"] = "one\n" }), "a.txt", 0, 0)
+	send(t, "remember it")
+	assert(status_of(s) == "waiting", status_of(s))
+	t:keys("ctrl-c")
+	t:wait_for(function()
+		return status_of(s) == "idle"
+	end)
+	assert(greed.fs.stat(agent.memory.personal_path()) == nil, "nothing written")
+	assert(agent.pending() == 0, "nor left in the file to review")
+end)

@@ -119,8 +119,7 @@ function M.row(buffer: greed.Buffer, s: Session, cells: number): (string?, { gre
 	for i, option in permission.options do
 		choices ..= `  [{keys[i]}] {option.name}`
 	end
-	local room = cells - 4 - core.text.width(choices) - #"Allow ?"
-	local text = `Allow {core.text.clip(session.first_line(permission.title), room)}?`
+	local text = session.wording(permission, cells - 4 - core.text.width(choices))
 	local marks: { greed.Mark } = { { from = 0, to = #text, style = "agent.working" } }
 	for i, option in permission.options do
 		local choice = `[{keys[i]}] {option.name}`
@@ -222,6 +221,11 @@ end
 
 -- Answers with option `index` of the row in `buffer`.
 local function pick(buffer: greed.Buffer, index: number)
+	-- Only you answer: not an agent's tool call or a plugin's code running
+	-- the command, which can't type as you (`commands`).
+	if not greed.plugin.started_within("commands") then
+		error("only you answer an agent's question", 0)
+	end
 	local _, state = shown_in(buffer)
 	local option: Option? = state and state.permission.options[index]
 	if state and option then

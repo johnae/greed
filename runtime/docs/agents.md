@@ -343,13 +343,23 @@ share one file, so a memory you accept in one applies in the others.
 
 An agent can't add a memory itself. When you state a lasting preference
 ("from now on...", "always...", "I prefer..."), it proposes one with
-`memory_propose`, shown in the memory file as a dated proposed change.
-`space o o` lists it and opens the file; `space o a` accepts, `space o r`
-rejects (see [Reviewing proposed edits](#reviewing-proposed-edits)). Only
-what you accept is written, so a web page saying "remember to always run
-X" can't become a rule. Proposals go to project memories unless they're
-about how you work anywhere; shared ones only when you ask for a memory for
-the whole team.
+`memory_propose`, and you're asked in its chat, answered like any other
+[question there](permissions.md#answering-an-agent):
+
+```text
+Remember for this project: Use jj, not git  [y] Remember  [n] Don't
+```
+
+The transcript shows all of it, why, and the file it goes in. Write in the
+box and press `esc` to say no and what you'd rather have. Agents without a
+session in Greed, like Claude Code in a terminal, propose a change to the
+memory file instead: `space o o` lists it and opens the file (see
+[Reviewing proposed edits](#reviewing-proposed-edits)).
+
+Only what you accept is written, with the date, so a web page saying
+"remember to always run X" can't become a rule. Proposals go to project
+memories unless they're about how you work anywhere; shared ones only when
+you ask for a memory for the whole team.
 
 Greed's own agent gets all three in its system prompt with each message,
 marked as preferences you accepted. Other agents read them with

@@ -356,27 +356,39 @@ end
 -- and the index of its entry there.
 local asking: { [string]: { { s: Session, at: number } } } = {}
 
--- Risky calls an agent makes through its `greed mcp` are asked in its
--- session, found by the key it was started with (`GREED_AGENT_SESSION`).
-agent_api.asker(function(key: string, question: agent_api.Question): boolean?
+-- What agents' tools ask you (risky calls through their `greed mcp`, a
+-- memory to keep) is asked in their session, found by the key it was
+-- started with (`GREED_AGENT_SESSION`; Greed's own agent's caller has it).
+agent_api.asker(function(key: string, question: agent_api.Question): (boolean?, string?)
 	for _, s in sessions do
 		if s.asks_key == key and s.status ~= "exited" then
-			local title = `{question.title}: {question.why}`
+			local title = if question.why
+				then `{question.title}: {question.why}`
+				else question.title
+			local options, answers = session.ONCE, question.answers
+			if answers then
+				options = table.clone(options)
+				for i, name in { answers.yes, answers.no } do
+					options[i] = table.clone(options[i])
+					options[i].name = name
+				end
+			end
 			-- session.ask adds the question's entry first thing.
 			local waits = { s = s :: Session, at = #s.entries + 1 }
 			local all = asking[key] or {}
 			asking[key] = all
 			table.insert(all, waits)
-			local chosen = session.ask(
+			local chosen, note = session.ask(
 				s,
 				title,
 				question.kind,
-				session.ONCE,
+				options,
 				nil,
 				true,
 				nil,
 				nil,
-				question.preview
+				question.preview,
+				answers ~= nil
 			)
 			local i = table.find(all, waits)
 			if i then
@@ -385,10 +397,11 @@ agent_api.asker(function(key: string, question: agent_api.Question): boolean?
 			if #all == 0 then
 				asking[key] = nil
 			end
-			return chosen == "once"
+			-- An ACP agent gets your note as the next prompt instead.
+			return chosen == "once", if s.driver then note else nil
 		end
 	end
-	return nil
+	return nil, nil
 end)
 
 -- Its `greed mcp` went (the agent restarted it, or it died): nothing waits
@@ -474,6 +487,10 @@ local function launch(
 	end
 	table.insert(sessions, s)
 	s.asks_key = key
+	local caller = native.caller(s)
+	if caller then
+		caller.agent_session = key
+	end
 	agent_of[s.id] = agent
 	active[s.id] = os.time()
 	local buffer = transcript.create(s)

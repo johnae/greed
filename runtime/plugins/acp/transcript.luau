@@ -381,7 +381,8 @@ local function entry_lines(
 		if e.chosen then
 			add(out, `  ? {asked}: {e.chosen}`, "comment")
 		else
-			add(out, `  ? Allow {asked}?`, "agent.working").value = { row = `question:{index}` }
+			add(out, `  ? {session.wording(e.permission)}`, "agent.working").value =
+				{ row = `question:{index}` }
 			local flagged = e.permission.flagged
 			if flagged then
 				add(out, `    {flagged}`, "diagnostic.sign.warning")

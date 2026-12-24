@@ -64,6 +64,9 @@ export type Task = {
 --- A question the agent waits on you for.
 export type Permission = {
 	title: string,
+	--- `title` is the question as it stands ("Remember for this project:
+	--- ..."), rather than what to allow.
+	whole: boolean?,
 	--- The kind of tool call it's for: "edit", "execute", ...
 	kind: string?,
 	--- The files the call touches, as absolute paths, when it says.
@@ -1165,16 +1168,30 @@ M.ONCE = {
 --- What an agent hears when you don't let it widen what a plugin may do.
 M.NOT_WIDENED = "the user didn't allow letting a plugin do more; tell them what you needed it for"
 
+--- The question `permission` asks, on one line, at most `cells` wide when
+--- given.
+function M.wording(permission: Permission, cells: number?): string
+	local title = M.first_line(permission.title)
+	local before, after = "Allow ", "?"
+	if permission.whole then
+		before, after = "", ""
+	end
+	if cells then
+		title = core.text.clip(title, cells - #before - #after)
+	end
+	return before .. title .. after
+end
+
 --- Asks you whether the agent may do `title` (a tool call of `kind`,
 --- touching the files at `locations` when it says, running `command` for
 --- one that runs a command, fetching `url` for a fetch, doing what
---- `preview` shows in full), with `options` to
---- answer by, unless a policy answers first; a `firm` question only you
---- answer. Returns the option chosen, or nil if the question was cancelled,
---- and what you wrote with a rejection. That shows as your message: an
---- agent in the editor tells its model with the rejection, and an ACP agent
---- gets it as the next prompt. When a policy answered, the third value says
---- why.
+--- `preview` shows in full), with `options` to answer by, unless a policy
+--- answers first; a `firm` question only you answer, and for a `whole` one
+--- `title` is the question itself. Returns the option chosen, or nil if the
+--- question was cancelled, and what you wrote with a rejection. That shows
+--- as your message: an agent in the editor tells its model with the
+--- rejection, and an ACP agent gets it as the next prompt. When a policy
+--- answered, the third value says why.
 function M.ask(
 	session: Session,
 	title: string,
@@ -1184,10 +1201,12 @@ function M.ask(
 	firm: boolean?,
 	command: string?,
 	url: string?,
-	preview: string?
+	preview: string?,
+	whole: boolean?
 ): (string?, string?, string?)
 	local permission: Permission = {
 		title = title,
+		whole = whole,
 		kind = kind,
 		locations = locations,
 		command = command,

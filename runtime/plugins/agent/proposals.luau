@@ -360,6 +360,36 @@ local function in_buffer(buffer: greed.Buffer): { Proposal }
 	return found
 end
 
+-- `files` as messages name them: the one file's path, short, or how many.
+local function where(files: { string }): string
+	return if #files == 1 then core.project.short(files[1]) else `{#files} files`
+end
+
+-- The keys that run `command` where you are, like "space o a", or else
+-- the command to type.
+local function keys_for(command: string): string
+	for _, binding in greed.keymap.active() do
+		if binding.command == command then
+			return binding.keys
+		end
+	end
+	return `:{command}`
+end
+
+-- Says this file has nothing to decide on, and where there is something.
+local function none_here()
+	local files: { string } = {}
+	for _, p in proposals do
+		if not table.find(files, p.path) then
+			table.insert(files, p.path)
+		end
+	end
+	local elsewhere = if #files > 0
+		then `; there are some in {where(files)}: {keys_for("proposals")} lists them`
+		else ""
+	greed.echo(`no proposed changes in this file{elsewhere}`)
+end
+
 local function touches_selection(view: greed.View): (at: greed.Mark) -> boolean
 	local ranges = view:selection().ranges
 	return function(at)
@@ -386,7 +416,7 @@ local function decide_here(
 	end
 	local found = in_buffer(ctx.buffer)
 	if #found == 0 then
-		greed.echo("no proposed changes in this file")
+		none_here()
 	end
 	for _, p in found do
 		decide(p, chosen, accept, note)
@@ -429,7 +459,10 @@ greed.command({
 			end
 			return false
 		end
-		if not any_chosen() then
+		if #in_buffer(ctx.buffer) == 0 then
+			none_here()
+			return
+		elseif not any_chosen() then
 			greed.echo("no proposed change here")
 			return
 		end
@@ -452,7 +485,7 @@ local function decide_whole(ctx: greed.Context, accept: boolean, note: string?)
 		ops[p.op] = true
 	end
 	if next(ops) == nil then
-		greed.echo("no proposed changes in this file")
+		none_here()
 		return
 	end
 	for _, p in table.clone(proposals) do
@@ -483,7 +516,7 @@ greed.command({
 	doc = "Reject the whole of the proposals in this file, telling the agent what to do instead",
 	run = function(ctx)
 		if #in_buffer(ctx.buffer) == 0 then
-			greed.echo("no proposed changes in this file")
+			none_here()
 			return
 		end
 		local note = core.prompt.ask("Tell the agent")
@@ -500,6 +533,10 @@ end
 
 -- Selects the old text of the next (or previous) proposed change.
 local function jump(ctx: greed.Context, forward: boolean)
+	if #in_buffer(ctx.buffer) == 0 then
+		none_here()
+		return
+	end
 	local head = ctx.view:cursor()
 	local best: greed.Mark? = nil
 	for _, p in in_buffer(ctx.buffer) do
@@ -638,22 +675,6 @@ local function start(
 	end
 	changed(buffer)
 	return p
-end
-
--- `files` as messages name them: the one file's path, short, or how many.
-local function where(files: { string }): string
-	return if #files == 1 then core.project.short(files[1]) else `{#files} files`
-end
-
--- The keys that run `command` where you are, like "space o a", or else
--- the command to type.
-local function keys_for(command: string): string
-	for _, binding in greed.keymap.active() do
-		if binding.command == command then
-			return binding.keys
-		end
-	end
-	return `:{command}`
 end
 
 -- Tells the user what came in to review, and the keys that review it: in
