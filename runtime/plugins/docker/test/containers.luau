@@ -129,7 +129,15 @@ test("docker that only looks is safe to run unasked; the rest isn't", function()
 		assert(risk.safe(line), line)
 	end
 	for _, line in
-		{ "docker rm -f web", "docker config create c f", "docker compose up -d", "docker" }
+		{
+			"docker rm -f web",
+			"docker config create c f",
+			"docker compose up -d",
+			"docker",
+			"docker compose -f ps up",
+			"docker --config ./x ps",
+			"docker compose config -o x",
+		}
 	do
 		assert(not risk.safe(line), line)
 	end

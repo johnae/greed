@@ -105,8 +105,11 @@ Auto mode allows:
   log`, `git diff`, `jj log`, `sed -n`, `find` without `-delete` or
   `-exec`, `cargo test`, `go build` and the like. Every command in the line
   has to be one of them (`rg x | head` is, `ls | xargs rm` isn't), and
-  nothing may go into a file with `>`. Plugins add their programs' commands
-  (`core.risk.safe_when`), and so can your config.
+  nothing may go into a file with `>`. A flag that runs or writes something
+  (`fd -x`, `sort -o`) doesn't pass, nor does a program by its path
+  (`./ls`), nor a line Greed can't follow, like one with a here-document.
+  Plugins add their programs' commands (`core.risk.safe_when`), and so can
+  your config.
 
 A tool Greed doesn't know asks every time, in ui blocks too. To let its
 reading commands run unasked, say which they are in your config:

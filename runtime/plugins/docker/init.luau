@@ -327,14 +327,24 @@ core.risk.rule("docker", function(words: { string }): string?
 end)
 
 -- Looking runs unasked; `docker config` alone is swarm's configs, which
--- it also creates and removes.
+-- it also creates and removes. Only `--context` may stand before the
+-- command: another flag's value could be taken for it, and `--config` names
+-- a folder with programs docker runs.
 core.risk.safe_when("docker", function(words: { string }): boolean
-	local rest = read_line(words)
-	local command = rest[1]
+	local at = 2
+	while words[at] == "--context" or words[at] == "-c" do
+		at += 2
+	end
+	local command = words[at]
 	if command == "config" then
 		return false
 	elseif command and GROUPS[command] then
-		command = rest[2]
+		at += 1
+		command = words[at]
+	end
+	if command == "config" and #words > at then
+		-- `docker compose config -o FILE` writes it.
+		return false
 	end
 	return command ~= nil and LOOKS[command] == true
 end)

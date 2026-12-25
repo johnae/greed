@@ -608,6 +608,12 @@ test("kubectl that only looks is safe to run unasked; the rest isn't", function(
 			"kubectl port-forward svc/api 8080",
 			"kubectl auth reconcile -f rbac.yaml",
 			"kubectl config use-context prod",
+			"kubectl config view --raw",
+			"kubectl get secrets -o yaml",
+			"kubectl --kubeconfig=./x get pods",
+			"kubectl --kuberc ./x get pods",
+			"kubectl --profile=cpu --profile-output=x get pods",
+			"kubectl --tls-server-name get delete pod x",
 			"kubectl exec -it api -- sh",
 			"kubectl",
 		}

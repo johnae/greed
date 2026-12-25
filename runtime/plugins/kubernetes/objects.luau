@@ -138,6 +138,32 @@ local VALUED: { [string]: boolean } = {
 	["--container"] = true,
 	["--tail"] = true,
 	["--since"] = true,
+	["--as"] = true,
+	["--as-group"] = true,
+	["--as-uid"] = true,
+	["--as-user-extra"] = true,
+	["--cache-dir"] = true,
+	["--certificate-authority"] = true,
+	["--client-certificate"] = true,
+	["--client-key"] = true,
+	["--cluster"] = true,
+	["--kubeconfig"] = true,
+	["--kuberc"] = true,
+	["--log-flush-frequency"] = true,
+	["--password"] = true,
+	["--profile"] = true,
+	["--profile-output"] = true,
+	["--proxy-url"] = true,
+	["--request-timeout"] = true,
+	["-s"] = true,
+	["--server"] = true,
+	["--tls-server-name"] = true,
+	["--token"] = true,
+	["--user"] = true,
+	["--username"] = true,
+	["-v"] = true,
+	["--v"] = true,
+	["--vmodule"] = true,
 }
 
 -- Reads `words`, a kubectl command line from its second word.
@@ -738,11 +764,26 @@ core.risk.rule("kubectl", function(words: { string }): string?
 	return `changes the cluster (kubectl {command})`
 end)
 
+-- The flags that make a looking command do more.
+local ACTS =
+	{ "--kubeconfig", "--kuberc", "--output-directory", "--profile", "--profile-output", "--raw" }
+
 -- Of the looking commands, those an agent or a ui block runs unasked:
 -- not port-forward, which opens a port, nor `auth` beyond asking.
 core.risk.safe_when("kubectl", function(words: { string }): boolean
 	local args = read_line(words).args
 	local command = args[1] or ""
+	-- A kubeconfig can name a program to run, and a kuberc change what a
+	-- command does; the others write files or show what's hidden.
+	if core.risk.has_flag(words, ACTS) then
+		return false
+	end
+	-- Secrets are yours to show an agent.
+	for _, word in words do
+		if command ~= "auth" and string.find(string.lower(word), "secret", 1, true) then
+			return false
+		end
+	end
 	if command == "config" then
 		return CONFIG_LOOKS[args[2] or ""] == true
 	elseif command == "auth" then

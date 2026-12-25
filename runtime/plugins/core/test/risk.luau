@@ -92,6 +92,10 @@ test("command lines that only look, or build and test, are safe; anything else i
 			"git branch -D old",
 			"jj abandon",
 			"cargo clippy --fix",
+			"git stash",
+			"git reflog expire --all",
+			"git branch --unset-upstream",
+			"date 12251200",
 			"sort -o out.txt in.txt",
 			"ls | xargs rm",
 			"cat $(rm x)",
@@ -120,6 +124,179 @@ test("command lines that only look, or build and test, are safe; anything else i
 		}
 	do
 		assert(not risk.safe(line), line)
+	end
+end)
+
+test("a line that hides what it runs, or has a flag that runs or writes, isn't safe", function()
+	for _, line in
+		{
+			[[echo "$(touch x)"]],
+			[[echo "`touch x`"]],
+			[[echo \' ; touch x ; echo \']],
+			[[echo "\"" ; touch x ; echo "\""]],
+			[[echo "\" > x"" > x]],
+			"echo a # '\ntouch x # '",
+			"cat <<E\n'\nE\ntouch x\n'",
+			[[echo $'\'' ; touch x ; echo '']],
+			[[echo "$(case a in a) touch x;; esac)"]],
+			'echo "$(echo # )\ntouch x)"',
+			"echo `echo #`; touch x",
+			"$(echo touch) ls",
+			"sort $(echo -ox) a",
+			"f=-ox; sort $f a",
+			"sort {-o,x} a",
+			"ls | xargs sort",
+			"PATH=. ls",
+			"PATH=.; ls",
+			"env; ls",
+			"env -S'touch x' ls",
+			"./ls",
+			"/tmp/cat x",
+			"echo hi >&x",
+			"echo hi >|x",
+			"echo hi &>x",
+			"fd -x touch",
+			"fd . -Hx touch --help",
+			"fd . --exec-batch touch",
+			"rg --pre ./x a",
+			"bat --pager ./x a",
+			"tree -o x",
+			"uniq a x",
+			"date -s 12:00",
+			"sort -uo x a",
+			"sort --compress-prog=./x a",
+			"sed -n 'w x' a",
+			"sed 's/a/b/e' a",
+			"sed 's/a/b/w x' a",
+			"sed '1e touch x' a",
+			"sed 's/a/[/e;#]/' a",
+			"sed -e p -e 'w x' a",
+			"sed -f x a",
+			"gawk -i inplace '{ print }' a",
+			"awk -ox '{ print }' a",
+			"git diff --output=x",
+			"git -c core.pager=./x log",
+			"git --exec-path=. status",
+			"git grep -O./x a",
+			"jj log --config ui.pager=./x",
+			"jj diff --tool ./x",
+			"go env -w GOFLAGS=-x",
+			"go test -exec ./x",
+			-- Where bash reads the line another way.
+			"echo `echo '` ; touch x ; echo `echo '`",
+			"((ls #)); touch x",
+			"ls() { ls | ls & }; ls",
+			"a='x[$(touch x)]'; echo $[a]",
+			"a='x[$(touch x)]'; echo \"$((a))\"",
+			"f=-ox; sort $\\\nf a",
+			'echo "$\\\n(touch x)"',
+			"echo hi >&1\rx",
+			"sort <(ls) cat -ox",
+			'uniq a "2">/dev/null',
+			"uniq a {",
+			"sort *",
+			"sort -* a",
+			"if ls; then rm x; fi",
+			"xargs -a ls touch x",
+			"xargs -I ls ls",
+			"nohup ls",
+			-- Flags and words that run or write.
+			"test -v 'a[$(touch x)]'",
+			"[ -v 'a[$(touch x)]' ]",
+			"printf -v PATH .; ls",
+			"bat --generate-config-file",
+			"bat --color=never cache --clear",
+			"uniq -- a -x",
+			"uniq - x",
+			"uniq a*",
+			"sed 's/[[:alpha:]/]/e;s/a/b/' a",
+			[[awk '{ print /"/ > "out" }' a]],
+			[[awk '{ print /;/ > "out" }' a]],
+			[[awk '{ print /(/ > "out" }' a]],
+			'awk \'{ print 1, # "\n2 > "out" }\' a',
+			"awk '{ print 1 ?\n1 : 2 > \"out\" }' a",
+			"gawk -nf prog a",
+			"awk -nf prog a",
+			"sqlite3 shop.db 'select 1' '.shell touch x'",
+			"sqlite3 shop.db 'select 1' -cmd '.shell touch x'",
+			"sqlite3 shop.db < script.sql",
+			"git stash show -p --output=x",
+			"git stash list --output=x",
+			"git reflog --output=x",
+			"jj --at-op log abandon",
+			"cargo -Z build run",
+			"go test -coverprofile=x ./...",
+			"go test -c",
+			"go build -ldflags='-extld ./x'",
+			"go vet -fix ./...",
+			"docker run x --help",
+		}
+	do
+		assert(not risk.safe(line), line)
+	end
+	for _, line in
+		{
+			[[echo "it's $(date)"]],
+			[[grep "a\|b" x 2>/dev/null; ls &>/dev/null]],
+			[[grep a\|b x 2>&1 | head # the first]],
+			"LC_ALL=C sort -u a",
+			"f=a; cat $f",
+			"command -v jq && jq --version",
+			"ls | xargs cat",
+			"date +%s; date -d yesterday",
+			"sed -n '/CommitRef` type/,$p' a",
+			"sed -e 's/a[^b]*/\\1/g;2,5d' -e '$!N' a",
+			"git branch -vv; git remote -v; git stash list",
+			"jj log -T 'if(a, \"$x > y\")'",
+			"jj --no-pager diff --from a --to b",
+			"cargo -q test 2>&1 | tail -5",
+			"ls | xargs -n 1 cat; ls | xargs -I{} cat {}",
+			"timeout 20 ls",
+			"[ -f a ] && printf '%s\\n' a",
+			"wc -l < a; uniq <a b",
+			"grep x *.md",
+			"ls \\\n  -la",
+			"echo `ls` b",
+			"sed 's/[[:alpha:][:digit:]_]/x/' a",
+			"awk '{ print $1 / $2 }' a",
+		}
+	do
+		assert(risk.safe(line), line)
+	end
+end)
+
+test("a risky command in quotes or a substitution still says why", function()
+	for _, line in { [[echo "$(rm -rf x)"]], "echo `rm -rf x`", [["rm" -rf x]], [[r\m -rf x]] } do
+		assert(risk.of(line), line)
+	end
+	assert(risk.of([[echo 'rm -rf x; rm y']]) == nil, "only text")
+end)
+
+test("a risky command says why behind flags, redirections and shell words too", function()
+	for _, line in
+		{
+			"git -C sub push --force",
+			"git -c a.b=c reset --hard",
+			"jj -R sub git push",
+			"nice -n 10 rm -rf x",
+			"timeout -k 5 30 rm x",
+			"ls | xargs -n 1 rm",
+			"env -u A rm x",
+			"if true; then rm x; fi",
+			"for f in a b; do rm $f; done",
+			"! rm x",
+			">log rm x",
+			"find . -name '*.o' -delete",
+			"find . -exec rm {} +",
+			"curl -sX DELETE https://api/x",
+			"curl -sXPOST https://api/x",
+			"curl -d@body https://api/x",
+		}
+	do
+		assert(risk.of(line), line)
+	end
+	for _, line in { "git -C push log", "curl -sSL -H 'X-Data: 1' https://api/x" } do
+		assert(risk.of(line) == nil, line)
 	end
 end)
 

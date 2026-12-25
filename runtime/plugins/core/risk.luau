@@ -4,13 +4,15 @@
 -- a command of it is risky, given its words; the plugin that knows a
 -- program adds its rules (kubectl's are the kubernetes plugin's).
 --
--- It reads command lines leniently: every command of a pipeline or list
--- (`a | b && c; d`, and what's inside `$(...)`), past `env`, `nohup` and
--- variable assignments. It's there to catch mistakes, not someone hiding
--- a command; running anything is already something you allow.
+-- It finds every command of a pipeline or list (`a | b && c; d`, and what's
+-- inside `$(...)`), past `env`, `nohup` and variable assignments. What's
+-- risky is there to catch mistakes, not someone hiding a command. What's
+-- safe (`safe`, `looks`) runs unasked, so it's the other way round: a line
+-- it can't follow, or a program or flag it doesn't know, isn't.
 
 local greed = require("@greed")
 local registry = require("./registry")
+local shell_line = require("./shell_line")
 
 local M = {}
 
@@ -97,112 +99,140 @@ function M.of_editor_command(name: string, args: { any }?): string?
 	return nil
 end
 
--- The commands in `line`, each as its words: split at the characters that
--- end a command outside quotes, quotes taken off.
-local function commands(line: string): { { string } }
-	local out: { { string } } = {}
-	local words: { string } = {}
-	local word: { string }? = nil
-	local quote: string? = nil
-	local function end_word()
-		if word then
-			table.insert(words, table.concat(word))
-			word = nil
-		end
-	end
-	local function end_command()
-		end_word()
-		if #words > 0 then
-			table.insert(out, words)
-		end
-		words = {}
-	end
-	for i = 1, #line do
-		local ch = string.sub(line, i, i)
-		if quote then
-			if ch == quote then
-				quote = nil
-			else
-				table.insert(word :: { string }, ch)
-			end
-		elseif ch == "'" or ch == '"' then
-			quote = ch
-			word = word or {}
-		elseif ch == " " or ch == "\t" then
-			end_word()
-		elseif
-			ch == "&"
-			and (string.sub(line, i - 1, i - 1) == ">" or string.sub(line, i + 1, i + 1) == ">")
-		then
-			-- A redirection, like `2>&1` or `&>`, not the end of a command.
-			word = word or {}
-			table.insert(word :: { string }, ch)
-		elseif string.find("|&;\n()`", ch, 1, true) then
-			end_command()
-		elseif ch == "$" and string.sub(line, i + 1, i + 1) == "(" then
-			end_command()
-		else
-			word = word or {}
-			table.insert(word :: { string }, ch)
-		end
-	end
-	end_command()
-	return out
-end
+-- A word that runs the command after it. `valued` matches those of its flags
+-- whose value is the next word, and `harmless` those that change nothing
+-- about what runs; without `harmless` it does more than run it.
+type Runner = { valued: string?, harmless: { string }? }
 
--- Words that run the command after them.
-local RUNS_NEXT: { [string]: boolean } = {
-	sudo = true,
-	doas = true,
-	env = true,
-	nohup = true,
-	time = true,
-	command = true,
-	exec = true,
-	nice = true,
-	xargs = true,
+local RUNNERS: { [string]: Runner } = {
+	sudo = { valued = "^%-[ughpCDRTU]$" },
+	doas = { valued = "^%-[uC]$" },
+	env = { valued = "^%-[uCS]$", harmless = {} },
+	-- It writes what's printed to nohup.out.
+	nohup = {},
+	time = { valued = "^%-[fo]$", harmless = { "^%-p$" } },
+	command = { harmless = { "^%-[pvV]+$" } },
+	exec = { valued = "^%-a$", harmless = {} },
+	nice = { valued = "^%-n$", harmless = {} },
+	timeout = { valued = "^%-[ks]$", harmless = {} },
+	-- `-I x` puts what it reads where x is, the program's name too.
+	xargs = {
+		valued = "^%-[0rtx]*[nPLIdsaE]$",
+		harmless = { "^%-[0rtx]+$", "^%-[nPL]%d*$", "^%-I{}$" },
+	},
 }
 
--- `words` from the program it runs: past `sudo`, `env`, their flags and
--- variable assignments.
-local function program_words(words: { string }): { string }
-	local i = 1
-	while i <= #words do
-		local word = words[i]
-		local assignment = string.match(word, "^[%a_][%w_]*=") ~= nil
-		local flag = i > 1 and RUNS_NEXT[words[i - 1]] and string.sub(word, 1, 1) == "-"
-		if not (assignment or RUNS_NEXT[word] or flag) then
-			break
-		end
-		i += 1
-	end
-	return table.move(words, i, #words, 1, {})
-end
+-- Shell words a command can follow, and whether a line with them can still
+-- be safe: Greed doesn't follow conditions and loops.
+local BEFORE_COMMAND: { [string]: boolean } = {
+	["{"] = true,
+	["}"] = true,
+	["!"] = false,
+	["if"] = false,
+	["then"] = false,
+	["elif"] = false,
+	["else"] = false,
+	["while"] = false,
+	["until"] = false,
+	["do"] = false,
+}
 
 -- Words that run what follows as another user.
 local AS_ROOT: { [string]: boolean } = { sudo = true, doas = true }
+
+-- Variables that change nothing about what a program does beyond how its
+-- output looks; so do ones in small letters, which only the line uses.
+local HARMLESS: { [string]: boolean } = {
+	LANG = true,
+	LC_ALL = true,
+	TZ = true,
+	NO_COLOR = true,
+	COLUMNS = true,
+	RUST_BACKTRACE = true,
+	RUST_LOG = true,
+}
+
+-- What comes before the program `typed` runs, like `env`, variables and `{`,
+-- worked out: the program's own words, whether what's before it changes
+-- nothing about what runs, and whether xargs gives it more words.
+local function unwrap(typed: { string }): ({ string }, boolean, boolean)
+	local i, plain, from_input = 1, true, false
+	while i <= #typed do
+		local word = typed[i]
+		local variable = string.match(word, "^([%a_][%w_]*)=")
+		local runner = RUNNERS[word]
+		i += 1
+		if variable then
+			-- One like PATH changes what runs.
+			plain = plain and (HARMLESS[variable] or not string.find(variable, "%u"))
+		elseif BEFORE_COMMAND[word] ~= nil then
+			plain = plain and BEFORE_COMMAND[word]
+		elseif runner then
+			from_input = from_input or word == "xargs"
+			local harmless = runner.harmless
+			plain = plain and harmless ~= nil
+			while typed[i] and string.sub(typed[i], 1, 1) == "-" do
+				local flag = typed[i]
+				local known = false
+				for _, pattern in harmless or {} :: { string } do
+					known = known or string.match(flag, pattern) ~= nil
+				end
+				plain = plain and known
+				i += if runner.valued and string.match(flag, runner.valued) then 2 else 1
+			end
+			if word == "timeout" then
+				-- How long.
+				i += 1
+			end
+			-- Alone they do something else: `env` prints the environment.
+			plain = plain and i <= #typed
+		else
+			i -= 1
+			break
+		end
+	end
+	return table.move(typed, i, #typed, 1, {}), plain, from_input
+end
+
+-- A line as `M.commands` gives it, and what `M.safe` needs besides: the
+-- commands with words only the shell knows, and whether the rest is plain.
+type Read = {
+	commands: { { string } },
+	root: boolean,
+	dynamic: { [{ string }]: boolean },
+	expands: boolean,
+	plain: boolean,
+}
+
+local function read(line: string): Read
+	local from = shell_line.read(line)
+	local out: Read = {
+		commands = {},
+		root = false,
+		dynamic = {},
+		expands = from.expands,
+		plain = not from.writes and not from.unsure,
+	}
+	for _, typed in from.commands do
+		for _, word in typed do
+			out.root = out.root or AS_ROOT[word] == true
+		end
+		local words, plain, from_input = unwrap(typed)
+		out.plain = out.plain and plain
+		if #words > 0 then
+			table.insert(out.commands, words)
+			out.dynamic[words] = from.dynamic[typed] or from_input
+		end
+	end
+	return out
+end
 
 --- The commands in `line` (each of a pipeline or list, and what's inside
 --- `$(...)`), each as its words from the program it runs, quotes taken
 --- off; and whether any of them runs as root.
 function M.commands(line: string): ({ { string } }, boolean)
-	local out: { { string } } = {}
-	local root = false
-	for _, typed in commands(line) do
-		-- `{` and `}` as words of their own group commands; they run nothing.
-		local kept: { string } = {}
-		for _, word in typed do
-			root = root or AS_ROOT[word] == true
-			if word ~= "{" and word ~= "}" then
-				table.insert(kept, word)
-			end
-		end
-		local words = program_words(kept)
-		if #words > 0 then
-			table.insert(out, words)
-		end
-	end
-	return out, root
+	local found = read(line)
+	return found.commands, found.root
 end
 
 --- Why `line` is risky to run: what the first risky command in it does,
@@ -257,73 +287,116 @@ function M.args(words: { string }): { string }
 	return out
 end
 
+-- `words` from the subcommand: past the flags before it, and the values of
+-- those in `valued` (git's `-C dir`). Empty when one isn't in `allowed`,
+-- if that's given.
+local function subcommand(
+	words: { string },
+	valued: { [string]: boolean },
+	allowed: { [string]: boolean }?
+): { string }
+	local i = 2
+	while i <= #words and string.sub(words[i], 1, 1) == "-" do
+		if allowed and not allowed[words[i]] then
+			return {}
+		end
+		i += if valued[words[i]] then 2 else 1
+	end
+	return table.move(words, i, #words, 1, {})
+end
+
 --- Whether a command (its words, the program first) is safe: it only
 --- looks, or builds and tests what's there, changing nothing else.
 export type Safe = (words: { string }) -> boolean
 
-type SafeEntry = { program: string, safe: Safe }
+type SafeEntry = { program: string, safe: Safe? }
 
 local safe_rules: { SafeEntry } = {}
 
 --- Says commands running `program` are safe when `safe` says so of their
 --- words (always, without it), until the plugin that said so goes.
 function M.safe_when(program: string, safe: Safe?)
-	local entry: SafeEntry = {
-		program = program,
-		safe = safe or function()
-			return true
-		end,
-	}
+	local entry: SafeEntry = { program = program, safe = safe }
 	greed.plugin.cleanup(registry.put(safe_rules, entry, function(other: SafeEntry): boolean
 		return other == entry
 	end))
 end
 
--- Whether `line` sends output into a file: a `>` outside quotes, unless
--- into /dev/null or another output (`2>&1`).
-local function into_file(line: string): boolean
-	local quote: string? = nil
-	for i = 1, #line do
-		local ch = string.sub(line, i, i)
-		if quote then
-			if ch == quote then
-				quote = nil
-			end
-		elseif ch == "'" or ch == '"' then
-			quote = ch
-		elseif ch == ">" and string.sub(line, i + 1, i + 1) ~= ">" then
-			local target = string.match(string.sub(line, i + 1), "^%s*(%S*)") or ""
-			if target ~= "/dev/null" and not string.match(target, "^&%d") then
+-- Whether `words` only ask for help, with nothing before it that could run
+-- something else: `jj git push --help`, but not `docker run x --help`.
+local function only_help(words: { string }): boolean
+	if not asks_help(words) then
+		return false
+	end
+	for i = 2, #words do
+		local word = words[i]
+		if word == "--help" or word == "--version" then
+			return true
+		elseif not string.match(word, "^%a[%w%-]*$") or word == "run" or word == "exec" then
+			return false
+		end
+	end
+	return false
+end
+
+-- Whether a rule says `words` are safe. With words only the shell knows
+-- (`dynamic`), only for a program that's safe whatever it's given.
+local function known_safe(words: { string }, dynamic: boolean): boolean
+	-- By its name, as you'd type it: `./ls` is any program at all.
+	local program = words[1]
+	for _, entry in safe_rules do
+		if entry.program == program then
+			local safe = entry.safe
+			if safe == nil or (not dynamic and only_help(words)) then
 				return true
+			elseif not dynamic then
+				local ok, yes = pcall(safe, words)
+				if ok and yes == true then
+					return true
+				end
 			end
 		end
 	end
 	return false
 end
 
---- Whether `line` is safe to run: every command in it is one a rule
---- (`safe_when`) says only looks, or builds and tests, and nothing goes
---- into a file. A command no rule knows isn't, nor one run as root.
-function M.safe(line: string): boolean
-	local found, root = M.commands(line)
-	if root or #found == 0 or into_file(line) then
+local function all_safe(found: Read): boolean
+	if found.root or not found.plain or #found.commands == 0 then
 		return false
 	end
-	for _, words in found do
-		local program = M.program(words)
-		local known = false
-		for _, entry in safe_rules do
-			if entry.program == program then
-				-- A program Greed knows answers `--help` with its help.
-				local ok, safe = pcall(entry.safe, words)
-				known = known or asks_help(words) or (ok and safe == true)
-			end
-		end
-		if not known then
+	for _, words in found.commands do
+		if not known_safe(words, found.dynamic[words] == true) then
 			return false
 		end
 	end
 	return true
+end
+
+--- Whether `line` is safe to run: every command in it is one a rule
+--- (`safe_when`) says only looks, or builds and tests, and nothing goes
+--- into a file. A command no rule knows isn't, nor one run as root, nor a
+--- line that can't be followed.
+function M.safe(line: string): boolean
+	return all_safe(read(line))
+end
+
+-- Whether `words` has a flag that makes its program do more than look: one
+-- of the letters `short`, alone or among others (`-uo`), or of the names
+-- `long`, whole or cut short as many programs take them (`--out=x`).
+local function does_more(words: { string }, short: string, long: { string }): boolean
+	for i = 2, #words do
+		local name = string.match(words[i], "^%-%-([^=]+)")
+		if name then
+			for _, one in long do
+				if string.sub(one, 1, #name) == name then
+					return true
+				end
+			end
+		elseif short ~= "" and string.match(words[i], `^%-[^%-]*[{short}]`) then
+			return true
+		end
+	end
+	return false
 end
 
 -- The rules for programs no plugin knows better.
@@ -358,9 +431,38 @@ M.rule("killall", function()
 	return "stops programs by name"
 end)
 
+-- What makes `find` run something.
+local FIND_RUNS = { "-exec", "-execdir", "-ok", "-okdir" }
+
+M.rule("find", function(words)
+	for i, word in words do
+		if word == "-delete" or (word == "rm" and table.find(FIND_RUNS, words[i - 1])) then
+			return "deletes the files it finds"
+		end
+	end
+	return nil
+end)
+
+-- Git's and jj's flags before the command that take a value.
+local GIT_VALUED: { [string]: boolean } = {
+	["-C"] = true,
+	["-c"] = true,
+	["--git-dir"] = true,
+	["--work-tree"] = true,
+	["--namespace"] = true,
+}
+local JJ_VALUED: { [string]: boolean } = {
+	["-R"] = true,
+	["--repository"] = true,
+	["--at-op"] = true,
+	["--at-operation"] = true,
+	["--color"] = true,
+	["--config"] = true,
+	["--config-file"] = true,
+}
+
 M.rule("git", function(words)
-	local args = M.args(words)
-	local command = args[1]
+	local command = subcommand(words, GIT_VALUED)[1]
 	if command == "push" then
 		if M.has_flag(words, { "-f", "--force", "--force-with-lease", "--delete", "-d" }) then
 			return "pushes over or deletes what's on a remote"
@@ -381,12 +483,13 @@ M.rule("git", function(words)
 end)
 
 M.rule("jj", function(words)
-	local args = M.args(words)
-	if args[1] == "git" and args[2] == "push" then
+	local rest = subcommand(words, JJ_VALUED)
+	local command, second = rest[1], M.args(rest)[1]
+	if command == "git" and second == "push" then
 		return "sends changes to a remote"
-	elseif args[1] == "abandon" then
+	elseif command == "abandon" then
 		return "abandons changes"
-	elseif args[1] == "op" and (args[2] == "restore" or args[2] == "abandon") then
+	elseif command == "op" and (second == "restore" or second == "abandon") then
 		return "rewinds the repository's history"
 	end
 	return nil
@@ -397,23 +500,27 @@ local CHANGING: { [string]: boolean } = { POST = true, PUT = true, PATCH = true,
 
 M.rule("curl", function(words)
 	for i, word in words do
-		local method = if word == "-X" or word == "--request"
-			then words[i + 1]
-			else string.match(word, "^%-%-request=(.+)$") or string.match(word, "^%-X(%a+)$")
+		-- `-X POST`, `-XPOST`, `-sXPOST`.
+		local method = string.match(word, "^%-%-request=(.+)$")
+			or string.match(word, "^%-%a*X(%a*)$")
+		if word == "--request" or method == "" then
+			method = words[i + 1]
+		end
 		if method and CHANGING[string.upper(method)] then
 			return `sends a {string.upper(method)} request`
+		elseif string.match(word, "^%-[sSkLivfg]*[dFT]") then
+			-- With what it sends in the same word too: `-d@file`.
+			return "sends data in a request"
 		end
 	end
 	if
 		M.has_flag(words, {
-			"-d",
 			"--data",
 			"--data-raw",
 			"--data-binary",
+			"--data-urlencode",
 			"--json",
-			"-F",
 			"--form",
-			"-T",
 			"--upload-file",
 		})
 	then
@@ -462,24 +569,16 @@ for _, program in
 		"grep",
 		"egrep",
 		"fgrep",
-		"rg",
-		"ag",
-		"fd",
-		"tree",
-		"bat",
 		"pwd",
 		"cd",
 		"echo",
-		"printf",
 		"which",
 		"type",
-		"file",
 		"stat",
 		"du",
 		"df",
 		"diff",
 		"cmp",
-		"uniq",
 		"cut",
 		"tr",
 		"column",
@@ -488,15 +587,11 @@ for _, program in
 		"dirname",
 		"realpath",
 		"readlink",
-		"date",
 		"uname",
 		"whoami",
 		"id",
-		"hostname",
 		"true",
 		"false",
-		"test",
-		"[",
 		"seq",
 		"jq",
 		"tokei",
@@ -507,9 +602,70 @@ do
 	M.safe_when(program)
 end
 
+-- Those that only look but for a few flags: running a program, writing a
+-- file or setting something.
+local BUT_FOR: { [string]: { short: string, long: { string } } } = {
+	fd = { short = "xX", long = { "exec", "exec-batch" } },
+	rg = { short = "", long = { "pre", "hostname-bin" } },
+	ag = { short = "", long = { "pager" } },
+	tree = { short = "oR", long = { "output" } },
+	file = { short = "C", long = { "compile" } },
+	sort = { short = "o", long = { "output", "compress-program" } },
+}
+for program, more in BUT_FOR do
+	M.safe_when(program, function(words)
+		return not does_more(words, more.short, more.long)
+	end)
+end
+
+M.safe_when("bat", function(words)
+	return not table.find(words, "cache")
+		and not does_more(words, "", { "pager", "generate-config-file" })
+end)
+
+-- With `-v` these take a variable's name, and run what's in its `x[$(...)]`.
+M.safe_when("printf", function(words)
+	return string.match(words[2] or "", "^%-v") == nil
+end)
+for _, program in { "test", "[" } do
+	M.safe_when(program, function(words)
+		return not table.find(words, "-v")
+	end)
+end
+
+-- A second file is where uniq writes, and `a*` can be two.
+M.safe_when("uniq", function(words)
+	local files = 0
+	for i = 2, #words do
+		local word = words[i]
+		if word == "--" or string.find(word, "[*?%[]") then
+			return false
+		elseif word == "-" or string.sub(word, 1, 1) ~= "-" then
+			files += 1
+		end
+	end
+	return files <= 1
+end)
+
+-- `date` shows a time, unless it's given one to set.
+M.safe_when("date", function(words)
+	for i = 2, #words do
+		local shows = string.match(words[i], "^[%+%-]") or string.match(words[i - 1], "^%-[dr]$")
+		if not shows then
+			return false
+		end
+	end
+	return not does_more(words, "s", { "set" })
+end)
+
+M.safe_when("hostname", function(words)
+	return #M.args(words) == 0 and not does_more(words, "Fb", { "file", "boot" })
+end)
+
 -- Whether an awk program sends a print into a file or a command: a `>`
 -- or `|` (not `||`) in a print statement, outside parentheses and
--- strings, where awk reads it as a comparison or text instead.
+-- strings, where awk reads it as a comparison or text instead. A statement
+-- it can't follow counts as one.
 local function awk_redirects(program: string): boolean
 	local at = 1
 	while true do
@@ -520,9 +676,8 @@ local function awk_redirects(program: string): boolean
 		local depth, quoted, i, last = 0, false, stop + 1, ""
 		while i <= #program do
 			local ch = string.sub(program, i, i)
-			-- A statement goes on past a line ending in a comma, `&&`, `||`
-			-- or a backslash.
-			local goes_on = last == "," or last == "&" or last == "|" or last == "\\"
+			-- A statement goes on past a line ending in one of these.
+			local goes_on = last ~= "" and string.find(",&|?:\\", last, 1, true) ~= nil
 			if not string.find(ch, "%s") then
 				last = ch
 			end
@@ -534,6 +689,22 @@ local function awk_redirects(program: string): boolean
 				end
 			elseif ch == '"' then
 				quoted = true
+			elseif ch == "#" then
+				-- A comment, with quotes that aren't.
+				return true
+			elseif ch == "/" then
+				-- What's up to the next `/` may be a pattern, where quotes and
+				-- brackets are only text.
+				local inside, ends = string.match(program, "^/([^/\n]*)(/?)", i)
+				if
+					inside
+					and (
+						string.find(inside, "\\", 1, true)
+						or (ends == "/" and string.find(inside, '["(){};#%[]'))
+					)
+				then
+					return true
+				end
 			elseif ch == "(" then
 				depth += 1
 			elseif ch == ")" then
@@ -555,32 +726,55 @@ local function awk_redirects(program: string): boolean
 end
 
 -- awk reads unless its program writes or pipes (`awk_redirects`), runs
--- something (`system`, `getline` from a command) or comes from a file it
--- can't see (`-f`).
+-- something (`system`, `getline` from a command) or comes from a file
+-- Greed can't see (`-f`).
 M.safe_when("awk", function(words)
-	if M.has_flag(words, { "-f", "--file" }) then
-		return false
-	end
 	for i = 2, #words do
 		local word = words[i]
-		if awk_redirects(word) or string.find(word, "system") or string.find(word, "getline") then
+		-- gawk's other flags run programs' files, load code and write files.
+		local flag = string.match(word, "^%-.") ~= nil
+		if
+			(flag and not string.match(word, "^%-[Fv]"))
+			or string.find(word, "@")
+			or string.find(word, "system")
+			or string.find(word, "getline")
+			or awk_redirects(word)
+		then
 			return false
 		end
 	end
 	return true
 end)
 
-M.safe_when("sort", function(words)
-	return not M.has_flag(words, { "-o", "--output" })
-end)
-
+-- sed prints unless it edits in place (`-i`), its script comes from a file
+-- it can't see (`-f`), or the script writes or runs something.
 M.safe_when("sed", function(words)
-	for _, word in words do
-		if string.sub(word, 1, 2) == "-i" or string.sub(word, 1, 10) == "--in-place" then
+	local scripts: { string } = {}
+	local first: string? = nil
+	local i = 2
+	while i <= #words do
+		local word = words[i]
+		if word == "-e" or word == "--expression" then
+			i += 1
+			table.insert(scripts, words[i] or "")
+		elseif string.sub(word, 1, 1) == "-" then
+			if not string.match(word, "^%-[nErsuz]+$") then
+				return false
+			end
+		else
+			first = first or word
+		end
+		i += 1
+	end
+	if #scripts == 0 and first then
+		table.insert(scripts, first)
+	end
+	for _, script in scripts do
+		if not shell_line.sed_prints(script) then
 			return false
 		end
 	end
-	return not M.has_flag(words, { "-i" })
+	return #scripts > 0
 end)
 
 -- sqlite3's flags that only change how results look.
@@ -628,21 +822,8 @@ local SQL_WRITES: { string } = {
 	"edit",
 }
 
--- A database's file and what to run on it: safe when every flag only
--- changes the look, and what runs only reads (no SQL means sqlite3's own
--- prompt, which waits for input, so not that either).
-M.safe_when("sqlite3", function(words)
-	local i = 2
-	while i <= #words and string.sub(words[i], 1, 1) == "-" do
-		if not SQLITE_SHOWS[words[i]] then
-			return false
-		end
-		i += if words[i] == "-separator" then 2 else 1
-	end
-	local sql = table.concat(words, " ", i + 1)
-	if sql == "" then
-		return false
-	end
+-- Whether `sql`, a dot command or SQL statements, only looks.
+local function sqlite_looks(sql: string): boolean
 	if string.sub(sql, 1, 1) == "." then
 		return SQLITE_LOOKS[string.match(sql, "^(%S+)") or ""] == true
 			and not string.find(sql, "\n")
@@ -660,6 +841,31 @@ M.safe_when("sqlite3", function(words)
 		end
 	end
 	return true
+end
+
+-- A database's file and what to run on it, each word on its own: safe when
+-- every flag only changes the look, and what runs only reads (nothing to
+-- run means sqlite3 reads it from its input, so not that either).
+M.safe_when("sqlite3", function(words)
+	local others: { string } = {}
+	local i = 2
+	while i <= #words do
+		local word = words[i]
+		if string.sub(word, 1, 1) ~= "-" then
+			table.insert(others, word)
+		elseif not SQLITE_SHOWS[word] then
+			return false
+		elseif word == "-separator" then
+			i += 1
+		end
+		i += 1
+	end
+	for n = 2, #others do
+		if not sqlite_looks(others[n]) then
+			return false
+		end
+	end
+	return #others > 1
 end)
 
 -- What makes `find` change things or write files.
@@ -684,16 +890,6 @@ M.safe_when("find", function(words)
 	return true
 end)
 
--- `words`' subcommand and what follows it: past flags, and the values of
--- `with_value`'s flags (git's `-C dir`).
-local function subcommand(words: { string }, with_value: { [string]: boolean }): { string }
-	local i = 2
-	while i <= #words and string.sub(words[i], 1, 1) == "-" do
-		i += if with_value[words[i]] then 2 else 1
-	end
-	return table.move(words, i, #words, 1, {})
-end
-
 -- The git commands that only look.
 local GIT_LOOKS: { [string]: boolean } = {
 	status = true,
@@ -708,23 +904,55 @@ local GIT_LOOKS: { [string]: boolean } = {
 	describe = true,
 	shortlog = true,
 	["cat-file"] = true,
-	reflog = true,
 	["merge-base"] = true,
 }
 
+-- Git's flags before the command that change nothing it runs.
+local GIT_FLAGS: { [string]: boolean } = { ["--no-pager"] = true, ["-P"] = true, ["-C"] = true }
+
+-- The flags `git branch`, `git tag` and `git remote` list with.
+local GIT_LISTS: { [string]: boolean } = {
+	["-a"] = true,
+	["-r"] = true,
+	["-v"] = true,
+	["-vv"] = true,
+	["-l"] = true,
+	["-n"] = true,
+	["--all"] = true,
+	["--list"] = true,
+	["--remotes"] = true,
+	["--verbose"] = true,
+	["--show-current"] = true,
+}
+
 M.safe_when("git", function(words)
-	local rest = subcommand(words, { ["-C"] = true, ["-c"] = true })
-	local command = rest[1]
+	local rest = subcommand(words, GIT_VALUED, GIT_FLAGS)
+	local command, second = rest[1], rest[2]
+	if
+		does_more(
+			rest,
+			if command == "grep" then "O" else "",
+			{ "output", "open-files-in-pager", "ext-diff" }
+		)
+	then
+		return false
+	end
 	if command and GIT_LOOKS[command] then
 		return true
+	elseif command == "branch" or command == "tag" or command == "remote" then
+		-- Listing, without a name to make, rename or delete.
+		for n = 2, #rest do
+			if not GIT_LISTS[rest[n]] then
+				return false
+			end
+		end
+		return true
+	elseif command == "stash" then
+		return second == "list" or second == "show"
+	elseif command == "reflog" then
+		return second == nil or second == "show" or string.sub(second, 1, 1) == "-"
 	end
-	-- Listing, without a name to make, rename or delete.
-	local listing = #M.args(rest) == 0
-	if command == "branch" or command == "tag" or command == "remote" or command == "stash" then
-		return (listing and not M.has_flag(rest, { "-d", "-D", "-m", "-M", "--delete" }))
-			or (command == "stash" and rest[2] == "list")
-	end
-	return command == "config" and M.has_flag(rest, { "--get", "--list", "-l" })
+	return command == "config" and (second == "--get" or second == "--list" or second == "-l")
 end)
 
 -- The jj commands that only look.
@@ -749,10 +977,23 @@ local JJ_LOOKS_IN: { [string]: { [string]: boolean } } = {
 	config = { get = true, list = true },
 }
 
+-- jj's flags before the command that change nothing it runs.
+local JJ_FLAGS: { [string]: boolean } = {
+	["-R"] = true,
+	["--repository"] = true,
+	["--no-pager"] = true,
+	["--ignore-working-copy"] = true,
+	["--quiet"] = true,
+}
+
 M.safe_when("jj", function(words)
-	local rest = subcommand(words, { ["-R"] = true, ["--repository"] = true, ["-r"] = true })
+	local rest = subcommand(words, JJ_VALUED, JJ_FLAGS)
 	local command = rest[1]
 	if command == nil then
+		return false
+	end
+	-- A config or a diff tool of its own can run any program.
+	if M.has_flag(words, { "--config", "--config-file", "--config-toml", "--tool" }) then
 		return false
 	end
 	local inner = JJ_LOOKS_IN[command]
@@ -772,23 +1013,66 @@ local CARGO_BUILDS: { [string]: boolean } = {
 	version = true,
 }
 
+-- cargo's flags before the command that change nothing it runs.
+local CARGO_FLAGS: { [string]: boolean } = {
+	["-q"] = true,
+	["--quiet"] = true,
+	["-v"] = true,
+	["--verbose"] = true,
+	["--offline"] = true,
+	["--locked"] = true,
+	["--frozen"] = true,
+}
+
 M.safe_when("cargo", function(words)
-	local rest = subcommand(words, {})
+	local rest = subcommand(words, {}, CARGO_FLAGS)
 	local command = rest[1]
 	if command == "fmt" then
 		return M.has_flag(rest, { "--check" })
 	end
 	return command ~= nil
 		and CARGO_BUILDS[command] == true
-		and not M.has_flag(rest, { "--fix", "--allow-dirty" })
+		and not M.has_flag(words, { "--fix", "--allow-dirty", "--config", "--open" })
 end)
 
 -- The go commands that build, test or look.
 local GO_BUILDS: { [string]: boolean } =
 	{ build = true, test = true, vet = true, list = true, env = true, version = true }
 
+-- go's flags that run a program, write a file or keep a setting. The tests'
+-- own (`-test.trace`) go by `test`.
+local GO_ACTS: { [string]: boolean } = {
+	o = true,
+	w = true,
+	u = true,
+	c = true,
+	exec = true,
+	toolexec = true,
+	vettool = true,
+	overlay = true,
+	fix = true,
+	fuzz = true,
+	trace = true,
+	outputdir = true,
+	coverprofile = true,
+	cpuprofile = true,
+	memprofile = true,
+	blockprofile = true,
+	mutexprofile = true,
+	test = true,
+	ldflags = true,
+	gcflags = true,
+	asmflags = true,
+	gccgoflags = true,
+}
+
 M.safe_when("go", function(words)
-	local command = subcommand(words, {})[1]
+	for _, word in words do
+		if GO_ACTS[string.match(word, "^%-%-?(%w+)") or ""] then
+			return false
+		end
+	end
+	local command = subcommand(words, {}, {})[1]
 	return command ~= nil and GO_BUILDS[command] == true
 end)
 
