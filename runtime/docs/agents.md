@@ -165,8 +165,9 @@ Agents always have `web_fetch`, so you can paste a link and say "read
 this". It gives the page's main content as Markdown, without its menus
 and footers, as a browser's reader view shows it. Given a `question`, the
 `fast` model (see `:models`) reads the page instead and only its answer
-comes back, which keeps a long page out of the agent's context; with no
-fast model set up, the agent gets the whole page.
+comes back, which keeps a long page out of the agent's context. With no
+fast model set up, or one that can't answer (its key is missing, say), the
+agent gets the whole page and why.
 
 Searching is the `web` group, and needs a service:
 

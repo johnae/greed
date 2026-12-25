@@ -360,10 +360,11 @@ local READER = "You answer a question about a web page from what the page says, 
 	.. untrusted_note
 
 --- What `question` gets for an answer from `page`, the text of `url`, by
---- the fast model. Nil when there's no fast model to ask.
-function M.answer(url: string, page: string, question: string): string?
+--- the fast model. Nil and why when it can't answer: there's none, it has
+--- no key, or its server fails.
+function M.answer(url: string, page: string, question: string): (string?, string?)
 	if not models.resolve("fast") then
-		return nil
+		return nil, "no fast model to answer with (:models)"
 	end
 	local answer, err = models.ask("fast", {
 		system = READER,
@@ -372,9 +373,11 @@ function M.answer(url: string, page: string, question: string): string?
 		messages = { { role = "user", content = `{question}\n\n{untrusted(url, page)}` } },
 	})
 	if answer == nil then
-		error(`the fast model couldn't read {url}: {err}`, 0)
+		return nil, `the fast model couldn't answer: {err}`
+	elseif not string.find(answer, "%S") then
+		return nil, "the fast model gave no answer"
 	end
-	return answer
+	return answer, nil
 end
 
 -- In no group: a link the user gives is read without switching one on.
@@ -393,10 +396,9 @@ registry.tool({
 		if args.question == nil then
 			return untrusted(args.url, page)
 		end
-		local answer = M.answer(args.url, page, args.question)
+		local answer, why = M.answer(args.url, page, args.question)
 		if answer == nil then
-			return "No fast model to answer with (:models), so the whole page.\n\n"
-				.. untrusted(args.url, page)
+			return `The whole page, not an answer: {why}\n\n{untrusted(args.url, page)}`
 		end
 		return untrusted(`what {args.url} says, as a model read it`, answer)
 	end,

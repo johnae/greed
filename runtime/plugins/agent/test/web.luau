@@ -81,15 +81,15 @@ test("an article comes without the page around it", function(t)
 	end
 end)
 
--- Has the fast model answer `answer`, or there be none when it's nil, for
--- `run`; gives back what it was asked.
-local function answering(answer: string?, run: () -> ()): { any }
+-- Has the fast model answer `answer`, or fail with `err`, or there be none
+-- when both are nil, for `run`; gives back what it was asked.
+local function answering(answer: string?, run: () -> (), err: string?): { any }
 	local ask, fast = models.ask, models.roles.fast
 	local asked: { any } = {}
-	models.roles.fast = if answer then fast else nil
+	models.roles.fast = if answer or err then fast else nil
 	models.ask = function(role, request)
 		table.insert(asked, { role = role, request = request })
-		return answer, nil
+		return answer, err
 	end
 	run()
 	models.ask, models.roles.fast = ask, fast
@@ -137,8 +137,30 @@ test("with a question and no fast model, the whole page comes back, saying why",
 		t:wait(100)
 	end)
 	assert(#asked == 0, "no model asked")
-	assert(string.find(said, "^No fast model"), said)
+	assert(string.find(said, "no fast model to answer with", 1, true), said)
 	assert(string.find(said, "The answer is 42.", 1, true), said)
+end)
+
+test("the whole page comes back, saying why, when the fast model can't answer", function(t)
+	serve(PAGE)
+	local function asking(answer: string?, err: string?): string
+		local said = ""
+		local asked = answering(answer, function()
+			greed.spawn(function()
+				said = run("web_fetch", { url = "https://example.com/q", question = "The answer?" })
+			end)
+			t:wait(100)
+		end, err)
+		assert(#asked == 1, "asked the fast model")
+		assert(string.find(said, '<untrusted%-%x+ source="https://example.com/q">'), said)
+		assert(string.find(said, "The answer is 42.", 1, true), said)
+		return said
+	end
+	local said = asking(nil, "no API key for anthropic")
+	assert(string.find(said, "no API key for anthropic", 1, true), said)
+	-- Its room can all go to thinking.
+	said = asking(" \n")
+	assert(string.find(said, "gave no answer", 1, true), said)
 end)
 
 test(
