@@ -1,3 +1,5 @@
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
 use greed_core::Editor;
@@ -62,6 +64,24 @@ fn connect(label: &str) -> Client {
     let (socket, token_file) = control::session_files(&name);
     let token = std::fs::read_to_string(token_file).unwrap();
     Client::connect(&socket, &token).unwrap()
+}
+
+/// An agent on the session `start(label, ..)` made, as its bare socket and
+/// what it's answered: it can go, or give up on a call, while one waits.
+fn raw_agent(label: &str) -> (UnixStream, BufReader<UnixStream>) {
+    let name = format!("agent-{label}-{}", std::process::id());
+    let (socket, token_file) = control::session_files(&name);
+    let token = std::fs::read_to_string(token_file).unwrap();
+    let mut agent = UnixStream::connect(socket).unwrap();
+    let mut answers = BufReader::new(agent.try_clone().unwrap());
+    writeln!(
+        agent,
+        "{}",
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "auth", "params": { "token": token } })
+    )
+    .unwrap();
+    answers.read_line(&mut String::new()).unwrap();
+    (agent, answers)
 }
 
 /// The text a tools/call answered with, and whether it was an error.
@@ -232,7 +252,6 @@ fn a_proposal_waits_for_the_user_and_tells_the_agent_what_happened() {
 
 #[test]
 fn a_proposal_from_a_connection_that_closes_is_withdrawn() {
-    use std::io::{BufRead, Write};
     let dir = std::env::temp_dir().join(format!("greed-dropped-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("a.txt");
@@ -242,18 +261,7 @@ fn a_proposal_from_a_connection_that_closes_is_withdrawn() {
     call(&mut client, "open", &json!({ "path": path }));
 
     // An agent proposes a change, then goes away without waiting for it.
-    let name = format!("agent-dropped-{}", std::process::id());
-    let (socket, token_file) = control::session_files(&name);
-    let token = std::fs::read_to_string(token_file).unwrap();
-    let mut agent = std::os::unix::net::UnixStream::connect(socket).unwrap();
-    let mut answers = std::io::BufReader::new(agent.try_clone().unwrap());
-    writeln!(
-        agent,
-        "{}",
-        json!({ "jsonrpc": "2.0", "id": 1, "method": "auth", "params": { "token": token } })
-    )
-    .unwrap();
-    answers.read_line(&mut String::new()).unwrap();
+    let (mut agent, answers) = raw_agent("dropped");
     let edits = json!([{ "old_text": "1", "new_text": "2" }]);
     let propose = json!({ "name": "propose", "arguments": { "path": path, "edits": edits } });
     writeln!(
@@ -281,7 +289,6 @@ fn a_proposal_from_a_connection_that_closes_is_withdrawn() {
 
 #[test]
 fn a_proposal_whose_call_is_cancelled_is_withdrawn_and_the_call_answered() {
-    use std::io::{BufRead, Write};
     let dir = std::env::temp_dir().join(format!("greed-cancelled-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("a.txt");
@@ -292,18 +299,7 @@ fn a_proposal_whose_call_is_cancelled_is_withdrawn_and_the_call_answered() {
 
     // An agent proposes a change, then gives up on the call, as Claude Code
     // does when you stop it, and stays connected.
-    let name = format!("agent-cancelled-{}", std::process::id());
-    let (socket, token_file) = control::session_files(&name);
-    let token = std::fs::read_to_string(token_file).unwrap();
-    let mut agent = std::os::unix::net::UnixStream::connect(socket).unwrap();
-    let mut answers = std::io::BufReader::new(agent.try_clone().unwrap());
-    writeln!(
-        agent,
-        "{}",
-        json!({ "jsonrpc": "2.0", "id": 1, "method": "auth", "params": { "token": token } })
-    )
-    .unwrap();
-    answers.read_line(&mut String::new()).unwrap();
+    let (mut agent, mut answers) = raw_agent("cancelled");
     let edits = json!([{ "old_text": "1", "new_text": "2" }]);
     let propose = json!({ "name": "propose", "arguments": { "path": path, "edits": edits } });
     writeln!(
@@ -337,6 +333,48 @@ fn a_proposal_whose_call_is_cancelled_is_withdrawn_and_the_call_answered() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[test]
+fn code_to_approve_from_a_connection_that_closes_goes_and_never_runs() {
+    let (conn, mut client) = start("dropped-eval", "");
+    let (mut agent, answers) = raw_agent("dropped-eval");
+    let code = "require('@greed').option.set('agent-eval', 'allow')";
+    writeln!(
+        agent,
+        "{}",
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": { "name": "eval", "arguments": { "code": code } },
+        })
+    )
+    .unwrap();
+    let floats = "return #require('@greed').floats()";
+    wait_for_eval(&mut client, floats, "1");
+    drop(answers);
+    drop(agent);
+    wait_for_eval(&mut client, floats, "0");
+    let mode = "return require('@greed').option.get('agent-eval')";
+    wait_for_eval(&mut client, mode, "auto");
+    conn.input.send(Input::Quit).unwrap();
+}
+
+/// Waits until `code` returns `wanted`.
+fn wait_for_eval(client: &mut Client, code: &str, wanted: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let answer = call(client, "eval", &json!({ "code": code })).0;
+        if answer == wanted {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{code}: {answer}, not {wanted}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 /// Waits until the focused buffer does or doesn't show a proposed change at
 /// `pos`.
 fn wait_for_proposal(client: &mut Client, pos: usize, shown: bool) {
@@ -345,18 +383,7 @@ fn wait_for_proposal(client: &mut Client, pos: usize, shown: bool) {
          if string.find(mark.ns, \"^proposal%-\") then return true end end \
          return false"
     );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    loop {
-        let answer = call(client, "eval", &json!({ "code": code })).0;
-        if answer == shown.to_string() {
-            return;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "proposal shown: {answer}"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
+    wait_for_eval(client, &code, &shown.to_string());
 }
 
 fn tool_names(client: &mut Client) -> Vec<String> {
@@ -461,7 +488,6 @@ struct Window {
 
 impl Window {
     fn attach(label: &str) -> Self {
-        use std::io::{BufRead, Write};
         let mut params = control::attach_params("gui");
         params["client"] = json!({ "kind": "gui", "name": "gui@here" });
         let attachment = connect(label).attach_with(&params).unwrap();

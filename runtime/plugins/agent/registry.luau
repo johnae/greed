@@ -422,9 +422,9 @@ local function caller_of(request: greed.ControlRequest): Caller
 end
 
 --- One tool call of an agent's, which the agent can take back before it's
---- answered: an MCP client with `notifications/cancelled`, Greed's own
---- agent when you stop its turn. What the call left waiting, like a
---- proposal, listens and goes.
+--- answered: an MCP client with `notifications/cancelled` or by closing its
+--- connection, Greed's own agent when you stop its turn. What the call left
+--- waiting, like a proposal, listens and goes.
 export type Call = {
 	cancelled: boolean,
 	--- The MCP connection it came on, if it did.
@@ -467,13 +467,6 @@ function M.current_call(): Call?
 	return running[coroutine.running()]
 end
 
---- The MCP connection whose tool call runs in this thread, if any, e.g.
---- to take back what the call leaves waiting once that connection closes.
-function M.connection(): number?
-	local call = M.current_call()
-	return call and call.connection
-end
-
 --- Whether the call this thread runs for was taken back, so nothing should
 --- be asked for it any more.
 function M.taken_back(): boolean
@@ -492,9 +485,7 @@ function M.cancel_call(call: Call)
 		return
 	end
 	call.cancelled = true
-	for _, listener in table.clone(call.listeners) do
-		listener()
-	end
+	registry.tell(call.listeners)
 end
 
 --- Calls `gone` once the call this thread runs for is taken back, now if it
@@ -548,9 +539,10 @@ greed.plugin.cleanup(core.actions.around_review(function(what, review, close)
 	return M.wait_for_user({ what = what }, review, close)
 end))
 
--- MCP tool calls still running, by their connection (or client) and the
--- id the client gave them, for `notifications/cancelled` to find.
-local open_calls: { [string]: Call } = {}
+-- MCP tool calls still running, each with its connection (or client) and
+-- the id the client gave it, for `notifications/cancelled` to find, or
+-- false when it gave none.
+local open_calls: { [Call]: string | false } = {}
 
 local function call_key(request: greed.ControlRequest, id: any): string
 	return `{request.connection or request.client}:{id}`
@@ -661,14 +653,18 @@ end
 
 --- Asks the user `question` in the session of `caller`'s agent, when the
 --- editor runs it: their answer, and what they wrote with a no, as an
---- `Asker` gives them. Nil when it has no session here to ask in.
+--- `Asker` gives them; a yes to a call taken back meanwhile counts as a no.
+--- Nil when it has no session here to ask in.
 function M.ask_in_session(caller: Caller, question: Question): (boolean?, string?)
 	local agent_session = caller.agent_session
 	if agent_session then
+		if M.taken_back() then
+			return false, nil
+		end
 		for _, asker in askers do
 			local answer, note = asker(agent_session, question)
 			if answer ~= nil then
-				return answer, note
+				return answer and not M.taken_back(), note
 			end
 		end
 	end
@@ -849,16 +845,11 @@ local methods: { [string]: (request: greed.ControlRequest) -> any } = {
 	["tools/call"] = function(request)
 		local params = request.params
 		local call = M.new_call(request.connection, request.agent_session)
-		local key = if request.rpc_id ~= nil then call_key(request, request.rpc_id) else nil
-		if key then
-			open_calls[key] = call
-		end
+		open_calls[call] = request.rpc_id ~= nil and call_key(request, request.rpc_id)
 		local ok, result = pcall(M.within_call, call, function()
 			return M.call(params.name, params.arguments or {}, caller_of(request))
 		end)
-		if key then
-			open_calls[key] = nil
-		end
+		open_calls[call] = nil
 		if not ok then
 			error(result, 0)
 		end
@@ -867,9 +858,14 @@ local methods: { [string]: (request: greed.ControlRequest) -> any } = {
 	-- The client gave up on a call, as Claude Code does when you stop it.
 	["notifications/cancelled"] = function(request)
 		local id = request.params and request.params.requestId
-		local call = if id ~= nil then open_calls[call_key(request, id)] else nil
-		if call then
-			M.cancel_call(call)
+		if id == nil then
+			return nil
+		end
+		local key = call_key(request, id)
+		for call, its_key in table.clone(open_calls) do
+			if its_key == key then
+				M.cancel_call(call)
+			end
 		end
 		return nil
 	end,
@@ -917,7 +913,14 @@ function M.done(caller: Caller)
 	registry.tell(ended, caller)
 end
 
+-- Nobody hears the answers of a client that went, so its calls are taken
+-- back: a page one of them shows closes, and a yes can't run it any more.
 greed.on("control.closed", function(event: greed.ControlClosed)
+	for call in table.clone(open_calls) do
+		if call.connection == event.connection then
+			M.cancel_call(call)
+		end
+	end
 	local caller = switched[event.connection]
 	switched[event.connection] = nil
 	if caller then

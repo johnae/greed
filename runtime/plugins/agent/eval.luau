@@ -406,6 +406,9 @@ local function eval(code: string, caller: registry.Caller): string
 	greed.history.undo_group(op.id)
 	operations.forget(op)
 	local verdict, why = review(code, needs, caller.refused)
+	if registry.taken_back() then
+		error("the agent stopped before this ran", 0)
+	end
 	if verdict == "allow" then
 		return run_fully(code, needs, `the reviewer: {why}`)
 	end

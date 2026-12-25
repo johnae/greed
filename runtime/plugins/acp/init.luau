@@ -352,10 +352,6 @@ local function fresh_name(named: string): string
 	return name
 end
 
--- The questions an agent's `greed mcp` waits on, by key: each its session
--- and the index of its entry there.
-local asking: { [string]: { { s: Session, at: number } } } = {}
-
 -- What agents' tools ask you (risky calls through their `greed mcp`, a
 -- memory to keep) is asked in their session, found by the key it was
 -- started with (`GREED_AGENT_SESSION`; Greed's own agent's caller has it).
@@ -373,11 +369,15 @@ agent_api.asker(function(key: string, question: agent_api.Question): (boolean?, 
 					options[i].name = name
 				end
 			end
-			-- session.ask adds the question's entry first thing.
-			local waits = { s = s :: Session, at = #s.entries + 1 }
-			local all = asking[key] or {}
-			asking[key] = all
-			table.insert(all, waits)
+			-- session.ask adds the question's entry first thing. It stops
+			-- waiting when the call is taken back, as when its `greed mcp` goes.
+			local at = #s.entries + 1
+			local stop = agent_api.if_taken_back(function()
+				local entry = s.entries[at]
+				if entry and entry.permission and entry.chosen == nil then
+					entry.permission.answer:send(nil)
+				end
+			end)
 			local chosen, note = session.ask(
 				s,
 				title,
@@ -390,13 +390,7 @@ agent_api.asker(function(key: string, question: agent_api.Question): (boolean?, 
 				question.preview,
 				answers ~= nil
 			)
-			local i = table.find(all, waits)
-			if i then
-				table.remove(all, i)
-			end
-			if #all == 0 then
-				asking[key] = nil
-			end
+			stop()
 			-- An ACP agent gets your note as the next prompt instead.
 			return chosen == "once", if s.driver then note else nil
 		end
@@ -415,19 +409,6 @@ agent_api.on_wait(function(call, wait, over)
 			elseif s.status ~= "exited" then
 				session.wait(s, wait, call)
 			end
-		end
-	end
-end)
-
--- Its `greed mcp` went (the agent restarted it, or it died): nothing waits
--- on those questions any more.
-agent_api.on_done(function(caller: agent_api.Caller)
-	local key = caller.agent_session
-	local waiting: { { s: Session, at: number } } = (key and asking[key]) or {}
-	for _, waits in waiting do
-		local entry = waits.s.entries[waits.at]
-		if entry and entry.kind == "permission" and entry.chosen == nil and entry.permission then
-			entry.permission.answer:send(nil)
 		end
 	end
 end)

@@ -120,6 +120,8 @@ return table.freeze({
 	new_call = registry.new_call,
 	within_call = registry.within_call,
 	cancel_call = registry.cancel_call,
+	--- Hearing that the call this runs for was taken back (registry.luau).
+	if_taken_back = registry.if_taken_back,
 	--- Hearing when a tool call waits on you outside its agent's chat, for
 	--- code to approve or questions on a page (registry.luau).
 	on_wait = registry.on_wait,

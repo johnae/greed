@@ -113,6 +113,36 @@ test("a reviewer can let code run, or leave it to you with its reason", function
 	restore()
 end)
 
+test("code whose call is taken back while it's reviewed never runs", function(t)
+	reset("auto", "ALLOW: only sets an option")
+	local verdict = greed.signal()
+	local reviewing = false
+	models.ask = function()
+		reviewing = true
+		return verdict:wait(), nil
+	end
+	t:buffer("hi|")
+	local taken = agent.new_call()
+	local runs = #agent.eval_log()
+	local got: any = nil
+	greed.spawn(function()
+		got = agent.within_call(taken, function()
+			return agent.call("eval", { code = NEEDS_MORE }, agent.caller())
+		end)
+	end)
+	t:wait_for(function()
+		return reviewing
+	end)
+	agent.cancel_call(taken)
+	verdict:send("ALLOW: only sets an option")
+	t:wait_for(function()
+		return got ~= nil
+	end)
+	assert(got.isError and #agent.eval_log() == runs, "nothing ran")
+	assert(greed.view():buffer():text() == "hi", greed.view():buffer():text())
+	restore()
+end)
+
 test("closing a view or setting the mode in the sandbox asks, and denied does nothing", function(t)
 	for _, case in
 		{

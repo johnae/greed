@@ -690,13 +690,17 @@ test("a risky call through an agent's greed mcp is asked in its session, in full
 		end)
 		assert(result.isError == (answer == "no"), agent.as_text(result))
 	end
-	-- When its greed mcp goes, its question stops waiting.
+	-- When its call is taken back, or its greed mcp goes, its question stops
+	-- waiting.
 	local dropped: any = nil
+	local taken = agent.new_call(nil, s.asks_key)
 	greed.spawn(function()
-		dropped = agent.call("post_risky", { text = "left behind" }, caller)
+		dropped = agent.within_call(taken, function()
+			return agent.call("post_risky", { text = "left behind" }, caller)
+		end)
 	end)
 	asked(t, s)
-	agent.done(caller)
+	agent.cancel_call(taken)
 	t:wait_for(function()
 		return dropped ~= nil
 	end)
