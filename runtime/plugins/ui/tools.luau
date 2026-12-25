@@ -3,6 +3,7 @@
 
 local greed = require("@greed")
 local agent = require("@agent")
+local core = require("@core")
 
 local object = agent.schema.object
 
@@ -14,6 +15,7 @@ export type Ui = {
 	save: (name: string, source: string, opts: any) -> (string?, string?),
 	saved: () -> { string },
 	saved_keys: (key: string) -> string,
+	saved_dir: () -> string?,
 	troubles: (shown: any) -> { string },
 	reads: (shown: any) -> { string },
 }
@@ -59,6 +61,26 @@ local function saving(ui: Ui, args: any): Saving
 		savings[args], known = fresh, fresh
 	end
 	return known
+end
+
+-- What a yes to an agent saving the block `name` covers: changing it more in
+-- that session, with ui_save or in its file. What it would run still asks,
+-- when it's saved or when it's opened.
+local function covered(name: string): string
+	return `the ui block {name}`
+end
+
+-- The saved block whose file is at `path`, if one's is.
+local function saved_at(ui: Ui, path: string): string?
+	local dir = ui.saved_dir()
+	if dir == nil then
+		return nil
+	end
+	local start = core.project.clean(dir) .. "/"
+	if string.sub(path, 1, #start) ~= start then
+		return nil
+	end
+	return (string.match(string.sub(path, #start + 1), "^(%w[%w%-]*)%.ui%.luau$"))
 end
 
 -- `a` and then what of `b` isn't in it.
@@ -248,6 +270,11 @@ return function(ui: Ui)
 		end,
 	})
 
+	agent.covers_file(function(path): string?
+		local name = saved_at(ui, path)
+		return if name then covered(name) else nil
+	end)
+
 	agent.tool({
 		name = "ui_save",
 		group = "ui",
@@ -280,6 +307,9 @@ return function(ui: Ui)
 				)}\n\`\`\`\n\n`
 			end
 			return `Save a ui block as :ui-{args.name}{key}.\n\n{runs}\`\`\`ui\n{s.source}\n\`\`\``
+		end,
+		covers = function(args): string?
+			return if type(args.name) == "string" then covered(args.name) else nil
 		end,
 		-- Letting it run something is yours to say, whatever you allowed
 		-- agents or auto mode.

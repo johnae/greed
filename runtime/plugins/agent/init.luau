@@ -95,6 +95,10 @@ return table.freeze({
 	error_text = registry.error_text,
 	--- Whether an agent asks you before a tool runs, by its kind (registry.luau).
 	asks = registry.asks,
+	--- What a yes to an agent changing a file covers for the rest of its
+	--- session (registry.luau).
+	covers_file = registry.covers_file,
+	covered_file = registry.covered_file,
 	--- Why a call of a tool is risky, by its `danger`; and a call as a line
 	--- names it, like "read src/main.rs" (registry.luau).
 	danger = registry.danger,

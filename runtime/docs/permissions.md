@@ -77,7 +77,10 @@ What "Allow always" covers depends on the agent:
   command or a fetch, which each ask once for themselves. It lasts for that
   session only. A session taken up again from the session list asks again.
   It never covers a file outside the project: writing, moving or deleting
-  one asks every time, with only **Allow once** and **Reject**.
+  one asks every time, with only **Allow once** and **Reject**. A
+  [saved ui block](ui.md) is the exception: once you've said yes to it, the
+  agent can change that block again in the session. When it wants to run
+  something new, you're asked.
 - Claude Code, Gemini, Codex and other ACP agents send their own choices,
   and what their "allow always" means is up to the agent. Greed passes on
   your answer and doesn't remember it. Claude Code's modes (`alt-m`:

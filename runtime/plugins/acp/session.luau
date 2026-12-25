@@ -84,7 +84,7 @@ export type Permission = {
 	--- more.
 	firm: boolean?,
 	--- Why it needs no asking, unless a policy says otherwise: it "only
-	--- looks".
+	--- looks", or "you allowed the ui block jj".
 	fine: string?,
 	--- What you wrote with a rejection: what to do instead.
 	note: string?,
@@ -1375,13 +1375,14 @@ end
 --- paths), doing `title` (a call of `kind`). Inside where it works it may.
 --- An agent in a workspace of its own changes nothing outside it; one in
 --- the project asks first, Allow once or Reject, whatever you allowed it
---- before. Nil when it may, else why not, and why a policy said no when
---- one answered for you.
+--- before, unless it's `fine` (`M.ask`). Nil when it may, else why not, and
+--- why a policy said no when one answered for you.
 function M.may_write(
 	session: Session,
 	title: string,
 	kind: string,
-	paths: { string }
+	paths: { string },
+	fine: string?
 ): (string?, string?)
 	local outside = M.outside(session, paths)
 	if outside == nil then
@@ -1389,7 +1390,19 @@ function M.may_write(
 	elseif session.workspace then
 		return `{outside} is outside the workspace ({session.cwd})`, nil
 	end
-	local chosen, note, by = M.ask(session, `{title}, outside the project`, kind, M.ONCE, paths)
+	local chosen, note, by = M.ask(
+		session,
+		`{title}, outside the project`,
+		kind,
+		M.ONCE,
+		paths,
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+		fine
+	)
 	if chosen == "once" then
 		return nil, nil
 	end

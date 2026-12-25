@@ -920,6 +920,59 @@ test("a command that only looks at the project runs unasked, unless you say othe
 	waiting(told).answer:send("no")
 end)
 
+test("a ui block you allowed is changed again without asking, unless it runs more", function(t)
+	local ui = require("@ui")
+	local dir = assert(ui.saved_dir())
+	local function save(name: string, source: string): any
+		return calling("ui_save", { name = name, source = source })
+	end
+	local path = `{dir}/again-test.ui.luau`
+	script({
+		save("again-test", 'return Text("one")'),
+		save("again-test", 'return Text("two")'),
+		calling("write_file", { path = path, text = 'return Text("three")\n' }),
+		save("again-test", 'return Run({ id = "a", command = "touch /nope/a" })'),
+		save("other-test", 'return Text("x")'),
+		calling("write_file", { path = `{dir}/other-test.ui.luau`, text = "x" }),
+		{ text = "Done.", calls = {}, stop = "done" },
+	})
+	local s = ask(t, "make a block")
+	local asked: { string } = {}
+	local function answer(with: string)
+		t:wait_for(function()
+			return s.status == "waiting"
+		end)
+		table.insert(asked, waiting(s).title)
+		waiting(s).answer:send(with)
+		t:wait(10)
+	end
+	answer("once")
+	-- The next two are the same block; then it wants to run something.
+	answer("once")
+	assert(greed.fs.read(path) ~= nil, "saved")
+	assert(string.find(asked[2], "lets it run a command", 1, true), asked[2])
+	-- Another block asks, and a no isn't a yes to its file.
+	answer("no")
+	assert(string.find(asked[3], "other-test", 1, true), asked[3])
+	t:wait_for(function()
+		return s.status == "idle" or s.status == "waiting"
+	end)
+	local left, question = pcall(waiting, s)
+	if left then
+		assert(string.find(question.title, "outside the project", 1, true), question.title)
+		question.answer:send("no")
+	end
+	greed.fs.remove(path)
+	local reasons = 0
+	for _, entry in s.entries do
+		if entry.chosen == "Allow once (you allowed the ui block again-test)" then
+			reasons += 1
+		end
+	end
+	assert(reasons == 2, `{reasons} went ahead by your first yes`)
+	assert(greed.fs.stat(`{dir}/other-test.ui.luau`) == nil, "the other wasn't saved")
+end)
+
 test("the agent keeps its plan without asking", function(t)
 	script({
 		calling("plan_write", { text = "- [ ] one\n", version = "" }),

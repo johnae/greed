@@ -96,6 +96,10 @@ export type Tool = {
 	--- in a setting of yours (rooms agents may send to): such a call runs
 	--- without your yes, risky or not.
 	allowed: ((args: { [string]: any }) -> boolean)?,
+	--- What a yes to a call with `args` covers for the rest of the agent's
+	--- session, in words ("the ui block jj"): later calls covering the same
+	--- don't ask, unless they're risky. Greed's own agent goes by it.
+	covers: ((args: { [string]: any }) -> string?)?,
 	--- It does more than read but nothing that needs your say, like
 	--- checking a plugin in a sandbox, so agents don't ask before it runs.
 	sandboxed: boolean?,
@@ -190,6 +194,28 @@ end
 function M.asks(tool: Tool, args: { [string]: any }?): boolean
 	local asks = (tool.kind or "read") ~= "read" and not tool.reviews and not tool.sandboxed
 	return asks and not (args ~= nil and allowed(tool, args))
+end
+
+local covering: { (path: string) -> string? } = {}
+
+--- Says what a yes to an agent changing a file covers for the rest of its
+--- session, in the words a tool's `covers` uses, or nil for one that asks
+--- each time. For files outside the project that a tool writes too, like a
+--- saved ui block. It goes when the plugin that added it does.
+function M.covers_file(rule: (path: string) -> string?)
+	greed.plugin.cleanup(registry.put(covering, rule))
+end
+
+--- What a yes to changing the file at `path` covers (`covers_file`), if
+--- it covers anything more than that change.
+function M.covered_file(path: string): string?
+	for _, rule in covering do
+		local covers = rule(path)
+		if covers then
+			return covers
+		end
+	end
+	return nil
 end
 
 --- Why a call of `tool` with `args` is risky (its `danger`), or nil, also

@@ -186,6 +186,9 @@ type State = {
 	--- Kinds of tool calls you allowed for the rest of the session. They
 	--- aren't kept with it: a session taken up again asks again.
 	allowed: { [string]: boolean },
+	--- What else your yes to a call covers in this session, like a ui block
+	--- the agent goes on working on (a tool's `covers`).
+	covered: { [string]: boolean },
 	--- The tool groups it switched on.
 	caller: agent.Caller,
 	--- Where it works, for its prompt: worked out at its first prompt.
@@ -1486,9 +1489,18 @@ local function call(
 	-- A change outside the project asks apart, whatever you allowed always;
 	-- in a workspace of its own it can't change anything outside.
 	local outside = if own and own.paths and locations then session.outside(s, locations) else nil
+	-- What a yes to it covers from then on, and whether one did already.
+	local covers: string? = nil
+	if own == nil then
+		local spec = registered :: agent.Tool
+		covers = if spec.covers then spec.covers(c.input) else nil
+	elseif outside and kind == "edit" and locations and #locations == 1 then
+		covers = agent.covered_file(locations[1])
+	end
+	local covered = if covers and state.covered[covers] then `you allowed {covers}` else nil
 	local refused, blocked_by = nil, nil
 	if outside and locations then
-		refused, blocked_by = session.may_write(s, tool.title, kind, locations)
+		refused, blocked_by = session.may_write(s, tool.title, kind, locations, covered)
 	end
 	if refused and auto.said(blocked_by) then
 		-- Auto mode said no, not you: the agent hears why, to find another way.
@@ -1521,7 +1533,9 @@ local function call(
 				session.ask(s, title, kind, session.ONCE, locations, firm, command, nil, preview)
 			ok, note, by = chosen == "once", said, policy
 		elseif asks and not outside then
-			local fine = if command and only_looks(s, command, c.input) then "only looks" else nil
+			local fine = if command and only_looks(s, command, c.input)
+				then "only looks"
+				else covered
 			ok, note, by =
 				allowed(s, state, tool.title, kind, locations, command, url, preview, fine)
 		end
@@ -1534,6 +1548,10 @@ local function call(
 			refused = session.refused(why, note)
 			rejected, told = true, note
 		end
+	end
+	-- Allowing every edit isn't a yes to this one.
+	if covers and (rejected or not state.allowed[kind]) then
+		state.covered[covers] = refused == nil
 	end
 	if refused then
 		if rejected then
@@ -2318,6 +2336,7 @@ function M.start(opts: {
 		role = role,
 		cancelled = false,
 		allowed = {},
+		covered = {},
 		caller = agent.caller(),
 		order = {},
 		run = 0,
