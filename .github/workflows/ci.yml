@@ -28,7 +28,8 @@ jobs:
       - uses: cachix/cachix-action@v17
         with:
           name: devenv
-      - run: nix profile add nixpkgs#devenv
+      # From flake.lock's nixpkgs: the newest one's devenv doesn't always build.
+      - run: nix profile add --inputs-from . nixpkgs#devenv
       - uses: Swatinem/rust-cache@v2
       - name: fmt
         run: devenv shell -- cargo fmt --check
