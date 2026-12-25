@@ -265,6 +265,63 @@ test("a line that hides what it runs, or has a flag that runs or writes, isn't s
 	end
 end)
 
+test("a line only looks inside a folder when every file it may read is there", function()
+	local function inside(path: string): boolean
+		return core.project.inside(core.project.resolve(path, "/work/shop"), "/work/shop")
+	end
+	for _, line in
+		{
+			"jj log -r 'ancestors(@, 5)' --no-graph",
+			"jj bookmark list -T 'name ++ \"\\t\" ++ target'",
+			"jj help -k templates | sed -n '/CommitRef` type/,$p' | head -40",
+			"git diff main..@ -- src/a.rs 2>/dev/null",
+			"cd src && ls *.rs | wc -l",
+			"cat /work/shop/a.txt ./b.txt src/../c.txt",
+			"grep -rn 'a.*b' src",
+			"kubectl get pods -A | head -5",
+			"ps aux | grep server",
+			"jj git push --help",
+		}
+	do
+		assert(risk.looks(line, inside), line)
+	end
+	for _, line in
+		{
+			"cat /etc/passwd",
+			"cat ~/.ssh/id_ed25519",
+			"cat ~root/x",
+			"cat ../secret",
+			"cat src/../../secret",
+			"cat .?/x",
+			"cat $HOME/.ssh/id_ed25519",
+			"cat $(echo /etc/passwd)",
+			"cat < /etc/passwd",
+			"echo /etc/passwd | xargs cat",
+			"printf '\\057etc/passwd' | xargs cat",
+			"cd && cat .ssh/id_ed25519",
+			"cd - && ls",
+			"cd .. && ls",
+			"grep -f/etc/passwd x",
+			"grep --file=/etc/passwd x",
+			"git -C .. log",
+			"sqlite3 file:/etc/x.db 'select 1'",
+			"sqlite3 a.db \"select readfile('/etc/passwd')\"",
+			"jq -n env",
+			"jq -n '$ENV.TOKEN'",
+			"awk 'BEGIN { print ENVIRON[\"TOKEN\"] }'",
+			"ps auxe",
+			"git config --list",
+			"cargo test",
+			"go build",
+			"make",
+			"rm x",
+			"ls > x",
+		}
+	do
+		assert(not risk.looks(line, inside), line)
+	end
+end)
+
 test("a risky command in quotes or a substitution still says why", function()
 	for _, line in { [[echo "$(rm -rf x)"]], "echo `rm -rf x`", [["rm" -rf x]], [[r\m -rf x]] } do
 		assert(risk.of(line), line)

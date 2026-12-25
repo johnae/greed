@@ -219,6 +219,8 @@ local function read(line: string): Read
 		end
 		local words, plain, from_input = unwrap(typed)
 		out.plain = out.plain and plain
+		-- What xargs is given can name any file.
+		out.expands = out.expands or from_input
 		if #words > 0 then
 			table.insert(out.commands, words)
 			out.dynamic[words] = from.dynamic[typed] or from_input
@@ -378,6 +380,74 @@ end
 --- line that can't be followed.
 function M.safe(line: string): boolean
 	return all_safe(read(line))
+end
+
+-- Programs that count as safe for building and testing, which runs code.
+local BUILDS: { [string]: boolean } = { cargo = true, go = true }
+
+-- Words that show the environment or a config, where keys and passwords
+-- are, by program.
+local SHOWS_SECRETS: { [string]: { string } } = {
+	jq = { "%f[%w]env%f[%W]", "ENV" },
+	awk = { "ENVIRON", "ARGV" },
+	git = { "^config$" },
+	jj = { "^config$" },
+	ps = { "^%a*e%a*$" },
+	sqlite3 = { "readfile", "READFILE" },
+}
+
+-- Whether every file `words` names is one `inside` says yes to. Any word
+-- may be a file, alone or after a flag, `=` or `:`.
+local function stays(words: { string }, inside: (path: string) -> boolean): boolean
+	local program = words[1]
+	if program == "cd" then
+		-- Alone it goes home, and `cd -` back to wherever.
+		if #words ~= 2 or words[2] == "-" then
+			return false
+		end
+	end
+	-- sed's and awk's program isn't a file.
+	local script = program == "sed" or program == "awk"
+	for i = 2, #words do
+		local word = words[i]
+		local flag = string.sub(word, 1, 1) == "-"
+		if script and not flag then
+			script = false
+			continue
+		end
+		local after: string? = string.match(word, "[=:]([/~].*)$")
+		for _, path in { if flag then string.sub(word, 3) else word, after or "." } do
+			if string.match(path, "^~[^/]") or not inside(path) then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+--- Whether `line` only looks, at nothing but files `inside` says yes to
+--- (given each path as typed), so it can run without asking: like `safe`,
+--- but not builds and tests, nor what may show the environment, nor a line
+--- whose words only the shell knows, as `$HOME` can be anywhere.
+function M.looks(line: string, inside: (path: string) -> boolean): boolean
+	local found = read(line)
+	if found.expands or not all_safe(found) then
+		return false
+	end
+	for _, words in found.commands do
+		local program = words[1]
+		if BUILDS[program] or not stays(words, inside) then
+			return false
+		end
+		for _, pattern in SHOWS_SECRETS[program] or {} :: { string } do
+			for i = 2, #words do
+				if string.find(words[i], pattern) then
+					return false
+				end
+			end
+		end
+	end
+	return true
 end
 
 -- Whether `words` has a flag that makes its program do more than look: one

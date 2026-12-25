@@ -8,7 +8,7 @@ and what runs in a sandbox.
 
 | Who | What you're asked | How |
 |---|---|---|
-| Greed's own agent | Before it edits, moves or deletes a file, runs a command or fetches a page | A row of choices in its transcript |
+| Greed's own agent | Before it edits, moves or deletes a file, fetches a page, or runs a command that does more than [look at the project](#commands-that-only-look) | A row of choices in its transcript |
 | Claude Code, Gemini, Codex over ACP (`space i n`) | What the agent itself asks, like before running a command | The same row, with the agent's choices |
 | Claude Code and other MCP clients (`greed mcp`, `/ide`) | Asked by the client itself, as its own settings say; Greed asks only about risky calls | In the client, when it can ask its user (Claude Code can), else a review page in the editor |
 | An agent's `eval` | Nothing while the code stays in its sandbox; a reviewer or you for more | A page with the code |
@@ -86,6 +86,27 @@ What "Allow always" covers depends on the agent:
 When Greed's own agent asks before an edit, the call's row in the
 transcript already holds the change (`-1 +1 · tab shows the change`), so
 `tab` on it shows the lines going and coming before you answer.
+
+## Commands that only look
+
+Greed's own agent runs commands like `ls src`, `git log`, `jj diff`, `rg
+TODO | head` and `kubectl get pods` without asking. The transcript shows
+them as `Allow once (only looks)`. Every command in the line has to be one
+Greed knows only looks, the list [auto mode](#auto-mode) uses, and it still
+asks about:
+
+- builds and tests, as they run code;
+- a file outside the project, or a path only the shell knows, like
+  `$HOME/.ssh/config`;
+- what may show passwords or keys: the environment, `git config`,
+  Kubernetes secrets.
+
+A link inside the project that points outside it is followed, as when the
+agent reads a file. Your [policies](#policies) go first, so one can still
+turn a command down. `:set agent-ask-looks true` asks about these too.
+
+The agent also writes its [plan](agents.md#a-plan-and-decisions-you-share)
+without asking.
 
 ## Auto mode
 
@@ -566,6 +587,7 @@ until you've run it.
 | `agent-auto-rules` | What the decision model should know in auto mode: what's fine in your setup and what isn't (empty) |
 | `agent-auto-unsafe` | What auto mode does with a command the decision model thinks unsafe: `ask` you, saying so, or `block` it (`ask`) |
 | `project-trust` | Whether a project's own code (its config, language servers that run it, formatting on save) waits until you trust the project: `ask` or `off` (`ask`) |
+| `agent-ask-looks` | Whether Greed's own agent asks before [commands that only look](#commands-that-only-look) too (`false`) |
 | `agent-workspace-edits` | Whether agents in a workspace of their own edit there without asking (`true`) |
 | `agent-tool-groups` | The [tool groups](agents.md#tool-groups) agents get from the start (`plan`), or `all` |
 | `agent-greed-tools` | Whether agents over ACP get Greed's own tools (`true`) |

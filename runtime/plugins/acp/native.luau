@@ -171,6 +171,13 @@ local ALLOW = {
 	{ id = "no", name = "Reject", kind = "reject_once" },
 }
 
+greed.option.define({
+	name = "agent-ask-looks",
+	doc = "Whether Greed's own agent asks before commands that only look at the project too, like ls, git log and rg",
+	default = false,
+})
+core.risk.option("agent-ask-looks", "changes what an agent runs without asking")
+
 -- What each session keeps between prompts.
 type State = {
 	said: { models.Said },
@@ -1318,6 +1325,19 @@ local function tools(state: State): ({ models.ToolSpec }, { [string]: Own | agen
 	return specs, by_name
 end
 
+-- Whether `command`, called with `input`, only looks at what's in the
+-- folder `s` works in: nothing to ask you about.
+local function only_looks(s: Session, command: string, input: { [string]: any }): boolean
+	if greed.option.get("agent-ask-looks") == true or input.env ~= nil then
+		return false
+	end
+	local function inside(path: string): boolean
+		return session.within(s, path)
+	end
+	return (input.cwd == nil or (type(input.cwd) == "string" and inside(input.cwd)))
+		and core.risk.looks(command, inside)
+end
+
 -- Whether you let `kind` of call happen, asking unless you allowed it for
 -- the session (or a policy answers).
 local function allowed(
@@ -1328,13 +1348,14 @@ local function allowed(
 	locations: { string }?,
 	command: string?,
 	url: string?,
-	preview: string?
+	preview: string?,
+	fine: string?
 ): (boolean, string?, string?)
 	if state.allowed[kind] then
 		return true, nil, nil
 	end
 	local chosen, note, by =
-		session.ask(s, title, kind, ALLOW, locations, nil, command, url, preview)
+		session.ask(s, title, kind, ALLOW, locations, nil, command, url, preview, nil, fine)
 	if chosen == "always" then
 		state.allowed[kind] = true
 	end
@@ -1500,7 +1521,9 @@ local function call(
 				session.ask(s, title, kind, session.ONCE, locations, firm, command, nil, preview)
 			ok, note, by = chosen == "once", said, policy
 		elseif asks and not outside then
-			ok, note, by = allowed(s, state, tool.title, kind, locations, command, url, preview)
+			local fine = if command and only_looks(s, command, c.input) then "only looks" else nil
+			ok, note, by =
+				allowed(s, state, tool.title, kind, locations, command, url, preview, fine)
 		end
 		if not ok and auto.said(by) then
 			-- Auto mode blocked it: the agent hears why, to find another

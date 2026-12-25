@@ -10,11 +10,12 @@ local M = {}
 export type Line = {
 	commands: { { string } },
 	--- The commands with words only the shell knows: from a variable, a
-	--- substitution or braces.
+	--- substitution, braces or a `*`.
 	dynamic: { [{ string }]: boolean },
 	--- Something goes into a file.
 	writes: boolean,
-	--- It reads from a file with `<`, or has words only the shell knows.
+	--- It may read files its words don't name: from `<`, or a word only the
+	--- shell knows (a `*` only gives names in a folder that's there to see).
 	expands: boolean,
 	--- It has something this can't follow, like a here-document.
 	unsure: boolean,
@@ -259,7 +260,7 @@ local function scan(line: string, out: Line)
 				local alone = ch == "[" and (after == "" or string.find(after, "%s") ~= nil)
 				if string.match(so_far, "^%-") or (so_far == "" and not alone) then
 					-- A file's name can be a flag: `*` where one is called `-o`.
-					unknown()
+					out.dynamic[words] = true
 				elseif string.sub(so_far, -1) == "." then
 					-- `.?` can be `..`.
 					out.expands = true

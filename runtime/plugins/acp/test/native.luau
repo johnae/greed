@@ -737,7 +737,7 @@ end)
 test("after a rejected edit, running the tests still goes ahead", function(t)
 	local asked = script({
 		calling("write_file", { path = "b.txt", text = "x" }),
-		calling("run", { command = "true" }),
+		calling("run", { command = "sh -c true" }),
 		{ text = "Done.", calls = {}, stop = "done" },
 	})
 	local s = ask(t, "make b")
@@ -745,7 +745,7 @@ test("after a rejected edit, running the tests still goes ahead", function(t)
 	-- The command is asked about rather than stopped.
 	t:wait_for(function()
 		local ok, question = pcall(waiting, s)
-		return ok and question.title == "Run true"
+		return ok and question.title == "Run sh -c true"
 	end)
 	waiting(s).answer:send("once")
 	t:wait_for(function()
@@ -865,6 +865,71 @@ test("Greed's agent's rejections this prompt are on its caller, for eval's revie
 	end)
 	t:wait(10)
 	assert(#assert(caller.refused) == 0, "a new prompt starts with none")
+end)
+
+test("a command that only looks at the project runs unasked, unless you say otherwise", function(t)
+	local function run(command: string, tool: string?, more: { [string]: any }?): any
+		local input: { [string]: any } = more or {}
+		input.command = command
+		script({
+			calling(tool or "run", input),
+			{ text = "Done.", calls = {}, stop = "done" },
+		})
+		local s = ask(t, "look")
+		t:wait_for(function()
+			return s.status == "idle" or s.status == "waiting"
+		end)
+		return s
+	end
+	local s = run("cat a.txt | wc -l")
+	assert(s.status == "idle", s.status)
+	local answered: string? = nil
+	for _, entry in s.entries do
+		answered = if entry.kind == "permission" then entry.chosen else answered
+	end
+	assert(answered == "Allow once (only looks)", tostring(answered))
+	-- Outside the project, with an environment of its own, or doing more.
+	for _, asks in
+		{
+			run("cat /etc/hostname"),
+			run("ls", "shell_run", { cwd = "/etc" }),
+			run("ls", "shell_run", { env = { PATH = "." } }),
+			run("cat a.txt > b.txt"),
+			run("cargo test"),
+		} :: { any }
+	do
+		assert(asks.status == "waiting", said(asks))
+		waiting(asks).answer:send("no")
+	end
+	-- Your policies come first, and an option asks as before.
+	local drop = acp.policy(function(_, permission)
+		return if permission.command == "cat a.txt" then "no" else nil
+	end)
+	s = run("cat a.txt")
+	drop()
+	assert(s.entries[#s.entries - 1].kind ~= "permission" and s.status == "idle")
+	local refused = false
+	for _, entry in s.entries do
+		refused = refused or entry.chosen == "Reject (by policy)"
+	end
+	assert(refused, "the policy said no")
+	greed.option.set("agent-ask-looks", true)
+	local told = run("cat a.txt")
+	greed.option.set("agent-ask-looks", false)
+	assert(told.status == "waiting", "asks when told to")
+	waiting(told).answer:send("no")
+end)
+
+test("the agent keeps its plan without asking", function(t)
+	script({
+		calling("plan_write", { text = "- [ ] one\n", version = "" }),
+		{ text = "Done.", calls = {}, stop = "done" },
+	})
+	local s = ask(t, "plan it")
+	t:wait_for(function()
+		return s.status == "idle" or s.status == "waiting"
+	end)
+	assert(s.status == "idle", said(s))
 end)
 
 test("allowed always, the next edit of that kind doesn't ask", function(t)

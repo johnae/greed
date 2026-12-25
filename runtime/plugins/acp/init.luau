@@ -249,6 +249,9 @@ local function decide(s: Session, permission: session.Permission): (string?, str
 		return option, why
 	end
 	local edits = workspace_edits(s, permission)
+	if edits == nil and permission.fine then
+		return option_of(permission, "allow_once"), permission.fine
+	end
 	-- Left to you: why goes with the question.
 	return edits, if edits then nil else why
 end

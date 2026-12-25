@@ -153,6 +153,10 @@ agent.tool({
 agent.tool({
 	name = "plan_write",
 	kind = "edit",
+	-- The plan is the agent's to keep, in a note you see and can change.
+	allowed = function()
+		return true
+	end,
 	group = "plan",
 	description = "Replace the plan with new Markdown: a checklist ('- [ ] step', '- [x] done', "
 		.. "indented for sub-steps) and any notes. Give the version plan_read returned; if the "

@@ -83,6 +83,9 @@ export type Permission = {
 	--- Only you answer it, never a policy: for writes that let a plugin do
 	--- more.
 	firm: boolean?,
+	--- Why it needs no asking, unless a policy says otherwise: it "only
+	--- looks".
+	fine: string?,
 	--- What you wrote with a rejection: what to do instead.
 	note: string?,
 	--- Why a policy left it to you after all, like auto mode's decision
@@ -1268,7 +1271,8 @@ end
 --- one that runs a command, fetching `url` for a fetch, doing what
 --- `preview` shows in full), with `options` to answer by, unless a policy
 --- answers first; a `firm` question only you answer, and for a `whole` one
---- `title` is the question itself. Returns the option chosen, or nil if the
+--- `title` is the question itself. With `fine`, why it needs no asking, it's
+--- allowed when no policy says otherwise. Returns the option chosen, or nil if the
 --- question was cancelled, and what you wrote with a rejection. That shows
 --- as your message: an agent in the editor tells its model with the
 --- rejection, and an ACP agent gets it as the next prompt. When a policy
@@ -1283,7 +1287,8 @@ function M.ask(
 	command: string?,
 	url: string?,
 	preview: string?,
-	whole: boolean?
+	whole: boolean?,
+	fine: string?
 ): (string?, string?, string?)
 	local permission: Permission = {
 		title = title,
@@ -1296,6 +1301,7 @@ function M.ask(
 		options = options,
 		answer = greed.signal(),
 		firm = firm,
+		fine = fine,
 	}
 	local entry: Entry = { kind = "permission", permission = permission }
 	table.insert(session.entries, entry)
