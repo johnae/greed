@@ -67,14 +67,21 @@ type Link = {
 	flushing: boolean,
 	-- Whether it keeps telling the room the agent works (`keep_alive`).
 	alive: boolean?,
+	-- Whether it's kept (`keep`) as followed.
+	kept: boolean?,
 }
 
 local links: { [number]: Link } = {}
 local by_room: { [string]: Link } = {}
 
--- What's kept for this project: its room, and each session's room by the
--- id its agent keeps it by.
-type Kept = { project: string?, sessions: { [string]: string } }
+-- What's kept for a project: its room, and by the id its agent keeps a
+-- session by, each session's room and whether it's followed, to follow it
+-- again once it's taken up again.
+type Kept = {
+	project: string?,
+	sessions: { [string]: string },
+	followed: { [string]: boolean },
+}
 
 -- The file `name` in Greed's data folder, nil without one.
 local function data_file(name: string): string?
@@ -96,20 +103,24 @@ local function write_json(file: string?, value: any)
 	end
 end
 
-local function kept_file(): string?
-	return data_file(`{string.sub(greed.hash.sha256(core.project.root()), 1, 16)}.json`)
+local function kept_file(root: string): string?
+	return data_file(`{string.sub(greed.hash.sha256(root), 1, 16)}.json`)
 end
 
-local function load(): Kept
-	local decoded = read_json(kept_file())
+local function load(root: string): Kept
+	local decoded = read_json(kept_file(root))
 	if decoded then
-		return { project = decoded.project, sessions = decoded.sessions or {} }
+		return {
+			project = decoded.project,
+			sessions = decoded.sessions or {},
+			followed = decoded.followed or {},
+		}
 	end
-	return { sessions = {} }
+	return { sessions = {}, followed = {} }
 end
 
-local function save(kept: Kept)
-	write_json(kept_file(), kept)
+local function save(root: string, kept: Kept)
+	write_json(kept_file(root), kept)
 end
 
 -- An option's value trimmed, nil when it's empty.
@@ -347,25 +358,58 @@ local function intro(s: Session): string
 		.. "`stop` or 🛑 stops what it's doing."
 end
 
+-- Keeps that `l`'s session is followed, and its room, once its agent has
+-- given it an id.
+local function keep(l: Link)
+	local s = l.session
+	local id = s.session_id
+	if id and not l.kept then
+		l.kept = true
+		local kept = load(s.root)
+		kept.sessions[id] = l.room
+		-- Claude Code in a terminal has its workspace's name for an id, which
+		-- another one gets once it's gone.
+		if s.agent ~= "claude-terminal" then
+			kept.followed[id] = true
+		end
+		save(s.root, kept)
+	end
+end
+
+-- Keeps that `s` isn't followed any more, once it has an id.
+local function forget(s: Session)
+	local id = s.session_id
+	local kept = load(s.root)
+	if id and kept.followed[id] then
+		kept.followed[id] = nil
+		save(s.root, kept)
+	end
+end
+
+-- The sessions that aren't followed again: false for one looked at
+-- already, true for one you stopped following.
+local settled: { [number]: boolean } = {}
+
 --- Follows session `s` in a room of its own, made the first time, from
---- now on. Its room, or nil and why.
-function M.follow(s: Session): (string?, string?)
+--- now on, also once it's taken up again, until `M.unfollow`. Its room, or
+--- nil and why. `again` when Greed does it, for a session followed before.
+function M.follow(s: Session, again: boolean?): (string?, string?)
+	-- Its id, and so its room, are known once its agent has told its
+	-- conversation, which stays out of the room.
+	while s.loading do
+		greed.sleep(50)
+	end
 	local existing = links[s.id]
 	if existing then
 		return existing.room, nil
 	end
-	local kept = load()
-	local room = if s.session_id then kept.sessions[s.session_id] else nil
+	local room = if s.session_id then load(s.root).sessions[s.session_id] else nil
 	if room == nil then
 		local made, why = make_room(room_name(s), `Greed: {s.name} in {s.root}`)
 		if made == nil then
 			return nil, why
 		end
 		room = made
-		if s.session_id then
-			kept.sessions[s.session_id] = made
-			save(kept)
-		end
 	end
 	local into: string = room :: string
 	-- What's there already stays out, but a question still waiting.
@@ -386,15 +430,29 @@ function M.follow(s: Session): (string?, string?)
 		dirty = false,
 		flushing = false,
 	}
+	-- The room's session from before it was taken up again.
+	local before = by_room[into]
+	if before then
+		links[before.session.id] = nil
+	end
 	links[s.id] = l
 	by_room[into] = l
-	post(into, intro(s), true)
+	settled[s.id] = false
+	keep(l)
+	post(
+		into,
+		if again then `**{s.name}** is taken up again; write here as before.` else intro(s),
+		true
+	)
 	flush(l)
 	return into, nil
 end
 
---- Stops following session `s`; its room stays.
+--- Stops following session `s`, also when it's taken up again; its room
+--- stays.
 function M.unfollow(s: Session)
+	settled[s.id] = true
+	forget(s)
 	local l = links[s.id]
 	if l then
 		links[s.id] = nil
@@ -412,11 +470,11 @@ end
 --- This project's room, where writing starts a new session of Greed's own
 --- agent; made the first time. Its id, or nil and why.
 function M.project_room(): (string?, string?)
-	local kept = load()
-	if kept.project then
-		return kept.project, nil
-	end
 	local root = core.project.root()
+	local known = load(root).project
+	if known then
+		return known, nil
+	end
 	local room, why = make_room(
 		`{core.project.basename(root)} · Greed`,
 		`Write here to start an agent in {root}`
@@ -424,8 +482,10 @@ function M.project_room(): (string?, string?)
 	if room == nil then
 		return nil, why
 	end
+	-- Read now: making the room took a while.
+	local kept = load(root)
 	kept.project = room
-	save(kept)
+	save(root, kept)
 	return room, nil
 end
 
@@ -472,7 +532,7 @@ local function heard(said: any)
 		return
 	end
 	if l == nil then
-		if said.room == load().project and text ~= "" then
+		if said.room == load(core.project.root()).project and text ~= "" then
 			greed.spawn(start_from, said.room, text)
 		end
 		return
@@ -667,9 +727,36 @@ backend.on_renamed(function(key: string, r: any)
 	end
 end)
 
+-- Follows `s` again if it's one taken up again that was followed when it
+-- stopped, once its agent has told its conversation.
+local function follow_again(s: Session)
+	local id, stopped = s.session_id, settled[s.id]
+	if stopped == false or id == nil or s.loading or s.status == "starting" then
+		return
+	end
+	settled[s.id] = false
+	if stopped then
+		-- While it was still loading.
+		forget(s)
+		return
+	end
+	if s.status == "exited" or not (M.account() and user()) or not load(s.root).followed[id] then
+		return
+	end
+	greed.spawn(function()
+		M.follow(s, true)
+		if M.followed(s) then
+			acp.note(s, "followed in Matrix again, as before; :remote-stop ends it")
+		end
+	end)
+end
+
 acp.on_changed(function(s: Session)
 	local l = links[s.id]
-	if l then
+	if l == nil then
+		follow_again(s)
+	else
+		keep(l)
 		flush(l)
 		if s.status == "working" then
 			keep_alive(l)
@@ -727,7 +814,7 @@ greed.command({
 	doc = "Stop following the agent session shown here in Matrix",
 	run = function(ctx)
 		local s = acp.of(ctx.buffer)
-		if s and M.followed(s) then
+		if s then
 			greed.spawn(M.unfollow, s)
 		end
 	end,

@@ -44,7 +44,7 @@ In Greed:
 | Command | What it does |
 | --- | --- |
 | `/remote`, `:remote` | Follows the session in a Matrix room, made the first time |
-| `:remote-stop` | Stops following it. The room stays |
+| `:remote-stop` | Stops following it, also when it's taken up again. The room stays |
 | `:remote-project` | Makes the project's room, where writing starts a new session |
 | `/rename NAME`, `:agent-rename` | Names the session, and its room with it |
 
@@ -127,8 +127,9 @@ Sign Greed's account in with `:chat-login` on each machine. Each gets a device o
 its own; don't copy its login or store between machines.
 
 Rooms go in a space for each machine, `Greed · MACHINE`, so your Matrix app
-lists every session you followed, wherever it runs. A session taken up again
-later goes back to the room it had.
+lists every session you followed, wherever it runs. A session you followed is
+followed again in the same room once you take it up again (`/resume`), until
+you `:remote-stop` it.
 
 ## When it doesn't work
 
@@ -140,8 +141,8 @@ later goes back to the room it had.
   account. Notifications come for the answer and for questions, not for the
   status line or the thread.
 - **The room stopped answering.** Following ends when the Greed session the
-  agent runs in does. `/remote` in the agent's box starts it again, in the
-  same room.
+  agent runs in does. Take the agent up again with `/resume` and it goes on in
+  the same room. What you wrote there meanwhile didn't reach it.
 
 ## Limits
 

@@ -496,6 +496,8 @@ local function launch(
 	buffers[s.id] = buffer
 	by_buffer[buffer:id()] = s
 	list.render()
+	-- Those listening hear of it now, not first when it does something.
+	changed(s)
 	if model and not agent.native then
 		-- The model asked for, once the agent says which it has.
 		greed.spawn(function()

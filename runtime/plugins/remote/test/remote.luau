@@ -453,6 +453,114 @@ test("/remote without the accounts set says in the transcript what to set", func
 	acp.close(s)
 end)
 
+test("a followed session taken up again is followed again, until you stop following it", function(t)
+	local made, posted, notify = service()
+	script({
+		{ text = "Hello.", calls = {}, stop = "done" },
+		{ text = "Still here.", calls = {}, stop = "done" },
+	})
+	local dir = t:tempdir({})
+	local s = assert(acp.start(GREED, dir))
+	local room = assert(remote.follow(s))
+	acp.prompt(s, "hi")
+	acp.stop(s)
+
+	local again = assert(acp.resume(acp.saved(dir)[1]))
+	t:wait_for(function()
+		return remote.followed(again) == room and post_with(posted, "is taken up again") ~= nil
+	end)
+	assert(#made == 1, "in the room it had")
+	assert(remote.followed(s) == nil, "the one that stopped isn't followed any more")
+	local told = false
+	t:wait_for(function()
+		for _, entry in again.entries do
+			told = told or has(entry.text, "followed in Matrix again")
+		end
+		return told
+	end)
+	notify("messages", { account = BOT, messages = { said(room, "$m2", "there?") } })
+	t:wait_for(function()
+		return post_with(posted, "Still here.") ~= nil
+	end)
+	t:wait(50)
+	local hellos = 0
+	for _, one in posted do
+		if has(one.text, "Hello.") then
+			hellos += 1
+		end
+	end
+	assert(hellos <= 1, "what was said before isn't posted again: " .. texts(posted))
+
+	remote.unfollow(again)
+	acp.stop(again)
+	local third = assert(acp.resume(acp.saved(dir)[1]))
+	acp.note(third, "looked at")
+	t:wait(100)
+	assert(remote.followed(third) == nil, "you stopped following it")
+	acp.close(third)
+	acp.close(again)
+	acp.close(s)
+end)
+
+test(
+	"an agent that loads its conversation is followed again after, unless you say stop",
+	function(t)
+		local made, posted = service()
+		acp.register({
+			name = "fake",
+			title = "Fake",
+			commands = { { "sh", `{greed.plugin.dirs().acp}/test/fake-agent.sh` } },
+		})
+		local dir = t:tempdir({})
+		-- The fake agent takes a while to load the session "slow".
+		local function resume(): acp.Session
+			return assert(acp.resume({
+				session_id = "slow",
+				agent = "fake",
+				title = "x",
+				root = dir,
+				time = 1,
+			}))
+		end
+		local function loaded(s: acp.Session)
+			t:wait_for(function()
+				return s.status == "idle"
+			end)
+			t:wait(100)
+		end
+
+		-- Followed while it loads: one room, without what was said before.
+		local s = resume()
+		greed.spawn(function()
+			remote.follow(s)
+		end)
+		loaded(s)
+		local room = assert(remote.followed(s))
+		acp.stop(s)
+
+		-- Whatever file you're in, it's the session's project that counts.
+		greed.load(`{t:tempdir({ ["other.txt"] = "x" })}/other.txt`)
+		local again = resume()
+		loaded(again)
+		assert(remote.followed(again) == room and #made == 1, `{#made} rooms`)
+		assert(not has(texts(posted), "an earlier"), texts(posted))
+		acp.stop(again)
+
+		-- Stopped before it was followed again.
+		local third = resume()
+		remote.unfollow(third)
+		loaded(third)
+		assert(remote.followed(third) == nil, "you said stop")
+		acp.stop(third)
+		local fourth = resume()
+		loaded(fourth)
+		assert(remote.followed(fourth) == nil, "and it stays so")
+		for _, one in { s, again, third, fourth } do
+			acp.close(one)
+		end
+	end
+)
+
 -- The last of `names` that starts with `start`.
 local function last_name(start: string): string?
 	for i = #names, 1, -1 do
