@@ -54,6 +54,7 @@ export type Caller = registry.Caller
 export type Later = registry.Later
 export type Refusal = registry.Refusal
 export type Call = registry.Call
+export type Wait = registry.Wait
 export type Content = registry.Content
 export type Question = registry.Question
 export type Edit = proposals.Edit
@@ -119,6 +120,9 @@ return table.freeze({
 	new_call = registry.new_call,
 	within_call = registry.within_call,
 	cancel_call = registry.cancel_call,
+	--- Hearing when a tool call waits on you outside its agent's chat, for
+	--- code to approve or questions on a page (registry.luau).
+	on_wait = registry.on_wait,
 	--- Text someone else wrote, between tags that mark it as data, and
 	--- what a model is told once about those tags (untrusted.luau).
 	untrusted = untrusted.wrap,

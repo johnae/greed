@@ -856,21 +856,17 @@ local function offer(prepared: { Prepared }, reason: string?, tab: string?): { P
 			end
 		end
 	end
-	local call = registry.current_call()
-	local stop: (() -> ())? = nil
-	if call and call.cancelled then
-		withdraw()
-	elseif call then
-		stop = registry.on_cancel(call, withdraw)
-	end
-	local decided: { Proposal } = {}
-	for _, p in started do
-		table.insert(decided, p.done:wait())
-	end
-	if stop then
-		stop()
-	end
-	return decided
+	return registry.wait_for_user(
+		{ what = `changes to {where(paths)} to review` },
+		function(): { Proposal }
+			local all: { Proposal } = {}
+			for _, p in started do
+				table.insert(all, p.done:wait())
+			end
+			return all
+		end,
+		withdraw
+	)
 end
 
 -- What the user decided on each of `decided`, in words.

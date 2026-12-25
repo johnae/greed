@@ -2946,14 +2946,16 @@ test("ctrl-c stops Greed's agent at once while the model's answer never ends", f
 	assert(status_of(s) == "idle", status_of(s))
 	assert(closed == 1, "its stream closed")
 	assert(string.find(said(s), "note: stopped: cancelled", 1, true), said(s))
-	assert(s.queued and s.queued[1] == "queued", "what was queued stays queued")
+	-- What was queued goes back in the box, to send or not.
+	assert(s.queued == nil, "nothing left queued")
+	assert(require("../transcript").prompt(greed.view():buffer()) == "queued", said(s))
 	t:keys("esc")
 	send(t, "again")
 	t:wait_for(function()
 		return status_of(s) == "idle" and #asked == 2
 	end)
 	local last = asked[2].said[#asked[2].said]
-	assert(untimed(last.text) == "queued\n\nagain", "queued first, then yours: " .. last.text)
+	assert(untimed(last.text) == "queuedagain", "typed after it: " .. last.text)
 	assert(string.find(said(s), "agent: Done.", 1, true), said(s))
 end)
 
@@ -4059,4 +4061,62 @@ test("what you were typing when a question came goes in the box, and answers not
 	end)
 	assert(greed.fs.stat(agent.memory.personal_path()) ~= nil, "kept")
 	greed.fs.remove(agent.memory.personal_path())
+end)
+
+-- A model that calls `tool` with `input`, then is done.
+local function calls_once(tool: string, input: any): { any }
+	return model(function(_, n)
+		if n == 1 then
+			return {
+				text = "",
+				calls = { { id = "c1", name = tool, input = input } },
+				stop = "tools",
+			}
+		end
+		return DONE
+	end)
+end
+
+test("while a page asks for the agent, it shows as waiting for you, and for what", function(t)
+	greed.option.set("agent-eval", "ask")
+	local asked = calls_once("eval", { code = "return 1" })
+	local s = beside(t:tempdir({ ["a.txt"] = "one\n" }), "a.txt", 0, 0)
+	send(t, "go")
+	t:wait_for(function()
+		return #t:floats() > 0
+	end)
+	assert(status_of(s) == "waiting", status_of(s))
+	assert(acp.status() == "◆ 1 waiting for you", tostring(acp.status()))
+	local wait = assert(acp.waits_on(s))
+	assert(wait.what == "code to approve", wait.what)
+	t:keys("r")
+	t:wait_for(function()
+		return status_of(s) == "idle"
+	end)
+	assert(#asked == 2 and acp.waits_on(s) == nil)
+	greed.option.set("agent-eval", "auto")
+end)
+
+test("stopping the agent closes the page it waits on, and it hears you didn't answer", function(t)
+	greed.option.set("agent-eval", "ask")
+	local runs = #agent.eval_log()
+	local asked = calls_once("eval", { code = "return 1" })
+	local s = beside(t:tempdir({ ["a.txt"] = "one\n" }), "a.txt", 0, 0)
+	send(t, "go")
+	t:wait_for(function()
+		return #t:floats() > 0
+	end)
+	acp.cancel(s)
+	t:wait_for(function()
+		return status_of(s) == "idle"
+	end)
+	t:wait(30)
+	assert(#t:floats() == 0, "the page went")
+	assert(#agent.eval_log() == runs, "it didn't run")
+	assert(status_of(s) == "idle", status_of(s))
+	acp.prompt(s, "again")
+	local result = asked[2].said[3].text
+	assert(string.find(result, "instead of answering", 1, true), result)
+	assert(not string.find(result, "may have done part", 1, true), result)
+	greed.option.set("agent-eval", "auto")
 end)

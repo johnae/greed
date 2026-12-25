@@ -961,7 +961,8 @@ function M.waiting(
 				local who = if found.source
 					then found.agent or found.label
 					else found.label or found.agent
-				if found.status == "waiting" then
+				-- What it asks on a page comes with the page's questions.
+				if found.status == "waiting" and found.asked_by == nil then
 					add(
 						name,
 						`{name}|{found.id}|{found.since or found.question or ""}`,

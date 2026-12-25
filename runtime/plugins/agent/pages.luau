@@ -14,21 +14,31 @@ local M = {}
 local showing = false
 local waiting: { greed.Signal } = {}
 
---- Runs `ask`, which shows a page and waits for your answer, once no other
---- page is up and you've stopped typing, and returns what it returns. An
---- error when the agent's call was taken back by then. Waits like
---- greed.sleep.
-function M.one_at_a_time<T>(ask: () -> T): T
+local TAKEN_BACK = "the agent stopped before this was asked"
+
+-- Runs `ask` once no other page is up, as M.one_at_a_time says.
+local function in_turn<T>(ask: () -> T): T
 	if showing then
 		local turn = greed.signal()
 		table.insert(waiting, turn)
-		turn:wait()
+		local stop = registry.if_taken_back(function()
+			local at = table.find(waiting, turn)
+			if at then
+				table.remove(waiting, at)
+				turn:send(false)
+			end
+		end)
+		local came = turn:wait()
+		stop()
+		if not came then
+			error(TAKEN_BACK, 0)
+		end
 	end
 	showing = true
 	local ok, result = pcall(function(): T
 		core.keys.wait_while_typing()
 		if registry.taken_back() then
-			error("the agent stopped before this was asked", 0)
+			error(TAKEN_BACK, 0)
 		end
 		return ask()
 	end)
@@ -42,6 +52,16 @@ function M.one_at_a_time<T>(ask: () -> T): T
 		error(result, 0)
 	end
 	return result
+end
+
+--- Runs `ask`, which shows a page and waits for your answer, once no other
+--- page is up and you've stopped typing, and returns what it returns. An
+--- error when the agent's call was taken back by then. Meanwhile the agent
+--- shows as waiting for you, for `what`. Waits like greed.sleep.
+function M.one_at_a_time<T>(what: string, ask: () -> T): T
+	return registry.wait_for_user({ what = what }, function()
+		return in_turn(ask)
+	end)
 end
 
 return M

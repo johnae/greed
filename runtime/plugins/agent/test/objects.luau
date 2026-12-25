@@ -419,3 +419,42 @@ test("the popup for a risky call shows all it would do: its preview, or every ar
 		return result ~= nil
 	end)
 end)
+
+test(
+	"the review of an agent's action goes when its call is taken back, running nothing",
+	function(t)
+		local registry = require("../registry")
+		local actions = require("@core").actions
+		local ran = 0
+		actions.action({
+			kind = "test-taken-back",
+			name = "wipe",
+			danger = true,
+			run = function()
+				ran += 1
+			end,
+		})
+		local wipe = actions.for_kind("test-taken-back")[1]
+		t:buffer("|x")
+		local heard: { string } = {}
+		registry.on_wait(function(_, wait, over)
+			table.insert(heard, `{wait.what}: {over}`)
+		end)
+		local call = registry.new_call()
+		local chosen: { any }? = nil
+		greed.spawn(function()
+			chosen = registry.within_call(call, function()
+				local target = { kind = "test-taken-back", label = "dev", value = "dev" }
+				return actions.run_all(wipe, { target }, "agent")
+			end)
+		end)
+		assert(greed.view():float_spec(), "in review")
+		registry.cancel_call(call)
+		t:wait_for(function()
+			return chosen ~= nil
+		end)
+		assert(#t:floats() == 0 and ran == 0 and #assert(chosen) == 0, "gone, none ran")
+		local told = table.concat(heard, ", ")
+		assert(told == "An agent asks to wipe 1: false, An agent asks to wipe 1: true", told)
+	end
+)

@@ -737,7 +737,7 @@ leave the one it started in, the effort and the keys. In any mode, while typing 
 | Key | |
 |---|---|
 | `alt-enter` | Send |
-| `ctrl-c` | Stop the agent's turn (in the vscode style, with a selection, copy). The next message carries on from there; a command it started in the project's shell keeps running there |
+| `ctrl-c` | Stop the agent's turn (in the vscode style, with a selection, copy). Messages it hadn't got yet go back in the box. The next message carries on from there; a command it started in the project's shell keeps running there |
 | `alt-m` | Pick the agent's mode, when it has modes (Claude Code: Manual, Accept edits, Plan) |
 | `alt-M` | Pick the model, when it offers a choice (for Greed's own agent, a role or any model a provider lists) |
 | `alt-a` | Switch [auto mode](permissions.md#auto-mode) |
@@ -753,15 +753,17 @@ its own app. Greed's own agent reads it at its next step too, with the
 result of the tool it ran last. Other agents queue it: `› queued` at the end
 of the transcript, `thinking · 1 queued` under the box, and they get it as
 the next message once their turn ends, several together.
-It then shows where the agent got it. Messages still queued when you stop
-the agent go ahead of your next one (`alt-enter` on an empty box sends
-them alone).
+It then shows where the agent got it. Stop the agent with `ctrl-c` and
+messages still queued go back in the box, before what you've typed there:
+`alt-enter` sends them, or change your mind and edit.
 
 The line under the box says what the agent is doing in a word (`running`,
 `reading`, `editing` or `searching` while a tool runs, `waiting for
 mistral` until the answer starts, then `thinking` or `writing`), how long
-this turn has taken, `waiting for you` when it asks, and how much of the
-context window the conversation fills when the agent reports it
+this turn has taken, `waiting for you` when it asks (with what for, when
+that's outside the chat: `code to approve`, `changes to a.txt to review`),
+and how much of the context window the conversation fills when the agent
+reports it
 (`14.2k (7%)`, yellow past half and red past four fifths; Greed's own agent
 always reports it). With `:set effects true`,
 running tools spin, the status shimmers while the agent thinks and the

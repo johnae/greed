@@ -167,7 +167,10 @@ local function status(s: Session, turn: any, last: boolean): string
 	elseif s.status == "exited" or s.failed then
 		return `✗ {s.failed or "it stopped"}`
 	elseif s.status == "waiting" then
-		return "❓ waiting for your answer"
+		local elsewhere = acp.waits_on(s)
+		return if elsewhere
+			then `❓ waiting for you in Greed: {literal(elsewhere.what, 200)}`
+			else "❓ waiting for your answer"
 	end
 	-- How long the turn has gone, in `STEP`s so the line changes only as
 	-- often as it's worth editing.

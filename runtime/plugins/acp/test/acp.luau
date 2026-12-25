@@ -1,6 +1,7 @@
 local test = require("@greed/test")
 local greed = require("@greed")
 local acp = require("@acp")
+local core = require("@core")
 local session = require("../session")
 local transcript = require("../transcript")
 
@@ -1124,3 +1125,121 @@ test("a memory an agent proposes through its greed mcp is asked in its session",
 	greed.fs.remove(path)
 	acp.close(s)
 end)
+
+test("an agent whose greed mcp call waits on a page waits for you; stopping closes it", function(t)
+	local agent = require("@agent")
+	local s = start(t, t:tempdir({}))
+	assert(acp.send(s, "wait") == nil)
+	t:wait_for(function()
+		return s.status == "working"
+	end)
+	local caller: any = { kind = "socket", groups = {}, agent_session = s.asks_key }
+	local answers: any = nil
+	greed.spawn(function()
+		answers = agent.call("ask", { questions = { { id = "q", question = "Which?" } } }, caller)
+	end)
+	t:wait_for(function()
+		return #t:floats() > 0
+	end)
+	local status = s.status
+	assert(status == "waiting", status)
+	local object = assert(core.objects.get(`agent-session:{s.id}`))
+	local state = core.objects.inspect(object)
+	assert(state.question == "a question to answer", tostring(state.question))
+	assert(string.find(state.asked_by, "^questions:"), tostring(state.asked_by))
+	acp.cancel(s)
+	t:wait_for(function()
+		return answers ~= nil and s.status == "idle"
+	end)
+	assert(#t:floats() == 0, "the page went")
+	acp.close(s)
+end)
+
+test("ctrl-c puts messages still queued back in the box, before what's typed", function(t)
+	local s = start(t, t:tempdir({}))
+	local view = greed.view()
+	view:set_cursor(view:buffer():len())
+	t:keys("i w a i t esc alt-enter")
+	t:keys("i h e l l o alt-enter")
+	assert(s.queued and s.queued[1] == "hello", "queued")
+	session.queue(s, "Greed's word", true)
+	t:keys("m o r e ctrl-c")
+	t:wait_for(function()
+		return s.status == "idle"
+	end)
+	t:wait(30)
+	local box = transcript.prompt(greed.view():buffer())
+	assert(box == "hello\n\nmore", box)
+	assert(s.queued and #s.queued == 1 and s.queued[1] == "Greed's word", "not yours")
+	acp.close(s)
+end)
+
+test("a page a stopped agent's call asks for late never shows", function(t)
+	local agent = require("@agent")
+	local s = start(t, t:tempdir({}))
+	assert(acp.send(s, "wait") == nil)
+	t:wait_for(function()
+		return s.status == "working"
+	end)
+	acp.cancel(s)
+	t:wait_for(function()
+		return s.status == "idle"
+	end)
+	local caller: any = { kind = "socket", groups = {}, agent_session = s.asks_key }
+	local answers: any = nil
+	greed.spawn(function()
+		answers = agent.call("ask", { questions = { { id = "q", question = "Which?" } } }, caller)
+	end)
+	t:wait_for(function()
+		return answers ~= nil
+	end)
+	assert(#t:floats() == 0 and s.status == "idle", s.status)
+	acp.close(s)
+end)
+
+test("an agent that went on by itself still rests in the end after waiting for you", function(t)
+	local agent = require("@agent")
+	local before = session.QUIET_DONE
+	session.QUIET_DONE = 300
+	local s = start(t, t:tempdir({}))
+	assert(acp.send(s, "after") == nil)
+	t:wait_for(function()
+		return s.entries[#s.entries].kind == "agent"
+	end)
+	local wait: agent.Wait = { what = "code to approve" }
+	session.wait(s, wait, agent.new_call())
+	t:wait(700)
+	local while_asked: string = s.status
+	session.waited(s, wait)
+	local after: string = s.status
+	assert(while_asked == "waiting" and after == "working", `{while_asked}, then {after}`)
+	t:wait_for(function()
+		return s.status == "idle"
+	end)
+	session.QUIET_DONE = before
+	acp.close(s)
+end)
+
+test(
+	"a message sent while a resting agent waits for you leaves it working once answered",
+	function(t)
+		local agent = require("@agent")
+		local mid: acp.Agent = table.clone(FAKE)
+		mid.name = "fake-mid"
+		mid.mid_turn = true
+		acp.register(mid)
+		local s = assert(acp.start(mid, t:tempdir({})))
+		t:wait_for(function()
+			return s.status == "idle"
+		end)
+		local wait: agent.Wait = { what = "code to approve" }
+		session.wait(s, wait, agent.new_call())
+		assert(acp.send(s, "wait") == nil)
+		t:wait_for(function()
+			return s.prompting == 1
+		end)
+		session.waited(s, wait)
+		assert(s.status == "working", s.status)
+		acp.close(s)
+	end
+)

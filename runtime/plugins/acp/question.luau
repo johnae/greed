@@ -252,7 +252,9 @@ end
 function M.hint(s: Session, draft: string): string
 	local state = state_of(s)
 	if state == nil or state.answered then
-		return ""
+		-- What it waits for is somewhere else, like code on a page.
+		local elsewhere = session.waits_on(s)
+		return if elsewhere then core.text.clip(elsewhere.what, 50) else ""
 	end
 	if not state.ready then
 		return "pause to answer"

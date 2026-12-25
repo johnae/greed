@@ -429,12 +429,21 @@ export type Call = {
 	cancelled: boolean,
 	--- The MCP connection it came on, if it did.
 	connection: number?,
+	--- The key of the agent's session in the editor (`Caller`), if it has
+	--- one.
+	agent_session: string?,
 	listeners: { () -> () },
 }
 
---- A call for `connection`, or for an agent in the editor.
-function M.new_call(connection: number?): Call
-	return { cancelled = false, connection = connection, listeners = {} }
+--- A call for `connection`, or for an agent in the editor, whose session's
+--- key is `agent_session`.
+function M.new_call(connection: number?, agent_session: string?): Call
+	return {
+		cancelled = false,
+		connection = connection,
+		agent_session = agent_session,
+		listeners = {},
+	}
 end
 
 -- The call each tool runs for, by the thread it runs in.
@@ -487,6 +496,57 @@ function M.cancel_call(call: Call)
 		listener()
 	end
 end
+
+--- Calls `gone` once the call this thread runs for is taken back, now if it
+--- was already, to close what it put in front of you. Returns what stops it.
+function M.if_taken_back(gone: () -> ()): () -> ()
+	local call = M.current_call()
+	if call == nil then
+		return function() end
+	elseif call.cancelled then
+		gone()
+		return function() end
+	end
+	return M.on_cancel(call, gone)
+end
+
+--- What a call waits on you for outside its agent's chat: in words, like
+--- "code to approve", and the object it is, if it's one ("questions:3").
+export type Wait = { what: string, id: string? }
+
+local waits: { (call: Call, wait: Wait, over: boolean) -> () } = {}
+
+--- Calls `listener` when a tool call starts waiting on you, and again with
+--- `over` when it's done. It goes when the plugin that added it does.
+function M.on_wait(listener: (call: Call, wait: Wait, over: boolean) -> ())
+	greed.plugin.cleanup(registry.put(waits, listener))
+end
+
+--- Runs `ask`, which waits for the user, and returns what it returns. Its
+--- agent's session says meanwhile that it waits on them for `wait`. `close`
+--- closes what it put in front of them if the call is taken back.
+function M.wait_for_user<T>(wait: Wait, ask: () -> T, close: (() -> ())?): T
+	local call = M.current_call()
+	if call == nil then
+		return ask()
+	end
+	registry.tell(waits, call, wait, false)
+	local stop = if close then M.if_taken_back(close) else nil
+	local ok, result = pcall(ask)
+	if stop then
+		stop()
+	end
+	registry.tell(waits, call, wait, true)
+	if not ok then
+		error(result, 0)
+	end
+	return result
+end
+
+-- The review of an agent's risky action is such a wait too.
+greed.plugin.cleanup(core.actions.around_review(function(what, review, close)
+	return M.wait_for_user({ what = what }, review, close)
+end))
 
 -- MCP tool calls still running, by their connection (or client) and the
 -- id the client gave them, for `notifications/cancelled` to find.
@@ -699,7 +759,7 @@ function M.call(name: string, arguments: { [string]: any }, caller: Caller)
 			return M.result(`the user didn't allow it: {label} {why}`, true)
 		end
 	end
-	local call = M.current_call() or M.new_call(caller.connection)
+	local call = M.current_call() or M.new_call(caller.connection, caller.agent_session)
 	local ok, result = pcall(M.within_call, call, function()
 		return tool.run(arguments, caller)
 	end)
@@ -788,7 +848,7 @@ local methods: { [string]: (request: greed.ControlRequest) -> any } = {
 	end,
 	["tools/call"] = function(request)
 		local params = request.params
-		local call = M.new_call(request.connection)
+		local call = M.new_call(request.connection, request.agent_session)
 		local key = if request.rpc_id ~= nil then call_key(request, request.rpc_id) else nil
 		if key then
 			open_calls[key] = call

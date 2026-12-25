@@ -218,6 +218,9 @@ M.GROUPS = { "subagents", "background" }
 -- What the model hears of a call stopped as it ran, and of those after it.
 local STOPPED = "the user stopped the turn while this ran; it may have done part of its work"
 local NOT_RUN = "not run: the user stopped the turn first"
+-- And of one that waited for the user when they stopped it.
+local UNANSWERED = "the user stopped the turn instead of answering what this asked them, so it "
+	.. "wasn't done; changes of it they had accepted already stay"
 
 -- Runs `f` in a task of its own and waits for what it returns, unless the
 -- turn is stopped first: then it's false at once, and `f` is left to end
@@ -1521,7 +1524,7 @@ local function call(
 	end
 	tool.status = "in_progress"
 	s.changed()
-	local call = agent.new_call()
+	local call = agent.new_call(nil, state.caller.agent_session)
 	local calls = state.calls or {}
 	state.calls = calls
 	calls[call] = true
@@ -1712,6 +1715,7 @@ local function prompt(
 		return false, "the agent is still working; stop it first"
 	end
 	state.cancelled = false
+	s.unanswered = nil
 	s.failed = nil
 	if woke then
 		-- Nothing you said: what woke it shows as notes, and it hears them
@@ -2063,7 +2067,10 @@ local function prompt(
 						{
 							role = "tool",
 							call = id,
-							text = if tool then STOPPED else NOT_RUN,
+							text = if tool == nil
+								then NOT_RUN
+								elseif s.unanswered and #batch == 1 then UNANSWERED
+								else STOPPED,
 							error = true,
 						} :: models.Said
 					)

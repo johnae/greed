@@ -435,7 +435,14 @@ local function review_and_install(name: string, s: Staged): string
 	local r = { done = greed.signal(), view = view }
 	review = r
 	greed.echo(`an agent wants to install the plugin {name} - a installs it, r rejects it`)
-	if not r.done:wait() then
+	local stop = registry.if_taken_back(function()
+		if review == r then
+			finish(false)
+		end
+	end)
+	local accepted = r.done:wait()
+	stop()
+	if not accepted then
 		return `the user rejected {name}`
 	end
 	-- Your config first; when it can't be written, as when Nix manages it,
@@ -483,7 +490,7 @@ function M.install(name: string): string
 			0
 		)
 	end
-	return pages.one_at_a_time(function()
+	return pages.one_at_a_time(`the plugin {name} to review`, function()
 		return review_and_install(name, s)
 	end)
 end

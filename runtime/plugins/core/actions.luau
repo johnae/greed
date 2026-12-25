@@ -225,6 +225,18 @@ local function asked(f: ((target: Target) -> string?)?, target: Target): string?
 	return if ok then said else nil
 end
 
+--- Has `wrap` run each review of an agent's actions, e.g. to show that the
+--- agent waits on you: it gets what's asked, in words, what shows the
+--- review and waits for it, and what closes it, running none. Returns what
+--- takes `wrap` out again.
+function M.around_review(wrap: (
+	what: string,
+	review: () -> { boolean }?,
+	close: () -> ()
+) -> { boolean }?): () -> ()
+	return require("./review").around(wrap)
+end
+
 --- Asks before `action`, one that destroys or stops something, runs on
 --- `targets` for `by`: one of yours with a y/n, several or an agent's in a
 --- review listing what each will do, as is one that `shows` more than a

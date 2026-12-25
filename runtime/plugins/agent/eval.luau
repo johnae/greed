@@ -279,7 +279,14 @@ local function ask_you(code: string, needs: string, why: string?, lasting: boole
 			answer(buffer, "deny")
 		end
 	end)
-	return a.done:wait()
+	local stop = registry.if_taken_back(function()
+		if table.find(asking, a) then
+			answer(buffer, "deny")
+		end
+	end)
+	local choice = a.done:wait()
+	stop()
+	return choice
 end
 
 -- Closes the page in `buffer`, giving its agent `choice`.
@@ -353,7 +360,7 @@ end
 -- rest of `session` (session_of) when there is one.
 local function with_you(code: string, needs: string, why: string?, session: any): string
 	-- After any other page asking you, so it shows, and waits, where you see it.
-	local choice = pages.one_at_a_time(function()
+	local choice = pages.one_at_a_time("code to approve", function()
 		return ask_you(code, needs, why, session ~= nil)
 	end)
 	if choice == "deny" then

@@ -122,6 +122,9 @@ export type Entry = {
 --- Where an agent works when it has a workspace of its own.
 export type Workspace = { kind: "jj" | "git", name: string, path: string, base: string? }
 
+--- What a tool call waits on you for outside its agent's chat.
+export type Waiting = { wait: agent.Wait, call: agent.Call }
+
 export type Session = {
 	id: number,
 	name: string,
@@ -217,6 +220,8 @@ export type Session = {
 	--- pasted for them, which go along.
 	queued: { string }?,
 	queued_images: { Attachment }?,
+	--- Those of `queued` that are Greed's word to the agent, not yours.
+	queued_by_greed: { [string]: boolean }?,
 	--- Your messages in its turn not answered yet: more than one when an
 	--- agent that takes them mid-turn got one while it worked.
 	prompting: number?,
@@ -225,8 +230,14 @@ export type Session = {
 	asks_key: string?,
 	--- When the agent last sent something it sends only while working.
 	heard: number?,
-	--- You stopped its turn (ctrl-c), until the next prompt.
+	--- What its tool calls wait on you for outside the chat, oldest first,
+	--- and the status it goes back to once it waits for you no more.
+	waits: { Waiting }?,
+	resumes: Status?,
+	--- You stopped its turn (ctrl-c), until the next prompt; `unanswered`
+	--- when it waited for you then.
 	cancelled: boolean?,
+	unanswered: boolean?,
 	--- The helpers (subagent.luau) working on tasks it handed them now:
 	--- its box counts them, and stopping its turn stops theirs.
 	helpers: { Session }?,
@@ -583,11 +594,16 @@ local function task_row(task: Task, row: Tool?): Tool
 	return tool
 end
 
+-- Whether `session` is in a turn, waiting for you in it or not.
+local function busy(session: Session): boolean
+	return session.status == "working" or session.status == "waiting"
+end
+
 -- A turn the agent started on its own ended: it's ready again, unless a
 -- prompt of yours keeps it going.
 local function unprompted_ended(session: Session)
 	session.unprompted = nil
-	if session.status == "working" and (session.prompting or 0) == 0 then
+	if busy(session) and (session.prompting or 0) == 0 then
 		session.status = "idle"
 		session.tool = nil
 		M.end_turn(session)
@@ -652,6 +668,8 @@ function M.start_task(session: Session, new: NewTask): Task
 		if session.status == "idle" then
 			session.status = "working"
 			session.since = task.started
+		elseif session.status == "waiting" then
+			session.resumes = "working"
 		end
 		session.doing = task.description
 		watch_turn(session, task)
@@ -944,22 +962,22 @@ local function went_on(session: Session, u: any)
 	session.since = session.heard
 	session.doing = session.doing or "working"
 	greed.spawn(function()
-		while (session.status :: Status) == "working" and (session.prompting or 0) == 0 do
+		while busy(session) and (session.prompting or 0) == 0 do
 			greed.sleep(math.min(1000, M.QUIET_DONE))
 			local quiet = greed.now() - (session.heard or 0) >= M.QUIET_DONE
+			-- One waiting for you goes on once you've answered.
 			if
 				quiet
+				and (session.status :: Status) == "working"
 				and not tool_open(session)
 				and (session.prompting or 0) == 0
 				and not session.unprompted
 			then
-				if (session.status :: Status) == "working" then
-					session.status = "idle"
-					session.tool = nil
-					M.end_turn(session)
-					session.changed()
-					M.send_queued(session)
-				end
+				session.status = "idle"
+				session.tool = nil
+				M.end_turn(session)
+				session.changed()
+				M.send_queued(session)
 				return
 			end
 		end
@@ -1182,6 +1200,69 @@ function M.wording(permission: Permission, cells: number?): string
 	return before .. title .. after
 end
 
+-- Shows `session` as waiting for you.
+local function waits_for_you(session: Session)
+	if session.status ~= "waiting" then
+		session.resumes = session.status
+		session.status = "waiting"
+	end
+end
+
+-- Shows `session` as it was before it waited for you, unless it still waits
+-- on something else, or its turn ended meanwhile.
+local function answered(session: Session)
+	local waits: { Waiting } = session.waits or {}
+	if session.status == "waiting" and #waits == 0 and #M.pending(session) == 0 then
+		session.status = session.resumes or "working"
+		M.send_queued(session)
+	end
+end
+
+--- Has `session` wait on you for `wait`, which its tool call `call` put
+--- outside the chat, until `waited`. A call of a turn you stopped is taken
+--- back instead: an agent may ask after that.
+function M.wait(session: Session, wait: agent.Wait, call: agent.Call)
+	if session.cancelled and session.unprompted == nil then
+		agent.cancel_call(call)
+		return
+	end
+	local waits = session.waits or {}
+	session.waits = waits
+	table.insert(waits, { wait = wait, call = call })
+	waits_for_you(session)
+	session.changed()
+end
+
+--- What `session` waits on you for outside the chat; nil when it asks in
+--- the chat, or nothing.
+function M.waits_on(session: Session): agent.Wait?
+	local first = session.waits and session.waits[1]
+	return if first and #M.pending(session) == 0 then first.wait else nil
+end
+
+--- Says `session` waits on you for `wait` no more.
+function M.waited(session: Session, wait: agent.Wait)
+	local waits: { Waiting } = session.waits or {}
+	for i, one in waits do
+		if one.wait == wait then
+			table.remove(waits, i)
+			answered(session)
+			session.changed()
+			return
+		end
+	end
+end
+
+-- Takes back the tool calls that wait on you outside the chat, which closes
+-- what they put there. An agent may not say it gave up on them, and a yes to
+-- one would run it.
+local function take_back(session: Session)
+	local waits: { Waiting } = session.waits or {}
+	for _, one in table.clone(waits) do
+		agent.cancel_call(one.call)
+	end
+end
+
 --- Asks you whether the agent may do `title` (a tool call of `kind`,
 --- touching the files at `locations` when it says, running `command` for
 --- one that runs a command, fetching `url` for a fetch, doing what
@@ -1235,8 +1316,7 @@ function M.ask(
 		return decided, nil, why or "by policy"
 	end
 	permission.flagged = why
-	local before: Status = session.status
-	session.status = "waiting"
+	waits_for_you(session)
 	session.changed()
 	-- An answer that isn't one of the options, like "always" where only
 	-- "once" is offered, is no answer: it still waits for one.
@@ -1254,9 +1334,6 @@ function M.ask(
 		permission.answer = greed.signal()
 		chosen = permission.answer:wait()
 	end
-	if session.status == "waiting" then
-		session.status = before
-	end
 	if chosen == nil then
 		entry.chosen = "cancelled"
 	else
@@ -1270,6 +1347,7 @@ function M.ask(
 	elseif note then
 		M.queue(session, note)
 	end
+	answered(session)
 	session.changed()
 	return chosen, note, nil
 end
@@ -1443,6 +1521,7 @@ function M.start(
 				else "the agent exited"
 			session.status = "exited"
 			session.tool = nil
+			take_back(session)
 			local said = string.match(stderr, "([^\n]+)\n?$")
 			failed(if said then `{what}: {said}` else what)
 		end,
@@ -1695,6 +1774,12 @@ function M.mid_turn(session: Session): boolean
 	return known ~= nil and known.mid_turn == true
 end
 
+--- Whether a message for `session` goes into the turn it works on now. Not
+--- while it asks in the chat, where a message answers.
+function M.joins(session: Session): boolean
+	return busy(session) and #M.pending(session) == 0 and M.mid_turn(session)
+end
+
 -- One prompt, as M.prompt sends it.
 local function prompt_once(
 	session: Session,
@@ -1703,6 +1788,7 @@ local function prompt_once(
 	shown_as: string?
 ): (boolean, string?)
 	session.cancelled = nil
+	session.unanswered = nil
 	local attached = session.attached
 	local driver = session.driver
 	local seen = if driver
@@ -1739,8 +1825,8 @@ local function prompt_once(
 				else "the agent isn't running"
 	end
 	-- A message for an agent that takes it into the turn it's working on.
-	local joining = session.status == "working" and M.mid_turn(session)
-	if (session.status == "working" and not joining) or session.status == "waiting" then
+	local joining = M.joins(session)
+	if busy(session) and not joining then
 		return false, "the agent is still working; stop it first"
 	end
 	session.attached = nil
@@ -1750,6 +1836,8 @@ local function prompt_once(
 		session.status = "working"
 		session.since = greed.now()
 		session.doing = "thinking"
+	elseif session.status == "waiting" then
+		session.resumes = "working"
 	end
 	session.prompting = (session.prompting or 0) + 1
 	session.changed()
@@ -1824,6 +1912,11 @@ function M.queue(session: Session, text: string, alone: boolean?)
 		table.insert(queued, text)
 	end
 	session.queued = queued
+	if alone then
+		local own = session.queued_by_greed or {}
+		session.queued_by_greed = own
+		own[text] = true
+	end
 	local attached = session.attached
 	if attached and not alone then
 		local images = session.queued_images or {}
@@ -1838,7 +1931,7 @@ end
 --- them, taken out of the queue; nil when there are none.
 function M.take_queued(session: Session): (string?, { Attachment }?)
 	local queued, images = session.queued, session.queued_images
-	session.queued, session.queued_images = nil, nil
+	session.queued, session.queued_images, session.queued_by_greed = nil, nil, nil
 	if (queued == nil or #queued == 0) and images == nil then
 		return nil, nil
 	end
@@ -1853,6 +1946,23 @@ local function attach_first(session: Session, images: { Attachment }?)
 		table.move(now, 1, #now, #images + 1, images)
 		session.attached = images
 	end
+end
+
+--- Takes your messages back out of the queue, as one, to put in the box
+--- again; their images are attached for the next message. What Greed queued
+--- for the agent stays. Nil when none of the messages are yours.
+function M.unqueue(session: Session): string?
+	local own: { [string]: boolean } = session.queued_by_greed or {}
+	local queued: { string } = session.queued or {}
+	local yours: { string }, rest: { string } = {}, {}
+	for _, text in queued do
+		table.insert(if own[text] then rest else yours, text)
+	end
+	session.queued = if #rest > 0 then rest else nil
+	session.queued_by_greed = if #rest > 0 then own else nil
+	attach_first(session, session.queued_images)
+	session.queued_images = nil
+	return if #yours > 0 then table.concat(yours, "\n\n") else nil
 end
 
 --- Sends `text` to the agent and waits for its turn to end; what it says
@@ -2056,16 +2166,20 @@ function M.set_model(session: Session, id: string): (boolean, string?)
 end
 
 --- Asks the agent to stop its turn, answering any question it waits on.
---- Messages queued for it stay queued, for your next one. Its helpers stop
---- too.
+--- Messages queued for it stay queued, for your next one (`unqueue` takes
+--- them back first). What its tool calls put in front of you closes, and
+--- its helpers stop too.
 function M.cancel(session: Session)
 	session.cancelled = true
+	-- Stopping it again doesn't undo that it waited.
+	session.unanswered = session.unanswered or session.status == "waiting"
 	for _, permission in M.pending(session) do
 		permission.answer:send(nil)
 	end
 	if session.driver then
 		session.driver.cancel(session)
 	end
+	take_back(session)
 	local conn = session.conn
 	if conn and session.session_id then
 		conn:notify("session/cancel", { sessionId = session.session_id })

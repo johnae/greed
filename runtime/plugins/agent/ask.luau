@@ -247,7 +247,16 @@ function M.ask(
 			end
 		end)
 	end
-	local result = a.done:wait()
+	local result = registry.wait_for_user({
+		what = if #questions == 1 then "a question to answer" else "questions to answer",
+		id = object_id(a),
+	}, function(): any
+		return a.done:wait()
+	end, function()
+		if table.find(asking, a) then
+			finish(a, { answers = {}, cancelled = true })
+		end
+	end)
 	return result.answers, result.cancelled
 end
 

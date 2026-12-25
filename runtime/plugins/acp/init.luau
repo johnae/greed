@@ -404,6 +404,21 @@ agent_api.asker(function(key: string, question: agent_api.Question): (boolean?, 
 	return nil, nil
 end)
 
+-- What an agent's tools put in front of you outside its chat (code to
+-- approve, questions on a page, changes to review): its session waits on
+-- you meanwhile, as when it asks in the chat.
+agent_api.on_wait(function(call, wait, over)
+	for _, s in sessions do
+		if call.agent_session and s.asks_key == call.agent_session then
+			if over then
+				session.waited(s, wait)
+			elseif s.status ~= "exited" then
+				session.wait(s, wait, call)
+			end
+		end
+	end
+end)
+
 -- Its `greed mcp` went (the agent restarted it, or it died): nothing waits
 -- on those questions any more.
 agent_api.on_done(function(caller: agent_api.Caller)
@@ -1727,7 +1742,7 @@ greed.command({
 local function deliver(s: Session, text: string, taken: () -> (), context: boolean): string?
 	background.seen(s)
 	-- An agent that takes messages mid-turn gets this one at once.
-	if s.status == "waiting" or (s.status == "working" and not session.mid_turn(s)) then
+	if (s.status == "waiting" or s.status == "working") and not session.joins(s) then
 		if text ~= "" or s.attached then
 			taken()
 			session.queue(s, text)
@@ -1775,6 +1790,9 @@ end
 --- as pasting it in the transcript does, scaled down when it's big. False
 --- and why when it isn't an image. It waits like greed.sleep.
 M.attach = session.attach
+
+--- What `s` waits on you for outside its chat, like code to approve.
+M.waits_on = session.waits_on
 
 --- What `s` left running in the background now, oldest first.
 M.running_tasks = session.running_tasks
@@ -2192,12 +2210,24 @@ greed.command({
 
 greed.command({
 	name = "agent-stop",
-	doc = "Stop the agent's turn",
+	doc = "Stop the agent's turn; messages of yours it hasn't got yet go back in the box",
 	run = function(ctx)
 		local s = current(ctx)
-		if s then
-			session.cancel(s)
+		if s == nil then
+			return
 		end
+		local buffer = buffers[s.id]
+		local words = if buffer and buffer:valid() then session.unqueue(s) else nil
+		session.cancel(s)
+		if buffer and words then
+			local typed = transcript.prompt(buffer)
+			transcript.set_prompt(
+				buffer,
+				if string.find(typed, "%S") then `{words}\n\n{typed}` else words,
+				if ctx.buffer == buffer then ctx.view else nil
+			)
+		end
+		s.changed()
 	end,
 })
 
@@ -2285,7 +2315,8 @@ greed.command({
 			if #core.buttons.at(ctx.buffer, ctx.view:cursor()) > 0 then
 				greed.run("press-button")
 			else
-				say("no question waiting")
+				local elsewhere = if s then session.waits_on(s) else nil
+				say(if elsewhere then `it waits for {elsewhere.what}` else "no question waiting")
 			end
 			return
 		end
@@ -2798,12 +2829,15 @@ core.objects.kind({
 	inspect = function(s: Session)
 		local pending = session.pending(s)
 		local newest = pending[#pending]
+		local elsewhere = session.waits_on(s)
 		return {
 			name = s.name,
 			agent = s.agent,
 			status = s.status,
 			doing = s.doing,
-			question = if newest then newest.title else nil,
+			question = if newest then newest.title elseif elsewhere then elsewhere.what else nil,
+			-- The object that asks it, when it's one of its own.
+			asked_by = if elsewhere then elsewhere.id else nil,
 			folder = s.cwd,
 			workspace = if s.workspace then s.workspace.path else nil,
 			tool = s.tool,
