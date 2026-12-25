@@ -8,6 +8,7 @@
 #   read FILE    reads FILE through the editor and says what it holds
 #   run          runs `echo from a terminal` and says what it printed
 #   wait         says nothing until it's cancelled
+#   give REASON  ends its turn at once, for REASON
 #   busy         runs a tool call until it's cancelled
 #   slow         answers after half a second
 #   after        answers the prompt, then goes on saying something
@@ -191,6 +192,9 @@ while IFS= read -r line; do
 				esac
 			done
 			turn_done "$id" cancelled
+			;;
+		give*)
+			turn_done "$id" "${text#give }"
 			;;
 		wait*)
 			while IFS= read -r next; do

@@ -207,7 +207,7 @@ agent.tool({
 		local s = caller()
 		for _, task in session.running_tasks(s) do
 			if task.id == args.id then
-				local ok, why = session.stop_task(s, task)
+				local ok, why = session.stop_task(s, task, "by the agent it was helping")
 				if not ok then
 					error(`couldn't stop it: {why}`, 0)
 				end

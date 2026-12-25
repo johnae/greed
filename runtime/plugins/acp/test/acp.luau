@@ -142,7 +142,18 @@ test("ctrl-c stops the agent's turn", function(t)
 		return s.status == "idle"
 	end)
 	t:wait(30)
-	assert(string.find(shown(), "stopped: cancelled", 1, true), shown())
+	assert(string.find(shown(), "stopped by you", 1, true), shown())
+	-- Which stays about that turn.
+	send(t, s, "give cancelled")
+	assert(string.find(shown(), "stopped: the agent ended its turn early", 1, true), shown())
+end)
+
+test("a turn the agent ends early says why in words", function(t)
+	local s = start(t, t:tempdir({}))
+	send(t, s, "give refusal")
+	assert(string.find(shown(), "stopped: the model refused to go on", 1, true), shown())
+	send(t, s, "give some_other_reason")
+	assert(string.find(shown(), "stopped: some other reason", 1, true), shown())
 end)
 
 test("a message sent while an agent works goes as the next prompt once its turn ends", function(t)

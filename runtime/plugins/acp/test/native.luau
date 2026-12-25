@@ -3129,7 +3129,7 @@ test("ctrl-c stops Greed's agent at once while the model's answer never ends", f
 	t:wait(30)
 	assert(status_of(s) == "idle", status_of(s))
 	assert(closed == 1, "its stream closed")
-	assert(string.find(said(s), "note: stopped: cancelled", 1, true), said(s))
+	assert(string.find(said(s), "note: stopped by you", 1, true), said(s))
 	-- What was queued goes back in the box, to send or not.
 	assert(s.queued == nil, "nothing left queued")
 	assert(require("../transcript").prompt(greed.view():buffer()) == "queued", said(s))
@@ -3173,7 +3173,7 @@ test("ctrl-c during a tool call that doesn't end stops the turn, every call answ
 	t:keys("ctrl-c")
 	t:wait(30)
 	assert(status_of(s) == "idle", status_of(s))
-	assert(string.find(said(s), "note: stopped: cancelled", 1, true), said(s))
+	assert(string.find(said(s), "note: stopped by you", 1, true), said(s))
 	send(t, "again")
 	t:wait_for(function()
 		return status_of(s) == "idle" and #asked == 2
@@ -3526,7 +3526,10 @@ test("ctrl-c stops the helpers too", function(t)
 	t:wait(30)
 	assert(status_of(s) == "idle", status_of(s))
 	assert(status_of(helper) == "idle", status_of(helper))
-	assert(string.find(said(helper), "note: stopped: cancelled", 1, true), said(helper))
+	assert(
+		string.find(said(helper), "note: stopped with the agent it was helping", 1, true),
+		said(helper)
+	)
 	assert(s.tools.c1.status == "failed", tostring(s.tools.c1.status))
 	assert(s.helpers == nil or #s.helpers == 0, "none left working")
 end)

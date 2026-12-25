@@ -740,7 +740,7 @@ leave the one it started in, the effort and the keys. In any mode, while typing 
 | Key | |
 |---|---|
 | `alt-enter` | Send |
-| `ctrl-c` | Stop the agent's turn (in the vscode style, with a selection, copy). Messages it hadn't got yet go back in the box. The next message carries on from there; a command it started in the project's shell keeps running there |
+| `ctrl-c` | Stop the agent's turn (in the vscode style, with a selection, copy). Messages it hadn't got yet go back in the box. The transcript notes `stopped by you`. The next message carries on from there; a command it started in the project's shell keeps running there |
 | `alt-m` | Pick the agent's mode, when it has modes (Claude Code: Manual, Accept edits, Plan) |
 | `alt-M` | Pick the model, when it offers a choice (for Greed's own agent, a role or any model a provider lists) |
 | `alt-a` | Switch [auto mode](permissions.md#auto-mode) |

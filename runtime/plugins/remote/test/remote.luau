@@ -383,6 +383,7 @@ test("what others write, and reactions from others, are left alone; stop stops i
 	t:wait_for(function()
 		return post_with(posted, "Stopped.") ~= nil
 	end)
+	assert(s.cancelled == "by you, from Matrix", tostring(s.cancelled))
 	acp.close(s)
 end)
 

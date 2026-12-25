@@ -57,8 +57,9 @@ export type Task = {
 	ended: number?,
 	--- Its row in the transcript, for those the agent shows there.
 	row: Tool?,
-	--- How to stop it, for work Greed runs itself.
-	stop: (() -> ())?,
+	--- How to stop it, for work Greed runs itself; told what stopped it, as
+	--- `cancel` is.
+	stop: ((by: string?) -> ())?,
 }
 
 --- A question the agent waits on you for.
@@ -237,9 +238,9 @@ export type Session = {
 	--- and the status it goes back to once it waits for you no more.
 	waits: { Waiting }?,
 	resumes: Status?,
-	--- You stopped its turn (ctrl-c), until the next prompt; `unanswered`
-	--- when it waited for you then.
-	cancelled: boolean?,
+	--- Its turn was stopped, and by what ("by you"), until the next prompt;
+	--- `unanswered` when it waited for you then.
+	cancelled: string?,
 	unanswered: boolean?,
 	--- The helpers (subagent.luau) working on tasks it handed them now:
 	--- its box counts them, and stopping its turn stops theirs.
@@ -639,7 +640,7 @@ export type NewTask = {
 	shown: boolean?,
 	--- How to stop it, for work Greed runs itself; without it, stopping
 	--- asks the agent.
-	stop: (() -> ())?,
+	stop: ((by: string?) -> ())?,
 	can_stop: boolean?,
 }
 
@@ -776,14 +777,15 @@ local function task_update(session: Session, kind: string, u: any)
 end
 
 --- Stops `task`, which `session` left running in the background. False
---- and why when it can't be. It may wait for the agent.
-function M.stop_task(session: Session, task: Task): (boolean, string?)
+--- and why when it can't be. It may wait for the agent. `by` says what
+--- stopped it, as in `cancel`.
+function M.stop_task(session: Session, task: Task, by: string?): (boolean, string?)
 	if not task.can_stop or task.ended then
 		return false, "it can't be stopped"
 	end
 	local stop = task.stop
 	if stop then
-		stop()
+		stop(by)
 		M.end_task(session, task, "stopped")
 		return true, nil
 	end
@@ -969,7 +971,7 @@ local function went_on(session: Session, u: any)
 	if
 		session.status ~= "idle"
 		or (session.prompting or 0) > 0
-		or session.cancelled
+		or session.cancelled ~= nil
 		or session.unprompted
 	then
 		return
@@ -1801,6 +1803,26 @@ function M.joins(session: Session): boolean
 	return busy(session) and #M.pending(session) == 0 and M.mid_turn(session)
 end
 
+-- What stopped a helper whose agent stopped.
+local WITH_HELPED = "with the agent it was helping"
+
+-- What an agent's reason for ending its turn early means, in your words.
+local STOPPED: { [string]: string } = {
+	cancelled = "the agent ended its turn early",
+	max_tokens = "the answer ran out of room",
+	max_turn_requests = "it took too many turns without finishing; say go on to let it carry on",
+	refusal = "the model refused to go on",
+}
+
+--- What the transcript says when `session`'s turn ended early: what
+--- stopped it, or the agent's own `reason`.
+function M.stopped(session: Session, reason: string): string
+	if reason == "cancelled" and session.cancelled then
+		return `stopped {session.cancelled}`
+	end
+	return `stopped: {STOPPED[reason] or string.gsub(reason, "_", " ")}`
+end
+
 -- One prompt, as M.prompt sends it.
 local function prompt_once(
 	session: Session,
@@ -1900,7 +1922,7 @@ local function prompt_once(
 	elseif result.stopReason and result.stopReason ~= "end_turn" then
 		table.insert(
 			session.entries,
-			{ kind = "note", text = `stopped: {string.gsub(result.stopReason, "_", " ")}` }
+			{ kind = "note", text = M.stopped(session, result.stopReason) }
 		)
 	end
 	if result then
@@ -2189,9 +2211,11 @@ end
 --- Asks the agent to stop its turn, answering any question it waits on.
 --- Messages queued for it stay queued, for your next one (`unqueue` takes
 --- them back first). What its tool calls put in front of you closes, and
---- its helpers stop too.
-function M.cancel(session: Session)
-	session.cancelled = true
+--- its helpers stop too. `by` ends the transcript's "stopped …": by you,
+--- unless it says otherwise.
+function M.cancel(session: Session, by: string?)
+	-- What stopped it first is why it stopped.
+	session.cancelled = session.cancelled or by or "by you"
 	-- Stopping it again doesn't undo that it waited.
 	session.unanswered = session.unanswered or session.status == "waiting"
 	for _, permission in M.pending(session) do
@@ -2208,7 +2232,7 @@ function M.cancel(session: Session)
 	-- After its own turn stopped, so what they report is left out.
 	local helpers: { Session } = session.helpers or {}
 	for _, helper in table.clone(helpers) do
-		M.cancel(helper)
+		M.cancel(helper, WITH_HELPED)
 	end
 end
 
@@ -2225,12 +2249,12 @@ end
 
 --- Stops the agent program.
 function M.stop(session: Session)
-	M.cancel(session)
+	M.cancel(session, "with its session")
 	-- What it left running stops with it: Greed's own work here, the
 	-- agent's own with its program.
 	for _, task in M.running_tasks(session) do
 		if task.stop then
-			pcall(task.stop)
+			pcall(task.stop, WITH_HELPED)
 		end
 		M.end_task(session, task, "stopped")
 	end

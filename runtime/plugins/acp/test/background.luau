@@ -227,6 +227,53 @@ test("a helper left working in the background reports by waking its caller", fun
 	acp.close(s)
 end)
 
+test("a helper stopped in the background says what stopped it", function(t)
+	local function stopped(turns: { any }, stop: (s: acp.Session) -> ()): string
+		script(turns)
+		local answers = models.turn
+		models.turn = function(role, request, on_text): (any, string?)
+			local first = request.said[1].text or ""
+			if string.find(first, "(You're a helper", 1, true) then
+				greed.signal():wait()
+			end
+			return answers(role, request, on_text)
+		end
+		local before = table.clone(acp.sessions())
+		local s = start(t, "survey")
+		t:wait_for(function()
+			return s.status == "idle"
+		end)
+		local helper: acp.Session? = nil
+		for _, one in acp.sessions() do
+			if one ~= s and not table.find(before, one) then
+				helper = one
+			end
+		end
+		stop(s)
+		t:wait(30)
+		assert(helper, "a helper")
+		local text = shown(helper)
+		acp.close(s)
+		return text
+	end
+	local hand_over = calling("subagent", { task = "Find it", background = true })
+	local text = stopped({ hand_over, says("On it.") }, function(s)
+		assert(acp.stop_task(s, acp.running_tasks(s)[1]))
+	end)
+	assert(has(text, "note: stopped by you"), text)
+	text = stopped({ hand_over, says("On it.") }, acp.stop)
+	assert(has(text, "note: stopped with the agent it was helping"), text)
+	text = stopped({
+		hand_over,
+		function(request)
+			local id = string.match(last_said(request), '"id":"([^"]+)"')
+			return calling("background_stop", { id = id })
+		end,
+		says("Never mind."),
+	}, function() end)
+	assert(has(text, "note: stopped by the agent it was helping"), text)
+end)
+
 test("only Greed's own agent can set a timer", function()
 	local agent = require("@agent")
 	local result = agent.call("wake_in", { seconds = 5, why = "x" }, agent.caller())

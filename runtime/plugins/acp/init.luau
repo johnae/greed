@@ -1786,9 +1786,9 @@ M.running_tasks = session.running_tasks
 M.stop_task = session.stop_task
 
 --- Stops what `s` is doing now, as esc in its transcript does; the session
---- stays.
-function M.cancel(s: Session)
-	session.cancel(s)
+--- stays. `by` says what stopped it, as in `session.cancel`.
+function M.cancel(s: Session, by: string?)
+	session.cancel(s, by)
 end
 
 --- Says `text` in the transcript of `s`, dim, as Greed's own notes are;

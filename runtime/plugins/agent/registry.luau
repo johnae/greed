@@ -55,8 +55,8 @@ export type Later = {
 	--- Waits for it to end. Gives what the agent is told then, whether it
 	--- went well, and a few words on how it ended for the transcript.
 	wait: () -> (string, boolean, string?),
-	--- Stops it, when it can be.
-	stop: (() -> ())?,
+	--- Stops it, when it can be. `by` says what does ("by you"), if known.
+	stop: ((by: string?) -> ())?,
 }
 
 --- What a tool does beyond reading, named as ACP names tool kinds.

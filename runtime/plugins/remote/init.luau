@@ -479,7 +479,7 @@ local function heard(said: any)
 	end
 	local s = l.session
 	if string.lower(text) == "stop" then
-		acp.cancel(s)
+		acp.cancel(s, "by you, from Matrix")
 		post(l.room, "Stopped.", true)
 		return
 	end
@@ -561,7 +561,7 @@ local function reacted(r: any)
 	end
 	local key = string.gsub(r.key, "\u{FE0F}", "")
 	if key == "🛑" then
-		acp.cancel(l.session)
+		acp.cancel(l.session, "by you, from Matrix")
 		return
 	end
 	local entry = l.asks[r.event]

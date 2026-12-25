@@ -2237,7 +2237,7 @@ local function prompt(
 		keep(s, state, true)
 	end
 	if state.cancelled then
-		table.insert(s.entries, { kind = "note", text = "stopped: cancelled" })
+		table.insert(s.entries, { kind = "note", text = session.stopped(s, "cancelled") })
 	end
 	-- Stopped at the session's token limit, or still waiting for the
 	-- model's answer to its tools' results: it ran out of turns.
