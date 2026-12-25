@@ -893,6 +893,8 @@ test("a command that only looks at the project runs unasked, unless you say othe
 		{
 			run("cat /etc/hostname"),
 			run("ls", "shell_run", { cwd = "/etc" }),
+			-- It would run in the project shown, which is another.
+			run("ls", "shell_run"),
 			run("ls", "shell_run", { env = { PATH = "." } }),
 			run("cat a.txt > b.txt"),
 			run("cargo test"),
@@ -918,6 +920,45 @@ test("a command that only looks at the project runs unasked, unless you say othe
 	greed.option.set("agent-ask-looks", false)
 	assert(told.status == "waiting", "asks when told to")
 	waiting(told).answer:send("no")
+end)
+
+test("always allowing a command or a page covers its like, nothing more", function(t)
+	-- They fail or do nothing here: only what's asked matters.
+	script({
+		calling("run", { command = "make one-test" }),
+		calling("run", { command = "make one-test -n | tail -1" }),
+		calling("run", { command = "make two-test" }),
+		calling("run", { command = "sh -c true" }),
+		calling("run", { command = "sh -c true" }),
+		calling("run", { command = "sh -c 'exit 0'" }),
+		calling("web_fetch", { url = "http://localhost/a" }),
+		calling("web_fetch", { url = "http://localhost/b" }),
+		calling("web_fetch", { url = "http://127.0.0.1/a" }),
+		{ text = "Done.", calls = {}, stop = "done" },
+	})
+	local s = ask(t, "go")
+	local asked: { string } = {}
+	while true do
+		t:wait_for(function()
+			return s.status == "idle" or s.status == "waiting"
+		end)
+		local left, question = pcall(waiting, s)
+		if not left then
+			break
+		end
+		table.insert(asked, `{question.title}: {question.options[2].name}`)
+		question.answer:send("always")
+		t:wait(10)
+	end
+	local want = {
+		"Run make one-test: Always allow make one-test",
+		"Run make two-test: Always allow make two-test",
+		"Run sh -c true: Always allow this",
+		"Run sh -c 'exit 0': Always allow this",
+		"web_fetch http://localhost/a: Always allow localhost",
+		"web_fetch http://127.0.0.1/a: Always allow 127.0.0.1",
+	}
+	assert(table.concat(asked, "\n") == table.concat(want, "\n"), table.concat(asked, "\n"))
 end)
 
 test("a ui block you allowed is changed again without asking, unless it runs more", function(t)
@@ -2700,6 +2741,31 @@ local function result_of(asked: { any }, n: number): any
 	end
 	error(`no result {n}`)
 end
+
+test("a change to the repository's own files asks every time, whatever was allowed", function(t)
+	script({
+		calling("write_file", { path = "b.txt", text = "b" }),
+		calling("write_file", { path = "sub/.git/config", text = "x" }),
+		calling("move_file", { from = "a.txt", to = ".jj/repo/config.toml" }),
+		calling("run", { command = "cat .git/config" }),
+		{ text = "Done.", calls = {}, stop = "done" },
+	})
+	local s, dir = ask(t, "go")
+	waiting(s).answer:send("always")
+	t:wait(10)
+	local question = waiting(s)
+	assert(question.title == "Write sub/.git/config, in the repository's own files", question.title)
+	assert(#question.options == 2, "it can only be allowed once")
+	question.answer:send("no")
+	t:wait(10)
+	question = waiting(s)
+	assert(string.find(question.title, "in the repository's own files", 1, true), question.title)
+	question.answer:send("no")
+	t:wait_for(function()
+		return s.status == "idle"
+	end)
+	assert(greed.fs.stat(`{dir}/sub/.git/config`) == nil, "not written")
+end)
 
 test("a change outside the project asks apart, only once, whatever was allowed", function(t)
 	local elsewhere = t:tempdir({ ["gone.txt"] = "g\n" })

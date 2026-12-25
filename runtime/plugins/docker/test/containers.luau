@@ -142,3 +142,28 @@ test("docker that only looks is safe to run unasked; the rest isn't", function()
 		assert(not risk.safe(line), line)
 	end
 end)
+
+test("docker runs without asking unless it could show secrets or read other files", function()
+	local risk = core.risk
+	local function inside(path: string): boolean
+		return core.project.inside(core.project.resolve(path, "/work/shop"), "/work/shop")
+	end
+	for _, line in
+		{
+			"docker ps -a",
+			"docker logs web",
+		}
+	do
+		assert(risk.looks(line, inside), line)
+	end
+	for _, line in
+		{
+			"docker inspect web",
+			"docker compose config",
+			"docker top web auxe",
+			"docker search words",
+		}
+	do
+		assert(not risk.looks(line, inside), line)
+	end
+end)

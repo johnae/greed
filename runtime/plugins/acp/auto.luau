@@ -123,7 +123,8 @@ local function urls(text: string): { string }
 	return found
 end
 
-local function host_of(url: string): string
+--- The host `url` is on, in small letters, or "" when it isn't a web address.
+function M.host_of(url: string): string
 	return string.lower(
 		string.match(url, "^https?://[^/?#@]*@([^/?#:]+)")
 			or string.match(url, "^https?://([^/?#:]+)")
@@ -193,7 +194,7 @@ local function known_hosts(s: Session, asking: session.Permission): { [string]: 
 	local hosts: { [string]: boolean } = {}
 	local function add(text: string)
 		for _, url in urls(text) do
-			hosts[host_of(url)] = true
+			hosts[M.host_of(url)] = true
 		end
 	end
 	for _, e in s.entries do
@@ -409,7 +410,7 @@ function M.decide(s: Session, permission: session.Permission): ("allow" | "block
 			else nil
 		if url ~= nil and M.leaks(url) then
 			return nil, nil
-		elseif url == nil or known_hosts(s, permission)[host_of(url)] then
+		elseif url == nil or known_hosts(s, permission)[M.host_of(url)] then
 			return "allow", "auto: only looks"
 		end
 		action = `fetch {url}`

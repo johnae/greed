@@ -141,7 +141,8 @@ local BEFORE_COMMAND: { [string]: boolean } = {
 local AS_ROOT: { [string]: boolean } = { sudo = true, doas = true }
 
 -- Variables that change nothing about what a program does beyond how its
--- output looks; so do ones in small letters, which only the line uses.
+-- output looks; so do ones in small letters, which only the line uses, but
+-- for npm's settings and proxies.
 local HARMLESS: { [string]: boolean } = {
 	LANG = true,
 	LC_ALL = true,
@@ -164,7 +165,13 @@ local function unwrap(typed: { string }): ({ string }, boolean, boolean)
 		i += 1
 		if variable then
 			-- One like PATH changes what runs.
-			plain = plain and (HARMLESS[variable] or not string.find(variable, "%u"))
+			plain = plain
+				and (
+					HARMLESS[variable]
+					or not string.find(variable, "%u")
+						and not string.find(variable, "^npm_")
+						and not string.find(variable, "_proxy$")
+				)
 		elseif BEFORE_COMMAND[word] ~= nil then
 			plain = plain and BEFORE_COMMAND[word]
 		elseif runner then
@@ -385,19 +392,34 @@ end
 -- Programs that count as safe for building and testing, which runs code.
 local BUILDS: { [string]: boolean } = { cargo = true, go = true }
 
--- Words that show the environment or a config, where keys and passwords
--- are, by program.
-local SHOWS_SECRETS: { [string]: { string } } = {
-	jq = { "%f[%w]env%f[%W]", "ENV" },
-	awk = { "ENVIRON", "ARGV" },
+-- Words that show more than the files named, by program, in any case: the
+-- environment or a config, where keys and passwords are, or files named
+-- inside a script or another file.
+local SHOWS_MORE: { [string]: { string } } = {
+	jq = { "%f[%w]env%f[%W]", "import", "include", "^%-%a*f", "^%-%-from%-f" },
+	awk = { "environ", "argv", "symtab" },
 	git = { "^config$" },
-	jj = { "^config$" },
-	ps = { "^%a*e%a*$" },
-	sqlite3 = { "readfile", "READFILE" },
+	jj = { "^config$", "config%s*%(" },
+	ps = { "^%w*e%w*$", "^%-%a*E", "environ" },
+	sort = { "^%-%-fil" },
+	sqlite3 = { "readfile", "[fl]sdir", "zipfile", "^file:" },
+	-- Containers and pods have passwords in their environment; `search`
+	-- sends its words to Docker Hub.
+	docker = { "^inspect$", "^config$", "^top$", "^history$", "^search$" },
+	kubectl = {
+		"^describe$",
+		"^dump$",
+		"yaml",
+		"json",
+		"template",
+		"custom%-columns",
+		"^%-%-server",
+		"^%-%-insecure",
+	},
 }
 
 -- Whether every file `words` names is one `inside` says yes to. Any word
--- may be a file, alone or after a flag, `=` or `:`.
+-- may be a file, alone or after a flag, `=`, `:` or `,`.
 local function stays(words: { string }, inside: (path: string) -> boolean): boolean
 	local program = words[1]
 	if program == "cd" then
@@ -410,14 +432,34 @@ local function stays(words: { string }, inside: (path: string) -> boolean): bool
 	local script = program == "sed" or program == "awk"
 	for i = 2, #words do
 		local word = words[i]
-		local flag = string.sub(word, 1, 1) == "-"
-		if script and not flag then
+		if script and string.sub(word, 1, 1) ~= "-" then
 			script = false
 			continue
 		end
-		local after: string? = string.match(word, "[=:]([/~].*)$")
-		for _, path in { if flag then string.sub(word, 3) else word, after or "." } do
+		-- After short flags (`-rf../x`) it starts at the first of these.
+		local path: string? = if string.match(word, "^%-[^%-]")
+			then string.match(word, "[/~.].*$") or ""
+			else word
+		while path do
 			if string.match(path, "^~[^/]") or not inside(path) then
+				return false
+			end
+			path = string.match(path, "^[^=:,]*[=:,](.*)$")
+		end
+	end
+	return true
+end
+
+-- Whether `words`, known to be safe, only look: they don't build or test,
+-- nor show more than the files they name.
+local function only_look(words: { string }): boolean
+	local program = words[1]
+	if BUILDS[program] then
+		return false
+	end
+	for _, pattern in SHOWS_MORE[program] or {} :: { string } do
+		for i = 2, #words do
+			if string.find(words[i], pattern) or string.find(string.lower(words[i]), pattern) then
 				return false
 			end
 		end
@@ -434,20 +476,19 @@ function M.looks(line: string, inside: (path: string) -> boolean): boolean
 	if found.expands or not all_safe(found) then
 		return false
 	end
+	local moves, repository = false, false
 	for _, words in found.commands do
-		local program = words[1]
-		if BUILDS[program] or not stays(words, inside) then
+		if not only_look(words) or not stays(words, inside) then
 			return false
 		end
-		for _, pattern in SHOWS_SECRETS[program] or {} :: { string } do
-			for i = 2, #words do
-				if string.find(words[i], pattern) then
-					return false
-				end
-			end
+		moves = moves or words[1] == "cd"
+		if words[1] == "git" or words[1] == "jj" then
+			repository = true
+			moves = moves or M.has_flag(words, { "-C", "-R", "--repository" })
 		end
 	end
-	return true
+	-- Another folder's repository can name programs to run in its config.
+	return not (moves and repository)
 end
 
 -- Whether `words` has a flag that makes its program do more than look: one
@@ -467,6 +508,112 @@ local function does_more(words: { string }, short: string, long: { string }): bo
 		end
 	end
 	return false
+end
+
+-- The words of `words`, to look one up in.
+local function set(words: string): { [string]: boolean }
+	local out: { [string]: boolean } = {}
+	for _, word in string.split(words, " ") do
+		out[word] = true
+	end
+	return out
+end
+
+-- Programs whose second word says what they do, and those whose every word
+-- is one more thing to do. Any other may do anything with its arguments, so
+-- a command of it is only like itself.
+local SUBCOMMANDS =
+	set("cargo go git jj gh glab aws npm pnpm yarn bun uv pip pip3 docker kubectl terraform")
+local TARGETS = set("make just ninja task rake gradle mvn")
+
+-- Words that say too little: they run what they're given, set what runs
+-- later, or may throw work away.
+local VAGUE = set(
+	"run exec x dlx shell develop eval node explore workspace workspaces recursive tool util watch "
+		.. "api config configure set alias rebase bisect submodule difftool filter-branch clone "
+		.. "checkout switch"
+)
+
+-- Commands whose third word says what they do: `gh pr merge`, `npm run test`.
+local NESTED: { [string]: boolean } = {}
+for _, name in
+	string.split(
+		"gh,glab,aws,jj git,jj bookmark,jj b,jj op,jj workspace,jj file,git remote,git stash,"
+			.. "git worktree,docker compose,docker container,docker image,docker volume,"
+			.. "docker network,npm run,pnpm run,yarn run,bun run,cargo xtask,cargo make,uv pip,go mod",
+		","
+	)
+do
+	NESTED[name] = true
+end
+
+local NAME = "^%a[%w_:%-]*$"
+
+-- What to call the kind of command `words` is: `cargo test`, `gh pr merge`,
+-- or `make`. Nil for one that's only like itself.
+local function kind_of(words: { string }): string?
+	local name = words[1]
+	if TARGETS[name] then
+		for i = 2, #words do
+			if string.match(words[i], NAME) then
+				name ..= " " .. words[i]
+			elseif not string.match(words[i], "^%-[njkBs]+%d*$") then
+				return nil
+			end
+		end
+		return name
+	elseif
+		not SUBCOMMANDS[name]
+		or M.has_flag(words, { "--tool" })
+		or does_more(
+			words,
+			"",
+			{ "config-file", "config-toml", "exec", "upload-pack", "script-shell", "force" }
+		)
+	then
+		return nil
+	end
+	local last = if NESTED[name] or NESTED[`{name} {words[2]}`] then 3 else 2
+	for i = 2, last do
+		local word = words[i]
+		if word == nil or not string.match(word, NAME) then
+			return nil
+		end
+		name ..= " " .. word
+		if VAGUE[word] and not NESTED[name] then
+			return nil
+		end
+	end
+	-- With a flag that makes it do more or less than its name says, a yes
+	-- to one isn't a yes to the other: `git log --output=x`.
+	return if known_safe(words, false) == known_safe(string.split(name, " "), false)
+		then name
+		else nil
+end
+
+--- The kinds of command `line` runs, for allowing more of the same:
+--- `cargo test` for "cargo test -q 2>&1 | tail". Those that only look
+--- aren't named. Nil when it can't be told, or it does what a kind doesn't
+--- say: it goes into a file or outside `inside`, or runs what it's given.
+function M.kinds(line: string, inside: (path: string) -> boolean): { string }?
+	local found = read(line)
+	if found.root or not found.plain or found.expands then
+		return nil
+	end
+	local out: { string } = {}
+	for _, words in found.commands do
+		if found.dynamic[words] or not stays(words, inside) then
+			return nil
+		elseif not (known_safe(words, false) and only_look(words)) then
+			local kind = kind_of(words)
+			if kind == nil then
+				return nil
+			elseif not table.find(out, kind) then
+				table.insert(out, kind)
+			end
+		end
+	end
+	return if #out > 0 then out else nil
 end
 
 -- The rules for programs no plugin knows better.

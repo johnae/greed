@@ -278,9 +278,11 @@ test("a line only looks inside a folder when every file it may read is there", f
 			"cd src && ls *.rs | wc -l",
 			"cat /work/shop/a.txt ./b.txt src/../c.txt",
 			"grep -rn 'a.*b' src",
-			"kubectl get pods -A | head -5",
 			"ps aux | grep server",
 			"jj git push --help",
+			"grep -rfwords.txt src",
+			"rg '--glob=src/*.rs' TODO",
+			"ps -ef",
 		}
 	do
 		assert(risk.looks(line, inside), line)
@@ -303,11 +305,28 @@ test("a line only looks inside a folder when every file it may read is there", f
 			"cd .. && ls",
 			"grep -f/etc/passwd x",
 			"grep --file=/etc/passwd x",
+			"grep --file=../secret x",
+			"grep -rf/etc/passwd x",
+			"grep -rf../secret x",
+			"jj log --repository=../other",
+			"sort --files0-from=list",
 			"git -C .. log",
+			"git -C sub log",
+			"cd sub && git status",
+			"jj -R sub log",
+			"sqlite3 file:%2e%2e/x.db 'select 1'",
+			"sqlite3 a.db \"select ReadFile('/etc/passwd')\"",
+			"sqlite3 a.db \"select data from fsdir('/etc/passwd')\"",
 			"sqlite3 file:/etc/x.db 'select 1'",
 			"sqlite3 a.db \"select readfile('/etc/passwd')\"",
 			"jq -n env",
 			"jq -n '$ENV.TOKEN'",
+			"jq -nf show.jq",
+			"jq -n 'import \"../../x\" as $x; $x'",
+			'awk \'BEGIN { print SYMTAB["ENV" "IRON"]["TOKEN"] }\'',
+			"ps -axE",
+			"ps -eo environ",
+			"jj log -T 'config(\"x\")'",
 			"awk 'BEGIN { print ENVIRON[\"TOKEN\"] }'",
 			"ps auxe",
 			"git config --list",
@@ -319,6 +338,70 @@ test("a line only looks inside a folder when every file it may read is there", f
 		}
 	do
 		assert(not risk.looks(line, inside), line)
+	end
+end)
+
+test("a line's kinds of command are named, unless it could be anything", function()
+	local function inside(path: string): boolean
+		return core.project.inside(core.project.resolve(path, "/work/shop"), "/work/shop")
+	end
+	local cases: { [string]: string } = {
+		["cargo test -q -p shop 2>&1 | tail -5"] = "cargo test",
+		["make && make install && cargo build"] = "make, make install, cargo build",
+		["npm run test -- --watch"] = "npm run test",
+		["gh pr merge 12"] = "gh pr merge",
+		["git commit -m 'a; b'"] = "git commit",
+		["docker compose up -d"] = "docker compose up",
+		["make test deploy -j4"] = "make test deploy",
+		["jj git fetch"] = "jj git fetch",
+	}
+	for line, named in cases do
+		local kinds = risk.kinds(line, inside)
+		assert(kinds and table.concat(kinds, ", ") == named, line)
+	end
+	for _, line in
+		{
+			"python3 deploy.py",
+			"sh -c make",
+			"docker exec web sh",
+			"docker compose exec web sh",
+			"cargo run",
+			"npm run",
+			"npm exec x",
+			"nix develop -c make",
+			"./deploy prod",
+			"make -f other.mk",
+			"cargo test > out.txt",
+			"cargo test $X",
+			"cargo test --manifest-path=/etc/x/Cargo.toml",
+			"PATH=. make",
+			"sudo make",
+			"make; eval x",
+			"gh --repo x pr merge",
+			-- Allowing one of these would allow what its name doesn't say.
+			"cargo test --config 'target.x.runner=\"sh\"'",
+			"go test -exec sh",
+			"git log --output=x",
+			"git config user.name x",
+			"git checkout main",
+			"git rebase main",
+			"git fetch --upload-pack=x",
+			"jj new --config ui.editor=x",
+			"jj util gc",
+			"jj config set --user a b",
+			"npm_config_script_shell=x npm run test",
+			"make test SHELL=x",
+			"make test --eval=x",
+			"find src -exec x",
+			"rg x --pre sh",
+			"echo x | tee notes",
+			"curl localhost",
+			"gh api user",
+			"gcloud compute instances list",
+			"ls",
+		}
+	do
+		assert(risk.kinds(line, inside) == nil, line)
 	end
 end)
 

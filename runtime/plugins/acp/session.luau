@@ -541,9 +541,22 @@ local function paths_of(call: any, cwd: string): { string }?
 	return if #found > 0 then found else nil
 end
 
---- Whether `path` is in the folder `session` works in.
+-- Whether `path`, a clean one inside `folder`, is one of a repository's own
+-- files there. Its config names programs git and jj run.
+local function in_repository(path: string, folder: string): boolean
+	for part in string.gmatch(string.lower(string.sub(path, #folder + 1)), "[^/]+") do
+		if part == ".git" or part == ".jj" then
+			return true
+		end
+	end
+	return false
+end
+
+--- Whether `path` is in the folder `session` works in, and not one of the
+--- repository's own files (`.git`, `.jj`), which aren't the agent's to use.
 function M.within(session: Session, path: string): boolean
-	return core.project.inside(core.project.resolve(path, session.cwd), session.cwd)
+	local full, folder = core.project.resolve(path, session.cwd), core.project.clean(session.cwd)
+	return core.project.inside(full, folder) and not in_repository(full, folder)
 end
 
 --- The first of `paths` outside the folder `session` works in, if any.
@@ -1271,12 +1284,12 @@ end
 --- one that runs a command, fetching `url` for a fetch, doing what
 --- `preview` shows in full), with `options` to answer by, unless a policy
 --- answers first; a `firm` question only you answer, and for a `whole` one
---- `title` is the question itself. With `fine`, why it needs no asking, it's
---- allowed when no policy says otherwise. Returns the option chosen, or nil if the
---- question was cancelled, and what you wrote with a rejection. That shows
---- as your message: an agent in the editor tells its model with the
---- rejection, and an ACP agent gets it as the next prompt. When a policy
---- answered, the third value says why.
+--- `title` is the question itself. With `fine`, why it needs no asking,
+--- it's allowed when no policy says otherwise. Returns the option chosen,
+--- or nil if the question was cancelled, and what you wrote with a
+--- rejection. That shows as your message: an agent in the editor tells its
+--- model with the rejection, and an ACP agent gets it as the next prompt.
+--- When a policy answered, the third value says why.
 function M.ask(
 	session: Session,
 	title: string,
@@ -1390,27 +1403,16 @@ function M.may_write(
 	elseif session.workspace then
 		return `{outside} is outside the workspace ({session.cwd})`, nil
 	end
-	local chosen, note, by = M.ask(
-		session,
-		`{title}, outside the project`,
-		kind,
-		M.ONCE,
-		paths,
-		nil,
-		nil,
-		nil,
-		nil,
-		nil,
-		fine
-	)
+	local where = if core.project.inside(outside, session.cwd)
+		then "in the repository's own files"
+		else "outside the project"
+	local chosen, note, by =
+		M.ask(session, `{title}, {where}`, kind, M.ONCE, paths, nil, nil, nil, nil, nil, fine)
 	if chosen == "once" then
 		return nil, nil
 	end
 	-- An ACP agent gets your note as the next prompt instead.
-	return M.refused(
-		"the user didn't allow writing outside the project",
-		if session.driver then note else nil
-	),
+	return M.refused(`the user didn't allow writing {where}`, if session.driver then note else nil),
 		by
 end
 

@@ -72,12 +72,20 @@ asking what you want`, and the agent's last word is its question to you.
 
 What "Allow always" covers depends on the agent:
 
-- Greed's own agent remembers it by kind of action: allowing an edit
-  always allows every edit in that session, but not a move, a delete, a
-  command or a fetch, which each ask once for themselves. It lasts for that
-  session only. A session taken up again from the session list asks again.
-  It never covers a file outside the project: writing, moving or deleting
-  one asks every time, with only **Allow once** and **Reject**. A
+- For Greed's own agent the choice says what it covers. `Always allow cargo
+  test` covers `cargo test` with other arguments too, but not with one that
+  makes it do something else (`--config`). `Always allow make test` covers
+  that target, and `Always allow github.com` every page there. `Always
+  allow this` covers only the same call again: Greed gives that choice for
+  a command that could do anything (`python3 x.py`, `sh -c ...`, `git
+  config`), writes to a file or reaches outside the project, and for
+  programs it doesn't know. For an edit, `Allow always` allows every edit;
+  moves and deletes each ask for themselves. It lasts for that session
+  only. A session taken up again from the session list asks again.
+  It never covers a file outside the project, nor the repository's own
+  files (`.git`, `.jj`), whose config can name programs to run: writing,
+  moving or deleting one asks every time, with only **Allow once** and
+  **Reject**. A
   [saved ui block](ui.md) is the exception: once you've said yes to it, the
   agent can change that block again in the session. When it wants to run
   something new, you're asked.
@@ -99,10 +107,11 @@ Greed knows only looks, the list [auto mode](#auto-mode) uses, and it still
 asks about:
 
 - builds and tests, as they run code;
-- a file outside the project, or a path only the shell knows, like
-  `$HOME/.ssh/config`;
+- a file outside the project or in `.git`, or a path only the shell knows,
+  like `$HOME/.ssh/config`;
+- `git` and `jj` in another folder than the agent's (`git -C sub log`);
 - what may show passwords or keys: the environment, `git config`,
-  Kubernetes secrets.
+  Kubernetes secrets, `docker inspect`, `kubectl describe` or `-o yaml`.
 
 A link inside the project that points outside it is followed, as when the
 agent reads a file. Your [policies](#policies) go first, so one can still
