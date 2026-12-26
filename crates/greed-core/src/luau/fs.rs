@@ -3,7 +3,7 @@
 //! usually something to show rather than a bug.
 
 use std::cmp::Ordering;
-use std::io::Read;
+use std::io::{Read, Seek};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 
@@ -57,13 +57,15 @@ pub(super) fn module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
 
     fs.set(
         "read",
-        lua.create_function(|lua, (UserPath(path), limit): (UserPath, Option<usize>)| {
-            super::secrets::guard(lua, Path::new(&path))?;
-            match read(Path::new(&path), limit) {
-                Ok(text) => text.into_lua_multi(lua),
-                Err(err) => failure(lua, format!("can't read {path}: {err}")),
-            }
-        })?,
+        lua.create_function(
+            |lua, (UserPath(path), limit, from): (UserPath, Option<usize>, Option<u64>)| {
+                super::secrets::guard(lua, Path::new(&path))?;
+                match read(Path::new(&path), limit, from) {
+                    Ok(text) => text.into_lua_multi(lua),
+                    Err(err) => failure(lua, format!("can't read {path}: {err}")),
+                }
+            },
+        )?,
     )?;
     fs.set(
         "read_bytes",
@@ -458,16 +460,20 @@ fn compare_names(a: &str, b: &str) -> Ordering {
 
 /// The file's text, or its first `limit` bytes, cut back to a character
 /// boundary. Invalid UTF-8 is replaced.
-fn read(path: &Path, limit: Option<usize>) -> std::io::Result<String> {
-    let Some(limit) = limit else {
+fn read(path: &Path, limit: Option<usize>, from: Option<u64>) -> std::io::Result<String> {
+    if limit.is_none() && from.is_none() {
         return Ok(String::from_utf8_lossy(&std::fs::read(path)?).into_owned());
-    };
+    }
+    let mut file = std::fs::File::open(path)?;
+    if let Some(from) = from {
+        file.seek(std::io::SeekFrom::Start(from))?;
+    }
     let mut bytes = Vec::new();
-    std::fs::File::open(path)?
-        .take(limit as u64)
+    file.take(limit.map_or(u64::MAX, |limit| limit as u64))
         .read_to_end(&mut bytes)?;
     // Drop a character the limit cut in half.
-    if let Err(err) = std::str::from_utf8(&bytes)
+    if limit.is_some()
+        && let Err(err) = std::str::from_utf8(&bytes)
         && err.error_len().is_none()
     {
         bytes.truncate(err.valid_up_to());

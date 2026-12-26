@@ -1,0 +1,225 @@
+-- Conversations with agents, followed and talked to from elsewhere: a phone
+-- through the hub, or a script. Methods on the session socket, which `greed
+-- ctl follow` and `greed ctl call` reach, and only you may use them
+-- (`greed ctl` from your shell); agents connected over MCP can't.
+--
+--   agent/follow {id}                  the transcript now, then
+--                                      `agent/changed` as it changes
+--   agent/send {id, text}              a message, as you'd type it
+--   agent/answer {id, option, note?}   answers the question it waits on
+--
+-- Each kind of agent provides its conversations by the prefix of its id:
+-- Greed's own and ACP agents (`agent-session:3`, the acp plugin), agents in
+-- terminals (`terminal:12`). A transcript goes as entries, each a table:
+-- `kind` ("user", "agent", "thought", "tool", "plan", "permission",
+-- "note") and `text`, `open`, `tool` ({ title, kind, status, detail,
+-- output, cut }), `items`, `permission` ({ title, kind, command, firm,
+-- options = { { id, name, kind } } }) and `chosen`. A change sends the
+-- entries from the first that changed (`from`, counted from 1) to the end,
+-- so a streamed answer costs its own entry and not the whole transcript.
+
+local greed = require("@greed")
+local core = require("@core")
+local registry = require("./registry")
+
+local M = {}
+
+--- One conversation: its entries and its state now (`id`, `name`,
+--- `agent`, `status`, `doing`, ...), and sending to it and answering it.
+--- `send` gives nil once it's on its way, else why not; `answer` whether it
+--- waited on a question with that option.
+export type Conversation = {
+	entries: () -> { { [string]: any } },
+	about: () -> { [string]: any },
+	send: (text: string) -> string?,
+	answer: (option: string, note: string?) -> boolean,
+}
+
+--- The most of a tool's output that goes along, in characters, from its end.
+M.OUTPUT = 8000
+
+--- A tool call's output as it goes along: its last `M.OUTPUT` characters,
+--- and whether some were cut.
+function M.output(text: string): (string, boolean)
+	if #text <= M.OUTPUT then
+		return text, false
+	end
+	return string.sub(text, -M.OUTPUT), true
+end
+
+--- What finds the conversation an id names, for one kind of agent.
+export type Provider = (id: string) -> Conversation?
+
+-- The providers, by the prefix of the ids they know ("terminal").
+local providers: { [string]: Provider } = {}
+
+--- Provides the conversations whose ids start with `prefix` and a colon.
+--- It goes when the plugin that added it does.
+function M.provide(prefix: string, provider: Provider)
+	greed.plugin.cleanup(core.registry.set(providers, prefix, provider))
+end
+
+--- The conversation `id` names, or an error saying there's none.
+function M.find(id: any): Conversation
+	local prefix = if type(id) == "string" then string.match(id, "^([%w%-]+):") else nil
+	local provider = if prefix then providers[prefix] else nil
+	local found = if provider then provider(id) else nil
+	if found == nil then
+		error(`no agent {tostring(id)} here`)
+	end
+	return found
+end
+
+-- Whether a transcript entry may still change: a tool call running, a
+-- question not answered, a thought coming in.
+local function live(entry: { [string]: any }): boolean
+	local tool = entry.tool
+	if tool and tool.status ~= "completed" and tool.status ~= "failed" then
+		return true
+	end
+	return (entry.permission ~= nil and entry.chosen == nil) or entry.open == true
+end
+
+--- What a follower was sent of a transcript: each entry as JSON, the first
+--- entry that could still change, and the conversation's state as JSON.
+export type Sent = { encoded: { string }, live_from: number, about: string? }
+
+--- A follower that was sent nothing yet.
+function M.fresh(): Sent
+	return { encoded = {}, live_from = 1 }
+end
+
+--- What to send a follower that was sent `sent`, which it updates: the
+--- entries from the first that changed to the end (`from`, `count`,
+--- `entries`) and the conversation's state (`session`); nil when neither
+--- changed. Entries before the first that could still change aren't
+--- looked at again.
+function M.changes(conversation: Conversation, sent: Sent): { [string]: any }?
+	local entries = conversation.entries()
+	local before = #sent.encoded
+	local start = math.min(sent.live_from, before + 1)
+	local from: number? = nil
+	local changed: { { [string]: any } } = {}
+	local live_from = #entries
+	for i = start, #entries do
+		local text = greed.json.encode(entries[i])
+		if from == nil and sent.encoded[i] ~= text then
+			from = i
+		end
+		if from then
+			table.insert(changed, entries[i])
+		end
+		sent.encoded[i] = text
+		if i < live_from and live(entries[i]) then
+			live_from = i
+		end
+	end
+	for i = #entries + 1, before do
+		sent.encoded[i] = nil
+	end
+	sent.live_from = math.max(live_from, 1)
+	if from == nil and #entries < before then
+		-- Entries went, as when a conversation is compacted.
+		from = #entries + 1
+	end
+	local about = conversation.about()
+	local about_text = greed.json.encode(about)
+	if from == nil and about_text == sent.about then
+		return nil
+	end
+	sent.about = about_text
+	return {
+		from = from or #entries + 1,
+		count = #entries,
+		entries = greed.json.array(changed),
+		session = about,
+	}
+end
+
+-- The followers of each conversation, by its id: per connection, what it
+-- was sent.
+local followers: { [string]: { [number]: Sent } } = {}
+
+--- Tells the followers of the conversation `id` what changed in it.
+function M.changed(id: string)
+	local following = followers[id]
+	if following == nil then
+		return
+	end
+	local ok, conversation = pcall(M.find, id)
+	for connection, sent in following do
+		local change = if ok then M.changes(conversation, sent) else nil
+		if change then
+			-- As this plugin: whoever calls this (a provider's listener) may
+			-- not answer connections itself.
+			local sent_ok, delivered =
+				pcall(greed.vouch, greed.control.send, connection, "agent/changed", change)
+			if not sent_ok or not delivered then
+				following[connection] = nil
+			end
+		end
+	end
+end
+
+-- Fails unless `request` came from you, `greed ctl` in your shell.
+local function yours(request: greed.ControlRequest)
+	if request.client ~= "shell" then
+		error("only greed ctl from your shell may follow or talk to agents")
+	end
+end
+
+--- `agent/follow`: the transcript now; with a connection, it hears
+--- `agent/changed` as the transcript changes.
+function M.follow(request: greed.ControlRequest): { [string]: any }
+	yours(request)
+	local id = request.params and request.params.id
+	local conversation = M.find(id)
+	local sent = M.fresh()
+	-- The first time, its state is new, so there's always something.
+	local first = assert(M.changes(conversation, sent))
+	local connection = request.connection
+	if connection then
+		followers[id] = followers[id] or {}
+		followers[id][connection] = sent
+	end
+	return first
+end
+
+--- `agent/send`: a message to the agent, as you'd type it.
+function M.send(request: greed.ControlRequest): { [string]: any }
+	yours(request)
+	local params = request.params or {}
+	if type(params.text) ~= "string" then
+		error("agent/send needs text")
+	end
+	local problem = M.find(params.id).send(params.text)
+	if problem then
+		error(problem)
+	end
+	return { sent = true }
+end
+
+--- `agent/answer`: answers the question the agent waits on with one of its
+--- options, a rejection maybe with what to do instead.
+function M.answer(request: greed.ControlRequest): { [string]: any }
+	yours(request)
+	local params = request.params or {}
+	local note = if type(params.note) == "string" then params.note else nil
+	local conversation = M.find(params.id)
+	if type(params.option) ~= "string" or not conversation.answer(params.option, note) then
+		error("it doesn't wait on a question with that answer")
+	end
+	return { answered = true }
+end
+
+registry.method("agent/follow", M.follow)
+registry.method("agent/send", M.send)
+registry.method("agent/answer", M.answer)
+
+greed.on("control.closed", function(event: greed.ControlClosed)
+	for _, following in followers do
+		following[event.connection] = nil
+	end
+end)
+
+return M

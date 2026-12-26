@@ -23,7 +23,7 @@ test("the secrets file can't be read or written as a file", function(t)
 	local home = greed.fs.dirs().home :: string
 	local file = home .. "/state/secrets.json"
 	greed.fs.write(home .. "/state/other.txt", "x")
-	local ok, err = pcall(greed.fs.read, file, nil)
+	local ok, err = pcall(greed.fs.read, file, nil, nil)
 	assert(
 		not ok and string.find(tostring(err), "only read through greed.secrets", 1, true),
 		tostring(err)

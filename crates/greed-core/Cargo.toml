@@ -24,6 +24,8 @@ serde_json.workspace = true
 sikt.workspace = true
 similar.workspace = true
 tungstenite.workspace = true
+httparse.workspace = true
+qrcodegen.workspace = true
 smallvec.workspace = true
 streaming-iterator.workspace = true
 toml.workspace = true
@@ -55,6 +57,8 @@ base64 = "0.22"
 gethostname = "1.1"
 sha2 = "0.10"
 regex.workspace = true
+# ES256 signatures, for web push (the version rustls already uses).
+ring = "0.17"
 ureq = { version = "3.4.2", default-features = false, features = ["rustls", "gzip"] }
 dom_smoothie = "0.19"
 dom_query = "0.29"

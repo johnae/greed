@@ -40,6 +40,10 @@ pub const KNOWN: &[(&str, &str)] = &[
     ("fs.read", "read any file, by path"),
     ("fs.write", "write any file, by path"),
     ("net", "use the network"),
+    (
+        "web",
+        "serve pages and take connections on a network port; browsers and phones that reach it talk to this plugin",
+    ),
     ("clipboard", "read what you copied"),
     ("eval", "run Luau with every capability"),
     (
@@ -67,6 +71,7 @@ const GATED: &[(&str, &str)] = &[
     ("process.spawn", "proc"),
     ("process.env", "proc"),
     ("rpc.start", "proc"),
+    ("web.serve", "web"),
     ("terminal.spawn", "proc"),
     ("lsp.server", "proc"),
     ("lsp.restart", "proc"),
@@ -715,7 +720,11 @@ const SANDBOXED: &[(&str, &str, &[&str])] = &[
         "open, switch or close projects",
         &["list", "current"],
     ),
-    ("hash", "read files", &["sha256", "random"]),
+    (
+        "hash",
+        "read files",
+        &["sha256", "random", "es256_key", "es256_sign"],
+    ),
     ("files", "read files", &[]),
     ("image", "read files", &[]),
     ("pdf", "read files", &[]),
@@ -1085,6 +1094,8 @@ mod tests {
         "run",
         // Copying, hashing text and images already in hand.
         "clipboard.set",
+        "hash.es256_key",
+        "hash.es256_sign",
         "hash.random",
         "hash.sha256",
         "image.cell_size",

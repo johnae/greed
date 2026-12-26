@@ -1,0 +1,905 @@
+-- The page phones and browsers reach Greed through: what waits for you and
+-- what the agents on every machine are doing. The hub session of a machine
+-- serves it (`web-serve`), on localhost, for `tailscale serve` or an ssh
+-- tunnel to put in front, to the devices you paired with `:web-pair`.
+--
+-- The page speaks JSON over a WebSocket. A device signs in first, with
+-- `{ type = "pair", code, name }` once and `{ type = "hello", token }` from
+-- then on; nothing else is answered until it has. After that it hears
+-- `{ type = "status", machines }` whenever what it shows changes.
+
+local greed = require("@greed")
+local core = require("@core")
+local hub = require("@hub")
+local agent = require("@agent")
+local picker = require("@picker")
+local devices = require("@self/devices")
+local push = require("@self/push")
+local todos = require("@self/todos")
+
+local ui = core.ui
+
+local M = {}
+
+M.devices = devices
+M.push = push
+M.todos = todos
+
+--- How long, in milliseconds, a new connection has to sign in.
+M.SIGN_IN_WITHIN = 10000
+
+--- How often, in milliseconds, devices hear what changed.
+M.UPDATE_EVERY = 1000
+
+greed.option.define({
+	name = "web-serve",
+	doc = "Serve the page phones and browsers reach Greed through, from this machine's hub session",
+	default = false,
+})
+
+greed.option.define({
+	name = "web-address",
+	doc = "Where the web page listens: 127.0.0.1 for tailscale serve or an ssh tunnel to put in front",
+	default = "127.0.0.1",
+})
+
+greed.option.define({
+	name = "web-port",
+	doc = "The port the web page listens on",
+	default = 7676,
+})
+
+greed.option.define({
+	name = "web-url",
+	doc = 'The address devices reach the web page at, like "https://eris.tail1234.ts.net" from tailscale serve; empty for the address it listens on',
+	default = "",
+})
+
+-- The pairing code drawn black on white whatever the theme, as cameras read
+-- it best.
+greed.theme.set({ ["web.qr"] = { fg = "#ffffff", bg = "#000000" } })
+
+local server: greed.WebServer? = nil
+
+-- Why the server couldn't start, last time it tried.
+local problem: string? = nil
+
+-- The connections that signed in, with their device.
+local signed: { [number]: devices.Device } = {}
+
+-- Which connections show the page on screen; a device showing it gets no
+-- push messages.
+local visible: { [number]: boolean } = {}
+
+-- Connections refused as they opened, which are heard no more.
+local barred: { [number]: boolean } = {}
+
+-- What each connection was sent last, as JSON, so it hears only changes.
+local last_sent: { [number]: string } = {}
+
+--- How a message reaches a connection, and how one is closed; tests put
+--- their own in.
+M.transport = {
+	send = function(connection: number, text: string)
+		if server then
+			server:send(connection, text)
+		end
+	end,
+	close = function(connection: number)
+		if server then
+			server:close(connection)
+		end
+	end,
+}
+
+local function send(connection: number, message: { [string]: any })
+	M.transport.send(connection, greed.json.encode(message))
+end
+
+-- The agent each connection follows the transcript of, by its key, and
+-- what follows it there.
+type Followed = { key: string, child: greed.Child? }
+local followed: { [number]: Followed } = {}
+
+-- Stops following for `connection`.
+local function unfollow(connection: number)
+	local was = followed[connection]
+	followed[connection] = nil
+	local child = was and was.child
+	if child then
+		child:kill()
+	end
+end
+
+--- Forgets `connection`, which closed.
+function M.closed(connection: number)
+	signed[connection] = nil
+	last_sent[connection] = nil
+	visible[connection] = nil
+	barred[connection] = nil
+	unfollow(connection)
+end
+
+-- A device as the page hears about it: whether it takes push messages, and
+-- the key the browser needs to take them.
+local function described(device: devices.Device): { [string]: any }
+	return {
+		id = device.id,
+		name = device.name,
+		push = device.push ~= nil,
+		push_key = push.key().public,
+	}
+end
+
+--- Where each agent the page shows is, by the key the page names it by:
+--- its session (and the ssh host for another machine's) and its id there.
+--- Made again with each snapshot; tests put their own in.
+M.places = {} :: { [string]: { place: hub.Place, id: string } }
+
+--- Where each question asked on a page is, by the key the page names it
+--- by, and the question as its session says it. Made again with each
+--- snapshot.
+M.asks = {} :: { [string]: { place: hub.Place, asked: any } }
+
+-- Tells `connection` why it's refused, and closes it.
+local function refuse(connection: number, why: string, kind: string?)
+	send(connection, { type = "error", message = why, kind = kind })
+	M.transport.close(connection)
+	M.closed(connection)
+end
+
+--- An agent as the page shows it; one with a `key` can be opened, its
+--- transcript followed and talked to.
+export type Agent = {
+	key: string?,
+	label: string,
+	agent: string?,
+	status: string?,
+	question: string?,
+	since: number?,
+}
+
+--- Questions an agent asks on a page, to answer with `key`.
+export type Asked = {
+	key: string,
+	title: string,
+	questions: { { id: string, question: string, choices: { string } } },
+}
+
+--- A session as the page shows it: its agents and the questions waiting.
+export type Session = { name: string, root: string?, agents: { Agent }, asking: { Asked } }
+
+--- A machine as the page shows it, its sessions by name.
+export type Machine = { name: string, here: boolean, sessions: { Session } }
+
+local function text_or_nil(value: any): string?
+	return if type(value) == "string" and value ~= "" then value else nil
+end
+
+-- The session `name` as the page shows it, from its status, where `place`
+-- says it is; its agent sessions are noted in `M.places`, to open.
+local function session_of(
+	name: string,
+	status: { [string]: any },
+	place: hub.Place,
+	machine: string
+): Session
+	local agents: { Agent } = {}
+	if type(status.agents) == "table" then
+		for _, said in status.agents do
+			if type(said) == "table" then
+				local id = text_or_nil(said.id)
+				local key: string? = nil
+				local opens = id
+					and (
+						string.match(id, "^agent%-session:%d+$")
+						or string.match(id, "^terminal:%d+$")
+					)
+				if id and opens and not place.home then
+					local found = `{machine}/{name}/{id}`
+					M.places[found] = { place = place, id = id }
+					key = found
+				end
+				table.insert(agents, {
+					key = key,
+					label = text_or_nil(said.label) or text_or_nil(said.agent) or "agent",
+					agent = text_or_nil(said.agent),
+					status = text_or_nil(said.status),
+					question = text_or_nil(said.question),
+					since = if type(said.since) == "number" then said.since else nil,
+				})
+			end
+		end
+	end
+	-- Questions asked on a page, each with what's needed to answer it.
+	local asking: { Asked } = {}
+	if type(status.asking) == "table" and not place.home then
+		for _, asked in status.asking do
+			local title = if type(asked) == "table" then text_or_nil(asked.title) else nil
+			local id = if type(asked) == "table" then text_or_nil(asked.id) else nil
+			if title and id then
+				local questions: { { id: string, question: string, choices: { string } } } = {}
+				for _, q in (if type(asked.questions) == "table" then asked.questions else {}) do
+					if type(q) == "table" and type(q.id) == "string" then
+						local choices: { string } = {}
+						for _, choice in (if type(q.choices) == "table" then q.choices else {}) do
+							table.insert(choices, tostring(choice))
+						end
+						table.insert(questions, {
+							id = q.id,
+							question = tostring(q.question or q.id),
+							choices = greed.json.array(choices),
+						})
+					end
+				end
+				local key = `{machine}/{name}/{id}`
+				M.asks[key] = { place = place, asked = asked }
+				table.insert(
+					asking,
+					{ key = key, title = title, questions = greed.json.array(questions) }
+				)
+			end
+		end
+	end
+	return {
+		name = name,
+		root = text_or_nil(status.root),
+		agents = greed.json.array(agents),
+		asking = greed.json.array(asking),
+	}
+end
+
+--- What the page shows: every machine the hub knows, this one first, and
+--- their sessions and agents.
+function M.snapshot(): { type: string, machines: { Machine } }
+	table.clear(M.places)
+	table.clear(M.asks)
+	local here = agent.host().name
+	local by: { [string]: Machine } = {}
+	local machines: { Machine } = {}
+	local function add(machine: string, session: string, status: any, place: hub.Place)
+		if type(status) ~= "table" then
+			return
+		end
+		local found = by[machine]
+		if found == nil then
+			found = { name = machine, here = machine == here, sessions = {} }
+			by[machine] = found
+			table.insert(machines, found)
+		end
+		table.insert(found.sessions, session_of(session, status, place, machine))
+	end
+	local me = greed.session.current()
+	if me then
+		add(here, me, agent.status(), { session = me })
+	end
+	for _, found in hub.sessions() do
+		add(found.machine or here, found.session, found.status, found)
+	end
+	table.sort(machines, function(a: Machine, b: Machine): boolean
+		if a.here ~= b.here then
+			return a.here
+		end
+		return a.name < b.name
+	end)
+	for _, machine in machines do
+		table.sort(machine.sessions, function(a: Session, b: Session): boolean
+			return a.name < b.name
+		end)
+		machine.sessions = greed.json.array(machine.sessions)
+	end
+	if by[here] == nil then
+		table.insert(
+			machines,
+			1,
+			{ name = here, here = true, sessions = greed.json.array({} :: { Session }) }
+		)
+	end
+	return { type = "status", machines = greed.json.array(machines) }
+end
+
+-- Sends each signed-in connection what the page shows, if it changed since
+-- it was last sent.
+local function update()
+	if next(signed) == nil then
+		return
+	end
+	local text = greed.json.encode(M.snapshot())
+	for connection in signed do
+		if last_sent[connection] ~= text then
+			last_sent[connection] = text
+			M.transport.send(connection, text)
+		end
+	end
+end
+
+local updating = false
+
+-- Keeps the signed-in connections up to date while there are any.
+local function keep_updating()
+	if updating then
+		return
+	end
+	updating = true
+	greed.spawn(function()
+		while next(signed) ~= nil do
+			update()
+			greed.sleep(M.UPDATE_EVERY)
+		end
+		updating = false
+	end)
+end
+
+-- The host part of `host` (a Host header, "eris.ts.net:443", "[::1]:7676").
+local function host_name(host: string): string
+	return string.match(host, "^%[([^%]]+)%]") or string.match(host, "^[^:]+") or host
+end
+
+--- Whether a page at `origin` (nil from a client that isn't a browser)
+--- reaching Greed as `host` may connect. The host must be this machine
+--- (localhost, `web-address`) or `web-url`'s, so a site that points its
+--- own name at 127.0.0.1 can't reach the hub. A browser's page must come
+--- from the address it connects to, or from `web-url`.
+function M.admits(origin: string?, host: string?): boolean
+	if host == nil then
+		return false
+	end
+	local url = M.url()
+	local name = host_name(host)
+	local here = name == "localhost"
+		or name == "127.0.0.1"
+		or name == "::1"
+		or name == tostring(greed.option.get("web-address"))
+		or name == string.match(url, "^https?://%[?([^%]/:]+)")
+	if not here then
+		return false
+	end
+	return origin == nil or origin == `http://{host}` or origin == `https://{host}` or origin == url
+end
+
+--- Takes a new connection, or refuses one that `M.admits` doesn't let in.
+--- One that hasn't signed in within `M.SIGN_IN_WITHIN` milliseconds is
+--- closed.
+function M.opened(opened: greed.WebOpened)
+	local connection = opened.connection
+	if not M.admits(opened.origin, opened.host) then
+		barred[connection] = true
+		send(connection, {
+			type = "error",
+			message = `Greed doesn't take connections from {opened.origin or opened.host or "there"}; set web-url to the address you open the page at`,
+			kind = "refused",
+		})
+		M.transport.close(connection)
+		return
+	end
+	greed.sleep(M.SIGN_IN_WITHIN)
+	if signed[connection] == nil then
+		refuse(connection, "it took too long to sign in")
+	end
+end
+
+local function signed_in(connection: number, device: devices.Device)
+	signed[connection] = device
+	last_sent[connection] = nil
+	keep_updating()
+	update()
+end
+
+-- Where the agent `key` names is, or nil after telling `connection` it's gone.
+local function place_of(connection: number, key: any): { place: hub.Place, id: string }?
+	local where = if type(key) == "string" then M.places[key] else nil
+	if where == nil then
+		send(
+			connection,
+			{ type = "error", message = "that agent isn't here any more", agent = key }
+		)
+	end
+	return where
+end
+
+--- Follows the transcript of the agent `key` names for `connection`, in
+--- place of any it followed: `{ type = "transcript", agent, change }` for
+--- the transcript now and each change (see acp's remote.luau), and
+--- `{ type = "transcript-ended", agent }` when it can't be followed any
+--- more.
+function M.open(connection: number, key: any)
+	unfollow(connection)
+	local where = place_of(connection, key)
+	if where == nil then
+		return
+	end
+	-- Noted before it starts, so what it says first isn't dropped.
+	local mine: Followed = { key = key }
+	followed[connection] = mine
+	local child, why = hub.stream(where.place, { "follow", where.id }, function(change)
+		if followed[connection] == mine then
+			send(connection, { type = "transcript", agent = key, change = change })
+		end
+	end, function()
+		if followed[connection] == mine then
+			followed[connection] = nil
+			send(connection, { type = "transcript-ended", agent = key })
+		end
+	end)
+	if child == nil then
+		followed[connection] = nil
+		send(connection, { type = "error", message = why or "can't follow it", agent = key })
+		return
+	end
+	mine.child = child
+end
+
+--- Sends a message to an agent, or answers its question, as you, for
+--- `connection`: `{ type = "send", agent, text }` or `{ type = "answer",
+--- agent, option, note? }`. It hears `{ type = "done", agent, of }`, or an
+--- error saying why not.
+function M.talk(connection: number, message: { [string]: any })
+	local key = message.agent
+	local where = place_of(connection, key)
+	if where == nil then
+		return
+	end
+	local method: string, params: { [string]: any }
+	if message.type == "send" then
+		method = "agent/send"
+		params = { id = where.id, text = tostring(message.text or "") }
+	else
+		method = "agent/answer"
+		params = {
+			id = where.id,
+			option = tostring(message.option or ""),
+			note = if type(message.note) == "string" then message.note else nil,
+		}
+	end
+	local _, why = hub.call(where.place, method, params)
+	if why then
+		send(connection, { type = "error", message = why, agent = key })
+	else
+		send(connection, { type = "done", agent = key, of = message.type })
+	end
+end
+
+--- Answers questions an agent asks on a page, as you, for `connection`:
+--- `{ type = "reply", ask, answers }`, `answers` by question id. It hears
+--- `{ type = "done", ask, of = "reply" }`, or an error saying why not.
+function M.reply(connection: number, message: { [string]: any })
+	local found = if type(message.ask) == "string" then M.asks[message.ask] else nil
+	if found == nil or type(message.answers) ~= "table" then
+		send(
+			connection,
+			{ type = "error", message = "those questions aren't asked any more", ask = message.ask }
+		)
+		return
+	end
+	local answers: { [string]: string } = {}
+	for id, answer in message.answers do
+		answers[tostring(id)] = tostring(answer)
+	end
+	local why = hub.answer(found.place :: any, found.asked, answers)
+	if why then
+		send(connection, { type = "error", message = why, ask = message.ask })
+	else
+		send(connection, { type = "done", ask = message.ask, of = "reply" })
+	end
+end
+
+--- Handles a message from `connection`.
+function M.receive(connection: number, text: string)
+	if barred[connection] then
+		return
+	end
+	local message = greed.json.decode(text)
+	if type(message) ~= "table" or type(message.type) ~= "string" then
+		refuse(connection, "that's not a message Greed knows")
+		return
+	end
+	if message.type == "pair" then
+		local code = message.code
+		if type(code) ~= "string" then
+			refuse(connection, "pairing needs a code from :web-pair", "unpaired")
+			return
+		end
+		local name = if type(message.name) == "string" and message.name ~= ""
+			then message.name
+			else "a device"
+		local device, token, why = devices.pair(code, name)
+		if device == nil or token == nil then
+			refuse(connection, why or "can't pair", "unpaired")
+			return
+		end
+		send(connection, { type = "paired", token = token, device = described(device) })
+		greed.echo(`paired {device.name}`)
+		signed_in(connection, device)
+	elseif message.type == "hello" then
+		local device = if type(message.token) == "string" then devices.find(message.token) else nil
+		if device == nil then
+			refuse(connection, "this device isn't paired; pair it again with :web-pair", "unpaired")
+			return
+		end
+		send(connection, { type = "welcome", device = described(device) })
+		signed_in(connection, device)
+	elseif signed[connection] == nil then
+		refuse(connection, "sign in first", "unpaired")
+	elseif message.type == "status" then
+		last_sent[connection] = nil
+		update()
+	elseif message.type == "open" then
+		M.open(connection, message.agent)
+	elseif message.type == "close" then
+		unfollow(connection)
+	elseif message.type == "send" or message.type == "answer" then
+		M.talk(connection, message)
+	elseif message.type == "reply" then
+		M.reply(connection, message)
+	elseif message.type == "visible" then
+		visible[connection] = message.visible == true
+	elseif message.type == "subscribe" then
+		M.subscribe(connection, message.endpoint)
+	elseif message.type == "unsubscribe" then
+		M.subscribe(connection, nil)
+	elseif message.type == "todos" then
+		send(connection, todos.message())
+	elseif message.type == "todo-add" or message.type == "todo-change" then
+		local why = if message.type == "todo-add" then todos.add(message) else todos.change(message)
+		if why then
+			send(connection, { type = "error", message = why, of = message.type })
+		else
+			send(connection, { type = "done", of = message.type })
+		end
+		send(connection, todos.message())
+	else
+		send(connection, { type = "error", message = `Greed doesn't know {message.type}` })
+	end
+end
+
+--- The address devices reach the page at.
+function M.url(): string
+	local url = greed.option.get("web-url")
+	if type(url) == "string" and url ~= "" then
+		return (string.gsub(url, "/+$", ""))
+	end
+	return `http://{greed.option.get("web-address")}:{greed.option.get("web-port")}`
+end
+
+--- Whether the page listens beyond this machine (`web-address` isn't a
+--- loopback address), where its plain http can be read on the way.
+function M.in_the_open(): boolean
+	local address = tostring(greed.option.get("web-address"))
+	return not (
+		address == "localhost"
+		or address == "::1"
+		or string.match(address, "^127%.") ~= nil
+	)
+end
+
+--- Whether this session serves the page: `web-serve` is on and it's the
+--- machine's hub.
+function M.serves(): boolean
+	local me = greed.session.current()
+	return greed.option.get("web-serve") == true and me ~= nil and hub.hub() == me
+end
+
+-- Stops serving and forgets every connection.
+local function stop(running: greed.WebServer)
+	running:stop()
+	server = nil
+	table.clear(signed)
+	table.clear(last_sent)
+end
+
+--- Starts or stops serving, as `M.serves` says.
+function M.reconcile()
+	local want = M.serves()
+	if want and server == nil then
+		local folder = greed.plugin.dirs().web
+		local opts: greed.WebOptions = {
+			address = tostring(greed.option.get("web-address")),
+			port = tonumber(greed.option.get("web-port")),
+			root = if folder then `{folder}/page` else nil,
+			on_open = M.opened,
+			on_message = M.receive,
+			on_close = M.closed,
+		}
+		local ok, started = pcall(greed.web.serve, opts)
+		if ok then
+			server = started
+			problem = nil
+		else
+			problem = tostring(started)
+		end
+	elseif not want and server then
+		stop(server)
+	end
+end
+
+--- Has the device signed in on `connection` take push messages at
+--- `endpoint` (its browser's push address), or none when nil; tells it
+--- `{ type = "push", on }`.
+function M.subscribe(connection: number, endpoint: any)
+	local device = signed[connection]
+	local why = if endpoint ~= nil then push.refused(endpoint) else nil
+	if why then
+		send(connection, { type = "error", message = why, of = "push" })
+		return
+	end
+	devices.set_push(device.id, endpoint)
+	device.push = endpoint
+	send(connection, { type = "push", on = endpoint ~= nil })
+end
+
+--- What waits for you in `status` (a snapshot), one key for each thing:
+--- an agent waiting or asking something, and questions asked on a page.
+function M.waiting(status: { machines: { Machine } }): { [string]: boolean }
+	local out: { [string]: boolean } = {}
+	for _, machine in status.machines do
+		for _, session in machine.sessions do
+			for _, said in session.agents do
+				if said.status == "waiting" or said.question then
+					local who = said.key or `{machine.name}/{session.name}/{said.label}`
+					out[`{who}\n{said.question or ""}`] = true
+				end
+			end
+			for _, asked in session.asking do
+				out[asked.key] = true
+			end
+		end
+	end
+	return out
+end
+
+-- What waited at the last look; nil before the first.
+local waited: { [string]: boolean }? = nil
+
+-- Who pushes are from, as the push services want it: the page's address
+-- when it's https, else a mailto: that reaches no one.
+local function subject(): string
+	local url = M.url()
+	return if string.match(url, "^https://") then url else "mailto:greed@localhost"
+end
+
+--- Pushes to every device that takes push messages and doesn't show the
+--- page now. A device whose push address is gone stops getting them.
+function M.push_all()
+	local showing: { [string]: boolean } = {}
+	for connection, device in signed do
+		if visible[connection] then
+			showing[device.id] = true
+		end
+	end
+	for _, device in devices.list() do
+		local endpoint = device.push
+		if endpoint and not showing[device.id] then
+			greed.spawn(function()
+				local result, why = push.send(endpoint, subject())
+				if result == "gone" then
+					devices.set_push(device.id, nil)
+				elseif result == "failed" then
+					problem = `can't push to {device.name}: {why}`
+				end
+			end)
+		end
+	end
+end
+
+-- The reminders that went off in the last day, looked for once a minute
+-- (they go off on the minute).
+local reminded: { at: number, keys: { [string]: boolean } }? = nil
+
+local function reminders_now(): { [string]: boolean }
+	local now = os.time()
+	local last = reminded
+	if last and now - last.at < 60 then
+		return last.keys
+	end
+	local ok, keys = pcall(todos.reminded, now - 24 * 3600, now)
+	local fresh = { at = now, keys = if ok then keys else {} }
+	reminded = fresh
+	return fresh.keys
+end
+
+--- Looks at what waits for you (in `status`, a snapshot, and `went`, the
+--- reminders that went off, both looked at now unless given), and pushes
+--- when something new does (`M.push_all`). The first look only notes what
+--- waits, so starting the hub doesn't push for what waited already.
+function M.watch(status: { machines: { Machine } }?, went: { [string]: boolean }?)
+	local now = M.waiting(status or M.snapshot())
+	for key in (went or reminders_now()) do
+		now[key] = true
+	end
+	local before = waited
+	waited = now
+	if before == nil then
+		return
+	end
+	for key in now do
+		if not before[key] then
+			M.push_all()
+			return
+		end
+	end
+end
+
+--- Lets go of device `id` and closes its connections. False if there's no
+--- such device.
+function M.revoke(id: string): boolean
+	if not devices.revoke(id) then
+		return false
+	end
+	for connection, device in signed do
+		if device.id == id then
+			refuse(connection, "this device was let go", "unpaired")
+		end
+	end
+	return true
+end
+
+--- `text` as lines of half blocks, two rows of the code a line, with a
+--- border of two light modules around it, for the "web.qr" style (light
+--- modules drawn, dark ones left as the style's black background).
+function M.qr_lines(text: string): { string }
+	local rows = greed.text.qr(text)
+	local border = 2
+	local size = #rows + border * 2
+	local function dark(x: number, y: number): boolean
+		local row = rows[y - border]
+		return row ~= nil and row[x - border] == true
+	end
+	local lines: { string } = {}
+	for y = 1, size, 2 do
+		local line = {}
+		for x = 1, size do
+			-- Past the last row is border, as light as the rest of it.
+			local top, bottom = not dark(x, y), y + 1 > size or not dark(x, y + 1)
+			table.insert(
+				line,
+				if top and bottom then "█" elseif top then "▀" elseif bottom then "▄" else " "
+			)
+		end
+		table.insert(lines, table.concat(line))
+	end
+	return lines
+end
+
+greed.command({
+	name = "web-pair",
+	doc = "Pair a phone or browser with this machine's web page: a code to scan, or a link to open",
+	run = function()
+		M.reconcile()
+		local code = devices.code()
+		local link = `{M.url()}/#pair={code}`
+		local notes: { core.UiNode } = {}
+		if not M.serves() then
+			local hub_name = hub.hub()
+			table.insert(
+				notes,
+				ui.text(
+					if greed.option.get("web-serve") ~= true
+						then 'The page isn\'t served yet: add greed.option.set("web-serve", true) to your config.'
+						elseif
+							hub_name
+						then `This machine's hub, session {hub_name}, serves the page.`
+						else "No session here serves the page yet."
+				)
+			)
+		elseif problem then
+			table.insert(notes, ui.text(`The page couldn't start: {problem}`))
+		end
+		if M.in_the_open() then
+			table.insert(
+				notes,
+				ui.text(
+					`The page listens on {greed.option.get("web-address")} without https: anyone on that network can see what it sends, a device's token too. Keep web-address 127.0.0.1 and put tailscale serve or an ssh tunnel in front.`
+				)
+			)
+		end
+		if greed.option.get("web-url") == "" then
+			table.insert(
+				notes,
+				ui.text(
+					`To reach it from your phone, run tailscale serve --bg {greed.option.get(
+						"web-port"
+					)} here and set web-url to the address it prints.`,
+					"comment"
+				)
+			)
+		end
+		local lines: { core.UiNode } = {
+			ui.text("Scan this with your phone, or open the link in a browser."),
+			ui.gap(),
+		}
+		local code_lines = M.qr_lines(link)
+		for _, line in code_lines do
+			table.insert(lines, ui.line({ ui.span(line, "web.qr") }))
+		end
+		table.insert(lines, ui.gap())
+		table.insert(lines, ui.text(link, "markdown.link"))
+		table.insert(
+			lines,
+			ui.text(
+				`It works once, for {devices.CODE_LIFE // 60} minutes. q closes this.`,
+				"comment"
+			)
+		)
+		for _, note in notes do
+			table.insert(lines, ui.gap())
+			table.insert(lines, note)
+		end
+		local buffer = greed.create_buffer("web-pair", "", { readonly = true })
+		buffer:set_line_numbers(false)
+		local width = utf8.len(code_lines[1]) or 0
+		greed.float(
+			buffer,
+			{ title = "Pair a device", width = math.max(width, 64) + 4, height = "90%" }
+		)
+		ui.mount(buffer, function()
+			return ui.column(lines)
+		end)
+	end,
+})
+
+greed.command({
+	name = "web-pair-close",
+	doc = "Close the pairing code",
+	run = function(ctx)
+		ctx.view:close()
+	end,
+})
+
+greed.keymap.bind({ kind = "web-pair" }, { q = "web-pair-close", esc = "web-pair-close" })
+
+greed.command({
+	name = "web-devices",
+	doc = "The devices paired with the web page; pick one to let it go",
+	run = function()
+		local items: { picker.Item } = {}
+		for _, device in devices.list() do
+			local seen = if device.seen then os.date("%Y-%m-%d %H:%M", device.seen) else "never"
+			table.insert(items, {
+				label = `{device.name}  paired {os.date("%Y-%m-%d", device.created)}, last seen {seen}`,
+				value = device.id,
+			})
+		end
+		if #items == 0 then
+			greed.echo("no devices are paired; :web-pair pairs one")
+			return
+		end
+		picker.pick("Paired devices (enter lets one go)", items, function(item)
+			greed.spawn(function()
+				greed.echo(`let {item.label} go? y yes, n no`)
+				if greed.next_key() == "y" then
+					M.revoke(item.value)
+					greed.echo("let go; it has to be paired again")
+				else
+					greed.echo("kept")
+				end
+			end)
+		end)
+	end,
+})
+
+-- Serves while this is the hub, looking again as sessions come and go.
+greed.on("editor.started", function()
+	greed.spawn(function()
+		while greed.session.current() do
+			M.reconcile()
+			if server then
+				M.watch()
+			else
+				waited = nil
+			end
+			greed.sleep(hub.LOOK)
+		end
+	end)
+end)
+
+greed.on("option.changed", function(event: greed.OptionChanged)
+	if string.sub(event.name, 1, 4) == "web-" then
+		if server and event.name ~= "web-serve" and event.name ~= "web-url" then
+			-- Listens again where it's told to.
+			stop(server)
+		end
+		M.reconcile()
+	end
+end)
+
+return M

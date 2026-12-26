@@ -6,6 +6,7 @@
   - [Hoard: notes and todos](hoard.md)
   - [Several clients](clients.md)
   - [Sessions, machines and the hub](sessions.md)
+  - [On your phone](phone.md)
   - [The shell](shell.md)
   - [Boards](boards.md)
   - [Charts](charts.md)

@@ -1,0 +1,555 @@
+local test = require("@greed/test")
+local greed = require("@greed")
+local web = require("@web")
+
+-- What the page was sent, by connection, and which connections were
+-- closed, while `run` goes.
+local function captured(run: (sent: { [number]: { any } }, closed: { [number]: boolean }) -> ())
+	local sent: { [number]: { any } } = {}
+	local closed: { [number]: boolean } = {}
+	local before = web.transport
+	web.transport = {
+		send = function(connection: number, text: string)
+			sent[connection] = sent[connection] or {}
+			table.insert(sent[connection], (greed.json.decode(text)))
+		end,
+		close = function(connection: number)
+			closed[connection] = true
+		end,
+	}
+	local ok, err = pcall(function()
+		run(sent, closed)
+	end)
+	web.transport = before
+	web.closed(1)
+	web.closed(2)
+	web.closed(3)
+	assert(ok, tostring(err))
+end
+
+local function message(t: { [string]: any }): string
+	return greed.json.encode(t)
+end
+
+test("a pairing code pairs one device once, and its token signs it in", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local code = web.devices.code()
+	local device, token = web.devices.pair(code, "Chrome on Android")
+	assert(device and token and device.name == "Chrome on Android", "paired")
+	local again, _, why = web.devices.pair(code, "another")
+	assert(again == nil and string.find(tostring(why), "used already", 1, true), why)
+	local found = web.devices.find(token :: string)
+	assert(found and found.id == (device :: any).id, "signs in")
+	assert(web.devices.find("not-a-token") == nil, "a wrong token doesn't")
+	local kept = assert(greed.fs.read(`{web.devices.dirs.data}/web-devices.json`))
+	assert(not string.find(kept, token :: string, 1, true), "only the token's hash is kept")
+	assert(not string.find(kept, code, 1, true), "and the code's")
+	assert(web.devices.revoke((device :: any).id), "let go")
+	assert(web.devices.find(token :: string) == nil, "and then it doesn't sign in")
+end)
+
+test("a pairing code too old doesn't pair", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local code = web.devices.code()
+	-- As if it was made long ago.
+	local file = `{web.devices.dirs.data}/web-devices.json`
+	local kept = greed.json.decode((assert(greed.fs.read(file))))
+	kept.codes[1].expires = os.time() - 1
+	assert(greed.fs.write(file, greed.json.encode(kept)))
+	local device, _, why = web.devices.pair(code, "late")
+	assert(device == nil and string.find(tostring(why), "too old", 1, true), why)
+end)
+
+test("a connection hears nothing until it signs in, then what the page shows", function(t)
+	web.devices.dirs.data = t:tempdir()
+	captured(function(sent, closed)
+		web.receive(1, message({ type = "status" }))
+		assert(
+			closed[1] and sent[1][1].type == "error" and sent[1][1].kind == "unpaired",
+			"refused"
+		)
+
+		web.receive(2, "not json")
+		assert(closed[2], "not a message")
+
+		local code = web.devices.code()
+		web.receive(3, message({ type = "pair", code = code, name = "Firefox on Linux" }))
+		local paired = sent[3][1]
+		assert(paired.type == "paired" and type(paired.token) == "string", paired.type)
+		local status = sent[3][2]
+		assert(status and status.type == "status" and #status.machines >= 1, "then the status")
+		assert(status.machines[1].here, "this machine first")
+		assert(not closed[3], "and stays open")
+		local count = #sent[3]
+		web.receive(3, message({ type = "status" }))
+		assert(#sent[3] == count + 1, "asked again, it's sent again")
+
+		-- Signing in again later with the token.
+		web.receive(1, message({ type = "hello", token = paired.token }))
+		assert(sent[1][2].type == "welcome", "welcome")
+		web.receive(2, message({ type = "hello", token = "wrong" }))
+		assert(sent[2][2].kind == "unpaired" and closed[2], "a wrong token is refused")
+
+		-- Let go, its connections close.
+		closed[1], closed[3] = nil, nil
+		assert(web.revoke(paired.device.id))
+		assert(closed[1] and closed[3], "its connections close")
+	end)
+end)
+
+test("the pairing code is drawn as lines of half blocks, two rows a line", function()
+	local lines = web.qr_lines("https://eris.tail1234.ts.net/#pair=00ff")
+	local rows = greed.text.qr("https://eris.tail1234.ts.net/#pair=00ff")
+	local size = #rows + 4
+	assert(#lines == math.ceil(size / 2), `{#lines} lines for {size} rows`)
+	for _, line in lines do
+		assert(utf8.len(line) == size, "square")
+		assert(not string.find(line, "[^ ▀▄█]"), line)
+	end
+	assert(lines[1] == string.rep("█", size), "a light border on top")
+end)
+
+test(":web-pair shows a code to scan and the link it holds", function(t)
+	web.devices.dirs.data = t:tempdir()
+	t:buffer("|x")
+	t:run("web-pair")
+	local shown = t:floats()[1]
+	assert(string.find(shown, "/#pair=%x+"), shown)
+	assert(string.find(shown, "█", 1, true), "the code")
+	assert(string.find(shown, "web-serve", 1, true), "how to serve it, since nothing does here")
+	t:keys("q")
+	assert(#t:floats() == 0, "q closes it")
+	assert(#web.devices.list() == 0, "nothing is paired until a device uses it")
+end)
+
+test("the page is served from the plugin's folder", function()
+	local folder = assert(greed.plugin.dirs().web)
+	local server = greed.web.serve({ root = `{folder}/page` })
+	local got = greed.http.request({ url = `http://127.0.0.1:{server.port}/`, method = "GET" })
+	server:stop()
+	assert(got and got.status == 200, tostring(got and got.status))
+	assert(string.find(got.body, "<title>Greed</title>", 1, true), got.body)
+end)
+
+test(
+	"an opened agent's transcript reaches the page, and messages and answers reach the agent",
+	function(t)
+		web.devices.dirs.data = t:tempdir()
+		local hub = require("@hub")
+		local stream, call = hub.stream, hub.call
+		local started: { any } = {}
+		local called: { any } = {}
+		local on_change: ((any) -> ())? = nil
+		hub.stream = function(place: any, args: any, on_value: any, _on_end: any): any
+			table.insert(started, { place = place, args = args })
+			on_change = on_value
+			-- What it says at once goes along, even before it's returned.
+			on_value({ from = 1, count = 1, entries = { { kind = "agent", text = "hi" } } })
+			return { kill = function() end }
+		end
+		hub.call = function(place: any, method: string, params: any): (any, string?)
+			table.insert(called, { place = place, method = method, params = params })
+			return {}, if params.text == "fail" then "it isn't running" else nil
+		end
+		local ok, err = pcall(function()
+			captured(function(sent, _)
+				web.receive(
+					1,
+					message({ type = "pair", code = web.devices.code(), name = "phone" })
+				)
+				web.places["eris/greed/agent-session:1"] =
+					{ place = { session = "greed" }, id = "agent-session:1" }
+
+				web.receive(1, message({ type = "open", agent = "nowhere" }))
+				assert(sent[1][#sent[1]].type == "error", "an agent that isn't there")
+
+				web.receive(1, message({ type = "open", agent = "eris/greed/agent-session:1" }))
+				assert(
+					started[1].place.session == "greed" and started[1].args[2] == "agent-session:1"
+				)
+				local first = sent[1][#sent[1]]
+				assert(
+					first.type == "transcript" and first.change.entries[1].text == "hi",
+					first.type
+				)
+				assert(on_change)({
+					from = 2,
+					count = 2,
+					entries = { { kind = "user", text = "more" } },
+				})
+				assert(sent[1][#sent[1]].change.from == 2, "and what changes")
+
+				web.receive(
+					1,
+					message({ type = "send", agent = "eris/greed/agent-session:1", text = "go on" })
+				)
+				assert(called[1].method == "agent/send" and called[1].params.text == "go on")
+				assert(sent[1][#sent[1]].type == "done", "sent")
+				web.receive(
+					1,
+					message({ type = "send", agent = "eris/greed/agent-session:1", text = "fail" })
+				)
+				assert(sent[1][#sent[1]].message == "it isn't running", "why it couldn't")
+
+				web.receive(
+					1,
+					message({
+						type = "answer",
+						agent = "eris/greed/agent-session:1",
+						option = "no",
+						note = "not that",
+					})
+				)
+				local answered = called[#called]
+				assert(
+					answered.method == "agent/answer"
+						and answered.params.option == "no"
+						and answered.params.note == "not that"
+				)
+			end)
+		end)
+		hub.stream, hub.call = stream, call
+		assert(ok, tostring(err))
+	end
+)
+
+test("questions asked on a page are answered from the page", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local hub = require("@hub")
+	local answer = hub.answer
+	local answered: { any } = {}
+	hub.answer = function(place: any, asked: any, answers: any): string?
+		table.insert(answered, { place = place, asked = asked, answers = answers })
+		return if answers.q == "fail" then "it stopped asking" else nil
+	end
+	local ok, err = pcall(function()
+		captured(function(sent, _)
+			web.receive(1, message({ type = "pair", code = web.devices.code(), name = "phone" }))
+			web.asks["eris/greed/1"] = { place = { session = "greed" } :: any, asked = { id = 1 } }
+
+			web.receive(
+				1,
+				message({ type = "reply", ask = "eris/greed/1", answers = { q = "yes" } })
+			)
+			assert(answered[1].place.session == "greed" and answered[1].answers.q == "yes")
+			local done = sent[1][#sent[1]]
+			assert(
+				done.type == "done" and done.of == "reply" and done.ask == "eris/greed/1",
+				done.type
+			)
+
+			web.receive(
+				1,
+				message({ type = "reply", ask = "eris/greed/1", answers = { q = "fail" } })
+			)
+			local failed = sent[1][#sent[1]]
+			assert(failed.type == "error" and failed.message == "it stopped asking", failed.type)
+
+			web.receive(1, message({ type = "reply", ask = "gone", answers = {} }))
+			assert(sent[1][#sent[1]].ask == "gone", "questions no longer asked")
+			assert(#answered == 2)
+		end)
+	end)
+	hub.answer = answer
+	assert(ok, tostring(err))
+end)
+
+test("pushes go only to the browsers' push services", function()
+	local push = web.push
+	assert(push.refused("https://fcm.googleapis.com/fcm/send/abc:APA91b-x_y") == nil)
+	assert(push.refused("https://updates.push.services.mozilla.com/wpush/v2/gAAAA") == nil)
+	assert(push.refused("https://web.push.apple.com/QHfS2v") == nil)
+	for _, wrong in
+		{
+			"http://fcm.googleapis.com/fcm/send/x",
+			"https://fcm.googleapis.com.example.com/x",
+			"https://user@fcm.googleapis.com/x",
+			"https://fcm.googleapis.com:8443/x",
+			"https://127.0.0.1/x",
+			"https://example.com/?https://fcm.googleapis.com/x",
+			"https://fcm.googleapis.com/x?to=elsewhere",
+			string.rep("a", 2000),
+		}
+	do
+		assert(push.refused(wrong), wrong)
+	end
+	assert(push.refused(42 :: any), "not text")
+end)
+
+test("a push is signed for its push service, and says nothing", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local push = web.push
+	local key = push.key()
+	assert(push.key().public == key.public, "kept")
+	local token = push.token("https://fcm.googleapis.com/fcm/send/x", 1000, "mailto:me@example.com")
+	local header, claims, signature = string.match(token, "^([%w_%-]+)%.([%w_%-]+)%.([%w_%-]+)$")
+	assert(header and claims and signature, token)
+	local function decoded(part: string): any
+		local padded = string.gsub(string.gsub(part, "%-", "+"), "_", "/")
+		padded ..= string.rep("=", (4 - #padded % 4) % 4)
+		return greed.json.decode(assert(greed.base64.decode(padded)))
+	end
+	assert(decoded(header).alg == "ES256")
+	local said = decoded(claims)
+	assert(said.aud == "https://fcm.googleapis.com" and said.exp == 1000 + 12 * 3600, said.aud)
+
+	local http = push.http
+	local sent: any = nil
+	push.http = function(request: any): (any, string?)
+		sent = request
+		return { status = 201, headers = {}, body = "" }, nil
+	end
+	local result = push.send("https://fcm.googleapis.com/fcm/send/x", "mailto:me@example.com")
+	push.http = http
+	assert(result == "sent", result)
+	assert(sent.method == "POST" and sent.body == "", "no payload")
+	assert(string.find(sent.headers.authorization, `k={key.public}`, 1, true) ~= nil)
+end)
+
+test(
+	"a device that asked for pushes gets one when something new waits, unless it shows the page",
+	function(t)
+		web.devices.dirs.data = t:tempdir()
+		local push = web.push
+		local http = push.http
+		local pushed: { string } = {}
+		local answer = 201
+		push.http = function(request: any): (any, string?)
+			table.insert(pushed, request.url)
+			return { status = answer, headers = {}, body = "" }, nil
+		end
+		local function status(questions: { string }): any
+			local agents = {}
+			for _, question in questions do
+				table.insert(agents, { label = "claude", status = "waiting", question = question })
+			end
+			return {
+				machines = {
+					{
+						name = "eris",
+						here = true,
+						sessions = { { name = "greed", agents = agents, asking = {} } },
+					},
+				},
+			}
+		end
+		local endpoint = "https://fcm.googleapis.com/fcm/send/phone"
+		local ok, err = pcall(function()
+			captured(function(sent, _)
+				web.receive(
+					1,
+					message({ type = "pair", code = web.devices.code(), name = "phone" })
+				)
+				assert(
+					sent[1][1].device.push == false and sent[1][1].device.push_key,
+					"the key to subscribe with"
+				)
+				web.receive(1, message({ type = "subscribe", endpoint = "https://example.com/x" }))
+				assert(sent[1][#sent[1]].of == "push", "refused")
+				web.receive(1, message({ type = "subscribe", endpoint = endpoint }))
+				assert(sent[1][#sent[1]].type == "push" and sent[1][#sent[1]].on == true)
+				assert(web.devices.list()[1].push == endpoint, "kept")
+
+				web.watch(status({ "first" }), {})
+				web.watch(status({ "first" }), {})
+				web.receive(1, message({ type = "visible", visible = true }))
+				web.watch(status({ "first", "second" }), {})
+				t:wait(50)
+				assert(#pushed == 0, "nothing at the first look, nor while it shows the page")
+
+				web.receive(1, message({ type = "visible", visible = false }))
+				web.watch(status({ "first", "second", "third" }), {})
+				t:wait_for(function()
+					return #pushed == 1
+				end)
+				assert(pushed[1] == endpoint)
+				web.watch(status({ "third" }), {})
+				t:wait(50)
+				assert(#pushed == 1, "nothing new")
+
+				answer = 410
+				web.watch(status({ "fourth" }), {})
+				t:wait_for(function()
+					return web.devices.list()[1].push == nil
+				end)
+
+				web.receive(1, message({ type = "unsubscribe" }))
+				assert(sent[1][#sent[1]].on == false)
+			end)
+		end)
+		push.http = http
+		assert(ok, tostring(err))
+	end
+)
+
+test("todos are listed, added, ticked and reminded from the page", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local dir =
+		t:tempdir({ ["inbox.md"] = "- [ ] call the bank due:2026-10-20\n- [x] done already\n" })
+	greed.option.set("notes-folder", dir)
+	greed.option.set("notes-project-folder", `{dir}/.no-project-notes`)
+	captured(function(sent, _)
+		web.receive(2, message({ type = "todos" }))
+		assert(sent[2][1].kind == "unpaired", "not before signing in")
+		web.receive(1, message({ type = "pair", code = web.devices.code(), name = "phone" }))
+		web.receive(1, message({ type = "todos" }))
+		local listed = sent[1][#sent[1]]
+		assert(
+			listed.type == "todos" and #listed.todos == 1 and listed.inbox == "inbox",
+			listed.type
+		)
+		local bank = listed.todos[1]
+		assert(
+			bank.plain == "call the bank" and bank.due == "2026-10-20" and bank.line == 0,
+			bank.plain
+		)
+
+		web.receive(
+			1,
+			message({
+				type = "todo-add",
+				text = "buy milk",
+				due = "2026-10-21",
+				remind = "2026-10-21 09:30",
+			})
+		)
+		assert(sent[1][#sent[1] - 1].of == "todo-add", "added")
+		local text = assert(greed.fs.read(`{dir}/inbox.md`))
+		assert(
+			string.find(text, "- [ ] buy milk due:2026-10-21 remind:2026-10-21 09:30", 1, true),
+			text
+		)
+		web.receive(1, message({ type = "todo-add", text = "x", due = "tomorrow" }))
+		assert(sent[1][#sent[1] - 1].type == "error", "a date that isn't one")
+		web.receive(1, message({ type = "todo-add", text = "  " }))
+		assert(sent[1][#sent[1] - 1].type == "error", "no text")
+
+		web.receive(
+			1,
+			message({
+				type = "todo-change",
+				note = "inbox",
+				line = 0,
+				text = bank.text,
+				remind = "2026-10-19",
+			})
+		)
+		web.receive(
+			1,
+			message({
+				type = "todo-change",
+				note = "inbox",
+				line = 0,
+				text = bank.text,
+				done = true,
+			})
+		)
+		assert(sent[1][#sent[1] - 1].type == "error", "changed since it was listed")
+		web.receive(
+			1,
+			message({
+				type = "todo-change",
+				note = "inbox",
+				line = 0,
+				text = `{bank.text} remind:2026-10-19`,
+				done = true,
+			})
+		)
+		assert(sent[1][#sent[1] - 1].of == "todo-change", "ticked")
+		text = assert(greed.fs.read(`{dir}/inbox.md`))
+		assert(
+			string.find(text, "- [x] call the bank due:2026-10-20 remind:2026-10-19 done:", 1, true),
+			text
+		)
+	end)
+end)
+
+test("a reminder that went off counts as something new waiting", function(t)
+	local function at(offset: number): string
+		return os.date("%Y-%m-%d %H:%M", os.time() + offset) :: string
+	end
+	local dir = t:tempdir({
+		["inbox.md"] = `- [ ] went remind:{at(-120)}\n- [ ] later remind:{at(7200)}\n- [x] ticked remind:{at(
+			-120
+		)}\n`,
+	})
+	greed.option.set("notes-folder", dir)
+	greed.option.set("notes-project-folder", `{dir}/.no-project-notes`)
+	local went = web.todos.reminded(os.time() - 3600, os.time())
+	local keys = {}
+	for key in went do
+		table.insert(keys, key)
+	end
+	assert(#keys == 1 and string.find(keys[1], "went", 1, true), table.concat(keys, ","))
+end)
+
+test("only pages from this machine's own addresses connect", function()
+	greed.option.set("web-url", "https://eris.tail1234.ts.net")
+	local ok, err = pcall(function()
+		assert(web.admits("http://127.0.0.1:7676", "127.0.0.1:7676"))
+		assert(web.admits("http://localhost:7676", "localhost:7676"))
+		assert(web.admits("http://[::1]:7676", "[::1]:7676"))
+		assert(web.admits("https://eris.tail1234.ts.net", "eris.tail1234.ts.net"))
+		assert(
+			web.admits("https://eris.tail1234.ts.net", "127.0.0.1:7676"),
+			"through tailscale serve"
+		)
+		assert(web.admits(nil, "127.0.0.1:7676"), "not a browser")
+		assert(not web.admits("https://evil.example", "127.0.0.1:7676"), "another site's page")
+		assert(
+			not web.admits("http://evil.example:7676", "evil.example:7676"),
+			"a name pointed here"
+		)
+		assert(not web.admits(nil, nil), "no host")
+	end)
+	greed.option.set("web-url", "")
+	assert(ok, tostring(err))
+end)
+
+test(
+	"a connection refused as it opens is heard no more; one that doesn't sign in is closed",
+	function(t)
+		web.devices.dirs.data = t:tempdir()
+		local within = web.SIGN_IN_WITHIN
+		web.SIGN_IN_WITHIN = 50
+		captured(function(sent, closed)
+			greed.spawn(function()
+				web.opened({
+					connection = 1,
+					query = "",
+					origin = "https://evil.example",
+					host = "127.0.0.1:7676",
+				})
+			end)
+			assert(sent[1][1].kind == "refused" and closed[1], "refused")
+			web.receive(1, message({ type = "pair", code = web.devices.code(), name = "phone" }))
+			assert(#sent[1] == 1 and #web.devices.list() == 0, "heard no more")
+
+			greed.spawn(function()
+				web.opened({ connection = 2, query = "", host = "127.0.0.1:7676" })
+			end)
+			greed.spawn(function()
+				web.opened({ connection = 3, query = "", host = "127.0.0.1:7676" })
+			end)
+			web.receive(3, message({ type = "pair", code = web.devices.code(), name = "phone" }))
+			t:wait_for(function()
+				return closed[2] == true
+			end)
+			t:wait(100)
+			assert(not closed[3], "only the one that didn't sign in")
+		end)
+		web.SIGN_IN_WITHIN = within
+	end
+)
+
+test("a device unseen for long has to pair again", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local device, token = web.devices.pair(web.devices.code(), "phone")
+	assert(device and token)
+	assert(web.devices.find(token), "seen now")
+	local idle = web.devices.IDLE
+	web.devices.IDLE = -1
+	local found = web.devices.find(token)
+	web.devices.IDLE = idle
+	assert(found == nil and #web.devices.list() == 0, "let go")
+end)

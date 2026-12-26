@@ -20,6 +20,11 @@ usage: greed ctl tools                 list the tools the editor offers
                                       it changes and at least every 15 seconds
        greed ctl watch --hub           the same of this machine's hub, which follows the other
                                       sessions here
+       greed ctl follow AGENT          an agent's transcript as JSON, a line at once and one
+                                      for each change (AGENT as the status names it,
+                                      agent-session:3)
+       greed ctl call METHOD [JSON]    call a session method, like agent/send, and print its
+                                      answer
        greed ctl agent-socket [SESSION]
                                       the socket a session from greed ssh reaches your
                                       ssh agent on, for SSH_AUTH_SOCK
@@ -79,6 +84,9 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd, flag] if cmd == "watch" && flag == "--hub" => watch(Some(&hub()?)),
         [cmd] if cmd == "watch" => watch(None),
         [cmd, name] if cmd == "watch" => watch(Some(name)),
+        [cmd, agent] if cmd == "follow" => follow(agent),
+        [cmd, method] if cmd == "call" => call(method, None),
+        [cmd, method, params] if cmd == "call" => call(method, Some(params)),
         [cmd] if cmd == "sessions" => {
             for session in control::sessions()? {
                 let root = session
@@ -159,12 +167,34 @@ const WATCH_QUIET: Duration = Duration::from_secs(45);
 /// until the session ends or goes quiet. Asked as an ordinary client, not
 /// a shell's: watching can't do anything there.
 fn watch(name: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
-    use std::io::Write;
     let mut client = session_client(name, false)?;
     client.set_wait(Some(WATCH_QUIET))?;
-    let first = client
-        .call("status/watch", &Value::Null)?
-        .map_err(io::Error::other)?;
+    stream(&mut client, "status/watch", &Value::Null, "status/changed")
+}
+
+/// `greed ctl follow AGENT`: prints an agent's transcript as JSON, a line
+/// at once and one for each change, until the session ends. As you, since
+/// a transcript holds what you and the agent said.
+fn follow(agent: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let mut client = connect()?;
+    stream(
+        &mut client,
+        "agent/follow",
+        &json!({ "id": agent }),
+        "agent/changed",
+    )
+}
+
+/// Prints what `method` answers, then the params of each `notification`
+/// that follows, a line each, until the connection ends or goes quiet.
+fn stream(
+    client: &mut Client,
+    method: &str,
+    params: &Value,
+    notification: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Write;
+    let first = client.call(method, params)?.map_err(io::Error::other)?;
     let mut out = io::stdout().lock();
     writeln!(out, "{first}")?;
     out.flush()?;
@@ -181,17 +211,34 @@ fn watch(name: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
             }
             Err(err) => return Err(err.into()),
         };
-        if message["method"] == "status/changed" {
+        if message["method"] == notification {
             writeln!(out, "{}", message["params"])?;
             out.flush()?;
         }
     }
 }
 
+/// `greed ctl call METHOD [JSON]`: calls a session method as you and prints
+/// its answer as JSON.
+fn call(method: &str, params: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
+    let params = match params {
+        Some(text) => serde_json::from_str(text)?,
+        None => Value::Null,
+    };
+    let answer = connect()?
+        .call(method, &params)?
+        .map_err(io::Error::other)?;
+    println!("{answer}");
+    Ok(())
+}
+
 /// Prints what the tool `name` does and the arguments it takes, from the
 /// editor's list; for ctl's own commands, the usage.
 fn tool_help(name: &str) -> Result<(), Box<dyn std::error::Error>> {
-    if matches!(name, "tools" | "sessions" | "quit" | "state" | "watch") {
+    if matches!(
+        name,
+        "tools" | "sessions" | "quit" | "state" | "watch" | "follow" | "call"
+    ) {
         println!("{USAGE}");
         return Ok(());
     }

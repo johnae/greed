@@ -288,7 +288,8 @@ to hide what it runs may get past it, so read what you allow.
 
 It covers Greed's own agent's `run` and the tools Greed offers every agent:
 `shell_run`, `run_command` with a command that may close, delete or stop
-something, and any plugin tool that marks a call risky. Where such a call
+something or let someone in as you (pairing a phone, trusting a project),
+and any plugin tool that marks a call risky. Where such a call
 from another agent is asked depends on where the agent runs:
 
 - An agent Greed runs over ACP (`space i n`) gets the question in its
@@ -501,6 +502,7 @@ a capability in its `plugin.toml`, and it gets only what it declared:
 | `proc` | Run programs, which can do anything you can |
 | `fs.read`, `fs.write` | Read or write any file, by path |
 | `net`, `net:HOST` | Use the network, or reach one host |
+| `web` | Serve pages and take connections on a network port; browsers and phones that reach it talk to the plugin |
 | `clipboard` | Read what you copied |
 | `secrets`, `secrets:NAME` | Read and keep any secret, or read one, like an API key |
 | `eval` | Run Luau with every capability |

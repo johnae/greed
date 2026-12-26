@@ -3010,4 +3010,8 @@ core.actions.action({
 	end,
 })
 
+--- Following and talking to agents from elsewhere, like a phone (remote.luau).
+M.remote = require("@self/remote")
+M.remote.setup(M)
+
 return M

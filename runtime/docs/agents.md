@@ -22,6 +22,8 @@ greed ctl read --help                 # what a tool does and the arguments it ta
 greed ctl focus                       # the current file, selections, visible lines
 greed ctl status                      # what needs you, and the agents at work
 greed ctl watch                       # the same as JSON lines: at once, on each change, every 15 s
+greed ctl follow agent-session:3      # an agent's transcript as JSON lines, as it changes
+greed ctl call agent/send '{"id": "agent-session:3", "text": "go on"}'
 greed ctl read path=src/main.rs from_line=10 to_line=20
 greed ctl diagnostics
 greed ctl eval code='return require("@greed").mode.get()'
@@ -50,6 +52,17 @@ around it could still unset them, so it isn't a sandbox.
 again on each change (an agent starts waiting, a command finishes out of
 sight), and at least every 15 seconds, so a script can tell a session that
 went away from a quiet one. `greed ctl watch | jq` always shows the latest.
+
+`greed ctl follow AGENT` prints an agent's transcript (Greed's own, one
+over ACP or Claude Code in a terminal, as the status names it) as a JSON
+line, then a line for each change: the entries from the first that changed
+to the end. `greed ctl call` reaches the session's methods: `agent/send
+{id, text}` sends a message as the transcript's box does, and `agent/answer
+{id, option, note}` answers the question it waits on. For Claude Code in a
+terminal, a message is typed at its prompt only while it waits there, and
+the answers are `allow`, `allow-always` (when it offers rules) and
+`reject`. Both work only from your shell, never for an agent connected over
+MCP. The [phone page](phone.md) uses them.
 
 ## Agents as MCP clients
 
@@ -100,7 +113,7 @@ and which [tool groups](#tool-groups) it can switch on. The tools:
 | `project` | The project's root folder |
 | `status` | This session at a glance: what needs you (an agent waiting for an answer, a command that finished out of sight), oldest first with why and since when, and the agents at work with their state and the question they wait on; `greed ctl status` gives the same, as JSON |
 | `objects`, `inspect`, `act` | The objects of the running editor (buffers, views (panes, floats and panels like an agent's chat), tabs, terminals, shells and their blocks, language servers, proposals, agent sessions, plugins and what plugins add): list them by kind or by what they relate to, see one's state, relations, actions and what was done to it (by you or an agent), and run an action on it as you would from the inspector (`space h i`), like closing a view or a buffer by its id; `act` says back what each object was and the views after, when they changed. Actions run in the view you were in, as `run_command` does. Agents in Greed ask before `act`, which takes several ids at once; an action that deletes or stops something always goes to you to review first, all of them together, whatever the agent was allowed, and you may run some and not others. Deciding on proposed changes stays yours |
-| `commands`, `run_command` | Find the editor's commands by words in what they do (those matching the most words first), with how each is typed and what its arguments are, and run one with its arguments checked as the command line checks them (a wrong one gives back the usage and nothing runs). It runs in the view you were in (the one `focus` reports, never the agent's own chat), or in the view the agent names, and says back which view that was and, when views closed or opened, the views there are now. A command that may close, delete or stop something asks you every time, naming the view it would run in |
+| `commands`, `run_command` | Find the editor's commands by words in what they do (those matching the most words first), with how each is typed and what its arguments are, and run one with its arguments checked as the command line checks them (a wrong one gives back the usage and nothing runs). It runs in the view you were in (the one `focus` reports, never the agent's own chat), or in the view the agent names, and says back which view that was and, when views closed or opened, the views there are now. A command that may close, delete or stop something, or let someone in as you (pairing a phone, trusting a project), asks you every time |
 | `eval` | Run Luau inside the editor: sandboxed first, then a reviewer or you for anything more (below); what it edits is one operation you can review and undo |
 | `describe` | What a command, option, event, API function or type, plugin or mode is: its doc, keys, value, who defined it and where; `greed.tab` lists a module's functions and `View` a type's methods |
 | `why` | How some lines came to be: each change that made them, newest first, with its description and diff |

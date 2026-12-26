@@ -692,6 +692,7 @@ fn submodules(lua: &Lua, greed: &Table, owner: &PluginId) -> LuaResult<()> {
     greed.set("keys", keys_module(lua, owner)?)?;
     greed.set("process", super::process::module(lua, owner, greed)?)?;
     greed.set("rpc", super::rpc::module(lua, owner)?)?;
+    greed.set("web", super::web::module(lua, owner)?)?;
     greed.set("http", super::http::module(lua, owner)?)?;
     greed.set("secrets", super::secrets::module(lua, owner)?)?;
     greed.set("terminal", super::terminal::module(lua, owner)?)?;
@@ -1119,8 +1120,12 @@ fn base64_module(lua: &Lua) -> LuaResult<Table> {
     let base64 = lua.create_table()?;
     base64.set(
         "encode",
-        lua.create_function(|_, bytes: mlua::LuaString| {
-            Ok(base64::engine::general_purpose::STANDARD.encode(bytes.as_bytes()))
+        lua.create_function(|_, (bytes, url): (mlua::LuaString, Option<bool>)| {
+            Ok(if url == Some(true) {
+                base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes.as_bytes())
+            } else {
+                base64::engine::general_purpose::STANDARD.encode(bytes.as_bytes())
+            })
         })?,
     )?;
     base64.set(

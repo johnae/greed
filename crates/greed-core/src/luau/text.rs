@@ -62,5 +62,20 @@ pub(super) fn module(lua: &Lua) -> LuaResult<Table> {
             },
         )?,
     )?;
+    text.set(
+        "qr",
+        lua.create_function(|lua, data: mlua::LuaString| {
+            let code =
+                qrcodegen::QrCode::encode_binary(&data.as_bytes(), qrcodegen::QrCodeEcc::Medium)
+                    .map_err(|_| mlua::Error::runtime("too long for a QR code"))?;
+            let size = code.size();
+            let rows = lua.create_table_with_capacity(usize::try_from(size).unwrap_or(0), 0)?;
+            for y in 0..size {
+                let row: Vec<bool> = (0..size).map(|x| code.get_module(x, y)).collect();
+                rows.push(row)?;
+            }
+            Ok(rows)
+        })?,
+    )?;
     Ok(text)
 }

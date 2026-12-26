@@ -33,6 +33,8 @@ pub enum Output {
     Child(u64, super::process::Piece),
     /// What connection `id`, made with `greed.rpc.start`, heard.
     Rpc(u64, crate::rpc::Event),
+    /// What server `id`, started with `greed.web.serve`, heard.
+    Web(u64, crate::web::Event),
     Pdf(super::pdf::Done),
     /// What a page reads as (`greed.html.read`).
     Html(crate::html::Page),
@@ -235,6 +237,7 @@ pub(super) fn finish(lua: &Lua, done: Done) -> LuaResult<()> {
             | Output::StreamChunk(_, super::http::Chunk::Data(_))
             | Output::Child(..)
             | Output::Rpc(..)
+            | Output::Web(..)
     );
     if last {
         state_mut(lua).jobs.running.remove(&done.token);
@@ -255,6 +258,7 @@ pub(super) fn finish(lua: &Lua, done: Done) -> LuaResult<()> {
         }
         Output::Child(id, piece) => super::process::piece_arrived(lua, id, piece),
         Output::Rpc(id, event) => super::rpc::event_arrived(lua, id, event),
+        Output::Web(id, event) => super::web::event_arrived(lua, id, event),
         Output::Pdf(pdf) => super::pdf::finish(lua, done.token, pdf),
         Output::Html(page) => super::html::finish(lua, done.token, page),
         Output::Tags(files) => {

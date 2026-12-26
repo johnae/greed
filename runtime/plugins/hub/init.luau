@@ -211,6 +211,22 @@ local function changed()
 	announce_soon()
 end
 
+-- Calls `on_line` with each whole line `child` prints, until it ends.
+local function each_line(child: greed.Child, on_line: (line: string) -> ())
+	local pending = ""
+	while true do
+		local piece = child:read()
+		if piece == nil then
+			return
+		end
+		local lines
+		lines, pending = M.lines(pending .. piece)
+		for _, line in lines do
+			on_line(line)
+		end
+	end
+end
+
 -- Follows with `greed ARGS`, a `greed ctl watch` of some kind, keeping what
 -- it says as `following.now[name]`.
 local function follow(following: Following, name: string, args: { string })
@@ -236,26 +252,17 @@ local function follow(following: Following, name: string, args: { string })
 	local mine: Followed = { child = child }
 	following.now[name] = mine
 	greed.spawn(function()
-		local pending = ""
-		while true do
-			local piece = child:read()
-			if piece == nil then
-				break
+		each_line(child, function(line)
+			local status = greed.json.decode(line)
+			if following.now[name] == mine and type(status) == "table" then
+				mine.status = status
+				-- To ten seconds, so hubs following each other don't tell
+				-- each other of every second that passes.
+				local now = os.time()
+				mine.at = now - now % 10
+				changed()
 			end
-			local lines
-			lines, pending = M.lines(pending .. piece)
-			for _, line in lines do
-				local status = greed.json.decode(line)
-				if following.now[name] == mine and type(status) == "table" then
-					mine.status = status
-					-- To ten seconds, so hubs following each other don't
-					-- tell each other of every second that passes.
-					local now = os.time()
-					mine.at = now - now % 10
-					changed()
-				end
-			end
-		end
+		end)
 		-- It ended: the session went, or it can't be watched (an older greed,
 		-- a machine that's off).
 		if following.now[name] == mine then
@@ -547,38 +554,91 @@ function M.go(found: { session: string, via: string?, home: boolean? })
 	end
 end
 
--- Runs `greed ctl TOOL ARGS` in the session `found` is in, as you: in
--- another session here, or on another machine over ssh. Nil once done,
--- else why not. The machine your client is on only tells this session
--- what's there; nothing there is done from here.
-local function ctl_there(
-	found: { session: string, via: string?, home: boolean?, machine: string? },
-	args: { string }
-): string?
+--- Where a session is, to reach it: its name, the ssh host for one on
+--- another machine, and whether it's on the machine your client is at.
+export type Place = { session: string, via: string?, home: boolean?, machine: string? }
+
+--- The command line that runs `greed ctl ARGS` as you in the session `found`
+--- is in: in another session here, or on another machine over ssh. Nil and
+--- why when it can't be reached from here: the machine your client is on
+--- only tells this session what's there, and nothing there is done from
+--- here.
+function M.command(found: Place, args: { string }): ({ string }?, string?)
 	if found.home then
-		return `{M.place(found)} is on the machine you're at: enter goes there`
+		return nil, `{M.place(found)} is on the machine you're at: enter goes there`
 	end
 	local program = greed.session.program()
 	if program == nil then
-		return "this greed can't run itself to reach other sessions"
+		return nil, "this greed can't run itself to reach other sessions"
 	end
 	local command = if found.via then { program, "ssh", found.via } else { program }
 	for _, arg in { "ctl", "--session", found.session, table.unpack(args) } do
 		table.insert(command, arg)
 	end
+	return command, nil
+end
+
+-- Runs `greed ctl TOOL ARGS` in the session `found` is in, as you: what it
+-- printed, or nil and why it couldn't.
+local function ctl_there(found: Place, args: { string }): (string?, string?)
+	local command, cant = M.command(found, args)
+	if command == nil then
+		return nil, cant
+	end
 	local ran, err = greed.process.run(command, { timeout = 30000 })
 	if ran == nil or ran.code ~= 0 then
 		local why = if ran then string.match(ran.stderr, "[^\n]+") else err
-		return `{args[1]} in {M.place(found)}: {why or "it failed"}`
+		return nil, `{args[1]} in {M.place(found)}: {why or "it failed"}`
 	end
-	return nil
+	return ran.stdout, nil
+end
+
+--- Calls the session method `method` with `params` in the session `found`
+--- is in, as you (`greed ctl call`): its answer, or nil and why not.
+function M.call(found: Place, method: string, params: any): (any, string?)
+	local printed, why = ctl_there(found, { "call", method, greed.json.encode(params) })
+	if printed == nil then
+		return nil, why
+	end
+	return greed.json.decode(printed)
+end
+
+--- Runs `greed ctl ARGS` in the session `found` is in, as you, for as long
+--- as it prints: each line it prints as JSON goes to `on_value`, and
+--- `on_end` hears it end. Returns the program, to kill when it's no longer
+--- wanted, or nil and why it couldn't start.
+function M.stream(
+	found: Place,
+	args: { string },
+	on_value: (value: any) -> (),
+	on_end: () -> ()
+): (greed.Child?, string?)
+	local command, cant = M.command(found, args)
+	if command == nil then
+		return nil, cant
+	end
+	local child, err = greed.process.spawn(command)
+	if child == nil then
+		return nil, err
+	end
+	greed.spawn(function()
+		each_line(child, function(line)
+			local value = greed.json.decode(line)
+			if value ~= nil then
+				on_value(value)
+			end
+		end)
+		on_end()
+	end)
+	return child, nil
 end
 
 --- Runs the action `name` (as its status lists them, like "allow") on the
 --- agent `found` in its session, as you (`greed ctl act`). Nil once done,
 --- else why not.
 function M.act(found: Found, name: string): string?
-	return ctl_there(found, { "act", `id={found.agent.id}`, `action={name}` })
+	local _, why = ctl_there(found, { "act", `id={found.agent.id}`, `action={name}` })
+	return why
 end
 
 --- Questions an agent in another session waits on you for, as its status
@@ -592,10 +652,9 @@ export type Asked = {
 --- Sends `answers` (by question id) to the questions `asked` in the session
 --- `found` is, as you (`greed ctl ask_answer`). Nil once sent, else why not.
 function M.answer(found: Session, asked: Asked, answers: { [string]: string }): string?
-	return ctl_there(
-		found,
-		{ "ask_answer", `id={asked.id}`, `answers={greed.json.encode(answers)}` }
-	)
+	local _, why =
+		ctl_there(found, { "ask_answer", `id={asked.id}`, `answers={greed.json.encode(answers)}` })
+	return why
 end
 
 -- Asks you each of `asked`'s questions in a picker, its choices to pick or

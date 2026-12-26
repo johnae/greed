@@ -714,6 +714,33 @@ export type Rpc = {
 	start: (command: { string }, opts: RpcOptions?) -> (RpcConnection?, string?),
 }
 
+--- A WebSocket connection opening on a server from `greed.web.serve`: `query` is what followed `?` in its URL (`/ws?code=1234`), `origin` and `host` its headers, to check.
+export type WebOpened = { connection: number, query: string, origin: string?, host: string? }
+
+--- What `greed.web.serve` serves and who hears from it. It listens on `address` ("127.0.0.1" unless given) and `port` (a free one unless given), and serves the files in `root` (`index.html` for a folder; nothing without one): the plugin's own folder, or any for a plugin with "fs.read". WebSocket connections are made on `/ws`; `on_open(opened)`, `on_message(connection, text)` and `on_close(connection)` hear them, each in a coroutine of its own, so it may wait.
+export type WebOptions = { address: string?, port: number?, root: string?, on_open: ((opened: WebOpened) -> ())?, on_message: ((connection: number, text: string) -> ())?, on_close: ((connection: number) -> ())? }
+
+--- A running web server, from `greed.web.serve`.
+export type WebServer = {
+	--- Where it listens; `port` is the one picked when none was asked for.
+	address: string,
+	port: number,
+	--- Sends `text` to `connection`; false once it has closed.
+	send: (self: WebServer, connection: number, text: string) -> boolean,
+	--- Closes `connection`, after what was sent to it.
+	close: (self: WebServer, connection: number) -> (),
+	--- Stops listening and closes every connection.
+	stop: (self: WebServer) -> (),
+	--- Whether it's still running.
+	running: (self: WebServer) -> boolean,
+}
+
+--- A web server for plugins: pages for browsers and phones, and WebSocket connections to the plugin. Who may connect and what they may do is the plugin's to decide; the server only carries messages.
+export type Web = {
+	--- Starts serving as `opts` say, or raises why it couldn't. Needs "web". The server is the plugin's, and stops when the plugin unloads.
+	serve: (opts: WebOptions) -> WebServer,
+}
+
 --- A program started with `greed.process.spawn`.
 export type Child = {
 	pid: number,
@@ -1759,6 +1786,10 @@ export type Hash = {
 	random: (count: number) -> string,
 	--- The digest of the file at `path`, read in pieces, or nil and why. Needs "fs.read".
 	sha256_file: (path: string) -> (string?, string?),
+	--- A new ECDSA P-256 key, base64url: `private` to keep (PKCS#8) and sign with, `public` the point to give out, as web push's VAPID wants it.
+	es256_key: () -> { private: string, public: string },
+	--- `data` signed with `private` from `es256_key`, as a JSON web token's ES256 signature (base64url). Errors on a key that isn't one.
+	es256_sign: (private: string, data: string) -> string,
 }
 
 --- Comparing values the way filters do, the same in a view's filter (`level>=warn`) and a table's `where` (`RESTARTS>0`): numbers as numbers, with sizes (`512Mi`, `1.5G`, `250m`), `%` and durations (`3d16h`, `500ms`); log levels in their order; anything else as text without minding case.
@@ -1827,6 +1858,8 @@ export type Text = {
 	width: (text: string, tab_width: number?) -> number,
 	--- The matches of the regex `pattern` in `text`, first to last (at most `limit`): where each starts and ends, as `string.find` says it, its text, and its groups by number (false for one that took no part). Nil and why for a bad pattern. Searches and filters on a buffer go through `Buffer.find`.
 	matches: (text: string, pattern: string, limit: number?) -> ({ TextMatch }?, string?),
+	--- `text` as a QR code: its rows of modules, top to bottom, each true where it's dark, without the quiet border around it. Raises for text too long to fit.
+	qr: (text: string) -> { { boolean } },
 }
 
 --- Reading and writing the file system. Failures return nil and a message.
@@ -1836,8 +1869,8 @@ export type Fs = {
 	--- The entries directly in `dir`, folders first, then by name. Hidden
 	--- entries and ones `.gitignore` excludes are left out unless asked for.
 	list: (dir: string, opts: { hidden: boolean?, ignored: boolean? }?) -> ({ DirEntry }?, string?),
-	--- The file's text, or its first `limit` bytes.
-	read: (path: string, limit: number?) -> (string?, string?),
+	--- The file's text, or its first `limit` bytes; with `from`, starting that many bytes in, as for reading on in a file that grows.
+	read: (path: string, limit: number?, from: number?) -> (string?, string?),
 	--- The file's bytes as they are, for a file that isn't text, like an image.
 	read_bytes: (path: string) -> (string?, string?),
 	--- What's at `path`; nil if nothing is, and nil and why when it can't tell, as when a folder above it can't be read.
@@ -2196,6 +2229,7 @@ export type Greed = {
 	keys: Keys,
 	process: Process,
 	rpc: Rpc,
+	web: Web,
 	http: Http,
 	secrets: Secrets,
 	terminal: Terminals,
@@ -2269,8 +2303,8 @@ export type Greed = {
 	option: Options,
 	history: History,
 	clipboard: Clipboard,
-	--- Base64, as data goes in JSON, like an image for a model: `encode` takes bytes, `decode` gives them back, or nil for text that isn't base64.
-	base64: { encode: (bytes: string) -> string, decode: (text: string) -> string? },
+	--- Base64, as data goes in JSON, like an image for a model: `encode` takes bytes (with `url`, the URL-safe alphabet without padding, as JSON web tokens use), `decode` gives them back, or nil for text that isn't base64.
+	base64: { encode: (bytes: string, url: boolean?) -> string, decode: (text: string) -> string? },
 	client: Client,
 	lsp: Lsp,
 	fs: Fs,

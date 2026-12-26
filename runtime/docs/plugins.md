@@ -89,6 +89,7 @@ capabilities = ["proc", "fs.read"]
 | `clipboard` | Reading what you copied (`greed.clipboard.get`, `history`, and `image` for the image on the system clipboard of the client you're at); setting it needs nothing |
 | `net` | The network: `greed.http` to any host, and the Claude Code connection |
 | `net:HOST` | `greed.http` to one host, e.g. `net:api.anthropic.com` |
+| `web` | `greed.web.serve`: pages and WebSocket connections on a network port, for browsers and phones. Files only from the plugin's own folder, unless it also has `fs.read` |
 | `secrets:NAME` | `greed.secrets.get("NAME")`, e.g. `secrets:anthropic` for an API key |
 | `secrets` | Every secret, and keeping new ones |
 | `eval` | `greed.eval`, which runs Luau with every capability |
@@ -1885,6 +1886,36 @@ local notes = assert(greed.sikt.compile('use "notes" find link or tag', {
 	},
 }))
 ```
+
+### Web pages
+
+`greed.web.serve(opts)` (capability `web`) serves the files of a folder and
+takes WebSocket connections on `/ws`, for a page in a browser or on a phone:
+
+```luau
+local server
+server = greed.web.serve({
+	root = my_folder .. "/page", -- index.html and what it loads
+	on_open = function(opened) -- { connection, query, origin, host }
+		if opened.query ~= "code=" .. code then
+			server:close(opened.connection)
+		end
+	end,
+	on_message = function(connection, text)
+		server:send(connection, greed.json.encode({ heard = text }))
+	end,
+})
+greed.echo(`listening on {server.address}:{server.port}`)
+```
+
+It listens on `127.0.0.1` and a free port unless `address` and `port` say
+otherwise; put `tailscale serve` or an ssh tunnel in front to reach it from
+elsewhere. Who may connect and what they may do is up to your handlers:
+the server checks nothing. Files come only from the plugin's own folder
+unless it also has `fs.read`, and never ones whose name starts with `.`.
+Pages get a content security policy that lets them load and connect to the
+server and nothing else. `server:stop()` stops it, and so does unloading
+the plugin.
 
 ### The shell
 

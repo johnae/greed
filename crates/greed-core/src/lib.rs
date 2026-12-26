@@ -52,6 +52,7 @@ pub mod starting;
 pub mod syntax;
 pub mod terminal;
 pub mod theme;
+pub mod web;
 
 use std::fmt;
 

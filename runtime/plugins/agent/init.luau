@@ -13,7 +13,9 @@ local problems = require("@self/problems")
 require("@self/tools")
 require("@self/objects")
 local status = require("@self/status")
+local conversations = require("@self/conversations")
 require("@self/hooks")
+require("@self/terminal_conversations")
 require("@self/commands")
 require("@self/ide")
 local claude = require("@self/claude")
@@ -62,6 +64,7 @@ export type FileEdits = proposals.FileEdits
 export type FileChanges = proposals.FileChanges
 export type WorkingEntry = working.Entry
 export type EvalEntry = eval.Entry
+export type Conversation = conversations.Conversation
 
 -- Frozen, so no plugin can put its own function in place of one of these,
 -- like a `propose` that says the user accepted.
@@ -79,6 +82,9 @@ return table.freeze({
 	--- Answering a session method beside MCP's, like `status/watch`
 	--- (registry.luau).
 	method = registry.method,
+	--- Conversations with agents followed and talked to from elsewhere, like
+	--- a phone, each kind of agent providing its own (conversations.luau).
+	conversations = table.freeze(conversations),
 	tools = registry.tools,
 	--- Groups of tools agents switch on when they need them (registry.luau).
 	group = registry.group,

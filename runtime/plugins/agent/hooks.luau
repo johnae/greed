@@ -10,6 +10,7 @@ local core = require("@core")
 local registry = require("./registry")
 local terminal = require("@terminal")
 local ask = require("./ask")
+local conversations = require("./conversations")
 
 local M = {}
 
@@ -55,6 +56,32 @@ local HOOK_INPUT = registry.schema.object({
 	agent = { type = "string", description = 'Which agent (default "claude")' },
 }, { "terminal", "hook" })
 
+-- The session file each terminal's Claude Code writes, as its hooks say, by
+-- the terminal's buffer id.
+local transcripts: { [number]: string } = {}
+
+--- The session file Claude Code in the terminal shown in `buffer` writes
+--- its conversation to, as its hooks named it.
+function M.transcript(buffer: number): string?
+	return transcripts[buffer]
+end
+
+--- Whether `hook` names Claude Code's session file the way Claude Code
+--- does: `…/projects/FOLDER/SESSION.jsonl`, SESSION the hook's
+--- `session_id`. Nothing else is read, so what a hook is told can't point
+--- Greed at another file.
+function M.session_file(hook: { [string]: any }): boolean
+	local path, session = hook.transcript_path, hook.session_id
+	if type(path) ~= "string" or type(session) ~= "string" then
+		return false
+	end
+	if not string.match(session, "^[%x%-]+$") or string.find(path, "/..", 1, true) then
+		return false
+	end
+	local name = string.gsub(session, "%-", "%%-")
+	return string.match(path, `^/.*/projects/[^/]+/{name}%.jsonl$`) ~= nil
+end
+
 -- Tells the terminal `args.terminal` what its agent's hook said: its state,
 -- or nil when the hook says nothing about that. Gives back the terminal and
 -- the hook's input.
@@ -66,6 +93,13 @@ local function report(args: { [string]: any }): (terminal.Term, { [string]: any 
 	local hook: { [string]: any } = if type(args.hook) == "table" then args.hook :: any else {}
 	local state = M.state_of(hook)
 	local term: terminal.Term = found.value
+	local id = term.buffer:id()
+	if M.session_file(hook) and transcripts[id] ~= hook.transcript_path then
+		transcripts[id] = hook.transcript_path
+		greed.fs.watch(hook.transcript_path)
+	end
+	-- Whoever follows its conversation looks again.
+	conversations.changed(`terminal:{id}`)
 	if state then
 		-- The agent's own hooks: only `greed ctl` reaches this tool, and
 		-- nothing a program prints can stand in for them.
@@ -109,7 +143,8 @@ M.HOLD = 30 * 60 * 1000
 
 --- A question held for you: what it asks, where the answer goes, and the
 --- rules Claude Code offers for not asking again.
-export type Held = { title: string, answer: greed.Signal, suggestions: any }
+--- `note` is what you wrote with a rejection: what to do instead.
+export type Held = { title: string, answer: greed.Signal, suggestions: any, note: string? }
 
 -- The questions held, by the terminal's buffer id.
 local held: { [number]: Held } = {}
@@ -144,15 +179,38 @@ function M.held(buffer: number): Held?
 	return held[buffer]
 end
 
--- What a permission request asks, in a line: the tool and what it's given
--- that says the most (the command, the file).
-local function asking(hook: { [string]: any }): string
-	local input: { [string]: any } = if type(hook.tool_input) == "table"
-		then hook.tool_input :: any
-		else {}
-	local what = input.command or input.file_path or input.path or input.url or input.pattern
-	local tool = tostring(hook.tool_name or "a tool")
-	return if what then `{tool}: {what}` else tool
+-- Tells whoever follows the terminal in `buffer`, or its conversation, that
+-- what it asks changed.
+local function touch(buffer: number)
+	core.objects.changed(`terminal:{buffer}`)
+	conversations.changed(`terminal:{buffer}`)
+end
+
+--- Answers the question held for the terminal in `buffer` with "allow",
+--- "allow-always" or "reject", a rejection with `note` as what to do
+--- instead. False when none is held, or allowing for good isn't offered.
+function M.answer(buffer: number, answer: string, note: string?): boolean
+	local mine = held[buffer]
+	local offered = answer == "allow"
+		or answer == "reject"
+		or (answer == "allow-always" and mine ~= nil and mine.suggestions ~= nil)
+	if mine == nil or not offered then
+		return false
+	end
+	if answer == "reject" and note and string.match(note, "%S") then
+		mine.note = core.text.trim(note)
+	end
+	mine.answer:send(answer)
+	return true
+end
+
+--- A call of Claude Code's tool `tool` with `input`, in a line: the tool
+--- and what it's given that says the most (the command, the file).
+function M.describe(tool: any, input: any): string
+	local given: { [string]: any } = if type(input) == "table" then input else {}
+	local what = given.command or given.file_path or given.path or given.url or given.pattern
+	local name = tostring(tool or "a tool")
+	return if what then `{name}: {what}` else name
 end
 
 -- What Claude Code is told for an answer, as its permission hook prints it;
@@ -164,7 +222,12 @@ local function decision(answer: string, mine: Held): string
 	elseif answer == "allow-always" then
 		said = { behavior = "allow", updatedPermissions = mine.suggestions }
 	elseif answer == "reject" then
-		said = { behavior = "deny", message = "The user rejected this." }
+		said = {
+			behavior = "deny",
+			message = if mine.note
+				then `The user rejected this: {mine.note}`
+				else "The user rejected this.",
+		}
 	else
 		return ""
 	end
@@ -189,12 +252,12 @@ registry.tool({
 			return ""
 		end
 		local mine: Held = {
-			title = asking(hook),
+			title = M.describe(hook.tool_name, hook.tool_input),
 			answer = greed.signal(),
 			suggestions = hook.permission_suggestions,
 		}
 		held[id] = mine
-		core.objects.changed(`terminal:{id}`)
+		touch(id)
 		-- Let go once you look at it, or after a while, for it to ask there.
 		local since = greed.now()
 		greed.spawn(function()
@@ -207,7 +270,7 @@ registry.tool({
 		end)
 		local answer = mine.answer:wait()
 		held[id] = nil
-		core.objects.changed(`terminal:{id}`)
+		touch(id)
 		return decision(tostring(answer), mine)
 	end,
 })
@@ -261,7 +324,7 @@ registry.tool({
 			table.insert(questions, { id = text, question = text, choices = choices })
 		end
 		asking_in[id] = questions[1].question
-		core.objects.changed(`terminal:{id}`)
+		touch(id)
 		local answers, cancelled = ask.ask(
 			`{term.agent and term.agent.name or "claude"} asks`,
 			questions,
@@ -270,7 +333,7 @@ registry.tool({
 			end
 		)
 		asking_in[id] = nil
-		core.objects.changed(`terminal:{id}`)
+		touch(id)
 		if cancelled then
 			return ""
 		end
@@ -302,10 +365,7 @@ for _, name in { "allow", "allow-always", "reject" } do
 		end,
 		run = function(target)
 			local term: terminal.Term = target.value
-			local mine = held[term.buffer:id()]
-			if mine then
-				mine.answer:send(name)
-			end
+			M.answer(term.buffer:id(), name)
 		end,
 	})
 end

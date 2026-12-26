@@ -12,11 +12,12 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender};
 use serde_json::{Value, json};
+use tungstenite::Message;
 use tungstenite::handshake::server::{ErrorResponse, Request as Handshake, Response};
 use tungstenite::http::HeaderValue;
-use tungstenite::{Message, WebSocket};
 
 use crate::control::{Reply, Request, new_token};
+use crate::web::{flush, timed_out};
 
 /// The header Claude Code sends the lock file's token in.
 const AUTH_HEADER: &str = "x-claude-code-ide-authorization";
@@ -184,19 +185,6 @@ fn serve(
             Err(err) => return Err(err),
         }
     }
-}
-
-fn flush(socket: &mut WebSocket<TcpStream>) -> tungstenite::Result<()> {
-    match socket.flush() {
-        Err(err) if timed_out(&err) => Ok(()),
-        other => other,
-    }
-}
-
-/// Whether `err` only means the read timeout passed with nothing to do.
-fn timed_out(err: &tungstenite::Error) -> bool {
-    matches!(err, tungstenite::Error::Io(err)
-        if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut))
 }
 
 /// Passes one JSON-RPC message to the editor, and queues the response once

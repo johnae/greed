@@ -237,6 +237,8 @@ test("agents find commands by what they do and run one, its arguments checked", 
 	assert(not ok and string.find(tostring(err), "isn't a number", 1, true), tostring(err))
 	local danger = assert(tool("run_command").danger)
 	assert(danger({ name = "quit-session" }) ~= nil, "quitting asks")
+	assert(danger({ name = "web-pair" }) ~= nil, "pairing a phone asks")
+	assert(danger({ name = "project-trust" }) ~= nil, "trusting a project asks")
 	assert(danger({ name = "test-greet" }) == nil)
 	core.risk.editor_command("test-greet", "greets everyone you know")
 	assert(

@@ -1,0 +1,120 @@
+# On your phone
+
+The hub of a machine can serve a page for phones and browsers: what waits
+for you and what the agents on every machine are doing. It's served by
+your own Greed and seen only by devices you paired.
+
+Tap an agent (Greed's own, one over ACP like Claude Code from `space i n`,
+or Claude Code in a terminal from `space i C`) to follow its transcript as
+it works:
+
+- Write in the box and press Send (`ctrl-enter` on a computer). While the
+  agent works, the message waits its turn; while it asks something, the
+  message rejects that and says what to do instead, as in the editor.
+- A question shows its answers as buttons. With text in the box, a
+  rejection takes it along. A question only you may answer takes a second
+  tap to allow.
+- Thoughts and tool calls are folded; tap one to open it.
+
+Claude Code in a terminal takes a message only while it waits at its
+prompt. Its transcript shows after its first step, once its hooks say
+where it keeps it.
+
+Questions an agent asks you with its `ask` tool show under "Waiting for
+you" with their choices and a box for your own words.
+
+The phone answers as you, with the same rules as the editor.
+
+## Todos
+
+The page lists the open todos in your notes (and the hub session's
+project notes), soonest due first, as `space n a` does. Tap the box to
+tick one, Remind… to add a reminder to it, or add a new one with a due
+date and a reminder; it goes to the inbox note. Changes are made in the
+note itself, so they show in the editor at once.
+
+## Setting it up
+
+1. Have the hub serve it, in your `init.luau`:
+
+   ```luau
+   greed.option.set("web-serve", true)
+   ```
+
+   The page listens on `127.0.0.1:7676` (`web-address`, `web-port`).
+
+2. Make it reachable from your phone. With [Tailscale](https://tailscale.com)
+   on both, on the machine Greed runs on:
+
+   ```bash
+   tailscale serve --bg 7676
+   ```
+
+   and set the address it prints:
+
+   ```luau
+   greed.option.set("web-url", "https://eris.tail1234.ts.net")
+   ```
+
+   An ssh tunnel works too (`ssh -L 7676:127.0.0.1:7676 eris`), for a
+   browser on the machine you tunnel from.
+
+3. `:web-pair` shows a QR code and a link. Scan the code with the phone, or
+   open the link in a desktop browser. The code works once, for ten
+   minutes.
+
+In Chrome on Android, "Add to Home screen" from the menu installs the page
+as an app.
+
+## Notifications
+
+Tap Notify me at the top, and allow notifications. From then on the hub
+tells the phone when something new waits for you (an agent asks, a
+question comes or a reminder goes off) and the page isn't on screen.
+This needs the page over https, as with `tailscale serve`.
+
+The notice says only "Something waits for you". It goes through your
+browser's push service (Google's for Chrome and Android, Mozilla's for
+Firefox, Apple's for Safari), which sees that Greed sent something and
+nothing more; the page shows what it is. Greed sends to no other address.
+Tap Notifying to turn them off.
+
+## Devices
+
+| Command | |
+|---|---|
+| `:web-pair` | Pair a phone or browser |
+| `:web-devices` | The paired devices, when each was last seen; pick one to let it go |
+
+A paired device keeps a token that signs it in; Greed keeps only its hash,
+in its data folder. Letting a device go closes its connections and it has
+to be paired again. A device not seen for 60 days is let go by itself.
+
+## Safety
+
+A paired phone acts as you: it answers agents' questions, allows their
+tool calls and changes your todos. Let a lost phone go with
+`:web-devices`.
+
+- The page listens on 127.0.0.1 only, unless you change `web-address`.
+  Over plain http on a network anyone there can read the traffic and a
+  device's token, so put `tailscale serve` or an ssh tunnel in front.
+  `:web-pair` warns when it listens elsewhere.
+- A connection is taken only from the page's own address: localhost,
+  `web-address` or `web-url`. A site you visit can't reach it, even by
+  pointing its own name at 127.0.0.1.
+- A connection that doesn't sign in within 10 seconds is closed, and no
+  more than 64 are served at once.
+- A pairing code works once, for ten minutes. It's in the link's `#`, so
+  it never reaches a server's logs, and the page takes it out of the
+  address once read.
+- An agent in Greed asks you before running `:web-pair`.
+
+## Options
+
+| Option | |
+|---|---|
+| `web-serve` | Serve the page from this machine's hub session (`false`) |
+| `web-address` | Where it listens (`127.0.0.1`) |
+| `web-port` | The port (`7676`) |
+| `web-url` | The address devices reach it at, for the link `:web-pair` shows (empty: the address it listens on) |

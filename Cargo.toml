@@ -27,6 +27,8 @@ greed-chat = { path = "crates/greed-chat" }
 greed-dirs = { path = "crates/greed-dirs" }
 greed-index = { path = "crates/greed-index" }
 greed-text = { path = "crates/greed-text" }
+httparse = "1.10"
+qrcodegen = "1.8"
 ignore = "0.4"
 mlua = { version = "0.12", features = ["luau", "error-send", "serialize"] }
 nucleo-matcher = "0.3"

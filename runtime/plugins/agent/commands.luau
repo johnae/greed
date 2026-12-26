@@ -17,6 +17,19 @@ local LISTED = 40
 -- something: such a run asks the user every time.
 local CLOSING = { "quit", "close", "delete", "remove", "kill", "detach", "forget", "discard" }
 
+-- Words in a command's name that say it lets someone in as the user, like
+-- pairing a phone: such a run asks the user every time too.
+local GRANTING = { "pair", "trust" }
+
+local function mentions(name: string, words: { string }): boolean
+	for _, word in words do
+		if string.find(name, word, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
 -- An argument as `commands` shows it: its name, then its type and whether
 -- it can be left out, when it says.
 local function shown_arg(arg: greed.ArgSpec): string
@@ -128,13 +141,14 @@ registry.tool({
 		if why then
 			return `{name} {why}`
 		end
-		for _, word in CLOSING do
-			if string.find(name, word, 1, true) then
-				-- A wrong view is said when it runs.
-				local ok, view = pcall(target, args)
-				local where = in_view(if ok then view else nil)
-				return `{name} would run{where} and may close, delete or stop something`
-			end
+		if mentions(name, GRANTING) then
+			return `{name} would let a device or another program in as the user`
+		end
+		if mentions(name, CLOSING) then
+			-- A wrong view is said when it runs.
+			local ok, view = pcall(target, args)
+			local where = in_view(if ok then view else nil)
+			return `{name} would run{where} and may close, delete or stop something`
 		end
 		return nil
 	end,

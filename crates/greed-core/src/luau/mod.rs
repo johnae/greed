@@ -52,6 +52,7 @@ mod text;
 mod theme;
 mod track;
 mod watch;
+mod web;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -275,6 +276,8 @@ pub(crate) struct State {
     pub children: process::Children,
     /// JSON-RPC connections made with `greed.rpc.start`.
     pub rpcs: rpc::Peers,
+    /// Web servers started with `greed.web.serve`.
+    pub web: web::Servers,
     /// Command line commands plugins added.
     pub cli: cli::Commands,
     /// Runs of plugin code that held the editor up.
@@ -589,6 +592,7 @@ impl Host {
             http: http::Streams::default(),
             children: process::Children::default(),
             rpcs: rpc::Peers::default(),
+            web: web::Servers::default(),
             cli: cli::Commands::default(),
             stalls: stalls::Stalls::default(),
             errors: errors::Errors::default(),
@@ -1813,6 +1817,7 @@ fn remove_owned_by(state: &mut State, name: &str) -> Vec<crate::ViewId> {
     state.terminals.remove_owned_by(name);
     state.children.remove_owned_by(name);
     state.rpcs.remove_owned_by(name);
+    state.web.remove_owned_by(name);
     state.watches.remove_owned_by(name);
     state.http.remove_owned_by(name);
     // Dropping the connection removes its lock file.

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#303446">
+<title>Greed</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <img src="icon.png" alt="" width="24" height="24">
+  <h1>Greed</h1>
+  <span class="link" id="link" role="status">connecting</span>
+  <button type="button" class="notify" id="notify" hidden>Notify me</button>
+</header>
+
+<main id="main">
+  <section class="pair" id="pair" hidden>
+    <h2>Pair this device</h2>
+    <p>Run <code>:web-pair</code> in Greed, then scan the code with this
+    phone, or open the link it shows in this browser.</p>
+    <p class="problem" id="problem" hidden></p>
+  </section>
+
+  <div class="columns" id="status" hidden>
+    <div>
+    <section class="waiting" aria-labelledby="waiting-title">
+      <h2 id="waiting-title">Waiting for you</h2>
+      <ol id="waiting"></ol>
+      <p class="quiet" id="nothing-waits">Nothing waits for you.</p>
+      <p class="chat-note problem" id="list-note" role="alert" hidden></p>
+    </section>
+    <section class="todos" aria-labelledby="todos-title">
+      <h2 id="todos-title">Todos</h2>
+      <form class="todo-add" id="todo-add">
+        <input type="text" class="own" id="todo-text" placeholder="Add a todo" aria-label="New todo" autocomplete="off">
+        <div class="todo-when">
+          <label>Due <input type="date" id="todo-due"></label>
+          <label>Remind <input type="datetime-local" id="todo-remind"></label>
+          <button type="submit" class="option allow">Add</button>
+        </div>
+      </form>
+      <p class="chat-note problem" id="todo-note" role="alert" hidden></p>
+      <ul class="todo-list" id="todo-list"></ul>
+      <p class="quiet" id="no-todos" hidden>Nothing to do.</p>
+    </section>
+    </div>
+    <section class="machines" aria-labelledby="machines-title">
+      <h2 id="machines-title">Machines</h2>
+      <div id="machines"></div>
+    </section>
+  </div>
+
+  <section class="chat" id="chat" hidden aria-labelledby="chat-title">
+    <div class="chat-head">
+      <button type="button" class="back" id="back" aria-label="Back to the list">‹</button>
+      <div>
+        <h2 id="chat-title"></h2>
+        <p class="chat-state" id="chat-state" role="status"></p>
+      </div>
+    </div>
+    <ol class="entries" id="entries"></ol>
+    <p class="chat-note" id="chat-note" hidden></p>
+    <form class="composer" id="composer">
+      <textarea id="message" rows="1" placeholder="Message" aria-label="Message to the agent"></textarea>
+      <button type="submit" id="send">Send</button>
+    </form>
+  </section>
+</main>
+</body>
+</html>

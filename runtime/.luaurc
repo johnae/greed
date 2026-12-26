@@ -59,6 +59,7 @@
 		"slides": "./plugins/slides",
 		"watch": "./plugins/watch",
 		"remote": "./plugins/remote",
-		"ui": "./plugins/ui"
+		"ui": "./plugins/ui",
+		"web": "./plugins/web"
 	}
 }

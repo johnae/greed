@@ -1,0 +1,13 @@
+name = "web"
+requires = ["core", "hub", "agent", "picker", "notes"]
+# Serves the page for phones and browsers, and keeps the paired devices
+# (hashes of their tokens) in its data folder. Push messages go only to the
+# browsers' push services.
+capabilities = [
+  "web",
+  "fs.read",
+  "fs.write",
+  "net:fcm.googleapis.com",
+  "net:updates.push.services.mozilla.com",
+  "net:web.push.apple.com",
+]

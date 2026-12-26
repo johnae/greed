@@ -788,3 +788,135 @@ fn greed_ls_says_nothing_a_style_from_your_config_tells_a_person() {
         "{said:?} {err:?}"
     );
 }
+
+/// Starts the acp plugin's fake agent in the session `name`, its session
+/// idle and ready; returns its id as the status names it.
+fn fake_agent(world: &World, name: &str) -> String {
+    let id = world.eval(
+        name,
+        "local greed = require('@greed') local acp = require('@acp') \
+         local fake = { name = 'fake', title = 'Fake', commands = { { 'sh', greed.plugin.dirs().acp .. '/test/fake-agent.sh' } } } \
+         acp.register(fake) \
+         local s = assert(acp.start(fake, greed.project.current().root)) \
+         return 'agent-session:' .. s.id",
+    );
+    world.wait_for("the agent to be ready", |w| {
+        w.eval(
+            name,
+            "for _, s in require('@acp').sessions() do if s.status == 'idle' then return 'idle' end end return 'no'",
+        ) == "idle"
+    });
+    id
+}
+
+#[test]
+fn an_agents_transcript_is_followed_and_talked_to_from_another_session() {
+    use std::io::BufRead;
+    let Some(world) = World::new("ctl-follow") else {
+        return;
+    };
+    let mut servers: Vec<Child> = ["alpha", "beta"]
+        .iter()
+        .map(|name| serve(&world, &world.project(name, &[("a.txt", "a\n")])))
+        .collect();
+    world.wait_for("two sessions", |w| w.sessions().lines().count() == 2);
+    let agent = fake_agent(&world, "beta");
+
+    // greed ctl follow prints the transcript, then each change, a line each.
+    let mut command = Command::new(GREED);
+    command
+        .args(["ctl", "--session", "beta", "follow", &agent])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    world.env(&mut command);
+    let mut follow = command.spawn().unwrap();
+    // Read on a thread of its own, so a line that never comes fails the test
+    // rather than holding it up.
+    let stdout = follow.stdout.take().unwrap();
+    let (lines, read) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(stdout)
+            .lines()
+            .map_while(Result::ok)
+        {
+            if lines.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    let next = || {
+        read.recv_timeout(std::time::Duration::from_secs(20))
+            .expect("greed ctl follow said nothing more")
+    };
+    let first = next();
+    assert!(first.contains(&format!("\"id\":\"{agent}\"")), "{first}");
+
+    let params = format!("{{\"id\":\"{agent}\",\"text\":\"hello\"}}");
+    let out = world.greed(&["ctl", "--session", "beta", "call", "agent/send", &params]);
+    assert!(out.status.success(), "{:?}", text(&out));
+    let mut heard = String::new();
+    while !heard.contains("Hello there") {
+        heard.push_str(&next());
+    }
+    assert!(
+        heard.contains("\"text\":\"hello\""),
+        "your message came first: {heard}"
+    );
+    let _ = follow.kill();
+    let _ = follow.wait();
+
+    // From alpha, the hub, as the phone's page does: follow it, ask it to
+    // edit, and answer its question.
+    let log = world.root.join("followed");
+    world.eval(
+        "alpha",
+        &format!(
+            "local greed = require('@greed') local hub = require('@hub') \
+             local said = {{}} \
+             hub.stream({{ session = 'beta' }}, {{ 'follow', '{agent}' }}, function(change) \
+               table.insert(said, greed.json.encode(change)) \
+               greed.fs.write({log:?}, table.concat(said, '\\n')) end, function() end)"
+        ),
+    );
+    let sent = world.root.join("sent");
+    world.eval(
+        "alpha",
+        &format!(
+            "local greed = require('@greed') \
+             greed.spawn(function() local _, why = require('@hub').call({{ session = 'beta' }}, 'agent/send', {{ id = '{agent}', text = 'edit a.txt' }}) \
+             greed.fs.write({sent:?}, tostring(why or 'sent')) end)"
+        ),
+    );
+    common::wait_until("alpha to send it", || {
+        std::fs::read_to_string(&sent).is_ok_and(|said| said == "sent")
+    });
+    // The option that allows it, from the question as alpha heard it.
+    let allow = || -> Option<String> {
+        let said = std::fs::read_to_string(&log).ok()?;
+        said.lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .flat_map(|change| change["entries"].as_array().cloned().unwrap_or_default())
+            .filter_map(|entry| entry["permission"]["options"].as_array().cloned())
+            .flatten()
+            .find(|option| option["kind"] == "allow_once")
+            .and_then(|option| option["id"].as_str().map(str::to_owned))
+    };
+    common::wait_until("the question to reach alpha", || allow().is_some());
+    let option = allow().unwrap();
+    world.eval(
+        "alpha",
+        &format!(
+            "require('@greed').spawn(function() require('@hub').call({{ session = 'beta' }}, 'agent/answer', {{ id = '{agent}', option = '{option}' }}) end)"
+        ),
+    );
+    world.wait_for("the edit, allowed from alpha", |_| {
+        std::fs::read_to_string(world.root.join("beta/a.txt")).is_ok_and(|a| a == "edited\n")
+            || std::fs::read_to_string(&log).is_ok_and(|said| said.contains("Edited it."))
+    });
+    for name in ["alpha", "beta"] {
+        world.eval(name, "require('@greed').quit()");
+    }
+    for server in &mut servers {
+        let _ = server.wait();
+    }
+}
