@@ -494,8 +494,9 @@ end
 --- place of any it followed: `{ type = "transcript", agent, change }` for
 --- the transcript now and each change (see acp's remote.luau), and
 --- `{ type = "transcript-ended", agent, why }` when it can't be followed any
---- more, `why` if it said.
-function M.open(connection: number, key: any)
+--- more, `why` if it said. With `tail` only its last entries come at first,
+--- and `M.earlier` gives those before.
+function M.open(connection: number, key: any, tail: boolean?)
 	unfollow(connection)
 	local where = place_of(connection, key)
 	if where == nil then
@@ -504,7 +505,11 @@ function M.open(connection: number, key: any)
 	-- Noted before it starts, so what it says first isn't dropped.
 	local mine: Followed = { key = key }
 	followed[connection] = mine
-	local child, why = hub.stream(where.place, { "follow", where.id }, function(change)
+	local args = { "follow", where.id }
+	if tail then
+		table.insert(args, tostring(M.TAIL))
+	end
+	local child, why = hub.stream(where.place, args, function(change)
 		if followed[connection] == mine then
 			send(connection, { type = "transcript", agent = key, change = change })
 		end
@@ -520,6 +525,33 @@ function M.open(connection: number, key: any)
 		return
 	end
 	mine.child = child
+end
+
+--- How many entries of a transcript a page gets at a time.
+M.TAIL = 100
+
+--- Sends `connection` entries of an agent's transcript before those it has:
+--- `{ type = "earlier", agent, before }` is answered with the same and
+--- `from`, where they start, and `entries`, or with `why` not.
+function M.earlier(connection: number, message: { [string]: any })
+	local where = place_of(connection, message.agent)
+	if where == nil then
+		return
+	end
+	local got, why = hub.call(
+		where.place,
+		"agent/entries",
+		{ id = where.id, before = tonumber(message.before) or 1, last = M.TAIL }
+	)
+	local found = type(got) == "table"
+	send(connection, {
+		type = "earlier",
+		agent = message.agent,
+		before = message.before,
+		from = if found then got.from else nil,
+		entries = if found then got.entries else nil,
+		why = if found then nil else why or "it didn't answer",
+	})
 end
 
 --- The most photos one message takes.
@@ -770,7 +802,9 @@ function M.receive(connection: number, text: string)
 	elseif signed[connection] == nil then
 		refuse(connection, "sign in first", "unpaired")
 	elseif message.type == "open" then
-		M.open(connection, message.agent)
+		M.open(connection, message.agent, message.tail == true)
+	elseif message.type == "earlier" then
+		M.earlier(connection, message)
 	elseif message.type == "close" then
 		unfollow(connection)
 	elseif message.type == "projects" then

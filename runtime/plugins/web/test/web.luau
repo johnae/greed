@@ -212,6 +212,11 @@ test(
 					first.type == "transcript" and first.change.entries[1].text == "hi",
 					first.type
 				)
+				web.receive(
+					1,
+					message({ type = "open", agent = "eris/greed/agent-session:1", tail = true })
+				)
+				assert(started[2].args[3] == tostring(web.TAIL), "only its end, when asked so")
 				assert(on_change)({
 					from = 2,
 					count = 2,

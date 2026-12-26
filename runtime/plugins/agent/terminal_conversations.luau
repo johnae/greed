@@ -181,43 +181,51 @@ function M.conversation(id: string): conversations.Conversation?
 		return nil
 	end
 	local buffer = term.buffer:id()
+	-- Every entry it has now.
+	local function all(): { Entry }
+		local out: { Entry } = {}
+		local path = hooks.transcript(buffer)
+		if path then
+			local read = M.read_on(reads[path] or M.fresh(), path)
+			reads[path] = read
+			table.move(read.entries, 1, #read.entries, 1, out)
+		else
+			table.insert(
+				out,
+				{
+					kind = "note",
+					text = "Its transcript shows once its hooks say where it keeps it, after its next step.",
+				} :: Entry
+			)
+		end
+		local held = hooks.held(buffer)
+		if held then
+			table.insert(
+				out,
+				{
+					kind = "permission",
+					permission = {
+						title = held.title,
+						kind = "execute",
+						options = greed.json.array(options_of(held)),
+					},
+				} :: Entry
+			)
+		elseif term.agent and term.agent.state == "waiting" then
+			table.insert(
+				out,
+				{ kind = "note", text = "It asks something in its terminal." } :: Entry
+			)
+		end
+		return out
+	end
 	return {
-		entries = function()
-			local out: { Entry } = {}
-			local path = hooks.transcript(buffer)
-			if path then
-				local read = M.read_on(reads[path] or M.fresh(), path)
-				reads[path] = read
-				table.move(read.entries, 1, #read.entries, 1, out)
-			else
-				table.insert(
-					out,
-					{
-						kind = "note",
-						text = "Its transcript shows once its hooks say where it keeps it, after its next step.",
-					} :: Entry
-				)
-			end
-			local held = hooks.held(buffer)
-			if held then
-				table.insert(
-					out,
-					{
-						kind = "permission",
-						permission = {
-							title = held.title,
-							kind = "execute",
-							options = greed.json.array(options_of(held)),
-						},
-					} :: Entry
-				)
-			elseif term.agent and term.agent.state == "waiting" then
-				table.insert(
-					out,
-					{ kind = "note", text = "It asks something in its terminal." } :: Entry
-				)
-			end
-			return out
+		count = function()
+			return #all()
+		end,
+		entries = function(from: number?, to: number?)
+			local entries = all()
+			return table.move(entries, from or 1, to or #entries, 1, {})
 		end,
 		about = function()
 			local agent = term.agent

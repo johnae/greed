@@ -21,6 +21,8 @@ it works:
   rejection takes it along. A question only you may answer takes a second
   tap to allow.
 - Thoughts and tool calls are folded; tap one to open it.
+- A long chat opens at its end, and what came earlier loads as you scroll
+  up.
 - Images show in the transcript, yours and the ones the agent sends, and
   load as you scroll to them. Tap one to see it larger.
 - `+` adds photos to your message, ten at most (or paste one, in a

@@ -53,16 +53,19 @@ again on each change (an agent starts waiting, a command finishes out of
 sight), and at least every 15 seconds, so a script can tell a session that
 went away from a quiet one. `greed ctl watch | jq` always shows the latest.
 
-`greed ctl follow AGENT` prints an agent's transcript (Greed's own, one
-over ACP or Claude Code in a terminal, as the status names it) as a JSON
-line, then a line for each change: the entries from the first that changed
-to the end. `greed ctl call` reaches the session's methods: `agent/send
-{id, text}` sends a message as the transcript's box does, `agent/answer
-{id, option, note}` answers the question it waits on, and `agent/stop {id}`
-ends what it's doing. For Claude Code in a terminal, a message is typed at
-its prompt only while it waits there, and the answers are `allow`,
-`allow-always` (when it offers rules) and `reject`. They work only from your shell, never for an agent connected over
-MCP. The [phone page](phone.md) uses them.
+`greed ctl follow AGENT` prints an agent's transcript (Greed's own, one over
+ACP or Claude Code in a terminal, as the status names it) as a JSON line,
+then a line for each change: the entries from the first that changed to the
+end. A number after it (`greed ctl follow AGENT 100`) starts with only that
+many of its last entries, fewer when they're big, and `agent/entries {id,
+before, last}` gives the ones before. `greed ctl call` reaches the session's
+methods: `agent/send {id, text}` sends a message as the transcript's box
+does, `agent/answer {id, option, note}` answers the question it waits on,
+and `agent/stop {id}` ends what it's doing. For Claude Code in a terminal, a
+message is typed at its prompt only while it waits there, and the answers
+are `allow`, `allow-always` (when it offers rules) and `reject`. They work
+only from your shell, never for an agent connected over MCP. The [phone
+page](phone.md) uses them.
 
 ## Agents as MCP clients
 

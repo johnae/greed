@@ -6,7 +6,8 @@ import * as photos from "./photos.js";
 
 let send = null;
 // The agent open: its key and what it's called, its entries as the hub sent
-// them and the elements drawn for them, and which folded rows are open.
+// them and the elements drawn for them, and which folded rows are open. The
+// entries are those from `first` on; the ones before come when asked for.
 let chat = null;
 // Whether the hub hands out images and takes photos; an older one doesn't.
 let images = false;
@@ -28,11 +29,12 @@ function describe(about) {
 }
 
 export function open(key, about) {
-  chat = { key, about, entries: [], nodes: [], open: new Set(), session: null };
+  chat = { key, about, first: 0, entries: [], nodes: [], open: new Set(), session: null };
   photos.reset((image) => send({ type: "image", agent: key, image }));
   describe(about);
   document.body.dataset.chat = "open";
   $("entries").replaceChildren();
+  $("earlier").hidden = true;
   $("chat-empty").hidden = true;
   showState();
   note(null);
@@ -46,7 +48,10 @@ export function follow() {
   if (!chat) return;
   // Whether a message on its way got there shows in the transcript.
   $("send").disabled = false;
-  send({ type: "open", agent: chat.key });
+  chat.again = true;
+  // Its answer went with the connection it was asked on.
+  chat.asked = null;
+  send({ type: "open", agent: chat.key, tail: true });
   photos.again();
 }
 
@@ -225,19 +230,63 @@ function applyChange(change) {
     showState();
   }
   const from = change.from - 1;
-  chat.entries.length = Math.min(chat.entries.length, from);
-  chat.entries.push(...change.entries);
-  chat.entries.length = Math.min(chat.entries.length, change.count);
-  // A question's buttons follow whether it still waits.
-  const redrawFrom = statusBefore !== (chat.session && chat.session.status) ? 0 : from;
-  for (const node of chat.nodes.splice(redrawFrom)) node.remove();
-  for (let i = redrawFrom; i < chat.entries.length; i++) {
-    const node = entryNode(chat.entries[i], i);
-    chat.nodes.push(node);
-    list.append(node);
+  // What's here is let go when what came doesn't follow on it: some went
+  // missing while the connection was gone, or it's another conversation.
+  const at = from - chat.first;
+  const same = !chat.again || chat.entries.length === 0
+    || JSON.stringify(chat.entries[at]) === JSON.stringify(change.entries[0]);
+  chat.again = false;
+  if (at < 0 || at > chat.entries.length || !same) {
+    chat.first = from;
+    chat.entries = [];
+    chat.open.clear();
   }
-  $("chat-empty").hidden = chat.entries.length > 0;
+  chat.entries.length = Math.min(chat.entries.length, from - chat.first);
+  chat.entries.push(...change.entries);
+  // A question's buttons follow whether it still waits.
+  const restated = statusBefore !== (chat.session && chat.session.status);
+  const redrawFrom = restated ? 0 : from - chat.first;
+  for (const node of chat.nodes.splice(redrawFrom)) node.remove();
+  const nodes = chat.entries.slice(redrawFrom).map((entry, i) => entryNode(entry, chat.first + redrawFrom + i));
+  chat.nodes.push(...nodes);
+  list.append(...nodes);
+  $("chat-empty").hidden = chat.first + chat.entries.length > 0;
+  showEarlier();
   if (near) view.scrollTop = view.scrollHeight;
+}
+
+// Offers what came before what's here, when there's any.
+function showEarlier() {
+  const button = $("earlier");
+  button.hidden = chat.first === 0;
+  button.disabled = chat.asked === chat.first;
+}
+
+function askEarlier() {
+  const button = $("earlier");
+  if (!chat || button.hidden || button.disabled) return;
+  if (send({ type: "earlier", agent: chat.key, before: chat.first + 1 })) chat.asked = chat.first;
+  showEarlier();
+}
+
+// Puts entries from before in front, and keeps what's on screen in place.
+function addEarlier({ before, from, entries, why }) {
+  if (before !== chat.first + 1) return;
+  if (why) {
+    note(`Can't show what came earlier: ${why}`, "problem");
+    chat.asked = null;
+    showEarlier();
+    return;
+  }
+  const view = $("transcript");
+  const below = view.scrollHeight - view.scrollTop;
+  const nodes = entries.map((entry, i) => entryNode(entry, from - 1 + i));
+  chat.first = from - 1;
+  chat.entries.unshift(...entries);
+  chat.nodes.unshift(...nodes);
+  $("entries").prepend(...nodes);
+  showEarlier();
+  view.scrollTop = view.scrollHeight - below;
 }
 
 /** Handles what the hub says about the agent open; false for anything else. */
@@ -245,6 +294,8 @@ export function heard(message) {
   if (!chat || message.agent !== chat.key) return false;
   if (message.type === "transcript") {
     applyChange(message.change);
+  } else if (message.type === "earlier") {
+    addEarlier(message);
   } else if (message.type === "transcript-ended") {
     if (message.why) note(`Can't follow this agent: ${message.why}`, "problem");
     else note("This agent's session ended.");
@@ -280,6 +331,11 @@ async function addPhotos(files) {
 export function setup(sender) {
   send = sender;
   photos.setup();
+  $("earlier").addEventListener("click", askEarlier);
+  // Reached by scrolling up, it's as good as tapped.
+  $("transcript").addEventListener("scroll", ({ target }) => {
+    if (target.scrollTop < 600) askEarlier();
+  }, { passive: true });
   $("photo").addEventListener("click", () => $("photo-files").click());
   $("photo-files").addEventListener("change", ({ target }) => {
     const files = [...target.files];

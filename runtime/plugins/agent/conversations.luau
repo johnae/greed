@@ -3,8 +3,11 @@
 -- ctl follow` and `greed ctl call` reach, and only you may use them
 -- (`greed ctl` from your shell); agents connected over MCP can't.
 --
---   agent/follow {id}                  the transcript now, then
+--   agent/follow {id, last?}           the transcript now (or its `last`
+--                                      entries at most), then
 --                                      `agent/changed` as it changes
+--   agent/entries {id, before, last}   at most `last` entries before the one
+--                                      at `before`, and where they start
 --   agent/send {id, text, images?}     a message, as you'd type it, with
 --                                      images (PNG, JPEG or GIF) as base64
 --   agent/image {id, image}            an image of the transcript, by its
@@ -29,7 +32,8 @@ local registry = require("./registry")
 
 local M = {}
 
---- One conversation: its entries and its state now (`id`, `name`,
+--- One conversation: how many entries it has, those from one to another
+--- (all of them without), and its state now (`id`, `name`,
 --- `agent`, `status`, `doing`, ...; `images` when it takes and shows them),
 --- and sending to it and answering it.
 --- `send` gives nil once it's on its way, else why not; `answer` whether it
@@ -37,7 +41,8 @@ local M = {}
 --- it does now, and `image`, where it has them, gives an image's bytes, or
 --- nil and why not.
 export type Conversation = {
-	entries: () -> { { [string]: any } },
+	count: () -> number,
+	entries: (from: number?, to: number?) -> { { [string]: any } },
 	about: () -> { [string]: any },
 	send: (text: string, images: { string }?) -> string?,
 	answer: (option: string, note: string?) -> boolean,
@@ -95,13 +100,45 @@ local function live(entry: { [string]: any }): boolean
 	return (entry.permission ~= nil and entry.chosen == nil) or entry.open == true
 end
 
---- What a follower was sent of a transcript: each entry as JSON, the first
---- entry that could still change, and the conversation's state as JSON.
-export type Sent = { encoded: { string }, live_from: number, about: string? }
+--- What a follower was sent of a transcript: each entry from `first` on as
+--- JSON, how many entries there were, the first that could still change, and
+--- the conversation's state as JSON.
+export type Sent = {
+	encoded: { [number]: string },
+	first: number,
+	count: number,
+	live_from: number,
+	about: string?,
+}
 
---- A follower that was sent nothing yet.
-function M.fresh(): Sent
-	return { encoded = {}, live_from = 1 }
+--- A follower that was sent nothing yet, and is sent the entries from
+--- `first` on (all of them without it).
+function M.fresh(first: number?): Sent
+	local from = first or 1
+	return { encoded = {}, first = from, count = from - 1, live_from = from }
+end
+
+--- The most a piece of a transcript is, in bytes, unless a single entry is
+--- more.
+M.PIECE = 200000
+
+--- The last entries up to the one at `to`, `last` of them and `M.PIECE`
+--- bytes at most, and where they start.
+function M.piece(
+	conversation: Conversation,
+	to: number,
+	last: number
+): ({ { [string]: any } }, number)
+	local from = math.max(to - last + 1, 1)
+	local entries = conversation.entries(from, to)
+	local size = 0
+	for i = #entries, 1, -1 do
+		size += #greed.json.encode(entries[i])
+		if size > M.PIECE and i < #entries then
+			return table.move(entries, i + 1, #entries, 1, {}), from + i
+		end
+	end
+	return entries, from
 end
 
 --- What to send a follower that was sent `sent`, which it updates: the
@@ -110,32 +147,37 @@ end
 --- changed. Entries before the first that could still change aren't
 --- looked at again.
 function M.changes(conversation: Conversation, sent: Sent): { [string]: any }?
-	local entries = conversation.entries()
-	local before = #sent.encoded
-	local start = math.min(sent.live_from, before + 1)
+	local count = conversation.count()
+	local before = sent.count
+	-- Entries went to before what it has, so what comes now is all new to it.
+	sent.first = math.min(sent.first, count + 1)
+	local start = math.max(math.min(sent.live_from, before + 1), sent.first)
+	local entries = conversation.entries(start, count)
 	local from: number? = nil
 	local changed: { { [string]: any } } = {}
-	local live_from = #entries
-	for i = start, #entries do
-		local text = greed.json.encode(entries[i])
+	local live_from = count
+	for i = start, count do
+		local entry = entries[i - start + 1]
+		local text = greed.json.encode(entry)
 		if from == nil and sent.encoded[i] ~= text then
 			from = i
 		end
 		if from then
-			table.insert(changed, entries[i])
+			table.insert(changed, entry)
 		end
 		sent.encoded[i] = text
-		if i < live_from and live(entries[i]) then
+		if i < live_from and live(entry) then
 			live_from = i
 		end
 	end
-	for i = #entries + 1, before do
+	for i = count + 1, before do
 		sent.encoded[i] = nil
 	end
+	sent.count = count
 	sent.live_from = math.max(live_from, 1)
-	if from == nil and #entries < before then
+	if from == nil and count < before then
 		-- Entries went, as when a conversation is compacted.
-		from = #entries + 1
+		from = count + 1
 	end
 	local about = conversation.about()
 	local about_text = greed.json.encode(about)
@@ -144,8 +186,8 @@ function M.changes(conversation: Conversation, sent: Sent): { [string]: any }?
 	end
 	sent.about = about_text
 	return {
-		from = from or #entries + 1,
-		count = #entries,
+		from = from or count + 1,
+		count = count,
 		entries = greed.json.array(changed),
 		session = about,
 	}
@@ -183,13 +225,35 @@ function M.yours(request: greed.ControlRequest)
 	end
 end
 
---- `agent/follow`: the transcript now; with a connection, it hears
---- `agent/changed` as the transcript changes.
+-- How many entries `asked` asks for, within reason.
+local function amount(asked: any): number
+	return math.clamp(math.floor(tonumber(asked) or 100), 1, 1000)
+end
+
+--- `agent/entries`: entries before the one at `before`, for a follower that
+--- was sent only the last ones.
+function M.entries(request: greed.ControlRequest): { [string]: any }
+	M.yours(request)
+	local params = request.params or {}
+	local conversation = M.find(params.id)
+	local to = math.min((tonumber(params.before) or 1) - 1, conversation.count())
+	local entries, from = M.piece(conversation, to, amount(params.last))
+	return { from = from, entries = greed.json.array(entries) }
+end
+
+--- `agent/follow`: the transcript now, or with `last` its last entries; with
+--- a connection, it hears `agent/changed` as the transcript changes.
 function M.follow(request: greed.ControlRequest): { [string]: any }
 	M.yours(request)
-	local id = request.params and request.params.id
+	local params = request.params or {}
+	local id = params.id
 	local conversation = M.find(id)
-	local sent = M.fresh()
+	local start: number? = nil
+	if params.last ~= nil then
+		local _, from = M.piece(conversation, conversation.count(), amount(params.last))
+		start = from
+	end
+	local sent = M.fresh(start)
 	-- The first time, its state is new, so there's always something.
 	local first = assert(M.changes(conversation, sent))
 	local connection = request.connection
@@ -281,6 +345,7 @@ function M.stop(request: greed.ControlRequest): { [string]: any }
 end
 
 registry.method("agent/follow", M.follow)
+registry.method("agent/entries", M.entries)
 registry.method("agent/send", M.send)
 registry.method("agent/image", M.image)
 registry.method("agent/answer", M.answer)

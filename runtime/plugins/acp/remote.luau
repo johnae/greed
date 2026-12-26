@@ -93,10 +93,13 @@ end
 --- `s` as a conversation.
 function M.conversation(s: Session, send: (s: Session, text: string) -> string?): agent.Conversation
 	return {
-		entries = function()
+		count = function()
+			return #s.entries
+		end,
+		entries = function(from: number?, to: number?)
 			local out = {}
-			for _, entry in s.entries do
-				table.insert(out, M.entry(entry))
+			for i = from or 1, to or #s.entries do
+				table.insert(out, M.entry(s.entries[i]))
 			end
 			return out
 		end,

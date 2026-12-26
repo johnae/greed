@@ -20,9 +20,9 @@ usage: greed ctl tools                 list the tools the editor offers
                                       it changes and at least every 15 seconds
        greed ctl watch --hub           the same of this machine's hub, which follows the other
                                       sessions here
-       greed ctl follow AGENT          an agent's transcript as JSON, a line at once and one
+       greed ctl follow AGENT [LAST]   an agent's transcript as JSON, a line at once and one
                                       for each change (AGENT as the status names it,
-                                      agent-session:3)
+                                      agent-session:3), or its LAST entries at most
        greed ctl call METHOD [JSON]    call a session method, like agent/send, and print its
                                       answer; - reads the JSON from standard input
        greed ctl agent-socket [SESSION]
@@ -97,7 +97,8 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd, flag] if cmd == "watch" && flag == "--hub" => watch(Some(&hub()?)),
         [cmd] if cmd == "watch" => watch(None),
         [cmd, name] if cmd == "watch" => watch(Some(name)),
-        [cmd, agent] if cmd == "follow" => follow(agent),
+        [cmd, agent] if cmd == "follow" => follow(agent, None),
+        [cmd, agent, last] if cmd == "follow" => follow(agent, Some(last.parse()?)),
         [cmd, method] if cmd == "call" => call(method, None),
         [cmd, method, params] if cmd == "call" => call(method, Some(params)),
         [cmd] if cmd == "sessions" => {
@@ -185,15 +186,16 @@ fn watch(name: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
     stream(&mut client, "status/watch", &Value::Null, "status/changed")
 }
 
-/// `greed ctl follow AGENT`: prints an agent's transcript as JSON, a line
-/// at once and one for each change, until the session ends. As you, since
-/// a transcript holds what you and the agent said.
-fn follow(agent: &str) -> Result<(), Box<dyn std::error::Error>> {
+/// `greed ctl follow AGENT [LAST]`: prints an agent's transcript, or its
+/// `last` entries, as JSON, a line at once and one for each change, until
+/// the session ends. As you, since a transcript holds what you and the agent
+/// said.
+fn follow(agent: &str, last: Option<u32>) -> Result<(), Box<dyn std::error::Error>> {
     let mut client = connect()?;
     stream(
         &mut client,
         "agent/follow",
-        &json!({ "id": agent }),
+        &json!({ "id": agent, "last": last }),
         "agent/changed",
     )
 }

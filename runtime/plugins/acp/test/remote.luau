@@ -60,7 +60,7 @@ test(
 	"following sends the entries from the first that changed, and nothing when none did",
 	function(t)
 		local s = start(t, t:tempdir({}))
-		local sent: any = { encoded = {}, live_from = 1 }
+		local sent = conversations.fresh()
 		local first = assert(conversations.changes(acp.remote.conversation(s, acp.send), sent))
 		assert(first.from == 1 and first.count == #s.entries, "everything at first")
 		assert(
@@ -137,11 +137,59 @@ test("an image that's read late still reaches who follows", function(t)
 	assert(change.from == at and change.entries[1].images[1].width == 4, `from {change.from}`)
 end)
 
+test("a long transcript goes from its end, and what's before when asked for", function(t)
+	local s = start(t, t:tempdir({}))
+	local id = `agent-session:{s.id}`
+	table.clear(s.entries)
+	for i = 1, 50 do
+		table.insert(s.entries, { kind = "agent", text = `n{i}` })
+	end
+	local first: any = conversations.follow(request({ id = id, last = 10 }))
+	assert(first.from == 41 and #first.entries == 10 and first.count == 50, `from {first.from}`)
+	assert(first.entries[1].text == "n41", first.entries[1].text)
+	local earlier: any = conversations.entries(request({ id = id, before = 41, last = 30 }))
+	assert(earlier.from == 11 and #earlier.entries == 30, `from {earlier.from}`)
+	assert(earlier.entries[30].text == "n40", earlier.entries[30].text)
+	earlier = conversations.entries(request({ id = id, before = 11, last = 30 }))
+	assert(earlier.from == 1 and #earlier.entries == 10, `from {earlier.from}`)
+	earlier = conversations.entries(request({ id = id, before = 1, last = 30 }))
+	assert(#earlier.entries == 0, "nothing before the first")
+
+	-- Fewer when they're big, and always one.
+	for i = 46, 49 do
+		s.entries[i].text = string.rep("x", conversations.PIECE // 3)
+	end
+	first = conversations.follow(request({ id = id, last = 10 }))
+	assert(first.from == 48 and #first.entries == 3, `from {first.from}`)
+	s.entries[50].text = string.rep("x", conversations.PIECE * 2)
+	first = conversations.follow(request({ id = id, last = 10 }))
+	assert(first.from == 50 and #first.entries == 1, `from {first.from}`)
+
+	-- Changes after that, also once entries went.
+	local conversation = acp.remote.conversation(s, acp.send)
+	local sent = conversations.fresh(41)
+	assert(assert(conversations.changes(conversation, sent)).from == 41)
+	assert(conversations.changes(conversation, sent) == nil, "nothing changed")
+	table.insert(s.entries, { kind = "agent", text = "new" })
+	local change = assert(conversations.changes(conversation, sent))
+	assert(change.from == 51 and #change.entries == 1, `from {change.from}`)
+	table.clear(s.entries)
+	table.insert(s.entries, { kind = "note", text = "compacted" })
+	change = assert(conversations.changes(conversation, sent))
+	assert(change.count == 1, `{change.count} left`)
+	table.insert(s.entries, { kind = "agent", text = "on" })
+	change = assert(conversations.changes(conversation, sent))
+	assert(change.from == 2 and change.entries[1].text == "on", `from {change.from}`)
+end)
+
 test("a big image goes elsewhere as a JPEG", function()
 	-- Bytes after a PNG's end change nothing in it.
 	local big = assert(greed.base64.decode(PIXEL)) .. string.rep("x", conversations.IMAGE_AS_IS)
 	conversations.provide("pictured", function(): any
 		return {
+			count = function()
+				return 0
+			end,
 			entries = function()
 				return {}
 			end,
