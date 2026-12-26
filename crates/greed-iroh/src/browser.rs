@@ -40,15 +40,13 @@ impl Browser {
         Ok(Browser { endpoint, relay })
     }
 
-    /// Connects to `machine`, named by its public key, and sends `first`.
-    pub async fn connect(&self, machine: String, first: String) -> Result<Line> {
+    /// Connects to `machine`, named by its public key. It hears of the line
+    /// once something is sent.
+    pub async fn connect(&self, machine: String) -> Result<Line> {
         let machine: EndpointId = machine.parse().map_err(failed)?;
         let to = EndpointAddr::new(machine).with_relay_url(self.relay.clone());
         let connection = self.endpoint.connect(to, PROTOCOL).await.map_err(failed)?;
-        let (mut out, from) = connection.open_bi().await.map_err(failed)?;
-        out.write_all(format!("{first}\n").as_bytes())
-            .await
-            .map_err(failed)?;
+        let (out, from) = connection.open_bi().await.map_err(failed)?;
         Ok(Line {
             connection,
             out: Rc::new(Mutex::new(out)),

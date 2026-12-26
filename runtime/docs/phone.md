@@ -102,17 +102,26 @@ any https server and set `web-page` to its address.
   two. The relay sees which devices talk to which machine, when and how
   much, and none of what they say.
 - Your machine isn't listed anywhere. The pairing link holds its public key
-  and its relay, and a device still has to pair and sign in.
+  and a relay, and a device still has to pair and sign in.
 - Whoever hosts the page could change it, and the page acts as you. With
   app.greed.rs that's Greed's author and GitHub, which serves it.
   [built-from.txt](https://app.greed.rs/built-from.txt) says which commit
   it was built from.
 - A link you didn't make can pair the phone with someone else's machine. The
   page asks first if it's paired with another already.
-- The relay is one of [n0](https://n0.computer)'s in Europe, which are free,
-  shared and meant for trying things out. `web-relay` sets another, like
-  one you run (`iroh-relay`). Devices keep the relay they paired with, so
-  pair them again after changing it.
+- The relay is Greed's own, in Helsinki. If it can't be reached, devices
+  use one of [n0](https://n0.computer)'s in Germany, which are shared and
+  meant for trying things out.
+- `web-relay` sets others, like one you run yourself (`iroh-relay`), the
+  one to use first in front:
+
+  ```luau
+  greed.option.set("web-relay", "https://relay.example.com https://eu1.relay.meshknit.com")
+  ```
+
+  Your machine is connected to all of them, and devices hear of a change
+  the next time they connect. If you replace every relay at once, they
+  can't find the machine any more and have to be paired again.
 
 ## Notifications
 
@@ -169,5 +178,5 @@ tool calls, starts new ones and changes your todos. Let a lost phone go with
 | `web-url` | The address devices reach it at, for the link `:web-pair` shows (empty: the address it listens on) |
 | `web-anywhere` | Let paired devices reach it from anywhere, over iroh (`false`) |
 | `web-page` | Where devices from anywhere load the page from (`https://app.greed.rs`) |
-| `web-relay` | The iroh relay they connect through (n0's in Europe) |
+| `web-relay` | The iroh relays they connect through, the preferred one first (Greed's own, then n0's) |
 | `web-iroh-program` | The `greed-iroh` to run (empty: the one that came with Greed) |

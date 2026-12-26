@@ -82,8 +82,12 @@ test("a connection hears nothing until it signs in, then what the page shows", f
 		assert(not closed[3], "and stays open")
 
 		-- Signing in again later with the token.
+		assert(paired.relays == nil, "no relays, unless it may come from anywhere")
+		greed.option.set("web-anywhere", true)
+		greed.option.set("web-relay", "https://a.example.com https://b.example.com")
 		web.receive(1, message({ type = "hello", token = paired.token }))
 		assert(sent[1][2].type == "welcome", "welcome")
+		assert(sent[1][2].relays[2] == "https://b.example.com", "where to find the machine")
 		web.receive(2, message({ type = "hello", token = "wrong" }))
 		assert(sent[2][2].kind == "unpaired" and closed[2], "a wrong token is refused")
 
@@ -670,15 +674,18 @@ test("a device unseen for long has to pair again", function(t)
 	assert(found == nil and #web.devices.list() == 0, "let go")
 end)
 
-test("from anywhere, a program connects devices to the page through the relay", function(t)
+test("from anywhere, a program connects devices to the page through relays", function(t)
 	local anywhere = web.anywhere
 	web.devices.dirs.data = t:tempdir()
 	local machine = string.rep("ab", 32)
-	local started: { { string } } = {}
-	-- It says its key as greed-iroh does, then runs until its input ends.
-	local says = `read key; echo '\{"machine":"{machine}"}'; echo '\{"online":true}'; cat`
-	anywhere.launch = function(relay: string, address: string)
-		table.insert(started, { relay, address })
+	local started: { { address: string, relays: { string } } } = {}
+	-- It says its key as greed-iroh does and that it's at the relay `at`,
+	-- then runs until its input ends.
+	local at = "https://relay.example.com"
+	anywhere.launch = function(address: string, relays: { string })
+		table.insert(started, { address = address, relays = relays })
+		local says =
+			`read key; echo '\{"machine":"{machine}"}'; echo '\{"relay":"{at}","online":true}'; cat`
 		return greed.process.spawn({ "sh", "-c", says })
 	end
 	greed.option.set("web-page", "https://greed.example.com/")
@@ -690,7 +697,7 @@ test("from anywhere, a program connects devices to the page through the relay", 
 	anywhere.reconcile("127.0.0.1:7676")
 	anywhere.reconcile("127.0.0.1:7676")
 	assert(#started == 1, `started once: {#started}`)
-	assert(started[1][1] == "https://relay.example.com" and started[1][2] == "127.0.0.1:7676")
+	assert(started[1].relays[1] == at and started[1].address == "127.0.0.1:7676")
 	t:wait_for(function()
 		return anywhere.trouble() == nil
 	end)
@@ -701,10 +708,24 @@ test("from anywhere, a program connects devices to the page through the relay", 
 	local key = assert(greed.fs.read(path))
 	assert(#greed.json.decode(key).secret == 64, "a key of 32 bytes")
 
-	greed.option.set("web-relay", "https://other.example.com")
+	greed.option.set("web-relay", "https://first.example.com  https://relay.example.com")
 	anywhere.reconcile("127.0.0.1:7676")
-	assert(#started == 2, "started again for another relay")
+	assert(#started == 2 and #started[2].relays == 2, "started again for other relays")
 	assert(greed.fs.read(path) == key, "with the same key")
+	assert(
+		string.find(anywhere.link("00ff") or "", "first.example.com", 1, true),
+		"the preferred one while none is reached"
+	)
+	t:wait_for(function()
+		return anywhere.link("00ff") == link
+	end)
+
+	greed.option.set("web-relay", " ")
+	anywhere.reconcile("127.0.0.1:7676")
+	assert(
+		anywhere.link("00ff") == nil
+			and string.find(anywhere.trouble() or "", "web-relay is empty", 1, true)
+	)
 
 	anywhere.launch = function()
 		return greed.process.spawn({ "sh", "-c", "echo 'greed-iroh: no luck' >&2; exit 1" })

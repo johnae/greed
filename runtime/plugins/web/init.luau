@@ -662,6 +662,18 @@ function M.reply(connection: number, message: { [string]: any })
 	end
 end
 
+-- What a device hears as it signs in, `type` being "paired" or "welcome".
+-- One from anywhere keeps `relays`, so it finds the machine after
+-- `web-relay` changed, as long as one it knew is still there.
+local function greeting(type: string, device: devices.Device): { [string]: any }
+	local relays = if greed.option.get("web-anywhere") == true then anywhere.relays() else {}
+	return {
+		type = type,
+		device = described(device),
+		relays = if #relays > 0 then relays else nil,
+	}
+end
+
 --- Handles a message from `connection`.
 function M.receive(connection: number, text: string)
 	if barred[connection] then
@@ -686,7 +698,9 @@ function M.receive(connection: number, text: string)
 			refuse(connection, why or "can't pair", "unpaired")
 			return
 		end
-		send(connection, { type = "paired", token = token, device = described(device) })
+		local paired = greeting("paired", device)
+		paired.token = token
+		send(connection, paired)
 		greed.echo(`paired {device.name}`)
 		signed_in(connection, device)
 	elseif message.type == "hello" then
@@ -695,7 +709,7 @@ function M.receive(connection: number, text: string)
 			refuse(connection, "this device isn't paired; pair it again with :web-pair", "unpaired")
 			return
 		end
-		send(connection, { type = "welcome", device = described(device) })
+		send(connection, greeting("welcome", device))
 		signed_in(connection, device)
 	elseif signed[connection] == nil then
 		refuse(connection, "sign in first", "unpaired")

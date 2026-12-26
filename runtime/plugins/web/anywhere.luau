@@ -1,5 +1,5 @@
--- The page from anywhere: paired devices reach it over iroh, through a
--- relay, with no network of yours to join. A program beside greed,
+-- The page from anywhere: paired devices reach it over iroh, through
+-- relays, with no network of yours to join. A program beside greed,
 -- greed-iroh, takes their connections and passes them on to the page's own
 -- server, which signs them in as any other.
 
@@ -18,8 +18,8 @@ greed.option.define({
 
 greed.option.define({
 	name = "web-relay",
-	doc = "The iroh relay devices reach this machine through. It passes on what it can't read; devices keep its address when they pair",
-	default = "https://euc1-1.relay.n0.iroh.link",
+	doc = "The iroh relays devices reach this machine through, spaces between, the one to use first: the next is for when it can't be reached. They pass on what they can't read",
+	default = "https://eu1.relay.meshknit.com https://euc1-1.relay.n0.iroh.link",
 	needs = "web",
 })
 
@@ -37,7 +37,7 @@ greed.option.define({
 	needs = "proc",
 })
 
-type Launch = (relay: string, address: string) -> (greed.Child?, string?)
+type Launch = (address: string, relays: { string }) -> (greed.Child?, string?)
 
 --- Tests put a program of their own in here. It isn't vouched for, unlike
 --- greed-iroh, so it's no way for a plugin to run others.
@@ -45,11 +45,11 @@ M.launch = nil :: Launch?
 
 -- Starts greed-iroh, vouched for: which program it is, only you or a plugin
 -- that may run programs can say.
-local function launch(relay: string, address: string): (greed.Child?, string?)
+local function launch(address: string, relays: { string }): (greed.Child?, string?)
 	local program = core.file.companion("web-iroh-program", "greed-iroh")
 	return greed.vouch(function(): (greed.Child?, string?)
 		return greed.process.spawn(
-			{ program, "serve", relay, address },
+			{ program, "serve", address, table.unpack(relays) },
 			{ env = core.file.companion_env() }
 		)
 	end)
@@ -58,12 +58,12 @@ end
 type Running = {
 	child: greed.Child,
 	-- What it was started for, which says when to start it again.
-	relay: string,
+	relays: { string },
 	address: string,
 	-- This machine's secret key, which it has.
 	secret: string,
-	-- Whether it has reached the relay.
-	online: boolean,
+	-- The relays it's connected to.
+	online: { [string]: boolean },
 }
 
 local running: Running? = nil
@@ -136,25 +136,47 @@ local function hear(mine: Running)
 				if type(said.machine) == "string" and said.machine ~= machine() then
 					keep({ secret = mine.secret, machine = said.machine })
 				end
-				if said.online == true and running == mine then
-					mine.online = true
-					problem = nil
+				if type(said.relay) == "string" and running == mine then
+					mine.online[said.relay] = said.online == true
+					if said.online == true then
+						problem = nil
+					end
 				end
 			end
 		end
 	end
 	if running == mine then
 		-- It wasn't asked to end; the next look starts it again. Why stays
-		-- known until one reaches the relay.
+		-- known until one reaches a relay.
 		running = nil
 		local why = string.match(mine.child:stderr(), "greed%-iroh: (.-)%s*$")
 		problem = why or "greed-iroh ended"
 	end
 end
 
---- The relay in use, `web-relay`.
-function M.relay(): string
-	return tostring(greed.option.get("web-relay"))
+--- The relays in use, `web-relay`, the preferred one first.
+function M.relays(): { string }
+	local out: { string } = {}
+	for relay in string.gmatch(tostring(greed.option.get("web-relay")), "%S+") do
+		-- The same one twice would have the machine push itself out of it.
+		local plain = string.gsub(relay, "/+$", "")
+		if not table.find(out, plain) then
+			table.insert(out, plain)
+		end
+	end
+	return out
+end
+
+-- The preferred one of the relays this machine is connected to; nil in a
+-- session that doesn't run the program.
+local function connected(): string?
+	local online = if running then running.online else {}
+	for _, relay in M.relays() do
+		if online[relay] then
+			return relay
+		end
+	end
+	return nil
 end
 
 local function stop()
@@ -166,16 +188,20 @@ local function stop()
 end
 
 --- Has the program run for the page's server at `address` ("127.0.0.1:7676"),
---- or for none (nil), if `web-anywhere` is on.
+--- or for none (nil), if `web-anywhere` is on and `web-relay` names any.
 function M.reconcile(address: string?)
-	if address == nil or greed.option.get("web-anywhere") ~= true then
+	local relays = M.relays()
+	if address == nil or greed.option.get("web-anywhere") ~= true or #relays == 0 then
 		-- Stopping closes the connections there are.
 		stop()
 		problem = nil
 		return
 	end
-	local relay = M.relay()
-	if running and running.address == address and running.relay == relay then
+	if
+		running
+		and running.address == address
+		and table.concat(running.relays, " ") == table.concat(relays, " ")
+	then
 		return
 	end
 	stop()
@@ -185,14 +211,14 @@ function M.reconcile(address: string?)
 		return
 	end
 	local start: Launch = M.launch or launch
-	local child, why = start(relay, address)
+	local child, why = start(address, relays)
 	if child == nil then
 		problem = `couldn't start greed-iroh: {why}`
 		return
 	end
 	child:write(key .. "\n")
 	local mine: Running =
-		{ child = child, relay = relay, address = address, secret = key, online = false }
+		{ child = child, relays = relays, address = address, secret = key, online = {} }
 	running = mine
 	greed.spawn(hear, mine)
 end
@@ -202,27 +228,33 @@ function M.trouble(): string?
 	if problem then
 		return `Devices can't connect from anywhere: {problem}`
 	elseif greed.option.get("web-page") == "" then
-		return "Set web-page to where the page is hosted, for a link that works from anywhere; this one is for the page served here."
+		return "Set web-page to where the page is hosted, for a link that works from anywhere."
+	elseif #M.relays() == 0 then
+		return "web-relay is empty; devices from anywhere need a relay."
 	elseif machine() == nil then
-		return "Greed is still starting for devices from anywhere; run :web-pair again in a moment."
-	elseif running and not running.online then
-		return `Not connected to the relay {M.relay()} yet, which devices from anywhere need.`
+		return "Greed is still starting for devices from anywhere; the code shows here in a moment."
+	elseif running and connected() == nil then
+		return `Not connected to a relay yet, which devices from anywhere need ({table.concat(
+			M.relays(),
+			", "
+		)}).`
 	end
 	return nil
 end
 
 --- The link that pairs a device from anywhere with `code`: the page, and
---- after the `#`, which browsers send nowhere, this machine's key, its relay
---- and the code. Any session can make it. Nil without `web-page`, or before
---- the hub's program first ran.
+--- after the `#`, which browsers send nowhere, this machine's key, one of its
+--- relays (the device hears of the others once paired) and the code. Any
+--- session can make it. Nil without `web-page` or `web-relay`, or before the
+--- hub's program first ran.
 function M.link(code: string): string?
 	local page = string.gsub(tostring(greed.option.get("web-page")), "/+$", "")
 	local key = machine()
-	if page == "" or key == nil then
+	local relay = connected() or M.relays()[1]
+	if page == "" or key == nil or relay == nil then
 		return nil
 	end
-	local relay = core.text.percent_encode(M.relay())
-	return `{page}/#machine={key}&relay={relay}&pair={code}`
+	return `{page}/#machine={key}&relay={core.text.percent_encode(relay)}&pair={code}`
 end
 
 return M

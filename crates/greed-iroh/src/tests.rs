@@ -43,31 +43,39 @@ async fn all(from: &mut RecvStream) -> String {
     String::from_utf8(read).unwrap()
 }
 
-#[tokio::test]
-async fn a_device_talks_to_the_page_through_the_relay() {
-    let (_, relay, _server) = iroh::test_utils::run_relay_server().await.unwrap();
-    let trusting = CaTlsConfig::insecure_skip_verify();
-    let machine = builder(SecretKey::generate(), relay.clone())
-        .ca_tls_config(trusting.clone())
+/// An endpoint at `relay`, one of the tests' own.
+async fn at(key: SecretKey, relay: &RelayUrl) -> Endpoint {
+    builder(key, relay.clone())
+        .ca_tls_config(CaTlsConfig::insecure_skip_verify())
         .bind()
         .await
-        .unwrap();
-    machine.online().await;
-    let address = page().await;
-    let (serving, id) = (machine.clone(), machine.id());
-    tokio::spawn(async move { accept(&serving, &address).await });
+        .unwrap()
+}
 
-    let device = builder(SecretKey::generate(), relay.clone())
-        .ca_tls_config(trusting)
-        .bind()
-        .await
-        .unwrap();
-    let to = EndpointAddr::new(id).with_relay_url(relay);
-    let connection = device.connect(to, PROTOCOL).await.unwrap();
-    let (mut out, mut from) = connection.open_bi().await.unwrap();
-    out.write_all("hej\nåäö\nbye\n".as_bytes()).await.unwrap();
-    // The page closes after "bye", and its last answer still arrives.
-    assert_eq!(all(&mut from).await, "echo hej\necho åäö\necho bye\n");
+#[tokio::test]
+async fn a_device_talks_to_the_page_through_any_of_the_relays() {
+    let (_, first, _first) = iroh::test_utils::run_relay_server().await.unwrap();
+    let (_, second, _second) = iroh::test_utils::run_relay_server().await.unwrap();
+    let key = SecretKey::generate();
+    let address = page().await;
+    let room = Arc::new(Semaphore::new(CONNECTION_LIMIT));
+    let mut machine = Vec::new();
+    for relay in [&first, &second] {
+        let endpoint = at(key.clone(), relay).await;
+        endpoint.online().await;
+        tokio::spawn(accept(endpoint.clone(), address.clone(), room.clone()));
+        machine.push(endpoint);
+    }
+
+    for relay in [&first, &second] {
+        let device = at(SecretKey::generate(), relay).await;
+        let to = EndpointAddr::new(key.public()).with_relay_url(relay.clone());
+        let connection = device.connect(to, PROTOCOL).await.unwrap();
+        let (mut out, mut from) = connection.open_bi().await.unwrap();
+        out.write_all("hej\nåäö\nbye\n".as_bytes()).await.unwrap();
+        // The page closes after "bye", and its last answer still arrives.
+        assert_eq!(all(&mut from).await, "echo hej\necho åäö\necho bye\n");
+    }
 }
 
 #[tokio::test]

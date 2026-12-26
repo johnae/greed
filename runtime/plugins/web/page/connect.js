@@ -10,7 +10,7 @@ import { keep, kept } from "./dom.js";
 if (window.top !== window) throw new Error("Greed's page doesn't show inside another");
 
 const TOKEN = "greed.token";
-// The machine and its relay, for a browser that reaches it over iroh.
+// The machine and its relays, for a browser that reaches it over iroh.
 const MACHINE = "greed.machine";
 
 // What the link says, taken out of the address so it isn't kept: the code,
@@ -20,9 +20,10 @@ function takeLink() {
   const [code, machine, relay] = ["pair", "machine", "relay"].map((name) => said.get(name));
   if (!code) return null;
   history.replaceState(null, "", location.pathname);
-  const far = machine && relay ? { machine, relay } : null;
+  // The machine says its other relays once this browser signed in.
+  const far = machine && relay ? { machine, relays: [relay] } : null;
   // Anyone can send a link, and what's typed here goes to the machine in it.
-  const known = JSON.parse(kept(MACHINE));
+  const known = knownMachine();
   if (far && known && known.machine !== machine
     && !confirm("This link pairs this browser with another machine, instead of the one it knows. Only go on if you made the link.")) return null;
   return { code, far };
@@ -33,6 +34,13 @@ let link = takeLink();
 
 /** Whether this browser can sign in: it's paired, or its link pairs it. */
 export const paired = () => link !== null || kept(TOKEN) !== null;
+
+// The machine this browser paired with from anywhere, or null. The first
+// ones were kept with a single relay.
+function knownMachine() {
+  const known = JSON.parse(kept(MACHINE));
+  return known && { machine: known.machine, relays: known.relays ?? [known.relay] };
+}
 
 /** Forgets the pairing, which the hub said no longer holds. */
 export function forget() {
@@ -47,13 +55,14 @@ export function forget() {
  * after `closed()` when it can't connect.
  */
 export async function connect(name, heard, closed) {
-  const far = link ? link.far : JSON.parse(kept(MACHINE));
+  const far = link ? link.far : knownMachine();
   const first = link ? { type: "pair", code: link.code, name } : { type: "hello", token: kept(TOKEN) };
   const took = (text) => {
     const message = JSON.parse(text);
-    if (message.type === "paired") {
-      keep(TOKEN, message.token);
-      keep(MACHINE, far && JSON.stringify(far));
+    if (message.type === "paired") keep(TOKEN, message.token);
+    if (message.type === "paired" || message.type === "welcome") {
+      // Without `far`, a machine it paired with before is forgotten.
+      keep(MACHINE, far && JSON.stringify({ machine: far.machine, relays: message.relays ?? far.relays }));
     }
     heard(message);
   };
@@ -79,34 +88,69 @@ function overSocket(first, took, closed) {
   });
 }
 
-// iroh in this browser, by relay, started once it's needed: it's bigger
-// than the rest of the page.
+// iroh in this browser, loaded once it's needed: it's bigger than the rest
+// of the page.
+async function loadIroh() {
+  const module = await import("./greed_iroh.js");
+  await module.default();
+  return module.Browser;
+}
+
+// What's been started, by relay.
 const started = new Map();
 
-function irohAt(relay) {
+function irohAt(relay, Browser) {
   if (!started.has(relay)) {
-    const starting = (async () => {
-      const module = await import("./greed_iroh.js");
-      await module.default();
-      return module.Browser.start(relay);
-    })();
+    const starting = Browser.start(relay);
     started.set(relay, starting);
     starting.catch(() => started.delete(relay));
   }
   return started.get(relay);
 }
 
+// How long a relay has to reach the machine before the next is tried too.
+const HEAD_START = 3000;
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// A line to the machine through the first of its relays that gets there. They
+// come in the order the machine prefers them, each tried once the one before
+// failed or used up its head start.
+async function dial({ machine, relays }) {
+  const Browser = await loadIroh();
+  let reached = null;
+  const reach = async (relay) => {
+    const line = await (await irohAt(relay, Browser)).connect(machine);
+    if (reached) {
+      line.close();
+      throw new Error("reached through another relay");
+    }
+    reached = line;
+    return line;
+  };
+  const tries = [];
+  for (const relay of relays) {
+    const attempt = reach(relay);
+    tries.push(attempt);
+    // An earlier one may still get there while this one is tried.
+    await Promise.race([attempt, Promise.any(tries), wait(HEAD_START)]).catch(() => {});
+    if (reached) return reached;
+  }
+  return Promise.any(tries);
+}
+
 // Ends the connection over iroh, while there is one.
 let hangUp = null;
 
-const overIroh = ({ machine, relay }) => async (first, took, closed) => {
+const overIroh = (far) => async (first, took, closed) => {
   let line;
   try {
-    line = await (await irohAt(relay)).connect(machine, first);
+    line = await dial(far);
   } catch {
     closed();
     return null;
   }
+  line.send(first);
   link = null;
   const end = () => {
     if (hangUp !== end) return;
