@@ -457,6 +457,22 @@ function M.whole_lines(text: string): ({ string }, string)
 	return lines, table.remove(lines) or ""
 end
 
+--- A function to give text to as it comes in pieces, like what a program
+--- prints: each time it returns the lines that are whole now. A line in
+--- thousands of pieces is put together once, when its break comes.
+function M.line_reader(): (piece: string) -> { string }
+	local pieces: { string } = {}
+	return function(piece: string): { string }
+		table.insert(pieces, piece)
+		if not string.find(piece, "\n", 1, true) then
+			return {}
+		end
+		local lines, rest = M.whole_lines(table.concat(pieces))
+		pieces = { rest }
+		return lines
+	end
+end
+
 --- `text` without blanks at its start and end.
 function M.trim(text: string): string
 	return string.match(text, "^%s*(.-)%s*$") or ""

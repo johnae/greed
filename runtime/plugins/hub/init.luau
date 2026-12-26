@@ -201,15 +201,13 @@ end
 
 -- Calls `on_line` with each whole line `child` prints, until it ends.
 local function each_line(child: greed.Child, on_line: (line: string) -> ())
-	local pending = ""
+	local read = core.text.line_reader()
 	while true do
 		local piece = child:read()
 		if piece == nil then
 			return
 		end
-		local lines
-		lines, pending = core.text.whole_lines(pending .. piece)
-		for _, line in lines do
+		for _, line in read(piece) do
 			on_line(line)
 		end
 	end

@@ -122,15 +122,13 @@ end
 
 -- Hears what the program says until it ends.
 local function hear(mine: Running)
-	local rest = ""
+	local read = core.text.line_reader()
 	while true do
 		local text = mine.child:read()
 		if text == nil then
 			break
 		end
-		local lines, left = core.text.whole_lines(rest .. text)
-		rest = left
-		for _, line in lines do
+		for _, line in read(text) do
 			local said = greed.json.decode(line)
 			if type(said) == "table" then
 				if type(said.machine) == "string" and said.machine ~= machine() then

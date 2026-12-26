@@ -36,6 +36,22 @@ test("text that comes in pieces gives its whole lines, the rest kept for later",
 	assert(#more == 1 and more[1] == '{"b":2}' and left == "", tostring(#more))
 end)
 
+test("a line in very many pieces is read as quickly as a short one", function()
+	local read = text.line_reader()
+	assert(#read('{"a":1') == 0)
+	local lines = read('}\n{"b":2}\n{"c"')
+	assert(table.concat(lines, "|") == '{"a":1}|{"b":2}', table.concat(lines, "|"))
+	-- 40 MB: seconds, if each piece went over what came before it.
+	local piece = string.rep("x", 4096)
+	local before = os.clock()
+	for _ = 1, 10000 do
+		read(piece)
+	end
+	lines = read("\n")
+	assert(#lines == 1 and #lines[1] == 4 + 10000 * 4096, tostring(#lines))
+	assert(os.clock() - before < 2, `{os.clock() - before} s`)
+end)
+
 test("text splits into lines, trims and loses its quotes the same everywhere", function()
 	local lines = text.split_lines("a\r\nb\nc\n")
 	assert(table.concat(lines, "|") == "a|b|c", table.concat(lines, "|"))
