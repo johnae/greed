@@ -515,6 +515,16 @@ test("a tab saved as a layout opens again with the same files and terminals", fu
 	assert(panes.layouts.current() == "manual", "arranged as saved")
 end)
 
+test("a saved layout's terminal runs its command again", function(t)
+	local terminal = require("@terminal")
+	greed.project.switch(greed.project.open(t:tempdir({ [".git/HEAD"] = "" })))
+	terminal.open({ "sleep", "30" })
+	t:run("layout-save", { "job" })
+	t:run("layout-open", { "job" })
+	local asked = terminal.asked(greed.view():buffer())
+	assert(asked and table.concat(asked, " ") == "sleep 30", table.concat(t:messages(), "\n"))
+end)
+
 test("layouts can be saved for any project, and a missing one says so", function(t)
 	t:buffer("|hello")
 	t:run("layout-save-mine", { "solo" })

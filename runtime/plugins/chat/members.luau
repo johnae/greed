@@ -156,7 +156,8 @@ function M.render(members: Members?, trouble: string?): core.UiNode
 		table.insert(parts, heading("offline"))
 		some(parts, offline, unlisted)
 	else
-		local everyone = table.clone(members.members)
+		-- A list from the service is a JSON array, which won't clone.
+		local everyone = table.move(members.members, 1, #members.members, 1, {})
 		-- You first, then by name.
 		table.sort(everyone, function(a: Member, b: Member): boolean
 			if a.me ~= b.me then

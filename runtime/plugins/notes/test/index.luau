@@ -2,6 +2,7 @@ local test = require("@greed/test")
 local greed = require("@greed")
 local syntax = require("../syntax")
 local index = require("../index")
+local todos = require("../todos")
 
 local function folder(t: test.TestContext, files: { [string]: string }?): string
 	local dir = t:tempdir(files)
@@ -295,4 +296,19 @@ test("links find notes as Obsidian does: by file name in any folder, in any case
 	assert(index.linked("Other/Plan") == "Other/Plan", "no such ending: a note to make")
 	-- A link in front matter is a link too.
 	assert(table.concat(index.backlinks("Movies"), ",") == "Movies/Blade Runner")
+end)
+
+test("todos of notes read from the saved index are listed with their reminders", function(t)
+	folder(t, { ["bank.md"] = "- [ ] call the bank remind:2026-10-02\n" })
+	index.ensure()
+	-- Lists read from JSON are marked as such, which table.clone refuses.
+	for _, note in index.all() do
+		for _, node in note.nodes do
+			if node.task then
+				greed.json.array(node.task.reminds)
+			end
+		end
+	end
+	local found = todos.list()
+	assert(#found == 1 and found[1].reminds[1] == "2026-10-02", tostring(#found))
 end)

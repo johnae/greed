@@ -102,7 +102,7 @@ function M.list(all: boolean?): { Todo }
 					text = task.text,
 					done = task.done,
 					due = if task.done then task.due else M.due_on(task, today),
-					reminds = table.clone(task.reminds),
+					reminds = table.move(task.reminds, 1, #task.reminds, 1, {}),
 				})
 			end
 		end

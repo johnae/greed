@@ -2838,11 +2838,12 @@ end)
 test("where no one's presence is known, the members are listed together, you first", function()
 	local members = require("../members")
 	local node = members.render({
-		members = {
+		-- A JSON array, as the service answers.
+		members = greed.json.array({
 			{ id = "b", name = "bea", me = false },
 			{ id = "a", name = "Anna", me = false },
 			{ id = "y", name = "Me", me = true },
-		},
+		} :: { any }),
 		total = 3,
 		pinned = {},
 	})

@@ -907,7 +907,8 @@ function M.open(command: { string }?, options: OpenOptions?): Term
 		previous = previous,
 		owns = previous == nil,
 		command = opts.title or if given then table.concat(given, " ") else "shell",
-		asked = if command and #command > 0 then table.clone(command) else nil,
+		-- A saved layout's command is a JSON array, which won't clone.
+		asked = if command and #command > 0 then table.move(command, 1, #command, 1, {}) else nil,
 		keep = opts.keep == true,
 		client = greed.client.id(),
 		adopted = false,
