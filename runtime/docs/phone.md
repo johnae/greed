@@ -1,9 +1,9 @@
 # On your phone
 
 The hub of a machine can serve a page for phones and browsers: your agents
-on every machine, the ones waiting for you first. It's served by your own
-Greed, seen only by devices you paired, and wears the theme you use (one
-that leaves the colours to your terminal shows as Catppuccin).
+on every machine, the ones waiting for you first. What it shows comes from
+your own Greed, only to devices you paired, and it wears the theme you use
+(one that leaves the colours to your terminal shows as Catppuccin).
 
 The line at the bottom is Greed's status line: it takes you to your
 agents, your todos and the machines, and in a chat it says how the agent
@@ -48,55 +48,54 @@ note itself, so they show in the editor at once.
 
 ## Setting it up
 
-1. Have the hub serve it, in your `init.luau`:
+1. Add this to your `init.luau`:
 
    ```luau
    greed.option.set("web-serve", true)
+   greed.option.set("web-anywhere", true)
    ```
 
-   The page listens on `127.0.0.1:7676` (`web-address`, `web-port`).
+2. Run `:web-pair` and scan the code it shows with your phone, or open the
+   link in a desktop browser. It closes once the phone is in. The code works
+   once, for ten minutes, and the phone stays paired.
 
-2. Make it reachable from your phone. With [Tailscale](https://tailscale.com)
-   on both, on the machine Greed runs on:
-
-   ```bash
-   tailscale serve --bg 7676
-   ```
-
-   and set the address it prints:
-
-   ```luau
-   greed.option.set("web-url", "https://eris.tail1234.ts.net")
-   ```
-
-   An ssh tunnel works too (`ssh -L 7676:127.0.0.1:7676 eris`), for a
-   browser on the machine you tunnel from. Without either, see
-   [From anywhere](#from-anywhere).
-
-3. `:web-pair` shows a QR code and a link. Scan the code with the phone, or
-   open the link in a desktop browser. The code works once, for ten
-   minutes.
+That's all of it: the phone needs no app and doesn't have to be on your
+network. [From anywhere](#from-anywhere) says how, and what you trust with
+it.
 
 In Chrome on Android, "Add to Home screen" from the menu installs the page
 as an app.
 
-## From anywhere
+## Over your own network
 
-This is new and experimental. Instead of a network of your own, devices can
-reach the page over [iroh](https://www.iroh.computer): both ends connect
-out to a relay, so there's no port to open and nothing to install on the
-phone.
+Without `web-anywhere`, your own Greed serves the page and nothing else is
+involved. It listens on `127.0.0.1:7676` (`web-address`, `web-port`), so
+make that reachable from your phone. With [Tailscale](https://tailscale.com)
+on both, on the machine Greed runs on:
 
-```luau
-greed.option.set("web-serve", true)
-greed.option.set("web-anywhere", true)
+```bash
+tailscale serve --bg 7676
 ```
 
-After that, `:web-pair` works as before. The phone loads the page itself,
-which is only static files, from [app.greed.rs](https://app.greed.rs) and
-then talks to your machine. To host it yourself, run
-`crates/greed-iroh/build.sh` in Greed's source, put the folder it makes on
-any https server and set `web-page` to its address.
+and set the address it prints:
+
+```luau
+greed.option.set("web-url", "https://eris.tail1234.ts.net")
+```
+
+An ssh tunnel works too (`ssh -L 7676:127.0.0.1:7676 eris`), for a browser on
+the machine you tunnel from.
+
+## From anywhere
+
+This is new and experimental. With `web-anywhere`, devices reach the page
+over [iroh](https://www.iroh.computer): both ends connect out to a relay, so
+there's no port to open and nothing to install on the phone.
+
+The phone loads the page itself, which is only static files, from
+[app.greed.rs](https://app.greed.rs) and then talks to your machine. To
+host it yourself, run `crates/greed-iroh/build.sh` in Greed's source, put
+the folder it makes on any https server and set `web-page` to its address.
 
 - Everything between the phone and your machine is encrypted between those
   two. The relay sees which devices talk to which machine, when and how

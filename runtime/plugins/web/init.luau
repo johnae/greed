@@ -990,62 +990,72 @@ function M.qr_lines(text: string): { string }
 	return lines
 end
 
-greed.command({
-	name = "web-pair",
-	doc = "Pair a phone or browser with this machine's web page: a code to scan, or a link to open",
-	run = function()
-		M.reconcile()
-		local code = devices.code()
-		local far = greed.option.get("web-anywhere") == true
-		local from_afar = if far then anywhere.link(code) else nil
-		local link = from_afar or `{M.url()}/#pair={code}`
-		local notes: { core.UiNode } = {}
-		if not M.serves() then
-			local hub_name = hub.hub()
-			table.insert(
-				notes,
-				ui.text(
-					if greed.option.get("web-serve") ~= true
-						then 'The page isn\'t served yet: add greed.option.set("web-serve", true) to your config.'
-						elseif
-							hub_name
-						then `This machine's hub, session {hub_name}, serves the page.`
-						else "No session here serves the page yet."
-				)
+-- What's in the way of pairing, or could be better, to show with the code.
+local function pairing_notes(): { core.UiNode }
+	local notes: { core.UiNode } = {}
+	local wanted = greed.option.get("web-serve") == true
+	if not wanted then
+		table.insert(
+			notes,
+			ui.text(
+				"The page isn't served yet. Add these to your init.luau, the second for phones on any network:"
 			)
-		elseif problem then
-			table.insert(notes, ui.text(`The page couldn't start: {problem}`))
-		end
-		if M.in_the_open() then
-			table.insert(
-				notes,
-				ui.text(
-					`The page listens on {greed.option.get("web-address")} without https: anyone on that network can see what it sends, a device's token too. Keep web-address 127.0.0.1 and put tailscale serve or an ssh tunnel in front.`
-				)
+		)
+		table.insert(notes, ui.text('greed.option.set("web-serve", true)', "markup.raw"))
+		table.insert(notes, ui.text('greed.option.set("web-anywhere", true)', "markup.raw"))
+	elseif not M.serves() then
+		local hub_name = hub.hub()
+		table.insert(
+			notes,
+			ui.text(
+				if hub_name
+					then `This machine's hub, session {hub_name}, serves the page.`
+					else "No session here serves the page yet."
 			)
-		end
-		if far then
-			local why = anywhere.trouble()
-			if why then
-				table.insert(notes, ui.text(why))
-			end
-		elseif greed.option.get("web-url") == "" then
-			table.insert(
-				notes,
-				ui.text(
-					`To reach it from your phone, run tailscale serve --bg {greed.option.get(
-						"web-port"
-					)} here and set web-url to the address it prints.`,
-					"comment"
-				)
+		)
+	elseif problem then
+		table.insert(notes, ui.text(`The page couldn't start: {problem}`))
+	end
+	local open = M.in_the_open()
+	if open then
+		table.insert(
+			notes,
+			ui.text(
+				`The page listens on {greed.option.get("web-address")} without https: anyone on that network can see what it sends, a device's token too. Keep web-address 127.0.0.1 and put tailscale serve or an ssh tunnel in front.`
 			)
+		)
+	end
+	if not wanted then
+		return notes
+	end
+	if greed.option.get("web-anywhere") == true then
+		local why = anywhere.trouble()
+		if why then
+			table.insert(notes, ui.text(why))
 		end
-		local lines: { core.UiNode } = {
-			ui.text("Scan this with your phone, or open the link in a browser."),
-			ui.gap(),
-		}
-		local code_lines = M.qr_lines(link)
-		for _, line in code_lines do
+	elseif greed.option.get("web-url") == "" and not open then
+		table.insert(
+			notes,
+			ui.text(
+				`This link works on this machine only. For your phone, set web-anywhere, or run tailscale serve --bg {greed.option.get(
+					"web-port"
+				)} here and set web-url to the address it prints.`,
+				"comment"
+			)
+		)
+	end
+	return notes
+end
+
+-- The code to scan and the link in it, for pairing with `code`.
+local function pairing(code: string): core.UiNode
+	local far = greed.option.get("web-anywhere") == true
+	local link = if far then anywhere.link(code) else `{M.url()}/#pair={code}`
+	local lines: { core.UiNode } = {}
+	if link then
+		table.insert(lines, ui.text("Scan this with your phone, or open the link in a browser."))
+		table.insert(lines, ui.gap())
+		for _, line in M.qr_lines(link) do
 			table.insert(lines, ui.line({ ui.span(line, "web.qr") }))
 		end
 		table.insert(lines, ui.gap())
@@ -1053,23 +1063,57 @@ greed.command({
 		table.insert(
 			lines,
 			ui.text(
-				`It works once, for {devices.CODE_LIFE // 60} minutes. q closes this.`,
+				`It works once, and is new every {devices.CODE_LIFE // 60} minutes. This closes once a device paired, or with q.`,
 				"comment"
 			)
 		)
-		for _, note in notes do
+	end
+	for _, note in pairing_notes() do
+		if #lines > 0 then
 			table.insert(lines, ui.gap())
-			table.insert(lines, note)
+		end
+		table.insert(lines, note)
+	end
+	return ui.column(lines)
+end
+
+--- How often the pairing code looks for a device that paired, in ms.
+M.PAIR_LOOK = 1000
+
+greed.command({
+	name = "web-pair",
+	doc = "Pair a phone or browser with this machine's web page: a code to scan, or a link to open",
+	run = function()
+		M.reconcile()
+		local code, made = devices.code(), os.time()
+		local known: { [string]: boolean } = {}
+		for _, device in devices.list() do
+			known[device.id] = true
 		end
 		local buffer = greed.create_buffer("web-pair", "", { readonly = true })
 		buffer:set_line_numbers(false)
-		local width = utf8.len(code_lines[1]) or 0
-		greed.float(
-			buffer,
-			{ title = "Pair a device", width = math.max(width, 64) + 4, height = "90%" }
-		)
-		ui.mount(buffer, function()
-			return ui.column(lines)
+		local view = greed.float(buffer, { title = "Pair a device", width = 76, height = "90%" })
+		local drawn = ui.mount(buffer, function()
+			return pairing(code)
+		end)
+		-- The hub may still be connecting, and may be another session, so what
+		-- it does is seen in the devices it keeps.
+		greed.spawn(function()
+			greed.sleep(M.PAIR_LOOK)
+			while view:valid() do
+				for _, device in devices.list() do
+					if not known[device.id] then
+						view:close()
+						greed.echo(`paired {device.name}`)
+						return
+					end
+				end
+				if os.time() - made >= devices.CODE_LIFE then
+					code, made = devices.code(), os.time()
+				end
+				drawn:redraw()
+				greed.sleep(M.PAIR_LOOK)
+			end
 		end)
 	end,
 })

@@ -123,6 +123,45 @@ test(":web-pair shows a code to scan and the link it holds", function(t)
 	assert(#web.devices.list() == 0, "nothing is paired until a device uses it")
 end)
 
+test(":web-pair closes by itself once a device paired", function(t)
+	web.devices.dirs.data = t:tempdir()
+	web.PAIR_LOOK = 10
+	t:buffer("|x")
+	t:run("web-pair")
+	local code = assert(string.match(t:floats()[1], "/#pair=(%x+)"))
+	greed.sleep(50)
+	assert(#t:floats() == 1, "open while nothing paired")
+	local life = web.devices.CODE_LIFE
+	web.devices.CODE_LIFE = 0
+	t:wait_for(function()
+		return string.match(t:floats()[1], "/#pair=(%x+)") ~= code
+	end)
+	web.devices.CODE_LIFE = life
+	assert((web.devices.pair(web.devices.code(), "Safari on iPhone")))
+	t:wait_for(function()
+		return #t:floats() == 0
+	end)
+	web.PAIR_LOOK = 1000
+end)
+
+test(":web-pair waits for the first connection from anywhere to show a code", function(t)
+	web.devices.dirs.data = t:tempdir()
+	web.PAIR_LOOK = 10
+	greed.option.set("web-serve", true)
+	greed.option.set("web-anywhere", true)
+	t:buffer("|x")
+	t:run("web-pair")
+	assert(string.find(t:floats()[1], "still starting", 1, true), t:floats()[1])
+	assert(not string.find(t:floats()[1], "█", 1, true), "no code that wouldn't work")
+	local kept = { secret = string.rep("0f", 32), machine = string.rep("ab", 32) }
+	assert(greed.fs.write(`{web.devices.dirs.data}/web-iroh-key.json`, greed.json.encode(kept)))
+	t:wait_for(function()
+		return string.find(t:floats()[1], "#machine=ab", 1, true) ~= nil
+	end)
+	t:keys("q")
+	web.PAIR_LOOK = 1000
+end)
+
 test("the page is served from the plugin's folder", function()
 	local folder = assert(greed.plugin.dirs().web)
 	local server = greed.web.serve({ root = `{folder}/page` })
