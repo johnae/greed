@@ -683,6 +683,21 @@ fn close_an_agent_there(machines: &common::TwoMachines) {
     assert_eq!(terminals(), "1", "one closed");
 }
 
+/// Calls the session at `place` from the one `eval` runs in, with something
+/// longer than an argument can be, as a photo is: it gets there whole, so
+/// the answer names the agent there isn't.
+fn long_params_arrive(world: &World, place: &str, eval: impl Fn(&str) -> String) {
+    let answer = world.root.join("long").display().to_string();
+    eval(&format!(
+        "local greed = require('@greed') \
+         greed.spawn(function() local _, why = require('@hub').call({{ {place} }}, 'agent/stop', {{ id = string.rep('x', 300000) }}) \
+         greed.fs.write({answer:?}, tostring(why)) end)"
+    ));
+    common::wait_until("beta to answer", || {
+        std::fs::read_to_string(&answer).is_ok_and(|said| said.contains(&"x".repeat(300_000)))
+    });
+}
+
 #[test]
 fn hubs_on_two_machines_follow_each_other_and_tell_you_once() {
     let Some(world) = World::new("ctl-hosts") else {
@@ -717,6 +732,9 @@ fn hubs_on_two_machines_follow_each_other_and_tell_you_once() {
     };
     common::wait_until("alpha to follow there", || seen("alpha", false) == "1 true");
     common::wait_until("beta to follow here", || seen("beta", true) == "1 true");
+    long_params_arrive(&world, "session = 'beta', via = 'there'", |code| {
+        eval("alpha", false, code)
+    });
     agent_waits(|code| eval("beta", true, code));
     // alpha has the agent on the other machine, and tells the window here.
     common::wait_until("alpha to see the agent there", || {
@@ -890,6 +908,7 @@ fn an_agents_transcript_is_followed_and_talked_to_from_another_session() {
     common::wait_until("alpha to send it", || {
         std::fs::read_to_string(&sent).is_ok_and(|said| said == "sent")
     });
+    long_params_arrive(&world, "session = 'beta'", |code| world.eval("alpha", code));
     // The option that allows it, from the question as alpha heard it.
     let allow = || -> Option<String> {
         let said = std::fs::read_to_string(&log).ok()?;

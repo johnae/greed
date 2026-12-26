@@ -5,7 +5,10 @@
 --
 --   agent/follow {id}                  the transcript now, then
 --                                      `agent/changed` as it changes
---   agent/send {id, text}              a message, as you'd type it
+--   agent/send {id, text, images?}     a message, as you'd type it, with
+--                                      images (PNG, JPEG or GIF) as base64
+--   agent/image {id, image}            an image of the transcript, by its
+--                                      id: its `data` as base64 and `type`
 --   agent/answer {id, option, note?}   answers the question it waits on
 --   agent/stop {id}                    ends what it's doing
 --
@@ -15,7 +18,8 @@
 -- `kind` ("user", "agent", "thought", "tool", "plan", "permission",
 -- "note") and `text`, `open`, `tool` ({ title, kind, status, detail,
 -- output, cut }), `items`, `permission` ({ title, kind, command, firm,
--- options = { { id, name, kind } } }) and `chosen`. A change sends the
+-- options = { { id, name, kind } } }), `chosen` and `images` ({ { id, width,
+-- height, loading } }, not ready yet while `loading`). A change sends the
 -- entries from the first that changed (`from`, counted from 1) to the end,
 -- so a streamed answer costs its own entry and not the whole transcript.
 
@@ -26,16 +30,19 @@ local registry = require("./registry")
 local M = {}
 
 --- One conversation: its entries and its state now (`id`, `name`,
---- `agent`, `status`, `doing`, ...), and sending to it and answering it.
+--- `agent`, `status`, `doing`, ...; `images` when it takes and shows them),
+--- and sending to it and answering it.
 --- `send` gives nil once it's on its way, else why not; `answer` whether it
 --- waited on a question with that option. `stop`, where it can, stops what
---- it does now.
+--- it does now, and `image`, where it has them, gives an image's bytes, or
+--- nil and why not.
 export type Conversation = {
 	entries: () -> { { [string]: any } },
 	about: () -> { [string]: any },
-	send: (text: string) -> string?,
+	send: (text: string, images: { string }?) -> string?,
 	answer: (option: string, note: string?) -> boolean,
 	stop: (() -> ())?,
+	image: ((id: string) -> (string?, string?))?,
 }
 
 --- The most of a tool's output that goes along, in bytes, from its end.
@@ -74,11 +81,16 @@ function M.find(id: any): Conversation
 end
 
 -- Whether a transcript entry may still change: a tool call running, a
--- question not answered, a thought coming in.
+-- question not answered, a thought coming in, an image not read yet.
 local function live(entry: { [string]: any }): boolean
 	local tool = entry.tool
 	if tool and tool.status ~= "completed" and tool.status ~= "failed" then
 		return true
+	end
+	for _, image in entry.images or {} do
+		if image.loading then
+			return true
+		end
 	end
 	return (entry.permission ~= nil and entry.chosen == nil) or entry.open == true
 end
@@ -188,18 +200,60 @@ function M.follow(request: greed.ControlRequest): { [string]: any }
 	return first
 end
 
---- `agent/send`: a message to the agent, as you'd type it.
+--- `agent/send`: a message to the agent, as you'd type it, maybe with images.
 function M.send(request: greed.ControlRequest): { [string]: any }
 	M.yours(request)
 	local params = request.params or {}
 	if type(params.text) ~= "string" then
 		error("agent/send needs text")
 	end
-	local problem = M.find(params.id).send(params.text)
+	local conversation = M.find(params.id)
+	local images: { string }? = nil
+	if type(params.images) == "table" and #params.images > 0 then
+		if not conversation.about().images then
+			error("this agent takes no images from here")
+		end
+		local read: { string } = {}
+		for _, data in params.images do
+			local bytes = if type(data) == "string" then greed.base64.decode(data) else nil
+			if bytes == nil then
+				error("agent/send takes images as base64")
+			end
+			table.insert(read, bytes)
+		end
+		images = read
+	end
+	local problem = conversation.send(params.text, images)
 	if problem then
 		error(problem)
 	end
 	return { sent = true }
+end
+
+--- The biggest an image goes as it is, in bytes; over it, it goes as a JPEG,
+--- which is much smaller for a photo.
+M.IMAGE_AS_IS = 300000
+
+--- `agent/image`: an image of the transcript, by the id its entry has.
+function M.image(request: greed.ControlRequest): { [string]: any }
+	M.yours(request)
+	local params = request.params or {}
+	local image = M.find(params.id).image
+	if image == nil then
+		error("it has no images")
+	end
+	local bytes, why = image(tostring(params.image))
+	if bytes == nil then
+		error(why or "it can't be read", 0)
+	end
+	if #bytes > M.IMAGE_AS_IS then
+		-- As big as it was: images are scaled down when they're taken in.
+		local jpeg = greed.image.jpeg(bytes, 10000)
+		if jpeg and #jpeg < #bytes then
+			return { data = greed.base64.encode(jpeg), type = "image/jpeg" }
+		end
+	end
+	return { data = greed.base64.encode(bytes), type = "image/png" }
 end
 
 --- `agent/answer`: answers the question the agent waits on with one of its
@@ -228,6 +282,7 @@ end
 
 registry.method("agent/follow", M.follow)
 registry.method("agent/send", M.send)
+registry.method("agent/image", M.image)
 registry.method("agent/answer", M.answer)
 registry.method("agent/stop", M.stop)
 

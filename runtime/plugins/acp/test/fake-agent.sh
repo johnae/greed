@@ -20,6 +20,8 @@
 #   long         says a long paragraph, a table and a list in Markdown
 #   code         says to run two shell blocks, one of them risky
 #   pictures     says whether an image came with the prompt, and its file
+#   draw         says an image, shows it again as a tool's output, and says one
+#                that can't be read
 #   twice        asks two questions, one after the other
 #   mcp          reports two MCP tool calls, as Claude Code names them
 #   widen        writes a plugin.toml asking for "proc", and says if it could
@@ -216,6 +218,15 @@ while IFS= read -r line; do
 			file=no
 			case "$line" in *'saved at '*) file=yes ;; esac
 			say "image $seen, file $file"
+			turn_done "$id" end_turn
+			;;
+		draw*)
+			pixel=iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==
+			picture() { printf '{"type":"image","mimeType":"image/png","data":"%s"}' "$1"; }
+			say "Here:"
+			update "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":$(picture "$pixel")}"
+			update "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"d1\",\"title\":\"Look\",\"kind\":\"read\",\"status\":\"completed\",\"content\":[{\"type\":\"content\",\"content\":$(picture "$pixel")}]}"
+			update "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":$(picture bm90IGFuIGltYWdl)}"
 			turn_done "$id" end_turn
 			;;
 		code*)

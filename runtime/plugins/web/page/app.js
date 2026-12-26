@@ -216,6 +216,7 @@ function heard(message) {
   if (type === "status") render(message);
   else if (type === "paired" || type === "welcome") {
     signedIn = true;
+    chat.welcomed(message);
     push.signedIn(message.device);
     tellVisible();
     send({ type: "projects" });

@@ -2,11 +2,14 @@
 
 import { $, button, el, onMachine, tell } from "./dom.js";
 import { markdown } from "./markdown.js";
+import * as photos from "./photos.js";
 
 let send = null;
 // The agent open: its key and what it's called, its entries as the hub sent
 // them and the elements drawn for them, and which folded rows are open.
 let chat = null;
+// Whether the hub hands out images and takes photos; an older one doesn't.
+let images = false;
 
 /** The key of the agent open, or null. */
 export const current = () => chat && chat.key;
@@ -26,13 +29,13 @@ function describe(about) {
 
 export function open(key, about) {
   chat = { key, about, entries: [], nodes: [], open: new Set(), session: null };
+  photos.reset((image) => send({ type: "image", agent: key, image }));
   describe(about);
   document.body.dataset.chat = "open";
   $("entries").replaceChildren();
   $("chat-empty").hidden = true;
   showState();
   note(null);
-  $("send").disabled = false;
   follow();
   // On a phone this would bring up the keyboard over what you came to read.
   if (matchMedia("(pointer: fine)").matches) $("message").focus();
@@ -40,7 +43,17 @@ export function open(key, about) {
 
 /** Follows the agent open, again after the connection dropped. */
 export function follow() {
-  if (chat) send({ type: "open", agent: chat.key });
+  if (!chat) return;
+  // Whether a message on its way got there shows in the transcript.
+  $("send").disabled = false;
+  send({ type: "open", agent: chat.key });
+  photos.again();
+}
+
+/** Takes what the hub says it can as this device signs in. */
+export function welcomed(message) {
+  images = message.images === true;
+  showState();
 }
 
 export function close() {
@@ -119,15 +132,28 @@ function permissionNode(entry, waiting) {
   return card;
 }
 
+// What stands for an image in the text, where the image itself shows.
+const CHIPS = /\n?🖼 image [^\n]*$/;
+const STAND_IN = /\n?\[image\]/g;
+
 function entryNode(entry, index) {
+  const shown = images && entry.images ? photos.pictures(entry.images) : null;
+  const words = (text) => (shown ? (text || "").replace(CHIPS, "").replace(STAND_IN, "").trim() : text);
   const item = el("li", `entry ${entry.kind}`);
   const waiting = chat.session && chat.session.status === "waiting";
   switch (entry.kind) {
-    case "user":
-      item.append(el("p", null, entry.text));
+    case "user": {
+      const text = words(entry.text);
+      // Around both, beside the ›.
+      const body = el("div");
+      if (text) body.append(el("p", null, text));
+      if (shown) body.append(shown);
+      item.append(body);
       break;
+    }
     case "agent":
-      item.append(markdown(entry.text));
+      item.append(markdown(words(entry.text)));
+      if (shown) item.append(shown);
       break;
     case "thought": {
       const text = entry.text || "";
@@ -140,8 +166,12 @@ function entryNode(entry, index) {
       const glyph = GLYPHS[tool.status] || "○";
       const summary = [el("span", `glyph ${tool.status || ""}`, glyph), el("span", "tool-title", tool.title)];
       if (tool.detail && tool.detail[0]) summary.push(el("span", "detail", tool.detail[0]));
-      if (tool.output) {
-        item.append(fold(index, "tool", summary, el("pre", null, (tool.cut ? "…\n" : "") + tool.output)));
+      const output = words(tool.output || "");
+      if (output || shown) {
+        const body = el("div");
+        if (output) body.append(el("pre", null, (tool.cut ? "…\n" : "") + output));
+        if (shown) body.append(shown);
+        item.append(fold(index, "tool", summary, body));
       } else {
         const row = el("div", "tool");
         row.append(...summary);
@@ -177,6 +207,7 @@ function showState() {
   const doing = state === "working" ? session.doing || session.tool || "" : "";
   const queued = session && session.queued && session.queued.length ? `${session.queued.length} queued` : "";
   $("chat-doing").textContent = [doing, queued].filter(Boolean).join(", ");
+  $("photo").hidden = !images || !session || !session.images;
   $("stop").hidden = !/^(working|waiting)$/.test(state) || !session.stops;
 }
 
@@ -184,7 +215,10 @@ function showState() {
 function applyChange(change) {
   const list = $("entries");
   const view = $("transcript");
-  const near = view.scrollTop + view.clientHeight >= view.scrollHeight - 80;
+  // At the end already, or your message is what's new.
+  const sent = chat.sent && change.entries.some((entry) => entry.kind === "user");
+  if (sent) chat.sent = false;
+  const near = sent || view.scrollTop + view.clientHeight >= view.scrollHeight - 80;
   const statusBefore = chat.session && chat.session.status;
   if (change.session) {
     chat.session = change.session;
@@ -214,8 +248,11 @@ export function heard(message) {
   } else if (message.type === "transcript-ended") {
     if (message.why) note(`Can't follow this agent: ${message.why}`, "problem");
     else note("This agent's session ended.");
+  } else if (message.type === "image") {
+    photos.arrived(message);
   } else if (message.type === "done") {
     if (message.of === "send") {
+      photos.sent();
       $("message").value = "";
       grow();
     }
@@ -234,11 +271,31 @@ function grow() {
   box.style.height = `${Math.min(box.scrollHeight + 2, 200)}px`;
 }
 
+async function addPhotos(files) {
+  note(null);
+  const problem = await photos.add(files);
+  if (problem) note(problem, "problem");
+}
+
 export function setup(sender) {
   send = sender;
+  photos.setup();
+  $("photo").addEventListener("click", () => $("photo-files").click());
+  $("photo-files").addEventListener("change", ({ target }) => {
+    const files = [...target.files];
+    // So picking the same one again counts as a change.
+    target.value = "";
+    addPhotos(files);
+  });
   $("stop").addEventListener("click", () => chat && send({ type: "stop", agent: chat.key }));
   const box = $("message");
   box.addEventListener("input", grow);
+  box.addEventListener("paste", (event) => {
+    const files = [...event.clipboardData.files].filter((file) => file.type.startsWith("image/"));
+    if ($("photo").hidden || files.length === 0) return;
+    event.preventDefault();
+    addPhotos(files);
+  });
   box.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.isComposing || event.shiftKey) return;
     // With a keyboard enter sends, as in the editor; on a phone it's a new
@@ -251,8 +308,17 @@ export function setup(sender) {
   $("composer").addEventListener("submit", (event) => {
     event.preventDefault();
     const text = box.value.trim();
-    if (!chat || !text || $("send").disabled) return;
+    if (!chat || $("send").disabled) return;
+    if (photos.busy()) {
+      note("The photos aren't ready yet.");
+      return;
+    }
+    const pictures = photos.take();
+    if (!text && pictures.length === 0) return;
+    // Each on its own, since a message may only be so big.
+    for (const data of pictures) send({ type: "photo", data });
     if (send({ type: "send", agent: chat.key, text })) {
+      chat.sent = true;
       $("send").disabled = true;
       note(null);
     } else {

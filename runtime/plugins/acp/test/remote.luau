@@ -2,6 +2,7 @@ local test = require("@greed/test")
 local greed = require("@greed")
 local acp = require("@acp")
 local conversations = require("@agent").conversations
+local session = require("../session")
 
 local FAKE: acp.Agent = {
 	name = "fake",
@@ -87,6 +88,132 @@ test(
 		s.doing = nil
 	end
 )
+
+-- A 1 by 1 pixel PNG, as base64.
+local PIXEL =
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+
+test("an agent's images go elsewhere as references, and each by its id", function(t)
+	local s = start(t, t:tempdir({}))
+	local id = `agent-session:{s.id}`
+	conversations.send(request({ id = id, text = "draw" }))
+	settled(t, s)
+	local said: { any } = {}
+	t:wait_for(function()
+		said = {}
+		local first: any = conversations.follow(request({ id = id }))
+		for _, entry in first.entries do
+			if entry.kind == "agent" or entry.kind == "tool" then
+				table.insert(said, entry)
+			end
+		end
+		return #said == 3 and said[3].images == nil and not said[1].images[1].loading
+	end)
+	local image = said[1].images[1]
+	assert(image.width == 1 and image.height == 1, "its size, to leave room for it")
+	assert(said[2].images[1].id == image.id, "the same image in a tool's output")
+	assert(string.find(said[3].text, "[image]", 1, true), "one that can't be read is only named")
+	local got: any = conversations.image(request({ id = id, image = image.id }))
+	assert(got.data == PIXEL and got.type == "image/png", got.type)
+	local ok, why = pcall(conversations.image, request({ id = id, image = "../secret" }))
+	assert(
+		not ok and string.find(tostring(why), "isn't in the conversation", 1, true),
+		tostring(why)
+	)
+end)
+
+test("an image that's read late still reaches who follows", function(t)
+	local s = start(t, t:tempdir({}))
+	local conversation = acp.remote.conversation(s, acp.send)
+	local sent = conversations.fresh()
+	local picture = { path = "/x/late.png", width = 0, height = 0, loading = true }
+	table.insert(s.entries, { kind = "agent", text = "[image]", pictures = { picture } } :: any)
+	table.insert(s.entries, { kind = "agent", text = "and more" })
+	local at = #s.entries - 1
+	assert(conversations.changes(conversation, sent))
+	picture.loading = nil :: any
+	picture.width, picture.height = 4, 3
+	local change = assert(conversations.changes(conversation, sent))
+	assert(change.from == at and change.entries[1].images[1].width == 4, `from {change.from}`)
+end)
+
+test("a big image goes elsewhere as a JPEG", function()
+	-- Bytes after a PNG's end change nothing in it.
+	local big = assert(greed.base64.decode(PIXEL)) .. string.rep("x", conversations.IMAGE_AS_IS)
+	conversations.provide("pictured", function(): any
+		return {
+			entries = function()
+				return {}
+			end,
+			about = function()
+				return {}
+			end,
+			send = function()
+				return nil
+			end,
+			answer = function()
+				return false
+			end,
+			image = function()
+				return big, nil
+			end,
+		}
+	end)
+	local got: any = conversations.image(request({ id = "pictured:1", image = "x" }))
+	assert(got.type == "image/jpeg" and #got.data < 10000, got.type)
+end)
+
+test("images sent from elsewhere go with the message, or none of it does", function(t)
+	local s = start(t, t:tempdir({}))
+	local id = `agent-session:{s.id}`
+	assert(acp.attach(s, assert(greed.base64.decode(PIXEL))), "one pasted in the editor")
+	for _, bad in { "bm90IGFuIGltYWdl", "%%" } do
+		assert(not pcall(
+			conversations.send,
+			request({
+				id = id,
+				text = "pictures",
+				images = { PIXEL, bad },
+			})
+		), bad)
+		assert(s.attached and #s.attached == 1, "only yours is left")
+	end
+	assert(conversations.send(request({ id = id, text = "pictures", images = { PIXEL } })).sent)
+	settled(t, s)
+	local user: any = nil
+	for _, entry in s.entries do
+		user = if entry.kind == "user" then entry else user
+	end
+	assert(user and #user.images == 2, "yours and the one sent")
+	assert(#acp.remote.entry(user).images == 2, "which show elsewhere too")
+	assert(s.attached == nil)
+end)
+
+test("an image sent with an answer to a question goes once the agent takes messages", function(t)
+	local s = start(t, t:tempdir({ ["a.txt"] = "a\n" }))
+	local id = `agent-session:{s.id}`
+	conversations.send(request({ id = id, text = "edit a.txt" }))
+	settled(t, s)
+	assert(s.status == "waiting", s.status)
+	conversations.send(request({ id = id, text = "like this", images = { PIXEL } }))
+	t:wait_for(function()
+		for _, entry in s.entries do
+			if entry.kind == "user" and entry.images then
+				return string.find(entry.text or "", "like this", 1, true) ~= nil
+			end
+		end
+		return false
+	end)
+	assert(s.attached == nil, "none left over for the next message")
+end)
+
+test("a prompt said again leaves out what Greed added about its images", function()
+	local images: any = { { path = "/c/a.png", width = 4, height = 3, png = "" } }
+	local said = `look\n\n{session.about_images(images, true)}`
+	assert(session.without_notes(said) == "look", session.without_notes(said))
+	local unseen = `look\n\n{session.about_images(images, false)}`
+	assert(session.without_notes(unseen) == unseen, "kept when it stands for the image")
+end)
 
 test(
 	"a question is answered from elsewhere with one of its options, a rejection with a note",

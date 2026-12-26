@@ -20,6 +20,8 @@ export type Tool = {
 	status: string?,
 	--- The files it says it touches.
 	locations: { string }?,
+	--- The images its output has.
+	pictures: { Picture }?,
 	--- A line or two about what it did: a diff's size, a bit of output.
 	detail: { string },
 	--- All of its output, shown when it's unfolded.
@@ -97,6 +99,16 @@ export type Permission = {
 --- A mode the agent works in, like "plan" or "accept edits".
 export type Mode = { id: string, name: string, description: string? }
 
+--- An image an agent sent, kept as a file of its own. It's `loading` until
+--- it's there and its size is known, and `failed` when it couldn't be read.
+export type Picture = {
+	path: string,
+	width: number,
+	height: number,
+	loading: boolean?,
+	failed: boolean?,
+}
+
 --- What a transcript shows, in order. `kind` says which fields it has:
 --- "user", "agent", "thought" and "note" have `text`, "tool" a `tool`,
 --- "plan" its `items`, and "permission" a `permission` and, once
@@ -117,6 +129,9 @@ export type Entry = {
 	chosen: string?,
 	--- Your message's images ("user").
 	images: { Attachment }?,
+	--- The images the agent's messages have, and yours in a conversation
+	--- it says again.
+	pictures: { Picture }?,
 	--- A note saying what woke the agent from the background (`wake`), or
 	--- what it told you to get your attention (`notify`).
 	wake: boolean?,
@@ -333,6 +348,90 @@ local function text_of(content: any): string
 		return content.uri or ""
 	end
 	return `[{content.type}]`
+end
+
+--- How long the images agents send are kept in the cache folder, in
+--- seconds: a conversation taken up again brings its own along.
+M.PICTURES_FOR = 30 * 24 * 60 * 60
+
+local tidied = false
+
+-- Removes the files in `folder` older than `M.PICTURES_FOR`, the first time
+-- it's called.
+local function tidy(folder: string)
+	if tidied then
+		return
+	end
+	tidied = true
+	local files: { greed.DirEntry } = greed.fs.list(folder) or {}
+	for _, file in files do
+		local path = `{folder}/{file.name}`
+		local info = greed.fs.stat(path)
+		if info and info.modified and os.time() - info.modified > M.PICTURES_FOR then
+			greed.fs.remove(path)
+		end
+	end
+end
+
+-- The image in `content` as a picture, read in the background, or nil when
+-- it holds none. The same image has the same file each time it's sent.
+local function picture_of(session: Session, content: any): Picture?
+	if
+		type(content) ~= "table"
+		or content.type ~= "image"
+		or type(content.data) ~= "string"
+		or content.data == ""
+	then
+		return nil
+	end
+	local dirs = greed.fs.dirs()
+	local folder = `{dirs.cache or dirs.data or "."}/agent-pictures`
+	tidy(folder)
+	local picture: Picture = {
+		path = `{folder}/{greed.hash.sha256(content.data)}.png`,
+		width = 0,
+		height = 0,
+		loading = true,
+	}
+	greed.spawn(function()
+		local bytes = greed.base64.decode(content.data)
+		local image = if bytes then greed.image.fit(bytes, M.IMAGE_SIDE) else nil
+		if image and greed.fs.write(picture.path, image.png) then
+			picture.width, picture.height = image.width, image.height
+		else
+			picture.failed = true
+		end
+		picture.loading = nil
+		session.changed()
+	end)
+	return picture
+end
+
+-- The images in a tool call's `content`; nil when it has none.
+local function pictures_in(session: Session, content: any): { Picture }?
+	local pictures: { Picture } = {}
+	for _, item in (if type(content) == "table" then content else {}) :: { any } do
+		local picture = if type(item) == "table" and item.type == "content"
+			then picture_of(session, item.content)
+			else nil
+		if picture then
+			table.insert(pictures, picture)
+		end
+	end
+	return if #pictures > 0 then pictures else nil
+end
+
+-- Adds a piece of a message to the transcript, as `M.append` does, with the
+-- image in `content` if it's one.
+local function append_content(session: Session, kind: string, text: string, content: any)
+	M.append(session, kind, text)
+	local picture = picture_of(session, content)
+	if picture then
+		local entry = session.entries[#session.entries]
+		local pictures: { Picture } = entry.pictures or {}
+		table.insert(pictures, picture)
+		entry.pictures = pictures
+	end
 end
 
 -- The most of a tool's output kept to show when it's unfolded.
@@ -809,7 +908,7 @@ local function update(session: Session, u: any)
 		session.where = { path = place.path, line = place.line }
 	end
 	if kind == "agent_message_chunk" then
-		M.append(session, "agent", text_of(u.content))
+		append_content(session, "agent", text_of(u.content), u.content)
 		session.doing = "writing"
 	elseif kind == "agent_thought_chunk" then
 		M.append(session, "thought", text_of(u.content))
@@ -817,14 +916,14 @@ local function update(session: Session, u: any)
 	elseif kind == "user_message_chunk" then
 		-- A message of yours it replays comes with the blocks Greed sent too.
 		-- Claude Code keeps where you stopped it as a message of yours.
-		local said: string = agent.context.without_blocks(text_of(u.content))
+		local said: string = agent.context.without_blocks(M.without_notes(text_of(u.content)))
 		local stopped, rest = string.match(said, "^(%[Request interrupted by user[^%]]*%])%s*(.*)$")
 		if stopped then
 			table.insert(session.entries, { kind = "note", text = "stopped" })
 			said = rest or ""
 		end
 		if said ~= "" then
-			M.append(session, "user", said)
+			append_content(session, "user", said, u.content)
 		end
 	elseif kind == "available_commands_update" then
 		local commands: { Command } = {}
@@ -852,6 +951,7 @@ local function update(session: Session, u: any)
 			locations = paths_of(u, session.cwd),
 			detail = detail,
 			output = output,
+			pictures = pictures_in(session, u.content),
 			open = false,
 		}
 		session.tools[tool.id] = tool
@@ -871,6 +971,7 @@ local function update(session: Session, u: any)
 		tool.locations = paths_of(u, session.cwd) or tool.locations
 		if u.content then
 			tool.detail, tool.output = detail_of(u.content, session.cwd)
+			tool.pictures = pictures_in(session, u.content)
 		end
 		if tool.status == "completed" or tool.status == "failed" then
 			if session.tool == tool.title then
@@ -1694,41 +1795,67 @@ end
 --- scale bigger ones down anyway, and a phone's photo as a PNG is huge.
 M.IMAGE_SIDE = 1568
 
---- Attaches the image `bytes` (a PNG, JPEG or GIF) to `session`'s next
---- prompt, as a PNG no bigger than `IMAGE_SIDE`. It's kept in the cache
---- folder too, so an agent that can't see images can still use the file.
+-- The images kept so far, so each has a file of its own.
+local kept = 0
+
+--- The images `list` (PNG, JPEG or GIF bytes), ready to go with a prompt of
+--- `session`: PNGs no bigger than `IMAGE_SIDE`, kept in the cache folder
+--- too, so an agent that can't see images can still use the files. Nil and
+--- why when one isn't an image. It waits like greed.sleep.
+function M.read_images(session: Session, list: { string }): ({ Attachment }?, string?)
+	local dirs = greed.fs.dirs()
+	local folder = `{dirs.cache or dirs.data or "."}/agent-images`
+	local images: { Attachment } = {}
+	for _, bytes in list do
+		local image, why = greed.image.fit(bytes, M.IMAGE_SIDE)
+		if image == nil then
+			M.remove_files(images)
+			return nil, why or "that isn't an image"
+		end
+		kept += 1
+		local path =
+			`{folder}/{session.id}-{os.time()}-{math.floor(greed.now() % 1000000)}-{kept}.png`
+		local ok, err = greed.fs.write(path, image.png)
+		if not ok then
+			M.remove_files(images)
+			return nil, `couldn't keep the image: {err}`
+		end
+		table.insert(
+			images,
+			{ path = path, png = image.png, width = image.width, height = image.height }
+		)
+	end
+	return images, nil
+end
+
+--- Removes the files of `images`, which no agent has been told of.
+function M.remove_files(images: { Attachment })
+	for _, image in images do
+		greed.fs.remove(image.path)
+	end
+end
+
+--- Attaches the image `bytes` to `session`'s next prompt (`read_images`).
 --- False and why when it isn't an image. It waits like greed.sleep.
 function M.attach(session: Session, bytes: string): (boolean, string?)
-	local image, why = greed.image.fit(bytes, M.IMAGE_SIDE)
-	if image == nil then
-		return false, why or "that isn't an image"
+	local images, why = M.read_images(session, { bytes })
+	if images == nil then
+		return false, why
 	end
-	local png, width, height = image.png, image.width, image.height
 	local attached = session.attached or {}
-	local dirs = greed.fs.dirs()
-	local cache = dirs.cache or dirs.data or "."
-	local path =
-		`{cache}/agent-images/{session.id}-{os.time()}-{math.floor(greed.now() % 1000000)}-{#attached + 1}.png`
-	local ok, err = greed.fs.write(path, png)
-	if not ok then
-		return false, `couldn't keep the image: {err}`
-	end
-	table.insert(attached, { path = path, png = png, width = width or 0, height = height or 0 })
+	table.move(images, 1, #images, #attached + 1, attached)
 	session.attached = attached
 	session.changed()
 	return true, nil
 end
 
---- Drops the images attached to `session`'s next prompt, and their files,
---- which no agent has been told of.
+--- Drops the images attached to `session`'s next prompt, and their files.
 function M.drop_images(session: Session)
 	local attached = session.attached
 	if attached == nil then
 		return
 	end
-	for _, image in attached do
-		greed.fs.remove(image.path)
-	end
+	M.remove_files(attached)
 	session.attached = nil
 	session.changed()
 end
@@ -1768,6 +1895,12 @@ function M.about_images(attached: { Attachment }, seen: boolean): string
 		)
 	end
 	return table.concat(lines, "\n")
+end
+
+--- `text`, a prompt an agent says again, without what `about_images` added
+--- for images it saw, which it says again too.
+function M.without_notes(text: string): string
+	return (string.gsub(text, "%s*%[Image %d+, %d+×%d+ pixels, is also saved at [^\n]*%]", ""))
 end
 
 --- How far the plan of `session`'s turn has come, as "3/5", or nil when

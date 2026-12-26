@@ -21,6 +21,10 @@ it works:
   rejection takes it along. A question only you may answer takes a second
   tap to allow.
 - Thoughts and tool calls are folded; tap one to open it.
+- Images show in the transcript, yours and the ones the agent sends, and
+  load as you scroll to them. Tap one to see it larger.
+- `+` adds photos to your message, ten at most (or paste one, in a
+  desktop browser). They're scaled down before they're sent.
 - Stop ends what it's doing, as `esc` does in the editor.
 
 New agent starts one: tap a project and its chat opens. The projects are
@@ -30,8 +34,8 @@ agent you used last is picked already, and it can have a workspace of
 its own if the project is a repository.
 
 Claude Code in a terminal takes a message only while it waits at its
-prompt. Its transcript shows after its first step, once its hooks say
-where it keeps it.
+prompt, and no photos; its images don't show either. Its transcript shows
+after its first step, once its hooks say where it keeps it.
 
 Questions an agent asks you with its `ask` tool show at the top of the
 list with their choices and a box for your own words.

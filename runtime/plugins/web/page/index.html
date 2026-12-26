@@ -64,6 +64,9 @@
       <p class="note" id="chat-note" hidden></p>
     </div>
     <form class="composer" id="composer">
+      <ul class="photos" id="photos" aria-label="Photos to send" hidden></ul>
+      <button type="button" class="quiet-button" id="photo" aria-label="Add photos" hidden>+</button>
+      <input type="file" id="photo-files" accept="image/*" multiple hidden>
       <textarea class="field" id="message" rows="1" placeholder="Message" aria-label="Message to the agent"></textarea>
       <button type="submit" class="button" id="send">Send</button>
     </form>
@@ -81,6 +84,11 @@
   <button type="button" class="pill stop" id="stop" hidden>Stop</button>
   <span class="pill host" id="link" role="status">connecting</span>
 </footer>
+
+<dialog id="picture" aria-label="Image">
+  <img id="picture-image" alt="">
+  <button type="button" class="button">Close</button>
+</dialog>
 
 <dialog id="new" aria-labelledby="new-title">
   <header>

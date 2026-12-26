@@ -24,7 +24,7 @@ usage: greed ctl tools                 list the tools the editor offers
                                       for each change (AGENT as the status names it,
                                       agent-session:3)
        greed ctl call METHOD [JSON]    call a session method, like agent/send, and print its
-                                      answer
+                                      answer; - reads the JSON from standard input
        greed ctl agent-socket [SESSION]
                                       the socket a session from greed ssh reaches your
                                       ssh agent on, for SSH_AUTH_SOCK
@@ -36,6 +36,19 @@ usage: greed ctl tools                 list the tools the editor offers
                                       ends it anyway)
 The session is the one --session NAME names first (greed ctl --session NAME TOOL ...),
 or $GREED_SESSION, or the only editor running.";
+
+/// Whether `greed ctl ARGS` reads standard input, so `greed ssh HOST ctl`
+/// sends it along.
+pub fn reads_input(args: &[String]) -> bool {
+    let args = match args {
+        [flag, _, rest @ ..] if flag == "--session" => rest,
+        _ => args,
+    };
+    match args {
+        [cmd, _, params] if cmd == "call" => params == "-",
+        _ => args.iter().any(|arg| arg.ends_with("=@-")),
+    }
+}
 
 /// Whether `arg` asks for help.
 fn is_help(arg: &str) -> bool {
@@ -225,6 +238,8 @@ fn stream(
 /// its answer as JSON.
 fn call(method: &str, params: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
     let params = match params {
+        // More than an argument can be, like a photo.
+        Some("-") => serde_json::from_reader(io::stdin().lock())?,
         Some(text) => serde_json::from_str(text)?,
         None => Value::Null,
     };

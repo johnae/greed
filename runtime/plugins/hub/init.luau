@@ -566,14 +566,14 @@ function M.command(found: Place, args: { string }): ({ string }?, string?)
 	return command, nil
 end
 
--- Runs `greed ctl TOOL ARGS` in the session `found` is in, as you: what it
--- printed, or nil and why it couldn't.
-local function ctl_there(found: Place, args: { string }): (string?, string?)
+-- Runs `greed ctl TOOL ARGS` in the session `found` is in, as you, with
+-- `stdin` as its input: what it printed, or nil and why it couldn't.
+local function ctl_there(found: Place, args: { string }, stdin: string?): (string?, string?)
 	local command, cant = M.command(found, args)
 	if command == nil then
 		return nil, cant
 	end
-	local ran, err = greed.process.run(command, { timeout = 30000 })
+	local ran, err = greed.process.run(command, { timeout = 30000, stdin = stdin })
 	if ran == nil or ran.code ~= 0 then
 		local why = if ran then string.match(ran.stderr, "[^\n]+") else err
 		return nil, `{args[1]} in {M.place(found)}: {why or "it failed"}`
@@ -584,7 +584,13 @@ end
 --- Calls the session method `method` with `params` in the session `found`
 --- is in, as you (`greed ctl call`): its answer, or nil and why not.
 function M.call(found: Place, method: string, params: any): (any, string?)
-	local printed, why = ctl_there(found, { "call", method, greed.json.encode(params) })
+	local text = greed.json.encode(params)
+	local args, stdin: string? = { "call", method, text }, nil
+	-- Linux takes no argument over 128 KB, which a photo is.
+	if #text > 100000 then
+		args[3], stdin = "-", text
+	end
+	local printed, why = ctl_there(found, args, stdin)
 	if printed == nil then
 		return nil, why
 	end

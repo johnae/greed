@@ -75,6 +75,13 @@ pub(super) fn module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
         }))
     })?;
     image.set("fit", jobs::waiting(lua, "greed.image.fit", fit)?)?;
+    let jpeg = lua.create_function(|lua, (bytes, longest): (mlua::LuaString, u32)| {
+        let bytes = bytes.as_bytes().to_vec();
+        Ok(jobs::start(lua, "greed.image.jpeg".to_owned(), move || {
+            Output::Jpeg(Image::jpeg(&bytes, longest).map_err(|err| err.to_string()))
+        }))
+    })?;
+    image.set("jpeg", jobs::waiting(lua, "greed.image.jpeg", jpeg)?)?;
     image.set(
         "size",
         lua.create_function(|lua, id: u64| {

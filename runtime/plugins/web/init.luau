@@ -71,6 +71,9 @@ local problem: string? = nil
 -- The connections that signed in, with their device.
 local signed: { [number]: devices.Device } = {}
 
+-- The photos each connection sent for its next message, as base64.
+local photos: { [number]: { string } } = {}
+
 -- Which connections show the page on screen; a device showing it gets no
 -- push messages.
 local visible: { [number]: boolean } = {}
@@ -120,6 +123,7 @@ function M.closed(connection: number)
 	signed[connection] = nil
 	last_sent[connection] = nil
 	visible[connection] = nil
+	photos[connection] = nil
 	barred[connection] = nil
 	unfollow(connection)
 end
@@ -518,20 +522,69 @@ function M.open(connection: number, key: any)
 	mine.child = child
 end
 
+--- The most photos one message takes.
+M.PHOTOS = 10
+
+--- Keeps a photo for the message `connection` sends next: `{ type =
+--- "photo", data }`, `data` being a PNG, JPEG or GIF as base64. Each comes in
+--- a message of its own, since a device's may be at most 1 MB.
+function M.photo(connection: number, data: any)
+	local kept = photos[connection] or {}
+	-- One more than fits, so the message they're for is refused.
+	if type(data) == "string" and #kept <= M.PHOTOS then
+		table.insert(kept, data)
+	end
+	photos[connection] = kept
+end
+
+--- Sends `connection` an image of the transcript of an agent: `{ type =
+--- "image", agent, image }` is answered with `{ type = "image", agent,
+--- image, data, kind }`, `data` as base64 and `kind` its media type, or with
+--- `why` when it can't be had.
+function M.image(connection: number, message: { [string]: any })
+	local key = message.agent
+	local where = if type(key) == "string" then M.places[key] else nil
+	local got: any, why: string? = nil, "that agent isn't here any more"
+	if where then
+		got, why =
+			hub.call(where.place, "agent/image", { id = where.id, image = tostring(message.image) })
+	end
+	local answer: { [string]: any } = { type = "image", agent = key, image = message.image }
+	if type(got) == "table" then
+		answer.data, answer.kind = got.data, got.type
+	else
+		answer.why = why or "it can't be read"
+	end
+	send(connection, answer)
+end
+
 --- Sends a message to an agent, answers its question or stops it, as you,
---- for `connection`: `{ type = "send", agent, text }`, `{ type = "answer",
---- agent, option, note? }` or `{ type = "stop", agent }`. It hears
---- `{ type = "done", agent, of }`, or an error saying why not.
+--- for `connection`: `{ type = "send", agent, text }`, which takes the
+--- photos sent before it along, `{ type = "answer", agent, option, note? }`
+--- or `{ type = "stop", agent }`. It hears `{ type = "done", agent, of }`,
+--- or an error saying why not.
 function M.talk(connection: number, message: { [string]: any })
 	local key = message.agent
+	local images: { string }? = nil
+	if message.type == "send" then
+		images, photos[connection] = photos[connection], nil
+	end
 	local where = place_of(connection, key)
 	if where == nil then
+		return
+	end
+	if images and #images > M.PHOTOS then
+		send(connection, {
+			type = "error",
+			message = `a message takes {M.PHOTOS} photos at most`,
+			agent = key,
+		})
 		return
 	end
 	local method: string, params: { [string]: any }
 	if message.type == "send" then
 		method = "agent/send"
-		params = { id = where.id, text = tostring(message.text or "") }
+		params = { id = where.id, text = tostring(message.text or ""), images = images }
 	elseif message.type == "stop" then
 		method = "agent/stop"
 		params = { id = where.id }
@@ -671,6 +724,9 @@ local function greeting(type: string, device: devices.Device): { [string]: any }
 		type = type,
 		device = described(device),
 		relays = if #relays > 0 then relays else nil,
+		-- That it takes photos and hands out images, which the page may be
+		-- too new to count on.
+		images = true,
 	}
 end
 
@@ -723,6 +779,10 @@ function M.receive(connection: number, text: string)
 		M.start(connection, message)
 	elseif message.type == "send" or message.type == "answer" or message.type == "stop" then
 		M.talk(connection, message)
+	elseif message.type == "photo" then
+		M.photo(connection, message.data)
+	elseif message.type == "image" then
+		M.image(connection, message)
 	elseif message.type == "reply" then
 		M.reply(connection, message)
 	elseif message.type == "visible" then

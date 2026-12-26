@@ -59,6 +59,8 @@ pub enum Output {
     Sikt(super::sikt::Many),
     /// An image read and scaled to fit (`greed.image.fit`), or why not.
     Fitted(Result<crate::image::Image, String>),
+    /// An image's bytes as a JPEG (`greed.image.jpeg`), or why not.
+    Jpeg(Result<Vec<u8>, String>),
 }
 
 /// A finished job, to pass to [`crate::luau::Host::finish_job`].
@@ -287,6 +289,8 @@ pub(super) fn finish(lua: &Lua, done: Done) -> LuaResult<()> {
         Output::Fitted(fitted) => {
             tasks::deliver(lua, done.token, super::images::fitted_to_lua(lua, fitted)?)
         }
+        Output::Jpeg(Ok(jpeg)) => tasks::deliver(lua, done.token, lua.create_string(jpeg)?),
+        Output::Jpeg(Err(why)) => tasks::deliver(lua, done.token, (mlua::Value::Nil, why)),
     }
 }
 

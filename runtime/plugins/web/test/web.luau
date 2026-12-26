@@ -253,6 +253,48 @@ test(
 	end
 )
 
+test("photos go with the next message, and a transcript's images come when asked for", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local hub = require("@hub")
+	local call = hub.call
+	local called: { any } = {}
+	hub.call = function(_place: any, method: string, params: any): (any, string?)
+		table.insert(called, { method = method, params = params })
+		if method == "agent/image" and params.image == "gone" then
+			return nil, "that image isn't in the conversation any more"
+		end
+		return { data = "QUJD", type = "image/png" }, nil
+	end
+	local ok: boolean, err: any = pcall(captured, function(sent, _)
+		web.receive(1, message({ type = "pair", code = web.devices.code(), name = "phone" }))
+		assert(sent[1][1].images == true, "the page hears that it can")
+		local key = "eris/greed/agent-session:1"
+		web.places[key] = { place = { session = "greed" }, id = "agent-session:1" }
+
+		web.receive(1, message({ type = "photo", data = "one" }))
+		web.receive(1, message({ type = "photo", data = "two" }))
+		web.receive(1, message({ type = "send", agent = key, text = "look" }))
+		assert(table.concat(called[1].params.images, " ") == "one two", "both, in order")
+		web.receive(1, message({ type = "send", agent = key, text = "again" }))
+		assert(called[2].params.images == nil, "and only once")
+		for _ = 1, web.PHOTOS + 1 do
+			web.receive(1, message({ type = "photo", data = "x" }))
+		end
+		web.receive(1, message({ type = "send", agent = key, text = "many" }))
+		assert(#called == 2 and sent[1][#sent[1]].type == "error", "too many are refused")
+
+		web.receive(1, message({ type = "image", agent = key, image = "abc" }))
+		local got = sent[1][#sent[1]]
+		assert(got.type == "image" and got.image == "abc" and got.data == "QUJD", got.type)
+		assert(got.kind == "image/png" and called[3].params.id == "agent-session:1", got.kind)
+		web.receive(1, message({ type = "image", agent = key, image = "gone" }))
+		got = sent[1][#sent[1]]
+		assert(got.data == nil and string.find(got.why, "any more", 1, true), got.why)
+	end)
+	hub.call = call
+	assert(ok, tostring(err))
+end)
+
 test("an agent is started from the page, in a session or a project without one", function(t)
 	web.devices.dirs.data = t:tempdir()
 	local hub = require("@hub")

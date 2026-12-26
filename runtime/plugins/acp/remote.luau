@@ -15,6 +15,33 @@ type Entry = session.Entry
 
 local M = {}
 
+-- An image as it goes elsewhere: named by its file.
+type Image = { id: string, width: number, height: number, loading: boolean? }
+
+-- The images `entry` has, the ones you sent and the ones the agent did, as
+-- they go elsewhere, and the file of each by its id.
+local function images_of(entry: Entry): ({ Image }, { [string]: string })
+	local images: { Image } = {}
+	local files: { [string]: string } = {}
+	local function add(path: string, width: number, height: number, loading: boolean?)
+		local id = string.match(path, "([^/]+)%.png$") or path
+		table.insert(images, { id = id, width = width, height = height, loading = loading })
+		files[id] = path
+	end
+	local yours: { session.Attachment } = entry.images or {}
+	for _, image in yours do
+		add(image.path, image.width, image.height)
+	end
+	local tool = entry.tool
+	local sent: { session.Picture } = entry.pictures or (if tool then tool.pictures else nil) or {}
+	for _, picture in sent do
+		if not picture.failed then
+			add(picture.path, picture.width, picture.height, picture.loading)
+		end
+	end
+	return images, files
+end
+
 --- `entry` as it goes elsewhere.
 function M.entry(entry: Entry): { [string]: any }
 	local out: { [string]: any } = { kind = entry.kind, text = entry.text, open = entry.open }
@@ -29,6 +56,10 @@ function M.entry(entry: Entry): { [string]: any }
 			output = output,
 			cut = cut,
 		}
+	end
+	local images = images_of(entry)
+	if #images > 0 then
+		out.images = greed.json.array(images)
 	end
 	if entry.items then
 		out.items = greed.json.array(entry.items)
@@ -76,6 +107,7 @@ function M.conversation(s: Session, send: (s: Session, text: string) -> string?)
 				agent = s.agent,
 				status = s.status,
 				stops = true,
+				images = true,
 				doing = s.doing,
 				tool = s.tool,
 				mode = s.mode,
@@ -83,8 +115,38 @@ function M.conversation(s: Session, send: (s: Session, text: string) -> string?)
 				queued = if s.queued then greed.json.array(s.queued) else nil,
 			}
 		end,
-		send = function(text: string)
-			return send(s, text)
+		send = function(text: string, given: { string }?)
+			local images, why = session.read_images(s, given or {})
+			if images == nil then
+				return why
+			elseif #images == 0 then
+				return send(s, text)
+			end
+			-- After those pasted in the editor for the next message, if any.
+			-- Nothing waits from here on, so no other message takes them.
+			local pasted = s.attached
+			local attached: { session.Attachment } = if pasted then table.clone(pasted) else {}
+			table.move(images, 1, #images, #attached + 1, attached)
+			s.attached = attached
+			local asked = question.waits(s)
+			local problem = send(s, text)
+			if problem then
+				s.attached = pasted
+				session.remove_files(images)
+			elseif asked and s.attached then
+				-- The text answered its question; the images follow it.
+				session.queue(s, "")
+			end
+			return problem
+		end,
+		image = function(id: string)
+			for _, entry in s.entries do
+				local _, files = images_of(entry)
+				if files[id] then
+					return greed.fs.read_bytes(files[id])
+				end
+			end
+			return nil, "that image isn't in the conversation any more"
 		end,
 		answer = function(option: string, note: string?)
 			return question.choose(s, option, note)

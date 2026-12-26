@@ -236,8 +236,33 @@ div.tool, .tool > summary { display: flex; gap: 10px; align-items: baseline; fon
 .question .chosen { color: var(--muted); font-size: 14px; }
 .question.answered .title { color: inherit; font-weight: 400; margin-bottom: 4px; }
 
-.composer { display: flex; gap: 8px; align-items: flex-end; width: 100%; max-width: 48rem; margin: 0 auto; padding: 8px 16px; }
-.composer textarea { flex: 1; max-height: 200px; resize: none; line-height: 1.5; }
+/* Images, as big as they are but no higher than 320px; tapped, one fills
+   the screen. */
+.pictures { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+.picture {
+  width: min(100%, var(--width, 160px), 320px * var(--ratio, 1));
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--raised);
+  color: var(--muted);
+  font-size: 13px;
+}
+.picture img { display: block; width: 100%; height: 100%; }
+#picture { width: 100vw; max-width: none; height: 100dvh; max-height: none; padding: 0; background: var(--sunk); }
+#picture img { width: 100%; height: 100%; object-fit: contain; }
+#picture .button { position: absolute; top: 12px; right: 12px; }
+
+.photos { flex: 0 0 100%; display: flex; gap: 8px; margin: 0; padding: 0; overflow-x: auto; list-style: none; }
+.photos li { position: relative; flex: none; }
+.photos img { display: block; width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
+.photos .remove { position: absolute; top: 0; right: 0; width: 32px; height: 32px; border: 0; border-radius: 0 8px; background: var(--bg); font-size: 18px; line-height: 1; }
+#photo { flex: none; width: 44px; padding: 0; font-size: 24px; font-weight: 400; }
+
+.composer { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; width: 100%; max-width: 48rem; margin: 0 auto; padding: 8px 16px; }
+.composer textarea { flex: 1; width: 0; max-height: 200px; resize: none; line-height: 1.5; }
 
 /* The status line, Greed's own: pills on the deepest shade. It's how you
    get around, under your thumb; with an agent open it says how it's doing. */

@@ -978,13 +978,21 @@ fn settle_remote(
 /// errors show here.
 fn remote_run(host: &str, line: &str) -> Result<String, Error> {
     let mut out = Vec::new();
-    remote_run_into(host, line, &mut out)?;
+    remote_run_into(host, line, &mut std::io::empty(), &mut out)?;
     Ok(String::from_utf8_lossy(&out).into_owned())
 }
 
-/// [`remote_run`], passing what it prints on to `out` as it comes.
-fn remote_run_into(host: &str, line: &str, out: &mut impl Write) -> Result<(), Error> {
-    let (mut child, input, mut output) = remote(host, line)?;
+/// [`remote_run`], for a line that reads all of `from` before it prints
+/// anything, passing what it prints on to `out` as it comes.
+fn remote_run_into(
+    host: &str,
+    line: &str,
+    from: &mut impl std::io::Read,
+    out: &mut impl Write,
+) -> Result<(), Error> {
+    let (mut child, mut input, mut output) = remote(host, line)?;
+    // One that ended before reading it all says why itself.
+    let _ = std::io::copy(from, &mut input);
     // The shell there ends after the line once its input does.
     drop(input);
     std::io::copy(&mut output, out)?;
@@ -1010,7 +1018,12 @@ pub fn ssh_ctl(host: &str, args: &[String]) -> Result<(), Error> {
         line.push(' ');
         line.push_str(&quote(arg));
     }
-    remote_run_into(host, &line, &mut std::io::stdout().lock())
+    let out = &mut std::io::stdout().lock();
+    if crate::ctl::reads_input(args) {
+        remote_run_into(host, &line, &mut std::io::stdin().lock(), out)
+    } else {
+        remote_run_into(host, &line, &mut std::io::empty(), out)
+    }
 }
 
 /// The greed to run on `host`: `$GREED_REMOTE`, or this version, put there

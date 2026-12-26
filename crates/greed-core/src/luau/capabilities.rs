@@ -1103,6 +1103,7 @@ mod tests {
         "image.decode",
         "image.fit",
         "image.forget",
+        "image.jpeg",
         // Only the bytes of an image the plugin decoded or loaded itself.
         "image.png",
         "image.size",

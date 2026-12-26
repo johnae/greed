@@ -58,6 +58,10 @@ impl std::error::Error for Error {}
 /// The most pixels along either side an image may have.
 const MAX_SIDE: u32 = 10_000;
 
+/// How well a JPEG keeps what it shows, of 100: high enough that the text
+/// in a screenshot stays sharp.
+const JPEG_QUALITY: u8 = 85;
+
 impl Image {
     /// An image from the bytes of a PNG, JPEG or GIF file (a GIF's first
     /// frame).
@@ -91,6 +95,24 @@ impl Image {
             .map_err(|e| Error::Decode(e.to_string()))?;
         let scaled = decoded.resize(longest, longest, image::imageops::FilterType::Triangle);
         Self::from_rgba(&scaled.into_rgba8())
+    }
+
+    /// The bytes of a PNG, JPEG or GIF file as a JPEG, scaled down like
+    /// [`Image::fitted`]: a photo much smaller than as a PNG. What's
+    /// see-through turns white.
+    pub fn jpeg(bytes: &[u8], longest: u32) -> Result<Vec<u8>, Error> {
+        let fitted = Self::fitted(bytes, longest)?;
+        let pixels = image::load_from_memory_with_format(&fitted.png, image::ImageFormat::Png)
+            .map_err(|e| Error::Decode(e.to_string()))?
+            .into_rgba8();
+        let mut ground =
+            image::RgbaImage::from_pixel(fitted.width, fitted.height, image::Rgba([255; 4]));
+        image::imageops::overlay(&mut ground, &pixels, 0, 0);
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY)
+            .encode_image(&image::DynamicImage::ImageRgba8(ground).into_rgb8())
+            .map_err(|e| Error::Decode(e.to_string()))?;
+        Ok(jpeg)
     }
 
     /// An image from raw pixels, `channels` (3 or 4) bytes each.
@@ -200,6 +222,18 @@ mod tests {
         assert_eq!((kept.width, kept.height), (400, 200));
         assert_eq!(kept.png, big.png, "a PNG that fits stays as it was");
         assert!(Image::fitted(b"not an image", 100).is_err());
+    }
+
+    #[test]
+    fn an_image_as_a_jpeg_is_scaled_down_and_white_where_it_was_clear() {
+        let clear = Image::from_pixels(40, 20, 4, &[0; 40 * 20 * 4]).unwrap();
+        let jpeg = Image::jpeg(&clear.png, 10).unwrap();
+        let read = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg)
+            .unwrap()
+            .into_rgb8();
+        assert_eq!(read.dimensions(), (10, 5));
+        assert_eq!(read.get_pixel(5, 2), &image::Rgb([255; 3]));
+        assert!(Image::jpeg(b"not an image", 10).is_err());
     }
 
     #[test]
