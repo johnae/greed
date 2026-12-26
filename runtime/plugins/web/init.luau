@@ -1,7 +1,8 @@
 -- The page phones and browsers reach Greed through: what waits for you and
 -- what the agents on every machine are doing. The hub session of a machine
 -- serves it (`web-serve`), on localhost, for `tailscale serve` or an ssh
--- tunnel to put in front, to the devices you paired with `:web-pair`.
+-- tunnel to put in front, or from anywhere over iroh (`web-anywhere`), to
+-- the devices you paired with `:web-pair`.
 --
 -- The page speaks JSON over a WebSocket. A device signs in first, with
 -- `{ type = "pair", code, name }` once and `{ type = "hello", token }` from
@@ -14,6 +15,7 @@ local hub = require("@hub")
 local agent = require("@agent")
 local picker = require("@picker")
 local projects = require("@projects")
+local anywhere = require("@self/anywhere")
 local devices = require("@self/devices")
 local push = require("@self/push")
 local todos = require("@self/todos")
@@ -22,6 +24,7 @@ local ui = core.ui
 
 local M = {}
 
+M.anywhere = anywhere
 M.devices = devices
 M.push = push
 M.todos = todos
@@ -434,6 +437,8 @@ function M.admits(origin: string?, host: string?): boolean
 		or name == "127.0.0.1"
 		or name == "::1"
 		or name == tostring(greed.option.get("web-address"))
+		-- What web-address turned out to be, which greed-iroh connects to.
+		or (server ~= nil and name == server.address)
 		or name == string.match(url, "^https?://%[?([^%]/:]+)")
 	if not here then
 		return false
@@ -788,6 +793,15 @@ function M.reconcile()
 	elseif not want and server then
 		stop(server)
 	end
+	local now = server
+	local address: string? = nil
+	if now then
+		local host = if string.find(now.address, ":", 1, true)
+			then `[{now.address}]`
+			else now.address
+		address = `{host}:{now.port}`
+	end
+	anywhere.reconcile(address)
 end
 
 --- Has the device signed in on `connection` take push messages at
@@ -968,7 +982,9 @@ greed.command({
 	run = function()
 		M.reconcile()
 		local code = devices.code()
-		local link = `{M.url()}/#pair={code}`
+		local far = greed.option.get("web-anywhere") == true
+		local from_afar = if far then anywhere.link(code) else nil
+		local link = from_afar or `{M.url()}/#pair={code}`
 		local notes: { core.UiNode } = {}
 		if not M.serves() then
 			local hub_name = hub.hub()
@@ -994,7 +1010,12 @@ greed.command({
 				)
 			)
 		end
-		if greed.option.get("web-url") == "" then
+		if far then
+			local why = anywhere.trouble()
+			if why then
+				table.insert(notes, ui.text(why))
+			end
+		elseif greed.option.get("web-url") == "" then
 			table.insert(
 				notes,
 				ui.text(
@@ -1096,7 +1117,7 @@ end)
 
 greed.on("option.changed", function(event: greed.OptionChanged)
 	if string.sub(event.name, 1, 4) == "web-" then
-		if server and event.name ~= "web-serve" and event.name ~= "web-url" then
+		if server and (event.name == "web-address" or event.name == "web-port") then
 			-- Listens again where it's told to.
 			stop(server)
 		end

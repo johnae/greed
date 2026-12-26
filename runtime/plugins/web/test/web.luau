@@ -669,3 +669,59 @@ test("a device unseen for long has to pair again", function(t)
 	web.devices.IDLE = idle
 	assert(found == nil and #web.devices.list() == 0, "let go")
 end)
+
+test("from anywhere, a program connects devices to the page through the relay", function(t)
+	local anywhere = web.anywhere
+	web.devices.dirs.data = t:tempdir()
+	local machine = string.rep("ab", 32)
+	local started: { { string } } = {}
+	-- It says its key as greed-iroh does, then runs until its input ends.
+	local says = `read key; echo '\{"machine":"{machine}"}'; echo '\{"online":true}'; cat`
+	anywhere.launch = function(relay: string, address: string)
+		table.insert(started, { relay, address })
+		return greed.process.spawn({ "sh", "-c", says })
+	end
+	greed.option.set("web-page", "https://greed.example.com/")
+	greed.option.set("web-relay", "https://relay.example.com")
+
+	anywhere.reconcile("127.0.0.1:7676")
+	assert(#started == 0, "only with web-anywhere")
+	greed.option.set("web-anywhere", true)
+	anywhere.reconcile("127.0.0.1:7676")
+	anywhere.reconcile("127.0.0.1:7676")
+	assert(#started == 1, `started once: {#started}`)
+	assert(started[1][1] == "https://relay.example.com" and started[1][2] == "127.0.0.1:7676")
+	t:wait_for(function()
+		return anywhere.trouble() == nil
+	end)
+	local link =
+		`https://greed.example.com/#machine={machine}&relay=https%3A%2F%2Frelay.example.com&pair=00ff`
+	assert(anywhere.link("00ff") == link, anywhere.link("00ff"))
+	local path = `{web.devices.dirs.data}/web-iroh-key.json`
+	local key = assert(greed.fs.read(path))
+	assert(#greed.json.decode(key).secret == 64, "a key of 32 bytes")
+
+	greed.option.set("web-relay", "https://other.example.com")
+	anywhere.reconcile("127.0.0.1:7676")
+	assert(#started == 2, "started again for another relay")
+	assert(greed.fs.read(path) == key, "with the same key")
+
+	anywhere.launch = function()
+		return greed.process.spawn({ "sh", "-c", "echo 'greed-iroh: no luck' >&2; exit 1" })
+	end
+	greed.option.set("web-relay", "https://relay.example.com")
+	anywhere.reconcile("127.0.0.1:7676")
+	t:wait_for(function()
+		return string.find(tostring(anywhere.trouble()), "no luck", 1, true) ~= nil
+	end)
+	anywhere.reconcile("127.0.0.1:7676")
+	assert(string.find(tostring(anywhere.trouble()), "no luck", 1, true), "said while it's retried")
+
+	anywhere.reconcile(nil)
+	assert(greed.fs.write(path, "not a key"))
+	anywhere.reconcile("127.0.0.1:7676")
+	assert(string.find(tostring(anywhere.trouble()), "can't read", 1, true), anywhere.trouble())
+	assert(greed.fs.read(path) == "not a key", "a key it can't read isn't replaced")
+	anywhere.reconcile(nil)
+	anywhere.launch = nil
+end)

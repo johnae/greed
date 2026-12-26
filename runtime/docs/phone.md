@@ -70,7 +70,8 @@ note itself, so they show in the editor at once.
    ```
 
    An ssh tunnel works too (`ssh -L 7676:127.0.0.1:7676 eris`), for a
-   browser on the machine you tunnel from.
+   browser on the machine you tunnel from. Without either, see
+   [From anywhere](#from-anywhere).
 
 3. `:web-pair` shows a QR code and a link. Scan the code with the phone, or
    open the link in a desktop browser. The code works once, for ten
@@ -79,12 +80,47 @@ note itself, so they show in the editor at once.
 In Chrome on Android, "Add to Home screen" from the menu installs the page
 as an app.
 
+## From anywhere
+
+This is new and experimental. Instead of a network of your own, devices can
+reach the page over [iroh](https://www.iroh.computer): both ends connect
+out to a relay, so there's no port to open and nothing to install on the
+phone.
+
+```luau
+greed.option.set("web-serve", true)
+greed.option.set("web-anywhere", true)
+greed.option.set("web-page", "https://greed.example.com")
+```
+
+`web-page` is where the phone loads the page itself from. Nobody hosts it
+for you yet: `crates/greed-iroh/build.sh` in Greed's source builds it as a
+folder of static files, for any https server. After that, `:web-pair` works
+as before.
+
+- Everything between the phone and your machine is encrypted between those
+  two. The relay sees which devices talk to which machine, when and how
+  much, and none of what they say.
+- Your machine isn't listed anywhere. The pairing link holds its public key
+  and its relay, and a device still has to pair and sign in.
+- Whoever hosts the page could change it, and the page acts as you. Host it
+  yourself, or somewhere you trust, and have the server send
+  `Content-Security-Policy: frame-ancestors 'none'` so no other site can
+  show the page inside its own.
+- A link you didn't make can pair the phone with someone else's machine. The
+  page asks first if it's paired with another already.
+- The relay is one of [n0](https://n0.computer)'s in Europe, which are free,
+  shared and meant for trying things out. `web-relay` sets another, like
+  one you run (`iroh-relay`). Devices keep the relay they paired with, so
+  pair them again after changing it.
+
 ## Notifications
 
 Tap Notify me at the top, and allow notifications. From then on the hub
 tells the phone when something new waits for you (an agent asks, a
 question comes or a reminder goes off) and the page isn't on screen.
-This needs the page over https, as with `tailscale serve`.
+This needs the page over https, as with `tailscale serve` or from
+anywhere.
 
 The notice says only "Something waits for you". It goes through your
 browser's push service (Google's for Chrome and Android, Mozilla's for
@@ -131,3 +167,7 @@ tool calls, starts new ones and changes your todos. Let a lost phone go with
 | `web-address` | Where it listens (`127.0.0.1`) |
 | `web-port` | The port (`7676`) |
 | `web-url` | The address devices reach it at, for the link `:web-pair` shows (empty: the address it listens on) |
+| `web-anywhere` | Let paired devices reach it from anywhere, over iroh (`false`) |
+| `web-page` | Where devices from anywhere load the page from (empty) |
+| `web-relay` | The iroh relay they connect through (n0's in Europe) |
+| `web-iroh-program` | The `greed-iroh` to run (empty: the one that came with Greed) |
