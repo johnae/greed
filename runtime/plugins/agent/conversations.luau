@@ -27,12 +27,14 @@ local M = {}
 --- One conversation: its entries and its state now (`id`, `name`,
 --- `agent`, `status`, `doing`, ...), and sending to it and answering it.
 --- `send` gives nil once it's on its way, else why not; `answer` whether it
---- waited on a question with that option.
+--- waited on a question with that option. `stop`, where it can, stops what
+--- it does now.
 export type Conversation = {
 	entries: () -> { { [string]: any } },
 	about: () -> { [string]: any },
 	send: (text: string) -> string?,
 	answer: (option: string, note: string?) -> boolean,
+	stop: (() -> ())?,
 }
 
 --- The most of a tool's output that goes along, in characters, from its end.
@@ -161,8 +163,8 @@ function M.changed(id: string)
 	end
 end
 
--- Fails unless `request` came from you, `greed ctl` in your shell.
-local function yours(request: greed.ControlRequest)
+--- Fails unless `request` came from you, `greed ctl` in your shell.
+function M.yours(request: greed.ControlRequest)
 	if request.client ~= "shell" then
 		error("only greed ctl from your shell may follow or talk to agents")
 	end
@@ -171,7 +173,7 @@ end
 --- `agent/follow`: the transcript now; with a connection, it hears
 --- `agent/changed` as the transcript changes.
 function M.follow(request: greed.ControlRequest): { [string]: any }
-	yours(request)
+	M.yours(request)
 	local id = request.params and request.params.id
 	local conversation = M.find(id)
 	local sent = M.fresh()
@@ -187,7 +189,7 @@ end
 
 --- `agent/send`: a message to the agent, as you'd type it.
 function M.send(request: greed.ControlRequest): { [string]: any }
-	yours(request)
+	M.yours(request)
 	local params = request.params or {}
 	if type(params.text) ~= "string" then
 		error("agent/send needs text")
@@ -202,7 +204,7 @@ end
 --- `agent/answer`: answers the question the agent waits on with one of its
 --- options, a rejection maybe with what to do instead.
 function M.answer(request: greed.ControlRequest): { [string]: any }
-	yours(request)
+	M.yours(request)
 	local params = request.params or {}
 	local note = if type(params.note) == "string" then params.note else nil
 	local conversation = M.find(params.id)
@@ -212,9 +214,21 @@ function M.answer(request: greed.ControlRequest): { [string]: any }
 	return { answered = true }
 end
 
+--- `agent/stop`: stops what the agent does now; it stays.
+function M.stop(request: greed.ControlRequest): { [string]: any }
+	M.yours(request)
+	local stop = M.find((request.params or {}).id).stop
+	if stop == nil then
+		error("it can't be stopped from here")
+	end
+	stop()
+	return { stopped = true }
+end
+
 registry.method("agent/follow", M.follow)
 registry.method("agent/send", M.send)
 registry.method("agent/answer", M.answer)
+registry.method("agent/stop", M.stop)
 
 greed.on("control.closed", function(event: greed.ControlClosed)
 	for _, following in followers do

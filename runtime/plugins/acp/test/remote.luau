@@ -132,10 +132,46 @@ test(
 	end
 )
 
+test("an agent is started from elsewhere with its first message, and stopped", function(t)
+	local before = greed.project.current().id
+	greed.project.switch(greed.project.open(t:tempdir({})))
+	local remote = acp.remote
+	local names = {}
+	for _, kind in remote.kinds(request({})).agents do
+		table.insert(names, kind.name)
+	end
+	assert(table.find(names, "fake"), table.concat(names, " "))
+	assert(not pcall(remote.new, acp, request({ agent = "nobody" })), "an agent there isn't")
+	local id = remote.new(acp, request({ agent = "fake", text = "wait" })).id
+	local s: any = nil
+	for _, one in acp.sessions() do
+		if `agent-session:{one.id}` == id then
+			s = one
+		end
+	end
+	assert(s, id)
+	t:wait_for(function()
+		local last = s.entries[#s.entries]
+		return s.status == "working" and last ~= nil and last.text == "wait"
+	end)
+	assert(conversations.stop(request({ id = id })).stopped)
+	settled(t, s)
+	greed.project.switch(before)
+	assert(s.status == "idle", s.status)
+end)
+
 test("only greed ctl from your shell may follow or talk to agents", function(t)
 	local s = start(t, t:tempdir({}))
 	local id = `agent-session:{s.id}`
-	for _, call in { conversations.follow, conversations.send, conversations.answer } do
+	for _, call in
+		{
+			conversations.follow,
+			conversations.send,
+			conversations.answer,
+			conversations.stop,
+			acp.remote.kinds,
+		}
+	do
 		local ok, err = pcall(call, request({ id = id, text = "hi", option = "x" }, "socket"))
 		assert(not ok and string.find(tostring(err), "only greed ctl", 1, true), tostring(err))
 	end

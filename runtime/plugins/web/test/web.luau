@@ -213,6 +213,54 @@ test(
 	end
 )
 
+test("an agent is started in a session from the page", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local hub = require("@hub")
+	local call = hub.call
+	local called: { any } = {}
+	hub.call = function(place: any, method: string, params: any): (any, string?)
+		table.insert(called, { place = place, method = method, params = params })
+		if method == "agent/kinds" then
+			return { agents = { { name = "claude", title = "Claude Code" } }, own = true }
+		elseif params.agent == "claude" then
+			return { id = "agent-session:4" }
+		end
+		return nil, "no agent called that"
+	end
+	local ok, err = pcall(function()
+		captured(function(sent, _)
+			web.receive(1, message({ type = "pair", code = web.devices.code(), name = "phone" }))
+			web.sessions["eris/greed"] = { session = "greed" }
+			local function said(what: { [string]: any }): any
+				web.receive(1, message(what))
+				return sent[1][#sent[1]]
+			end
+			local kinds = said({ type = "kinds", session = "eris/greed" })
+			assert(kinds.type == "kinds" and kinds.own and kinds.agents[1].name == "claude")
+			local started = said({
+				type = "new",
+				session = "eris/greed",
+				agent = "claude",
+				own = true,
+				text = "fix it",
+			})
+			assert(started.type == "started", started.message)
+			assert(started.agent == "eris/greed/agent-session:4", started.agent)
+			assert(web.places[started.agent].id == "agent-session:4", "it can be opened")
+			local params = called[2].params
+			assert(
+				params.own == true
+					and params.text == "fix it"
+					and called[2].place.session == "greed"
+			)
+			assert(said({ type = "new", session = "eris/greed", agent = "x" }).type == "error")
+			assert(said({ type = "kinds", session = "nowhere" }).type == "error")
+		end)
+	end)
+	hub.call = call
+	assert(ok, tostring(err))
+end)
+
 test("questions asked on a page are answered from the page", function(t)
 	web.devices.dirs.data = t:tempdir()
 	local hub = require("@hub")

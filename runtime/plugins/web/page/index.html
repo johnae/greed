@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="style.css">
-<script src="app.js" defer></script>
+<script type="module" src="app.js"></script>
 </head>
 <body>
 <header class="bar">
@@ -27,12 +27,15 @@
   </section>
 
   <div class="columns" id="status" hidden>
-    <div>
     <section class="waiting" aria-labelledby="waiting-title">
       <h2 id="waiting-title">Waiting for you</h2>
       <ol id="waiting"></ol>
       <p class="quiet" id="nothing-waits">Nothing waits for you.</p>
       <p class="chat-note problem" id="list-note" role="alert" hidden></p>
+    </section>
+    <section class="machines" aria-labelledby="machines-title">
+      <h2 id="machines-title">Machines</h2>
+      <div id="machines"></div>
     </section>
     <section class="todos" aria-labelledby="todos-title">
       <h2 id="todos-title">Todos</h2>
@@ -48,11 +51,6 @@
       <ul class="todo-list" id="todo-list"></ul>
       <p class="quiet" id="no-todos" hidden>Nothing to do.</p>
     </section>
-    </div>
-    <section class="machines" aria-labelledby="machines-title">
-      <h2 id="machines-title">Machines</h2>
-      <div id="machines"></div>
-    </section>
   </div>
 
   <section class="chat" id="chat" hidden aria-labelledby="chat-title">
@@ -62,6 +60,7 @@
         <h2 id="chat-title"></h2>
         <p class="chat-state" id="chat-state" role="status"></p>
       </div>
+      <button type="button" class="stop" id="stop" hidden>Stop</button>
     </div>
     <ol class="entries" id="entries"></ol>
     <p class="chat-note" id="chat-note" hidden></p>
@@ -70,6 +69,19 @@
       <button type="submit" id="send">Send</button>
     </form>
   </section>
+  <dialog class="new" id="new" aria-labelledby="new-title">
+    <form id="new-form">
+      <h2 id="new-title"></h2>
+      <div class="kinds" id="new-agents" role="radiogroup" aria-label="Which agent"></div>
+      <label class="kind" id="new-own" hidden><input type="checkbox" id="new-own-box"> In a workspace of its own</label>
+      <textarea class="own" id="new-text" rows="4" placeholder="What should it do?" aria-label="First message"></textarea>
+      <p class="chat-note problem" id="new-note" role="alert" hidden></p>
+      <div class="options">
+        <button type="submit" class="option allow" id="new-start">Start</button>
+        <button type="button" class="option" id="new-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
 </main>
 </body>
 </html>

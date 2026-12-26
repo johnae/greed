@@ -1,10 +1,12 @@
 name = "web"
 requires = ["core", "hub", "agent", "picker", "notes"]
 # Serves the page for phones and browsers, and keeps the paired devices
-# (hashes of their tokens) in its data folder. Push messages go only to the
+# (hashes of their tokens) in its data folder. It follows and answers agents
+# through the hub, which runs greed ctl. Push messages go only to the
 # browsers' push services.
 capabilities = [
   "web",
+  "proc",
   "fs.read",
   "fs.write",
   "net:fcm.googleapis.com",

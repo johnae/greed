@@ -15,6 +15,11 @@ it works:
   rejection takes it along. A question only you may answer takes a second
   tap to allow.
 - Thoughts and tool calls are folded; tap one to open it.
+- Stop ends what it's doing, as `esc` does in the editor.
+
+New agent under a session starts one there: pick which, write what it
+should do, and give it a workspace of its own if the project is a
+repository.
 
 Claude Code in a terminal takes a message only while it waits at its
 prompt. Its transcript shows after its first step, once its hooks say
@@ -93,7 +98,7 @@ to be paired again. A device not seen for 60 days is let go by itself.
 ## Safety
 
 A paired phone acts as you: it answers agents' questions, allows their
-tool calls and changes your todos. Let a lost phone go with
+tool calls, starts new ones and changes your todos. Let a lost phone go with
 `:web-devices`.
 
 - The page listens on 127.0.0.1 only, unless you change `web-address`.

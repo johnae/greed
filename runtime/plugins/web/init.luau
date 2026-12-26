@@ -141,6 +141,10 @@ M.places = {} :: { [string]: { place: hub.Place, id: string } }
 --- snapshot.
 M.asks = {} :: { [string]: { place: hub.Place, asked: any } }
 
+--- Where each session agents can be started in is, by the key the page
+--- names it by.
+M.sessions = {} :: { [string]: hub.Place }
+
 -- Tells `connection` why it's refused, and closes it.
 local function refuse(connection: number, why: string, kind: string?)
 	send(connection, { type = "error", message = why, kind = kind })
@@ -166,8 +170,15 @@ export type Asked = {
 	questions: { { id: string, question: string, choices: { string } } },
 }
 
---- A session as the page shows it: its agents and the questions waiting.
-export type Session = { name: string, root: string?, agents: { Agent }, asking: { Asked } }
+--- A session as the page shows it: its agents and the questions waiting;
+--- one with a `key` can have agents started in it.
+export type Session = {
+	key: string?,
+	name: string,
+	root: string?,
+	agents: { Agent },
+	asking: { Asked },
+}
 
 --- A machine as the page shows it, its sessions by name.
 export type Machine = { name: string, here: boolean, sessions: { Session } }
@@ -241,7 +252,12 @@ local function session_of(
 			end
 		end
 	end
+	local key = if place.home then nil else `{machine}/{name}`
+	if key then
+		M.sessions[key] = place
+	end
 	return {
+		key = key,
 		name = name,
 		root = text_or_nil(status.root),
 		agents = greed.json.array(agents),
@@ -254,6 +270,7 @@ end
 function M.snapshot(): { type: string, machines: { Machine } }
 	table.clear(M.places)
 	table.clear(M.asks)
+	table.clear(M.sessions)
 	local here = agent.host().name
 	local by: { [string]: Machine } = {}
 	local machines: { Machine } = {}
@@ -429,10 +446,10 @@ function M.open(connection: number, key: any)
 	mine.child = child
 end
 
---- Sends a message to an agent, or answers its question, as you, for
---- `connection`: `{ type = "send", agent, text }` or `{ type = "answer",
---- agent, option, note? }`. It hears `{ type = "done", agent, of }`, or an
---- error saying why not.
+--- Sends a message to an agent, answers its question or stops it, as you,
+--- for `connection`: `{ type = "send", agent, text }`, `{ type = "answer",
+--- agent, option, note? }` or `{ type = "stop", agent }`. It hears
+--- `{ type = "done", agent, of }`, or an error saying why not.
 function M.talk(connection: number, message: { [string]: any })
 	local key = message.agent
 	local where = place_of(connection, key)
@@ -443,6 +460,9 @@ function M.talk(connection: number, message: { [string]: any })
 	if message.type == "send" then
 		method = "agent/send"
 		params = { id = where.id, text = tostring(message.text or "") }
+	elseif message.type == "stop" then
+		method = "agent/stop"
+		params = { id = where.id }
 	else
 		method = "agent/answer"
 		params = {
@@ -456,6 +476,45 @@ function M.talk(connection: number, message: { [string]: any })
 		send(connection, { type = "error", message = why, agent = key })
 	else
 		send(connection, { type = "done", agent = key, of = message.type })
+	end
+end
+
+--- What can be started in a session, for `connection`: `{ type = "kinds",
+--- session }`, answered with `{ type = "kinds", session, agents, own }`; or
+--- starts one: `{ type = "new", session, agent, own, text }`, answered with
+--- `{ type = "started", session, agent }`, `agent` being its key.
+function M.start(connection: number, message: { [string]: any })
+	local key = message.session
+	local place = if type(key) == "string" then M.sessions[key] else nil
+	if place == nil then
+		send(
+			connection,
+			{ type = "error", message = "that session isn't here any more", session = key }
+		)
+		return
+	end
+	local answer: any, why: string?
+	if message.type == "kinds" then
+		answer, why = hub.call(place, "agent/kinds", {})
+	else
+		answer, why = hub.call(place, "agent/new", {
+			agent = tostring(message.agent),
+			own = message.own == true,
+			text = tostring(message.text or ""),
+		})
+	end
+	if type(answer) ~= "table" then
+		send(connection, { type = "error", message = why or "it didn't answer", session = key })
+	elseif message.type == "kinds" then
+		send(
+			connection,
+			{ type = "kinds", session = key, agents = answer.agents, own = answer.own }
+		)
+	else
+		-- Known before the next snapshot has it, so the page can open it.
+		local agent_key = `{key}/{answer.id}`
+		M.places[agent_key] = { place = place, id = tostring(answer.id) }
+		send(connection, { type = "started", session = key, agent = agent_key })
 	end
 end
 
@@ -527,7 +586,9 @@ function M.receive(connection: number, text: string)
 		M.open(connection, message.agent)
 	elseif message.type == "close" then
 		unfollow(connection)
-	elseif message.type == "send" or message.type == "answer" then
+	elseif message.type == "kinds" or message.type == "new" then
+		M.start(connection, message)
+	elseif message.type == "send" or message.type == "answer" or message.type == "stop" then
 		M.talk(connection, message)
 	elseif message.type == "reply" then
 		M.reply(connection, message)

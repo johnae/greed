@@ -1,0 +1,134 @@
+// What an agent writes, as elements: the Markdown they use, nothing more.
+// Everything goes in as text, so nothing an agent says becomes markup.
+
+const INLINE = /(`+)(.+?)\1|\*\*(.+?)\*\*|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])|(?<!\w)_(?!\s)(.+?)(?<!\s)_(?!\w)|\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>)\]]*[^\s<>)\].,;:!?'"])/g;
+
+function made(tag, ...inside) {
+  const node = document.createElement(tag);
+  node.append(...inside);
+  return node;
+}
+
+function link(label, address) {
+  if (!/^https?:\/\//i.test(address)) return made("code", label);
+  const node = made("a", label);
+  node.href = address;
+  node.target = "_blank";
+  node.rel = "noopener noreferrer";
+  return node;
+}
+
+function inline(text) {
+  const out = document.createDocumentFragment();
+  let from = 0;
+  for (const m of text.matchAll(INLINE)) {
+    out.append(text.slice(from, m.index));
+    from = m.index + m[0].length;
+    if (m[1]) out.append(made("code", m[2]));
+    else if (m[3]) out.append(made("strong", inline(m[3])));
+    else if (m[4] ?? m[5]) out.append(made("em", inline(m[4] ?? m[5])));
+    else if (m[6]) out.append(link(m[6], m[7]));
+    else out.append(link(m[8], m[8]));
+  }
+  out.append(text.slice(from));
+  return out;
+}
+
+const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+const RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+/** The items from line `at` on as a list, and the line after them. */
+function list(lines, at) {
+  const [, indent, mark] = lines[at].match(ITEM);
+  const numbered = /\d/.test(mark);
+  const node = document.createElement(numbered ? "ol" : "ul");
+  if (numbered) node.start = parseInt(mark, 10);
+  let item = null;
+  while (at < lines.length) {
+    const m = lines[at].match(ITEM);
+    if (m && m[1].length > indent.length && item) {
+      const [inner, next] = list(lines, at);
+      item.append(inner);
+      at = next;
+    } else if (m && m[1].length === indent.length) {
+      const box = m[3].match(/^\[([ xX])\]\s+(.*)$/);
+      item = made("li", box ? `${box[1] === " " ? "☐" : "☑"} ` : "", inline(box ? box[2] : m[3]));
+      node.append(item);
+      at += 1;
+    } else if (!m && item && /^\s+\S/.test(lines[at])) {
+      item.append(" ", inline(lines[at].trim()));
+      at += 1;
+    } else {
+      break;
+    }
+  }
+  return [node, at];
+}
+
+const cells = (line) => line.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll("\\|", "|"));
+
+function table(lines, at) {
+  const row = (tag, line) => made("tr", ...cells(line).map((cell) => made(tag, inline(cell))));
+  const head = made("thead", row("th", lines[at]));
+  const body = made("tbody");
+  at += 2;
+  while (at < lines.length && lines[at].includes("|")) body.append(row("td", lines[at++]));
+  const around = made("div", made("table", head, body));
+  around.className = "table";
+  return [around, at];
+}
+
+/** `text` as elements. */
+export function markdown(text) {
+  const out = document.createDocumentFragment();
+  const lines = String(text ?? "").split("\n");
+  let paragraph = [];
+  const flush = () => {
+    if (paragraph.length) out.append(made("p", inline(paragraph.join("\n"))));
+    paragraph = [];
+  };
+  let at = 0;
+  while (at < lines.length) {
+    const line = lines[at];
+    const fence = line.match(/^\s*(```+|~~~+)/);
+    const heading = line.match(/^(#{1,6})\s+(.*)$/);
+    if (fence) {
+      flush();
+      const code = [];
+      for (at += 1; at < lines.length && !lines[at].trim().startsWith(fence[1]); at++) code.push(lines[at]);
+      at += 1;
+      const node = made("pre", code.join("\n"));
+      node.className = "code";
+      out.append(node);
+    } else if (heading) {
+      flush();
+      out.append(made(`h${Math.min(heading[1].length + 2, 6)}`, inline(heading[2])));
+      at += 1;
+    } else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
+      flush();
+      out.append(document.createElement("hr"));
+      at += 1;
+    } else if (ITEM.test(line)) {
+      flush();
+      const [node, next] = list(lines, at);
+      out.append(node);
+      at = next;
+    } else if (line.includes("|") && RULE.test(lines[at + 1] ?? "")) {
+      flush();
+      const [node, next] = table(lines, at);
+      out.append(node);
+      at = next;
+    } else if (/^\s*>/.test(line)) {
+      flush();
+      const quoted = [];
+      while (at < lines.length && /^\s*>/.test(lines[at])) quoted.push(lines[at++].replace(/^\s*>\s?/, ""));
+      out.append(made("blockquote", markdown(quoted.join("\n"))));
+    } else {
+      if (line.trim() === "") flush();
+      else paragraph.push(line);
+      at += 1;
+    }
+  }
+  flush();
+  return out;
+}

@@ -1,14 +1,14 @@
-// The web page: signs in to the hub over a WebSocket and shows what it
-// says. A device pairs once with a code from :web-pair (in the link's
-// #pair=...), and signs in with the token it got from then on. Opening an
-// agent follows its transcript, live, and talks to it.
+// The web page: connects to the hub (connect.js) and shows what it says.
+// Opening an agent follows its transcript, live, and talks to it.
 
-"use strict";
+import { connect as reach, forget, paired } from "./connect.js";
+import { markdown } from "./markdown.js";
 
-const TOKEN = "greed.token";
 const $ = (id) => document.getElementById(id);
 
-let socket = null;
+// The connection, once it's there, and whether one is being made.
+let link = null;
+let connecting = false;
 let retry = 1000;
 let timer = null;
 // The questions shown last, so only new ones draw the eye.
@@ -17,37 +17,10 @@ let shown = new Set();
 // elements drawn for them, and which folded rows are open.
 let chat = null;
 
-function stored() {
-  try {
-    return localStorage.getItem(TOKEN);
-  } catch {
-    return null;
-  }
-}
-
-function store(token) {
-  try {
-    if (token) localStorage.setItem(TOKEN, token);
-    else localStorage.removeItem(TOKEN);
-  } catch {
-    // A private window keeps nothing; the device pairs again next time.
-  }
-}
-
 function sendJSON(message) {
-  if (socket && socket.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify(message));
-    return true;
-  }
-  return false;
-}
-
-// The code in the link, taken out of the address so it isn't kept.
-function pairingCode() {
-  const match = location.hash.match(/pair=([0-9a-f]+)/);
-  if (!match) return null;
-  history.replaceState(null, "", location.pathname);
-  return match[1];
+  if (!link) return false;
+  link.send(message);
+  return true;
 }
 
 function deviceName() {
@@ -60,9 +33,9 @@ function deviceName() {
 }
 
 function setLink(text, live) {
-  const link = $("link");
-  link.textContent = text;
-  link.classList.toggle("live", live);
+  const line = $("link");
+  line.textContent = text;
+  line.classList.toggle("live", live);
 }
 
 function showPairing(problem) {
@@ -149,6 +122,12 @@ function render(status) {
       }
       for (const asked of session.asking) waiting.append(askForm(asked, where(machine, session)));
       if (session.agents.length > 0) card.append(list);
+      if (session.key) {
+        const start = el("button", "start", "New agent");
+        start.type = "button";
+        start.addEventListener("click", () => askToStart(session.key, where(machine, session)));
+        card.append(start);
+      }
       block.append(card);
     }
     machines.append(block);
@@ -157,6 +136,51 @@ function render(status) {
   $("nothing-waits").hidden = waiting.children.length > 0;
   document.title = waiting.children.length > 0 ? `(${waiting.children.length}) Greed` : "Greed";
 }
+
+// Starting an agent -----------------------------------------------------
+
+// The session it starts in: its key and what it's called, and the title of
+// the agent picked.
+let starting = null;
+
+function askToStart(key, name) {
+  starting = { key, name };
+  $("new-title").textContent = `New agent in ${name}`;
+  $("new-agents").replaceChildren(el("p", "quiet", "Looking…"));
+  $("new-own").hidden = true;
+  $("new-note").hidden = true;
+  $("new-start").disabled = true;
+  $("new").showModal();
+  sendJSON({ type: "kinds", session: key });
+}
+
+function showKinds({ session, agents, own }) {
+  if (session !== starting?.key) return;
+  $("new-agents").replaceChildren(...agents.map((agent, i) => {
+    const row = el("label", "kind");
+    const pick = el("input");
+    pick.type = "radio";
+    pick.name = "kind";
+    pick.value = agent.name;
+    pick.checked = i === 0;
+    row.append(pick, agent.title);
+    return row;
+  }));
+  $("new-own").hidden = !own;
+  $("new-start").disabled = agents.length === 0;
+}
+
+$("new-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const picked = document.querySelector("#new-agents input:checked");
+  if (!picked) return;
+  const own = !$("new-own").hidden && $("new-own-box").checked;
+  if (sendJSON({ type: "new", session: starting.key, agent: picked.value, own, text: $("new-text").value })) {
+    starting.title = picked.parentElement.textContent;
+    $("new-start").disabled = true;
+  }
+});
+$("new-cancel").addEventListener("click", () => $("new").close());
 
 // Questions asked on a page --------------------------------------------
 //
@@ -233,6 +257,7 @@ function openAgent(key, label, fromHistory) {
   $("chat").hidden = false;
   $("chat-title").textContent = label;
   $("chat-state").textContent = "";
+  $("stop").hidden = true;
   $("entries").replaceChildren();
   note(null);
   sendJSON({ type: "open", agent: key });
@@ -256,22 +281,6 @@ function note(text, kind) {
 
 const GLYPHS = { completed: "✓", failed: "✗", in_progress: "●", pending: "○" };
 
-// `text` with its ``` code blocks as such and the rest as paragraphs.
-function prose(text) {
-  const out = document.createDocumentFragment();
-  const parts = String(text || "").split(/```[^\n]*\n?/);
-  parts.forEach((part, i) => {
-    if (i % 2 === 1) {
-      out.append(el("pre", "code", part.replace(/\n$/, "")));
-    } else if (part.trim() !== "") {
-      for (const paragraph of part.split(/\n{2,}/)) {
-        if (paragraph.trim() !== "") out.append(el("p", null, paragraph));
-      }
-    }
-  });
-  return out;
-}
-
 // A row that folds: `summary` always, `body` once opened, remembered by the
 // entry's place so a change to it doesn't close it again.
 function fold(index, className, summary, body) {
@@ -292,7 +301,15 @@ function permissionNode(entry, waiting) {
   const permission = entry.permission;
   const card = el("div", entry.chosen || !waiting ? "question answered" : "question");
   card.append(el("p", "title", permission.title));
-  if (permission.command) card.append(el("pre", "code", permission.command));
+  if (permission.flagged) card.append(el("p", "flagged", permission.flagged));
+  // The whole of what you'd allow, never cut.
+  const whole = permission.command || permission.url;
+  if (whole) card.append(el("pre", "code whole", whole));
+  if (permission.preview) {
+    const preview = el("div", "preview");
+    preview.append(markdown(permission.preview));
+    card.append(preview);
+  }
   if (entry.chosen || !waiting) {
     card.append(el("p", "chosen", entry.chosen || "no longer asked"));
     return card;
@@ -333,10 +350,10 @@ function entryNode(entry, index) {
   const waiting = chat.session && chat.session.status === "waiting";
   switch (entry.kind) {
     case "user":
-      item.append(el("div", "who", "You"), prose(entry.text));
+      item.append(el("div", "who", "You"), el("p", null, entry.text));
       break;
     case "agent":
-      item.append(prose(entry.text));
+      item.append(markdown(entry.text));
       break;
     case "thought": {
       const text = entry.text || "";
@@ -390,6 +407,7 @@ function applyChange(change) {
   if (change.session) {
     chat.session = change.session;
     $("chat-state").textContent = sessionState(change.session);
+    $("stop").hidden = !/^(working|waiting)$/.test(change.session.status) || !change.session.stops;
   }
   const from = change.from - 1;
   chat.entries.length = Math.min(chat.entries.length, from);
@@ -407,6 +425,7 @@ function applyChange(change) {
 }
 
 $("back").addEventListener("click", () => history.back());
+$("stop").addEventListener("click", () => chat && sendJSON({ type: "stop", agent: chat.key }));
 
 window.addEventListener("popstate", (event) => {
   const agent = event.state && event.state.agent;
@@ -552,7 +571,7 @@ function keyBytes(text) {
 
 function showNotify(problem) {
   const button = $("notify");
-  button.hidden = !device || !pushable();
+  button.hidden = !device || !device.push_key || !pushable();
   if (!device) return;
   button.setAttribute("aria-pressed", device.push ? "true" : "false");
   button.textContent = problem || (device.push ? "Notifying" : "Notify me");
@@ -602,100 +621,100 @@ function tellVisible() {
 
 // The connection ----------------------------------------------------------
 
-function connect() {
-  const code = pairingCode();
-  const token = stored();
-  if (!code && !token) {
+function heard(message) {
+  if (message.type === "paired" || message.type === "welcome") {
+    device = message.device;
+    showNotify();
+    tellVisible();
+  } else if (message.type === "todos") {
+    renderTodos(message);
+  } else if (message.type === "done" && isTodoWrite(message.of)) {
+    todoProblem(null);
+    if (message.of === "todo-add") $("todo-add").reset();
+  } else if (message.type === "error" && isTodoWrite(message.of)) {
+    todoProblem(message.message);
+  } else if (message.type === "push") {
+    device.push = message.on;
+    showNotify();
+  } else if (message.type === "error" && message.of === "push") {
+    showNotify("Can't notify here");
+  } else if (message.type === "kinds") {
+    showKinds(message);
+  } else if (message.type === "started" && message.session === starting?.key) {
+    $("new").close();
+    $("new-text").value = "";
+    openAgent(message.agent, `${starting.title} in ${starting.name}`);
+  } else if (message.type === "error" && message.session !== undefined) {
+    $("new-note").hidden = false;
+    $("new-note").textContent = message.message;
+    $("new-start").disabled = false;
+  } else if (message.type === "status") render(message);
+  else if (message.type === "transcript" && chat && message.agent === chat.key) {
+    applyChange(message.change);
+  } else if (message.type === "transcript-ended" && chat && message.agent === chat.key) {
+    note("This agent's session ended.", null);
+  } else if (message.type === "done" && message.of === "reply") {
+    drafts.delete(message.ask);
+    $("list-note").hidden = true;
+  } else if (message.type === "error" && message.ask !== undefined) {
+    $("list-note").hidden = false;
+    $("list-note").textContent = message.message;
+    for (const button of document.querySelectorAll(".ask.form button.allow")) {
+      button.disabled = false;
+      button.textContent = "Send answers";
+    }
+  } else if (message.type === "done" && chat && message.agent === chat.key) {
+    if (message.of === "send") {
+      $("message").value = "";
+      $("message").style.height = "auto";
+    }
+    $("send").disabled = false;
+  } else if (message.type === "error" && message.kind === "unpaired") {
+    forget();
+    setLink("not paired", false);
+    showPairing(message.message);
+  } else if (message.type === "error" && message.kind === "refused") {
+    setLink("refused", false);
+    showPairing(message.message);
+  } else if (message.type === "error" && chat && message.agent === chat.key) {
+    $("send").disabled = false;
+    note(message.message, "problem");
+  }
+}
+
+function lost() {
+  link = null;
+  connecting = false;
+  if (!paired()) return;
+  setLink("reconnecting", false);
+  clearTimeout(timer);
+  timer = setTimeout(connect, retry);
+  retry = Math.min(retry * 2, 30000);
+}
+
+async function connect() {
+  if (link || connecting) return;
+  if (!paired()) {
     setLink("not paired", false);
     showPairing();
     return;
   }
-  const scheme = location.protocol === "https:" ? "wss" : "ws";
-  socket = new WebSocket(`${scheme}://${location.host}/ws`);
-  socket.addEventListener("open", () => {
-    retry = 1000;
-    setLink("connected", true);
-    socket.send(JSON.stringify(code
-      ? { type: "pair", code, name: deviceName() }
-      : { type: "hello", token }));
-    // Back after a drop: follow the agent that was open again.
-    if (chat) sendJSON({ type: "open", agent: chat.key });
-  });
-  socket.addEventListener("message", (event) => {
-    let message;
-    try {
-      message = JSON.parse(event.data);
-    } catch {
-      return;
-    }
-    if (message.type === "paired" || message.type === "welcome") {
-      if (message.token) store(message.token);
-      device = message.device;
-      showNotify();
-      tellVisible();
-    } else if (message.type === "todos") {
-      renderTodos(message);
-    } else if (message.type === "done" && isTodoWrite(message.of)) {
-      todoProblem(null);
-      if (message.of === "todo-add") $("todo-add").reset();
-    } else if (message.type === "error" && isTodoWrite(message.of)) {
-      todoProblem(message.message);
-    } else if (message.type === "push") {
-      device.push = message.on;
-      showNotify();
-    } else if (message.type === "error" && message.of === "push") {
-      showNotify("Can't notify here");
-    } else if (message.type === "status") render(message);
-    else if (message.type === "transcript" && chat && message.agent === chat.key) {
-      applyChange(message.change);
-    } else if (message.type === "transcript-ended" && chat && message.agent === chat.key) {
-      note("This agent's session ended.", null);
-    } else if (message.type === "done" && message.of === "reply") {
-      drafts.delete(message.ask);
-      $("list-note").hidden = true;
-    } else if (message.type === "error" && message.ask !== undefined) {
-      $("list-note").hidden = false;
-      $("list-note").textContent = message.message;
-      for (const button of document.querySelectorAll(".ask.form button.allow")) {
-        button.disabled = false;
-        button.textContent = "Send answers";
-      }
-    } else if (message.type === "done" && chat && message.agent === chat.key) {
-      if (message.of === "send") {
-        $("message").value = "";
-        $("message").style.height = "auto";
-      }
-      $("send").disabled = false;
-    } else if (message.type === "error" && message.kind === "unpaired") {
-      store(null);
-      setLink("not paired", false);
-      showPairing(message.message);
-    } else if (message.type === "error" && message.kind === "refused") {
-      setLink("refused", false);
-      showPairing(message.message);
-    } else if (message.type === "error" && chat && message.agent === chat.key) {
-      $("send").disabled = false;
-      note(message.message, "problem");
-    }
-  });
-  socket.addEventListener("close", () => {
-    socket = null;
-    if (!stored()) return;
-    setLink("reconnecting", false);
-    timer = setTimeout(() => {
-      timer = null;
-      connect();
-    }, retry);
-    retry = Math.min(retry * 2, 30000);
-  });
+  connecting = true;
+  const made = await reach(deviceName(), heard, lost);
+  if (!made) return;
+  link = made;
+  connecting = false;
+  retry = 1000;
+  setLink("connected", true);
+  // Back after a drop: follow the agent that was open again.
+  if (chat) sendJSON({ type: "open", agent: chat.key });
 }
 
 // Back from the background, look again at once rather than at the next try.
 document.addEventListener("visibilitychange", () => {
   tellVisible();
-  if (document.visibilityState === "visible" && !socket && stored()) {
+  if (document.visibilityState === "visible" && !link && paired()) {
     clearTimeout(timer);
-    timer = null;
     connect();
   }
 });
