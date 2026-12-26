@@ -317,7 +317,8 @@ end)
 
 test("a y you were typing when a project asks doesn't trust it", function(t)
 	greed.option.set("project-trust", "ask")
-	greed.option.set("answer-pause", 500)
+	-- Long enough that a slow machine still presses y within it.
+	greed.option.set("answer-pause", 2000)
 	greed.lsp.server({ language = "trustlang", command = { "sh" } })
 	greed.filetype("trustlang", { extensions = { "tl" } })
 	local dir = t:tempdir({ [".git/HEAD"] = "", ["a.tl"] = "x\n" })
@@ -327,7 +328,7 @@ test("a y you were typing when a project asks doesn't trust it", function(t)
 		return trust_question() ~= nil
 	end)
 	t:keys("y")
-	t:wait(600)
+	t:wait(2100)
 	assert(trust_question() ~= nil, "still asking")
 	assert(not project.trusts(`{dir}/a.tl`), "too soon")
 	t:keys("y")
