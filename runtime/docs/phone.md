@@ -90,23 +90,23 @@ phone.
 ```luau
 greed.option.set("web-serve", true)
 greed.option.set("web-anywhere", true)
-greed.option.set("web-page", "https://greed.example.com")
 ```
 
-`web-page` is where the phone loads the page itself from. Nobody hosts it
-for you yet: `crates/greed-iroh/build.sh` in Greed's source builds it as a
-folder of static files, for any https server. After that, `:web-pair` works
-as before.
+After that, `:web-pair` works as before. The phone loads the page itself,
+which is only static files, from [app.greed.rs](https://app.greed.rs) and
+then talks to your machine. To host it yourself, run
+`crates/greed-iroh/build.sh` in Greed's source, put the folder it makes on
+any https server and set `web-page` to its address.
 
 - Everything between the phone and your machine is encrypted between those
   two. The relay sees which devices talk to which machine, when and how
   much, and none of what they say.
 - Your machine isn't listed anywhere. The pairing link holds its public key
   and its relay, and a device still has to pair and sign in.
-- Whoever hosts the page could change it, and the page acts as you. Host it
-  yourself, or somewhere you trust, and have the server send
-  `Content-Security-Policy: frame-ancestors 'none'` so no other site can
-  show the page inside its own.
+- Whoever hosts the page could change it, and the page acts as you. With
+  app.greed.rs that's Greed's author and GitHub, which serves it.
+  [built-from.txt](https://app.greed.rs/built-from.txt) says which commit
+  it was built from.
 - A link you didn't make can pair the phone with someone else's machine. The
   page asks first if it's paired with another already.
 - The relay is one of [n0](https://n0.computer)'s in Europe, which are free,
@@ -168,6 +168,6 @@ tool calls, starts new ones and changes your todos. Let a lost phone go with
 | `web-port` | The port (`7676`) |
 | `web-url` | The address devices reach it at, for the link `:web-pair` shows (empty: the address it listens on) |
 | `web-anywhere` | Let paired devices reach it from anywhere, over iroh (`false`) |
-| `web-page` | Where devices from anywhere load the page from (empty) |
+| `web-page` | Where devices from anywhere load the page from (`https://app.greed.rs`) |
 | `web-relay` | The iroh relay they connect through (n0's in Europe) |
 | `web-iroh-program` | The `greed-iroh` to run (empty: the one that came with Greed) |

@@ -26,7 +26,7 @@ greed.option.define({
 greed.option.define({
 	name = "web-page",
 	doc = "Where devices from anywhere load the page itself, an https address",
-	default = "",
+	default = "https://app.greed.rs",
 	needs = "web",
 })
 

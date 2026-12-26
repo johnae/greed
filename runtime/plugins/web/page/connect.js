@@ -5,6 +5,10 @@
 
 import { keep, kept } from "./dom.js";
 
+// Inside another site's page, that site could have you tap what you don't
+// see. Greed's own server forbids it in a header; not every host can.
+if (window.top !== window) throw new Error("Greed's page doesn't show inside another");
+
 const TOKEN = "greed.token";
 // The machine and its relay, for a browser that reaches it over iroh.
 const MACHINE = "greed.machine";
