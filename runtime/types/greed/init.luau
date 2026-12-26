@@ -1245,8 +1245,8 @@ export type Sessions = {
 	program: () -> string?,
 	--- What the session `name` on this machine says of itself, as its `status` tool gives it (`schema`, `session`, `attention`, `agents`), asked as an ordinary client, so asking can't do anything there; or nil and why: it's gone, its greed has no `status`, or it didn't answer in time. It waits, so it works in a command, an event handler or `greed.spawn`.
 	status: (name: string) -> ({ [string]: any }?, string?),
-	--- Starts the session `name` on this machine in the background, unless it's running, and waits until it listens; true, or nil and why it didn't start. The client stays where it is. A service's session (`NAME.service`) works from a folder of its own. It waits, so it works in a command, an event handler or `greed.spawn`.
-	start: (name: string) -> (boolean?, string?),
+	--- Starts the session `name` on this machine in the background, or without a name the one for the project `path` is in, unless it's running, and waits until it listens; its name, or nil and why it didn't start. The client stays where it is. A service's session (`NAME.service`) works from a folder of its own. It waits, so it works in a command, an event handler or `greed.spawn`.
+	start: (name: string?, path: string?) -> (string?, string?),
 	--- Sends the attached client to the session `name`, or to the session for
 	--- the project `path` is in (opening it there), starting it if it isn't
 	--- running. This session goes on without the client. With `new`, a new

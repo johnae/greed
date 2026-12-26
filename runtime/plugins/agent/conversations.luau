@@ -7,6 +7,7 @@
 --                                      `agent/changed` as it changes
 --   agent/send {id, text}              a message, as you'd type it
 --   agent/answer {id, option, note?}   answers the question it waits on
+--   agent/stop {id}                    ends what it's doing
 --
 -- Each kind of agent provides its conversations by the prefix of its id:
 -- Greed's own and ACP agents (`agent-session:3`, the acp plugin), agents in
@@ -166,7 +167,7 @@ end
 --- Fails unless `request` came from you, `greed ctl` in your shell.
 function M.yours(request: greed.ControlRequest)
 	if request.client ~= "shell" then
-		error("only greed ctl from your shell may follow or talk to agents")
+		error("only greed ctl from your shell may do this")
 	end
 end
 

@@ -50,9 +50,9 @@ pub enum Output {
     Answered(Result<serde_json::Value, String>),
     /// A file written in the background (`greed.fs.write`), or why not.
     Wrote(Result<(), String>),
-    /// A session started in the background (`greed.session.start`), or why
-    /// not.
-    Started(Result<(), String>),
+    /// The name of a session started in the background
+    /// (`greed.session.start`), or why it didn't.
+    Started(Result<String, String>),
     /// What a job on an index (`greed.index`) came back with.
     Index(Result<super::index::Done, greed_index::index::Trouble>),
     /// What a sikt program found in many texts (`rows_many`).
@@ -271,7 +271,8 @@ pub(super) fn finish(lua: &Lua, done: Done) -> LuaResult<()> {
         | Output::Answered(Err(why))
         | Output::Wrote(Err(why))
         | Output::Started(Err(why)) => tasks::deliver(lua, done.token, (Value::Nil, why)),
-        Output::Wrote(Ok(())) | Output::Started(Ok(())) => tasks::deliver(lua, done.token, true),
+        Output::Wrote(Ok(())) => tasks::deliver(lua, done.token, true),
+        Output::Started(Ok(name)) => tasks::deliver(lua, done.token, name),
         Output::Sikt(many) => {
             let found = super::sikt::many_to_lua(lua, many)?;
             tasks::deliver(lua, done.token, found)

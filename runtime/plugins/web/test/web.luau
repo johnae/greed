@@ -63,7 +63,7 @@ end)
 test("a connection hears nothing until it signs in, then what the page shows", function(t)
 	web.devices.dirs.data = t:tempdir()
 	captured(function(sent, closed)
-		web.receive(1, message({ type = "status" }))
+		web.receive(1, message({ type = "todos" }))
 		assert(
 			closed[1] and sent[1][1].type == "error" and sent[1][1].kind == "unpaired",
 			"refused"
@@ -80,9 +80,6 @@ test("a connection hears nothing until it signs in, then what the page shows", f
 		assert(status and status.type == "status" and #status.machines >= 1, "then the status")
 		assert(status.machines[1].here, "this machine first")
 		assert(not closed[3], "and stays open")
-		local count = #sent[3]
-		web.receive(3, message({ type = "status" }))
-		assert(#sent[3] == count + 1, "asked again, it's sent again")
 
 		-- Signing in again later with the token.
 		web.receive(1, message({ type = "hello", token = paired.token }))
@@ -213,15 +210,23 @@ test(
 	end
 )
 
-test("an agent is started in a session from the page", function(t)
+test("an agent is started from the page, in a session or a project without one", function(t)
 	web.devices.dirs.data = t:tempdir()
 	local hub = require("@hub")
 	local call = hub.call
 	local called: { any } = {}
+	local serves = true
 	hub.call = function(place: any, method: string, params: any): (any, string?)
 		table.insert(called, { place = place, method = method, params = params })
 		if method == "agent/kinds" then
-			return { agents = { { name = "claude", title = "Claude Code" } }, own = true }
+			return { agents = { { name = "claude", title = "Claude Code" } } }
+		elseif method == "web/projects" then
+			return if serves then { projects = { "/src/wrath" } } else nil
+		elseif method == "web/session" then
+			if params.root == "/src/wrath" then
+				return { session = "wrath" }
+			end
+			return nil, "there's no folder there"
 		elseif params.agent == "claude" then
 			return { id = "agent-session:4" }
 		end
@@ -230,35 +235,98 @@ test("an agent is started in a session from the page", function(t)
 	local ok, err = pcall(function()
 		captured(function(sent, _)
 			web.receive(1, message({ type = "pair", code = web.devices.code(), name = "phone" }))
+			local here = web.snapshot().machines[1]
+			-- Tests run in no session; this machine's hub, as a page finds it.
 			web.sessions["eris/greed"] = { session = "greed" }
-			local function said(what: { [string]: any }): any
-				web.receive(1, message(what))
+			web.projects["eris:/src/wrath"] = {
+				place = { session = "greed", via = "eris", machine = "eris" },
+				root = "/src/wrath",
+			}
+			web.projects["eris:/gone"] = { place = { session = "greed" }, root = "/gone" }
+			local function start(place: string, name: string): any
+				web.receive(1, message({ type = "new", place = place, agent = name, own = true }))
 				return sent[1][#sent[1]]
 			end
-			local kinds = said({ type = "kinds", session = "eris/greed" })
-			assert(kinds.type == "kinds" and kinds.own and kinds.agents[1].name == "claude")
-			local started = said({
-				type = "new",
-				session = "eris/greed",
-				agent = "claude",
-				own = true,
-				text = "fix it",
-			})
-			assert(started.type == "started", started.message)
-			assert(started.agent == "eris/greed/agent-session:4", started.agent)
-			assert(web.places[started.agent].id == "agent-session:4", "it can be opened")
-			local params = called[2].params
-			assert(
-				params.own == true
-					and params.text == "fix it"
-					and called[2].place.session == "greed"
-			)
-			assert(said({ type = "new", session = "eris/greed", agent = "x" }).type == "error")
-			assert(said({ type = "kinds", session = "nowhere" }).type == "error")
+			local started = start("eris/greed", "claude")
+			assert(started.type == "started" and started.place == "eris/greed", started.message)
+			assert(started.agent == `{here.name}/greed/agent-session:4`, started.agent)
+			assert(start("eris/greed", "x").message == "no agent called that")
+			assert(called[1].params.own == true and called[1].place.session == "greed")
+			web.snapshot()
+			assert(web.places[started.agent], "known until its session says so")
+
+			called = {}
+			started = start("eris:/src/wrath", "claude")
+			assert(started.agent == "eris/wrath/agent-session:4", started.message)
+			assert(called[1].method == "web/session" and called[1].place.session == "greed")
+			local there = called[2].place
+			assert(there.session == "wrath" and there.via == "eris", "in the project's session")
+
+			assert(start("eris:/gone", "claude").message == "there's no folder there")
+			assert(start("nowhere", "claude").type == "error")
 		end)
 	end)
 	hub.call = call
 	assert(ok, tostring(err))
+end)
+
+test("the page hears which projects each machine has and what can start there", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local hub = require("@hub")
+	local call, sessions = hub.call, hub.sessions
+	local asked: { string } = {}
+	hub.sessions = function(): any
+		return {
+			{ session = "chat.service", machine = "eris", via = "eris", status = {} },
+			{ session = "greed", machine = "eris", via = "eris", status = { root = "/src/greed" } },
+			{ session = "old", machine = "attic", via = "attic", status = {} },
+		}
+	end
+	hub.call = function(place: any, method: string): (any, string?)
+		table.insert(asked, `{place.session} {method}`)
+		if place.session == "old" then
+			return nil, "unknown method"
+		elseif method == "agent/kinds" then
+			return { agents = { { name = "claude", title = "Claude Code" } } }
+		end
+		return { projects = { "/src/greed", "/src/wrath" } }
+	end
+	local ok, err = pcall(function()
+		captured(function(sent, _)
+			web.receive(1, message({ type = "pair", code = web.devices.code(), name = "phone" }))
+			for _, machine in web.snapshot().machines do
+				for _, session in machine.sessions do
+					assert(session.service == (session.name == "chat.service"), session.name)
+				end
+			end
+			web.receive(1, message({ type = "projects" }))
+			local heard: { any } = {}
+			for _, said in sent[1] do
+				if said.type == "projects" then
+					table.insert(heard, said)
+				end
+			end
+			assert(#heard == 1 and heard[1].machine == "eris", "the one that can say")
+			assert(heard[1].agents[1].name == "claude" and #heard[1].projects == 2)
+			assert(heard[1].projects[2].root == "/src/wrath")
+			assert(web.projects[heard[1].projects[2].key].place.session == "greed")
+			assert(not table.find(asked, "chat.service agent/kinds"), "asks a project's session")
+		end)
+	end)
+	hub.call, hub.sessions = call, sessions
+	assert(ok, tostring(err))
+end)
+
+test("the page gets the theme's colours, unless they're the terminal's", function()
+	local theme = require("@theme")
+	local before = theme.current()
+	theme.use("nord")
+	local colors = web.colors()
+	theme.use("default")
+	local none = web.colors()
+	theme.use(before)
+	assert(colors and string.match(colors.bg, "^#%x+$") and colors.waiting, "nord's")
+	assert(none == nil, "the terminal's own aren't known")
 end)
 
 test("questions asked on a page are answered from the page", function(t)

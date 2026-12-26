@@ -26,6 +26,13 @@ test("two texts' shared start counts whole lines only", function()
 	assert(same("a\nb", "a\nb") == 2, "a last line without its break isn't whole")
 end)
 
+test("text that comes in pieces gives its whole lines, the rest kept for later", function()
+	local lines, rest = text.whole_lines('{"a":1}\n{"b":')
+	assert(#lines == 1 and lines[1] == '{"a":1}' and rest == '{"b":', rest)
+	local more, left = text.whole_lines(rest .. "2}\n")
+	assert(#more == 1 and more[1] == '{"b":2}' and left == "", tostring(#more))
+end)
+
 test("text splits into lines, trims and loses its quotes the same everywhere", function()
 	local lines = text.split_lines("a\r\nb\nc\n")
 	assert(table.concat(lines, "|") == "a|b|c", table.concat(lines, "|"))

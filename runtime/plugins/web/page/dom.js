@@ -1,0 +1,60 @@
+// Small helpers the page's modules share.
+
+export const $ = (id) => document.getElementById(id);
+
+export function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+export function button(className, text, onClick) {
+  const node = el("button", className, text);
+  node.type = "button";
+  node.addEventListener("click", onClick);
+  return node;
+}
+
+/** Shows `text` in the line called `id`, or hides the line without any. */
+export function tell(id, text) {
+  $(id).hidden = !text;
+  $(id).textContent = text || "";
+}
+
+/** `what`, and which machine it's on when there are several. */
+export const onMachine = (what, machine) => (machine ? `${what} on ${machine}` : what);
+
+export function ago(since) {
+  if (typeof since !== "number") return "";
+  const seconds = Math.max(0, Math.floor(Date.now() / 1000) - since);
+  if (seconds < 60) return "now";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} h`;
+  return `${Math.floor(seconds / 86400)} d`;
+}
+
+/** What this browser keeps as `name`; a private window may keep nothing. */
+export function kept(name) {
+  try {
+    return localStorage.getItem(name);
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps `value` as `name`, or forgets it when it's null. */
+export function keep(name, value) {
+  try {
+    if (value === null) localStorage.removeItem(name);
+    else localStorage.setItem(name, value);
+  } catch {
+    // Asked again next time.
+  }
+}
+
+/** The last part of a path. */
+export const basename = (path) => path.replace(/\/+$/, "").split("/").pop() || path;
+
+/** A path with the home folder as ~. */
+export const tilde = (path) => path.replace(/^\/(home|Users)\/[^/]+(?=\/|$)/, "~");

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::control;
+use crate::{control, project};
 
 /// Where a session `greed ssh` started listens for its programs' ssh agent
 /// requests, set for `greed serve`.
@@ -32,6 +32,18 @@ fn replaced(exe: PathBuf) -> PathBuf {
         .map(PathBuf::from)
         .filter(|now| !exe.exists() && now.exists());
     now.unwrap_or(exe)
+}
+
+/// The session `target` (a file or folder) belongs to: the one running for
+/// its project, else a new name for that project; and whether it's running.
+pub fn session_for(target: &Path) -> std::io::Result<(String, bool)> {
+    let running = control::sessions()?;
+    let root = project::root_of(target);
+    if let Some(session) = running.iter().find(|s| s.root.as_ref() == Some(&root)) {
+        return Ok((session.name.clone(), true));
+    }
+    let names: Vec<String> = running.into_iter().map(|s| s.name).collect();
+    Ok((project::session_name(&root, &names), false))
 }
 
 /// Where a background session's output goes.

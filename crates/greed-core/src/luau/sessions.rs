@@ -10,7 +10,7 @@ use mlua::{Lua, Table};
 use super::arity::NoArgs;
 use super::jobs::{self, Output};
 use super::{state, state_mut};
-use crate::{SwitchTo, control, project};
+use crate::{SwitchTo, control, project, starting};
 
 type LuaResult<T> = mlua::Result<T>;
 
@@ -65,7 +65,7 @@ pub(super) fn module(lua: &Lua) -> LuaResult<Table> {
     session.set(
         "program",
         lua.create_function(|_, NoArgs| {
-            Ok(crate::starting::program()
+            Ok(starting::program()
                 .ok()
                 .map(|path| path.to_string_lossy().into_owned()))
         })?,
@@ -81,13 +81,19 @@ pub(super) fn module(lua: &Lua) -> LuaResult<Table> {
         "status",
         jobs::waiting(lua, "greed.session.status", start_status)?,
     )?;
-    let start_session = lua.create_function(|lua, name: String| {
-        Ok(jobs::start(
-            lua,
-            format!("greed.session.start {name:?}"),
-            move || Output::Started(start(&name)),
-        ))
-    })?;
+    let start_session =
+        lua.create_function(|lua, (name, path): (Option<String>, Option<String>)| {
+            let Some(what) = name.as_deref().or(path.as_deref()) else {
+                return Err(mlua::Error::runtime(
+                    "greed.session.start needs a session's name or a project's path",
+                ));
+            };
+            Ok(jobs::start(
+                lua,
+                format!("greed.session.start {what:?}"),
+                move || Output::Started(start(name, path.as_deref().map(Path::new))),
+            ))
+        })?;
     session.set(
         "start",
         jobs::waiting(lua, "greed.session.start", start_session)?,
@@ -99,20 +105,30 @@ pub(super) fn module(lua: &Lua) -> LuaResult<Table> {
     Ok(session)
 }
 
-/// `greed.session.start(name)`: starts the session `name` in the
-/// background unless it's running, and waits until it listens. Two sessions
+/// `greed.session.start(name, path)`: starts the session `name`, or without
+/// a name the one for the project `path` is in, in the background unless
+/// it's running, and waits until it listens. Returns its name. Two sessions
 /// starting it at once get one: the second can't take the name, and finds
 /// the first listening.
-fn start(name: &str) -> Result<(), String> {
-    let running = control::sessions().map_err(|err| err.to_string())?;
-    if running.iter().any(|info| info.name == name) {
-        return Ok(());
+fn start(name: Option<String>, path: Option<&Path>) -> Result<String, String> {
+    let (name, running) = if let Some(name) = name {
+        let sessions = control::sessions().map_err(|err| err.to_string())?;
+        let running = sessions.iter().any(|info| info.name == name);
+        (name, running)
+    } else {
+        let path = path.unwrap_or(Path::new(""));
+        if !path.is_absolute() || !path.exists() {
+            return Err(format!("there's no folder at {}", path.display()));
+        }
+        starting::session_for(path).map_err(|err| err.to_string())?
+    };
+    if !running {
+        let mut child =
+            starting::spawn_server(&name, path, false).map_err(|err| err.to_string())?;
+        // Waited for, so it doesn't linger once it ends.
+        std::thread::spawn(move || child.wait());
     }
-    let mut child =
-        crate::starting::spawn_server(name, None, false).map_err(|err| err.to_string())?;
-    // Waited for, so it doesn't linger once it ends.
-    std::thread::spawn(move || child.wait());
-    Ok(())
+    Ok(name)
 }
 
 /// `greed.session.switch(spec)`: asks for the attached client to go where

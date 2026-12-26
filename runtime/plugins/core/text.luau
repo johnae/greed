@@ -441,6 +441,13 @@ function M.split_lines(text: string): { string }
 	return lines
 end
 
+--- The whole lines in `text`, those with their break, and what's left after
+--- them: for text that comes in pieces.
+function M.whole_lines(text: string): ({ string }, string)
+	local lines = string.split(text, "\n")
+	return lines, table.remove(lines) or ""
+end
+
 --- `text` without blanks at its start and end.
 function M.trim(text: string): string
 	return string.match(text, "^%s*(.-)%s*$") or ""

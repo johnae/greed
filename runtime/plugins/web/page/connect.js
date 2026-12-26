@@ -2,24 +2,9 @@
 // from. A device pairs once with a code from :web-pair (in the link's
 // #pair=...), and signs in with the token it got from then on.
 
+import { keep, kept } from "./dom.js";
+
 const TOKEN = "greed.token";
-
-function stored() {
-  try {
-    return localStorage.getItem(TOKEN);
-  } catch {
-    return null;
-  }
-}
-
-function store(token) {
-  try {
-    if (token) localStorage.setItem(TOKEN, token);
-    else localStorage.removeItem(TOKEN);
-  } catch {
-    // A private window keeps nothing; the device pairs again next time.
-  }
-}
 
 // The code in the link, taken out of the address so it isn't kept.
 function takeCode() {
@@ -32,15 +17,15 @@ function takeCode() {
 let code = takeCode();
 
 /** Whether this browser can sign in: it's paired, or its link pairs it. */
-export const paired = () => code !== null || stored() !== null;
+export const paired = () => code !== null || kept(TOKEN) !== null;
 
 /** Forgets the pairing, which the hub said no longer holds. */
-export const forget = () => store(null);
+export const forget = () => keep(TOKEN, null);
 
 /**
  * Connects and signs in as `name`. `heard(message)` is called with each
  * message, `closed()` once when the connection ends or can't be made.
- * Gives back `{ send(message), close() }` once messages can go, or null
+ * Gives back `{ send(message) }` once messages can go, or null
  * after `closed()` when it can't connect.
  */
 export function connect(name, heard, closed) {
@@ -49,13 +34,13 @@ export function connect(name, heard, closed) {
     const socket = new WebSocket(`${scheme}://${location.host}/ws`);
     const send = (message) => socket.send(JSON.stringify(message));
     socket.addEventListener("open", () => {
-      send(code ? { type: "pair", code, name } : { type: "hello", token: stored() });
+      send(code ? { type: "pair", code, name } : { type: "hello", token: kept(TOKEN) });
       code = null;
-      resolve({ send, close: () => socket.close() });
+      resolve({ send });
     });
     socket.addEventListener("message", ({ data }) => {
       const message = JSON.parse(data);
-      if (message.type === "paired") store(message.token);
+      if (message.type === "paired") keep(TOKEN, message.token);
       heard(message);
     });
     socket.addEventListener("close", () => {

@@ -458,8 +458,8 @@ fn compare_names(a: &str, b: &str) -> Ordering {
         .then_with(|| a.cmp(b))
 }
 
-/// The file's text, or its first `limit` bytes, cut back to a character
-/// boundary. Invalid UTF-8 is replaced.
+/// The file's text, from byte `from` on if given, and at most `limit` bytes
+/// of it, cut back to a character boundary. Invalid UTF-8 is replaced.
 fn read(path: &Path, limit: Option<usize>, from: Option<u64>) -> std::io::Result<String> {
     if limit.is_none() && from.is_none() {
         return Ok(String::from_utf8_lossy(&std::fs::read(path)?).into_owned());

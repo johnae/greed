@@ -174,3 +174,35 @@ fn a_view_in_a_project_starts_the_owner_asks_it_hears_it_and_comes_back_after_it
     let _ = server.wait();
     kill_sessions(&world.root.join("run/greed"), |_| true);
 }
+
+#[test]
+fn a_session_starts_another_projects_by_its_folder_once() {
+    let Some(world) = World::new("project-session") else {
+        return;
+    };
+    let here = world.project("here", &[]);
+    let there = world.project("there", &[]);
+    let mut server = serve(&world, &here);
+    world.wait_for("the first project's session", running);
+
+    // Starting waits, which eval can't; twice at once and once more makes
+    // one, and a folder that isn't there none.
+    let start = |path: &std::path::Path| {
+        let path = path.display();
+        format!("local g = require('@greed') g.spawn(g.session.start, nil, '{path}')")
+    };
+    let twice = format!("{} {}", start(&there), start(&there));
+    world.eval("here", &twice);
+    world.wait_for("the other project's session", |w| {
+        w.sessions().lines().any(|l| l.starts_with("there "))
+    });
+    world.eval("here", &start(&there.join("src")));
+    world.eval("here", &start(&there));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let listed = world.sessions();
+    assert_eq!(listed.lines().count(), 2, "one for it: {listed}");
+
+    world.eval("here", "require('@greed').quit()");
+    let _ = server.wait();
+    kill_sessions(&world.root.join("run/greed"), |_| true);
+}

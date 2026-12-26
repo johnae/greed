@@ -1,32 +1,40 @@
 # On your phone
 
-The hub of a machine can serve a page for phones and browsers: what waits
-for you and what the agents on every machine are doing. It's served by
-your own Greed and seen only by devices you paired.
+The hub of a machine can serve a page for phones and browsers: your agents
+on every machine, the ones waiting for you first. It's served by your own
+Greed, seen only by devices you paired, and wears the theme you use (one
+that leaves the colours to your terminal shows as Catppuccin).
+
+The line at the bottom is Greed's status line: it takes you to your
+agents, your todos and the machines, and in a chat it says how the agent
+is doing.
 
 Tap an agent (Greed's own, one over ACP like Claude Code from `space i n`,
 or Claude Code in a terminal from `space i C`) to follow its transcript as
 it works:
 
-- Write in the box and press Send (`ctrl-enter` on a computer). While the
-  agent works, the message waits its turn; while it asks something, the
-  message rejects that and says what to do instead, as in the editor.
+- Write in the box and press Send (`enter` with a keyboard, `shift-enter`
+  for a new line). While the agent works, the message waits its turn;
+  while it asks something, the message rejects that and says what to do
+  instead, as in the editor.
 - A question shows its answers as buttons. With text in the box, a
   rejection takes it along. A question only you may answer takes a second
   tap to allow.
 - Thoughts and tool calls are folded; tap one to open it.
 - Stop ends what it's doing, as `esc` does in the editor.
 
-New agent under a session starts one there: pick which, write what it
-should do, and give it a workspace of its own if the project is a
-repository.
+New agent starts one: tap a project and its chat opens. The projects are
+the ones `space P` lists, on every machine whose Greed is new enough.
+Those with a session running say "open"; the others get one started. The
+agent you used last is picked already, and it can have a workspace of
+its own if the project is a repository.
 
 Claude Code in a terminal takes a message only while it waits at its
 prompt. Its transcript shows after its first step, once its hooks say
 where it keeps it.
 
-Questions an agent asks you with its `ask` tool show under "Waiting for
-you" with their choices and a box for your own words.
+Questions an agent asks you with its `ask` tool show at the top of the
+list with their choices and a box for your own words.
 
 The phone answers as you, with the same rules as the editor.
 

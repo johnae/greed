@@ -29,13 +29,6 @@ test("a service's session is never the hub, even named", function()
 	assert(hub.elect(only, "b1", nil) == nil, "no other")
 end)
 
-test("what a watched session prints comes as whole lines, the rest kept for later", function()
-	local lines, rest = hub.lines('{"a":1}\n{"b":')
-	assert(#lines == 1 and lines[1] == '{"a":1}' and rest == '{"b":', rest)
-	local more, left = hub.lines(rest .. "2}\n")
-	assert(#more == 1 and more[1] == '{"b":2}' and left == "", tostring(#more))
-end)
-
 test("each machine you're attached from is told once, through one of its clients", function()
 	local statuses: any = {
 		b = { clients = { "gui@laptop", "tui@laptop" } },

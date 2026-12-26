@@ -2771,6 +2771,21 @@ core.file.running("agents", function()
 	return found
 end)
 
+-- The most of an agent's last answer its status tells, in characters.
+local SAID = 200
+
+-- The first line of what `s` answered last, as Markdown.
+local function said_last(s: Session): string?
+	for i = #s.entries, 1, -1 do
+		local entry = s.entries[i]
+		if entry.kind == "agent" then
+			local line = string.match(entry.text or "", "[^\n]*%S[^\n]*")
+			return line and core.text.clip(line, SAID)
+		end
+	end
+	return nil
+end
+
 -- Sessions as objects, for the inspector and agents: what each runs, how
 -- it's doing, its transcript, and showing, stopping and closing it.
 local function session_object(s: Session): core.Object
@@ -2821,6 +2836,9 @@ core.objects.kind({
 			agent = s.agent,
 			status = s.status,
 			doing = s.doing,
+			-- While it works these change all the time; `doing` tells then.
+			said = if s.status ~= "working" then said_last(s) else nil,
+			since = if s.status ~= "working" then active[s.id] else nil,
 			question = if newest then newest.title elseif elsewhere then elsewhere.what else nil,
 			-- The object that asks it, when it's one of its own.
 			asked_by = if elsewhere then elsewhere.id else nil,

@@ -6,13 +6,14 @@
 -- The page speaks JSON over a WebSocket. A device signs in first, with
 -- `{ type = "pair", code, name }` once and `{ type = "hello", token }` from
 -- then on; nothing else is answered until it has. After that it hears
--- `{ type = "status", machines }` whenever what it shows changes.
+-- `{ type = "status", machines, colors }` whenever what it shows changes.
 
 local greed = require("@greed")
 local core = require("@core")
 local hub = require("@hub")
 local agent = require("@agent")
 local picker = require("@picker")
+local projects = require("@projects")
 local devices = require("@self/devices")
 local push = require("@self/push")
 local todos = require("@self/todos")
@@ -145,6 +146,11 @@ M.asks = {} :: { [string]: { place: hub.Place, asked: any } }
 --- names it by.
 M.sessions = {} :: { [string]: hub.Place }
 
+--- The projects agents can be started in whose session may not run, by the
+--- key the page names each by: its folder, and a session on its machine
+--- that can start one there. As last asked for (`M.list_projects`).
+M.projects = {} :: { [string]: { place: hub.Place, root: string } }
+
 -- Tells `connection` why it's refused, and closes it.
 local function refuse(connection: number, why: string, kind: string?)
 	send(connection, { type = "error", message = why, kind = kind })
@@ -160,6 +166,8 @@ export type Agent = {
 	agent: string?,
 	status: string?,
 	question: string?,
+	doing: string?,
+	said: string?,
 	since: number?,
 }
 
@@ -171,10 +179,12 @@ export type Asked = {
 }
 
 --- A session as the page shows it: its agents and the questions waiting;
---- one with a `key` can have agents started in it.
+--- one with a `key` can have agents started in it. `service` marks one that
+--- runs a service, like mail, and no project.
 export type Session = {
 	key: string?,
 	name: string,
+	service: boolean,
 	root: string?,
 	agents: { Agent },
 	asking: { Asked },
@@ -217,6 +227,8 @@ local function session_of(
 					agent = text_or_nil(said.agent),
 					status = text_or_nil(said.status),
 					question = text_or_nil(said.question),
+					doing = text_or_nil(said.doing) or text_or_nil(said.tool),
+					said = text_or_nil(said.said),
 					since = if type(said.since) == "number" then said.since else nil,
 				})
 			end
@@ -259,18 +271,73 @@ local function session_of(
 	return {
 		key = key,
 		name = name,
+		service = string.match(name, "%.service$") ~= nil,
 		root = text_or_nil(status.root),
 		agents = greed.json.array(agents),
 		asking = greed.json.array(asking),
 	}
 end
 
+-- The page's colours, by the names its stylesheet has for them: the style of
+-- the theme each is from, and which of its colours.
+local COLORS: { [string]: { style: string, field: "fg" | "bg" } } = {
+	bg = { style = "ui.text", field = "bg" },
+	text = { style = "ui.text", field = "fg" },
+	raised = { style = "ui.float", field = "bg" },
+	high = { style = "ui.button", field = "bg" },
+	sunk = { style = "ui.statusline", field = "bg" },
+	rule = { style = "ui.rule", field = "fg" },
+	accent = { style = "ui.statusline.tab", field = "bg" },
+	idle = { style = "ui.statusline.mode", field = "bg" },
+	host = { style = "ui.statusline.host", field = "bg" },
+	you = { style = "agent.you.bar", field = "fg" },
+	working = { style = "agent.working", field = "fg" },
+	waiting = { style = "agent.waiting", field = "bg" },
+	done = { style = "agent.done", field = "fg" },
+	failed = { style = "agent.failed", field = "fg" },
+	glow = { style = "ui.glow", field = "fg" },
+}
+
+--- The colours of the theme in use, for the page to look like the editor;
+--- nil for a theme that leaves them to the terminal, which the page can't
+--- see.
+function M.colors(): { [string]: string }?
+	local out: { [string]: string } = {}
+	for name, from in COLORS do
+		local entry: any = greed.theme.get(from.style)
+		local color = entry and ((entry.gui and entry.gui[from.field]) or entry[from.field])
+		if type(color) ~= "string" or not string.match(color, "^#%x%x%x%x%x%x$") then
+			return nil
+		end
+		out[name] = color
+	end
+	return out
+end
+
+--- How long, in seconds, an agent just started is known before its session
+--- says it's there: the hub looks for new sessions only now and then.
+M.BEGUN_FOR = 60
+
+-- The agents started from the page lately, by key, and until when.
+local begun: { [string]: { where: { place: hub.Place, id: string }, expires: number } } = {}
+
 --- What the page shows: every machine the hub knows, this one first, and
---- their sessions and agents.
-function M.snapshot(): { type: string, machines: { Machine } }
+--- their sessions and agents, and the colours to show it in.
+function M.snapshot(): {
+	type: string,
+	machines: { Machine },
+	colors: { [string]: string }?,
+}
 	table.clear(M.places)
 	table.clear(M.asks)
 	table.clear(M.sessions)
+	for key, one in begun do
+		if one.expires < os.time() then
+			begun[key] = nil
+		else
+			M.places[key] = one.where
+		end
+	end
 	local here = agent.host().name
 	local by: { [string]: Machine } = {}
 	local machines: { Machine } = {}
@@ -312,7 +379,7 @@ function M.snapshot(): { type: string, machines: { Machine } }
 			{ name = here, here = true, sessions = greed.json.array({} :: { Session }) }
 		)
 	end
-	return { type = "status", machines = greed.json.array(machines) }
+	return { type = "status", machines = greed.json.array(machines), colors = M.colors() }
 end
 
 -- Sends each signed-in connection what the page shows, if it changed since
@@ -479,43 +546,91 @@ function M.talk(connection: number, message: { [string]: any })
 	end
 end
 
---- What can be started in a session, for `connection`: `{ type = "kinds",
---- session }`, answered with `{ type = "kinds", session, agents, own }`; or
---- starts one: `{ type = "new", session, agent, own, text }`, answered with
---- `{ type = "started", session, agent }`, `agent` being its key.
+--- Tells `connection` where agents can be started besides the sessions
+--- running, and which: for each machine, as it answers, `{ type =
+--- "projects", machine, agents, projects }`, a project being `{ key, root }`.
+--- A machine whose greed is too old to say is left out.
+function M.list_projects(connection: number)
+	-- A session on each machine to ask, one of a project if there is one.
+	local asked: { [string]: hub.Place } = {}
+	for _, machine in M.snapshot().machines do
+		for _, session in machine.sessions do
+			local place = if session.key then M.sessions[session.key] else nil
+			if place and (asked[machine.name] == nil or not session.service) then
+				asked[machine.name] = place
+			end
+		end
+	end
+	for machine, place in asked do
+		greed.spawn(function()
+			local kinds = hub.call(place, "agent/kinds", {})
+			local known = hub.call(place, "web/projects", {})
+			if type(kinds) ~= "table" or signed[connection] == nil then
+				return
+			end
+			local found: { { key: string, root: string } } = {}
+			for _, root in (if type(known) == "table" then known.projects else {}) do
+				local key = `{machine}:{root}`
+				M.projects[key] = { place = place, root = tostring(root) }
+				table.insert(found, { key = key, root = tostring(root) })
+			end
+			send(connection, {
+				type = "projects",
+				machine = machine,
+				agents = greed.json.array(kinds.agents or {}),
+				projects = greed.json.array(found),
+			})
+		end)
+	end
+end
+
+-- The session to start an agent in, for the session or project `key`
+-- names, and its key; starts a project's session when it doesn't run. Nil
+-- and why when it can't.
+local function session_for(key: any): (hub.Place?, string?)
+	if type(key) ~= "string" then
+		return nil, "that's no project"
+	elseif M.sessions[key] then
+		return M.sessions[key], nil
+	end
+	local project = M.projects[key]
+	if project == nil then
+		return nil, "that session isn't here any more"
+	end
+	local from = project.place
+	local started, why = hub.call(from, "web/session", { root = project.root })
+	if type(started) ~= "table" then
+		return nil, why or "its session didn't start"
+	end
+	return { session = tostring(started.session), via = from.via, machine = from.machine }, nil
+end
+
+--- Starts an agent for `connection`, in a session or a project: `{ type =
+--- "new", place, agent, own }`, `place` being its key, answered with
+--- `{ type = "started", place, agent }`, `agent` being the new one's key.
 function M.start(connection: number, message: { [string]: any })
-	local key = message.session
-	local place = if type(key) == "string" then M.sessions[key] else nil
+	local key = message.place
+	local function failed(why: string)
+		send(connection, { type = "error", message = why, place = key })
+	end
+	local place, gone = session_for(key)
 	if place == nil then
-		send(
-			connection,
-			{ type = "error", message = "that session isn't here any more", session = key }
-		)
+		failed(gone or "it didn't start")
 		return
 	end
-	local answer: any, why: string?
-	if message.type == "kinds" then
-		answer, why = hub.call(place, "agent/kinds", {})
-	else
-		answer, why = hub.call(place, "agent/new", {
-			agent = tostring(message.agent),
-			own = message.own == true,
-			text = tostring(message.text or ""),
-		})
-	end
+	local answer, why = hub.call(place, "agent/new", {
+		agent = tostring(message.agent),
+		own = message.own == true,
+	})
 	if type(answer) ~= "table" then
-		send(connection, { type = "error", message = why or "it didn't answer", session = key })
-	elseif message.type == "kinds" then
-		send(
-			connection,
-			{ type = "kinds", session = key, agents = answer.agents, own = answer.own }
-		)
-	else
-		-- Known before the next snapshot has it, so the page can open it.
-		local agent_key = `{key}/{answer.id}`
-		M.places[agent_key] = { place = place, id = tostring(answer.id) }
-		send(connection, { type = "started", session = key, agent = agent_key })
+		failed(why or "it didn't answer")
+		return
 	end
+	local agent_key = `{place.machine or agent.host().name}/{place.session}/{answer.id}`
+	local where = { place = place, id = tostring(answer.id) }
+	M.places[agent_key] = where
+	begun[agent_key] = { where = where, expires = os.time() + M.BEGUN_FOR }
+	send(connection, { type = "started", place = key, agent = agent_key })
 end
 
 --- Answers questions an agent asks on a page, as you, for `connection`:
@@ -534,7 +649,7 @@ function M.reply(connection: number, message: { [string]: any })
 	for id, answer in message.answers do
 		answers[tostring(id)] = tostring(answer)
 	end
-	local why = hub.answer(found.place :: any, found.asked, answers)
+	local why = hub.answer(found.place, found.asked, answers)
 	if why then
 		send(connection, { type = "error", message = why, ask = message.ask })
 	else
@@ -579,14 +694,13 @@ function M.receive(connection: number, text: string)
 		signed_in(connection, device)
 	elseif signed[connection] == nil then
 		refuse(connection, "sign in first", "unpaired")
-	elseif message.type == "status" then
-		last_sent[connection] = nil
-		update()
 	elseif message.type == "open" then
 		M.open(connection, message.agent)
 	elseif message.type == "close" then
 		unfollow(connection)
-	elseif message.type == "kinds" or message.type == "new" then
+	elseif message.type == "projects" then
+		M.list_projects(connection)
+	elseif message.type == "new" then
 		M.start(connection, message)
 	elseif message.type == "send" or message.type == "answer" or message.type == "stop" then
 		M.talk(connection, message)
@@ -644,8 +758,11 @@ end
 local function stop(running: greed.WebServer)
 	running:stop()
 	server = nil
-	table.clear(signed)
-	table.clear(last_sent)
+	-- The server is gone, so it won't say they closed.
+	for connection in table.clone(signed) do
+		M.closed(connection)
+	end
+	table.clear(barred)
 end
 
 --- Starts or stops serving, as `M.serves` says.
@@ -707,6 +824,30 @@ function M.waiting(status: { machines: { Machine } }): { [string]: boolean }
 	end
 	return out
 end
+
+-- `web/projects`: the folders of the projects a session could be started
+-- for on this machine, for the hub that serves the page.
+agent.method("web/projects", function(request: greed.ControlRequest): { [string]: any }
+	agent.conversations.yours(request)
+	local roots: { string } = {}
+	for _, known in projects.known() do
+		if greed.fs.stat(known.path) then
+			table.insert(roots, known.path)
+		end
+	end
+	return { projects = greed.json.array(roots) }
+end)
+
+-- `web/session`: the name of the session for the project at `root`, started
+-- if it doesn't run.
+agent.method("web/session", function(request: greed.ControlRequest): { [string]: any }
+	agent.conversations.yours(request)
+	local name, why = greed.session.start(nil, tostring((request.params or {}).root))
+	if name == nil then
+		error(why or "it didn't start", 0)
+	end
+	return { session = name }
+end)
 
 -- What waited at the last look; nil before the first.
 local waited: { [string]: boolean }? = nil

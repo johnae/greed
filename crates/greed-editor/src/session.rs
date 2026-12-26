@@ -15,7 +15,7 @@ use greed_core::control::{self, Attachment, Opening};
 use greed_core::project;
 use greed_core::server::{self, Input, Output};
 use greed_core::session_log;
-use greed_core::starting::{AGENT_ENV, log_path, restore_flags, spawn_server};
+use greed_core::starting::{AGENT_ENV, log_path, restore_flags, session_for, spawn_server};
 use serde_json::{Value, json};
 
 use crate::link;
@@ -107,17 +107,12 @@ fn absolute(path: Option<&Path>) -> Result<PathBuf, Error> {
 /// project. Returns the name, whether it's running, and the path.
 fn find_session(name: Option<&str>, path: Option<&Path>) -> Result<(String, bool, PathBuf), Error> {
     let target = absolute(path)?;
-    let running = control::sessions()?;
     if let Some(name) = name {
-        let is_running = running.iter().any(|s| s.name == name);
+        let is_running = control::sessions()?.iter().any(|s| s.name == name);
         return Ok((name.to_owned(), is_running, target));
     }
-    let root = project::root_of(&target);
-    if let Some(session) = running.iter().find(|s| s.root.as_ref() == Some(&root)) {
-        return Ok((session.name.clone(), true, target));
-    }
-    let names: Vec<String> = running.into_iter().map(|s| s.name).collect();
-    Ok((project::session_name(&root, &names), false, target))
+    let (name, running) = session_for(&target)?;
+    Ok((name, running, target))
 }
 
 /// A name for another session for `path`'s project, beside any running for
@@ -615,7 +610,7 @@ pub fn open_window(to: SwitchTo) {
                 }
             }
         }
-        let Ok(program) = std::env::current_exe() else {
+        let Ok(program) = greed_core::starting::program() else {
             return;
         };
         // Started from a terminal in a session, it would open in that one.

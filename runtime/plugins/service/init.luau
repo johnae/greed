@@ -104,7 +104,8 @@ end
 --- Starts the session `session` in the background unless it runs. Tests
 --- put theirs in its place.
 function M.start(session: string): (boolean?, string?)
-	return greed.session.start(session)
+	local started, why = greed.session.start(session)
+	return started ~= nil, why
 end
 
 --- Connects to the session `session`. Tests put theirs in its place.

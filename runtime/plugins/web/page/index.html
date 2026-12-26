@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <meta name="theme-color" content="#303446">
 <title>Greed</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -10,78 +10,89 @@
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
 </head>
-<body>
-<header class="bar">
-  <img src="icon.png" alt="" width="24" height="24">
-  <h1>Greed</h1>
-  <span class="link" id="link" role="status">connecting</span>
-  <button type="button" class="notify" id="notify" hidden>Notify me</button>
-</header>
-
-<main id="main">
-  <section class="pair" id="pair" hidden>
-    <h2>Pair this device</h2>
+<body data-view="agents">
+<main>
+  <section class="view" id="pair" aria-labelledby="pair-title">
+    <h1 id="pair-title">Pair this device</h1>
     <p>Run <code>:web-pair</code> in Greed, then scan the code with this
     phone, or open the link it shows in this browser.</p>
-    <p class="problem" id="problem" hidden></p>
+    <p class="note problem" id="problem" hidden></p>
   </section>
 
-  <div class="columns" id="status" hidden>
-    <section class="waiting" aria-labelledby="waiting-title">
-      <h2 id="waiting-title">Waiting for you</h2>
-      <ol id="waiting"></ol>
-      <p class="quiet" id="nothing-waits">Nothing waits for you.</p>
-      <p class="chat-note problem" id="list-note" role="alert" hidden></p>
-    </section>
-    <section class="machines" aria-labelledby="machines-title">
-      <h2 id="machines-title">Machines</h2>
-      <div id="machines"></div>
-    </section>
-    <section class="todos" aria-labelledby="todos-title">
-      <h2 id="todos-title">Todos</h2>
-      <form class="todo-add" id="todo-add">
-        <input type="text" class="own" id="todo-text" placeholder="Add a todo" aria-label="New todo" autocomplete="off">
-        <div class="todo-when">
-          <label>Due <input type="date" id="todo-due"></label>
-          <label>Remind <input type="datetime-local" id="todo-remind"></label>
-          <button type="submit" class="option allow">Add</button>
-        </div>
-      </form>
-      <p class="chat-note problem" id="todo-note" role="alert" hidden></p>
-      <ul class="todo-list" id="todo-list"></ul>
-      <p class="quiet" id="no-todos" hidden>Nothing to do.</p>
-    </section>
-  </div>
+  <section class="view" id="agents" aria-labelledby="agents-title">
+    <header>
+      <h1 id="agents-title">Agents</h1>
+      <button type="button" class="quiet-button" id="notify" hidden>Notify me</button>
+      <button type="button" class="button" id="new-open">New agent</button>
+    </header>
+    <p class="note problem" id="list-note" role="alert" hidden></p>
+    <ol class="rows" id="agent-list"></ol>
+    <p class="quiet" id="no-agents" hidden>No agents running. New agent starts one in any of your projects.</p>
+  </section>
 
-  <section class="chat" id="chat" hidden aria-labelledby="chat-title">
-    <div class="chat-head">
+  <section class="view" id="todos" aria-labelledby="todos-title">
+    <header><h1 id="todos-title">Todos</h1></header>
+    <form class="todo-add" id="todo-add">
+      <input type="text" class="field" id="todo-text" placeholder="Add a todo" aria-label="New todo" autocomplete="off">
+      <div class="todo-when">
+        <label>Due <input type="date" class="field" id="todo-due"></label>
+        <label>Remind <input type="datetime-local" class="field" id="todo-remind"></label>
+        <button type="submit" class="button">Add</button>
+      </div>
+    </form>
+    <p class="note problem" id="todo-note" role="alert" hidden></p>
+    <ul class="rows" id="todo-list"></ul>
+    <p class="quiet" id="no-todos" hidden>Nothing to do.</p>
+  </section>
+
+  <section class="view" id="machines" aria-labelledby="machines-title">
+    <header><h1 id="machines-title">Machines</h1></header>
+    <div id="machine-list"></div>
+  </section>
+
+  <section class="chat" id="chat" aria-labelledby="chat-title">
+    <header class="chat-head">
       <button type="button" class="back" id="back" aria-label="Back to the list">‹</button>
       <div>
-        <h2 id="chat-title"></h2>
-        <p class="chat-state" id="chat-state" role="status"></p>
+        <h1 id="chat-title"></h1>
+        <p class="where" id="chat-where"></p>
       </div>
-      <button type="button" class="stop" id="stop" hidden>Stop</button>
+    </header>
+    <div class="transcript" id="transcript">
+      <ol class="entries" id="entries"></ol>
+      <p class="quiet" id="chat-empty" hidden>Nothing said yet.</p>
+      <p class="note" id="chat-note" hidden></p>
     </div>
-    <ol class="entries" id="entries"></ol>
-    <p class="chat-note" id="chat-note" hidden></p>
     <form class="composer" id="composer">
-      <textarea id="message" rows="1" placeholder="Message" aria-label="Message to the agent"></textarea>
-      <button type="submit" id="send">Send</button>
+      <textarea class="field" id="message" rows="1" placeholder="Message" aria-label="Message to the agent"></textarea>
+      <button type="submit" class="button" id="send">Send</button>
     </form>
   </section>
-  <dialog class="new" id="new" aria-labelledby="new-title">
-    <form id="new-form">
-      <h2 id="new-title"></h2>
-      <div class="kinds" id="new-agents" role="radiogroup" aria-label="Which agent"></div>
-      <label class="kind" id="new-own" hidden><input type="checkbox" id="new-own-box"> In a workspace of its own</label>
-      <textarea class="own" id="new-text" rows="4" placeholder="What should it do?" aria-label="First message"></textarea>
-      <p class="chat-note problem" id="new-note" role="alert" hidden></p>
-      <div class="options">
-        <button type="submit" class="option allow" id="new-start">Start</button>
-        <button type="button" class="option" id="new-cancel">Cancel</button>
-      </div>
-    </form>
-  </dialog>
 </main>
+
+<footer class="statusline">
+  <nav aria-label="Views">
+    <button type="button" class="pill tab" data-view="agents" aria-current="page">Agents<span class="count" id="agent-count"></span></button>
+    <button type="button" class="pill tab" data-view="todos">Todos<span class="count" id="todo-count"></span></button>
+    <button type="button" class="pill tab" data-view="machines">Machines</button>
+  </nav>
+  <span class="pill state" id="chat-state" role="status" hidden></span>
+  <span class="doing wave" id="chat-doing"></span>
+  <button type="button" class="pill stop" id="stop" hidden>Stop</button>
+  <span class="pill host" id="link" role="status">connecting</span>
+</footer>
+
+<dialog id="new" aria-labelledby="new-title">
+  <header>
+    <h1 id="new-title" tabindex="-1" autofocus>New agent</h1>
+    <button type="button" class="quiet-button" id="new-cancel">Cancel</button>
+  </header>
+  <div class="chips" id="new-agents" role="radiogroup" aria-label="Which agent"></div>
+  <input type="search" class="field" id="new-find" placeholder="Find a project" aria-label="Find a project" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <p class="note problem" id="new-note" role="alert" hidden></p>
+  <ul class="rows" id="new-projects"></ul>
+  <p class="quiet" id="new-none" hidden></p>
+  <label class="own"><input type="checkbox" id="new-own"> Give it a workspace of its own</label>
+</dialog>
 </body>
 </html>

@@ -183,6 +183,26 @@ function M.found(): { Found }
 	return table.clone(found)
 end
 
+--- The projects you'd start a session for, each once: recent ones, newest
+--- first, then what the sources found.
+function M.known(): { Found }
+	local list: { Found } = {}
+	local seen: { [string]: boolean } = {}
+	local function add(path: string, from: string)
+		if not seen[path] then
+			seen[path] = true
+			table.insert(list, { path = path, from = from })
+		end
+	end
+	for _, root in core.project.recent() do
+		add(root, "recent")
+	end
+	for _, f in found do
+		add(f.path, f.from)
+	end
+	return list
+end
+
 -- Every project the picker lists: open here, running in a session, recent,
 -- then found by sources, each once.
 local function items(): { picker.Item }
@@ -214,11 +234,7 @@ local function items(): { picker.Item }
 			end
 		end
 	end
-	for _, root in core.project.recent() do
-		local where = core.project.tilde(root)
-		add(root, where, "recent, starts a session", { path = root, root = root })
-	end
-	for _, f in found do
+	for _, f in M.known() do
 		local where = core.project.tilde(f.path)
 		add(f.path, where, `{f.from}, starts a session`, { path = f.path, root = f.path })
 	end

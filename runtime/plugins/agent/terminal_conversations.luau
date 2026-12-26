@@ -146,16 +146,11 @@ function M.read_on(read: Read, path: string): Read
 		return read
 	end
 	read.at += #text
-	local pending = read.partial .. text
-	while true do
-		local at = string.find(pending, "\n", 1, true)
-		if at == nil then
-			break
-		end
-		M.line(read, string.sub(pending, 1, at - 1))
-		pending = string.sub(pending, at + 1)
+	local lines, partial = core.text.whole_lines(read.partial .. text)
+	for _, line in lines do
+		M.line(read, line)
 	end
-	read.partial = pending
+	read.partial = partial
 	return read
 end
 

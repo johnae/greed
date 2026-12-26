@@ -22,6 +22,7 @@
 
 local greed = require("@greed")
 local agent = require("@agent")
+local core = require("@core")
 local picker = require("@picker")
 local statusline = require("@statusline")
 
@@ -169,19 +170,6 @@ function M.hosts(): { string }
 	return hosts
 end
 
---- The whole lines in `pending`, and what's left after them.
-function M.lines(pending: string): ({ string }, string)
-	local lines = {}
-	while true do
-		local at = string.find(pending, "\n", 1, true)
-		if at == nil then
-			return lines, pending
-		end
-		table.insert(lines, string.sub(pending, 1, at - 1))
-		pending = string.sub(pending, at + 1)
-	end
-end
-
 --- What one session says, as its status gives it.
 export type Status = { [string]: any }
 
@@ -220,7 +208,7 @@ local function each_line(child: greed.Child, on_line: (line: string) -> ())
 			return
 		end
 		local lines
-		lines, pending = M.lines(pending .. piece)
+		lines, pending = core.text.whole_lines(pending .. piece)
 		for _, line in lines do
 			on_line(line)
 		end
@@ -650,10 +638,10 @@ export type Asked = {
 }
 
 --- Sends `answers` (by question id) to the questions `asked` in the session
---- `found` is, as you (`greed ctl ask_answer`). Nil once sent, else why not.
-function M.answer(found: Session, asked: Asked, answers: { [string]: string }): string?
+--- at `place`, as you (`greed ctl ask_answer`). Nil once sent, else why not.
+function M.answer(place: Place, asked: Asked, answers: { [string]: string }): string?
 	local _, why =
-		ctl_there(found, { "ask_answer", `id={asked.id}`, `answers={greed.json.encode(answers)}` })
+		ctl_there(place, { "ask_answer", `id={asked.id}`, `answers={greed.json.encode(answers)}` })
 	return why
 end
 
