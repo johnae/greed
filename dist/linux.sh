@@ -30,9 +30,10 @@ cxx_lib=$(dirname "$(g++ -print-file-name=libstdc++.a)")
 export RUSTFLAGS="${RUSTFLAGS:-} -L native=$cxx_lib"
 
 # Greed, and beside it the programs its sessions run: greed-mail for mail,
-# greed-matrix and greed-mattermost for chat.
-cargo build --locked --profile dist -p greed-editor -p greed-mail -p greed-matrix -p greed-mattermost
-bins="target/dist/greed target/dist/greed-mail target/dist/greed-matrix target/dist/greed-mattermost"
+# greed-matrix and greed-mattermost for chat, greed-iroh for the web page.
+cargo build --locked --profile dist -p greed-editor -p greed-mail -p greed-matrix -p greed-mattermost \
+  -p greed-iroh
+bins="target/dist/greed target/dist/greed-mail target/dist/greed-matrix target/dist/greed-mattermost target/dist/greed-iroh"
 
 # Only glibc's own libraries and libgcc_s, and nothing newer than glibc 2.28.
 allowed='^(libc|libm|libdl|libpthread|librt|libutil|libgcc_s|ld-linux-(x86-64|aarch64))\.so'

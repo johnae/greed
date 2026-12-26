@@ -43,7 +43,8 @@ class Greed < Formula
   end
 
   def install
-    bin.install "bin/greed", "bin/greed-mail", "bin/greed-matrix", "bin/greed-mattermost"
+    bin.install "bin/greed", "bin/greed-mail", "bin/greed-matrix", "bin/greed-mattermost",
+      "bin/greed-iroh"
     share.install Dir["share/*"] if OS.linux?
   end
 

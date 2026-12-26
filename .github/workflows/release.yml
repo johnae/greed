@@ -68,7 +68,7 @@ jobs:
           name=greed-$version-linux-${{ matrix.arch }}-tui-only-static
           mkdir -p "target/packages/$name/bin"
           cp result/bin/greed result/bin/greed-mail result/bin/greed-matrix \
-            result/bin/greed-mattermost "target/packages/$name/bin/"
+            result/bin/greed-mattermost result/bin/greed-iroh "target/packages/$name/bin/"
           cp LICENSE README.md THIRD-PARTY.md "target/packages/$name/"
           "target/packages/$name/bin/greed" --version
           tar -C target/packages -czf "target/packages/$name.tar.gz" "$name"

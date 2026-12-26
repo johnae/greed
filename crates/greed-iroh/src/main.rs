@@ -1,0 +1,178 @@
+//! `greed-iroh serve RELAY ADDRESS`: lets paired phones and browsers reach
+//! the page Greed serves at `ADDRESS` from anywhere, over iroh. The web
+//! plugin runs it.
+//!
+//! It passes each connection on to the page's own `WebSocket` and decides
+//! nothing: who may sign in is the plugin's to say, as for any connection.
+//! The machine is found by its public key and `RELAY`, both of which the
+//! pairing link carries; neither is published anywhere.
+//!
+//! The machine's secret key comes as the first line of its input, and it
+//! runs until its input ends. It prints `{"machine":KEY}` once it listens,
+//! and `{"online":true}` when it has reached the relay.
+
+mod pack;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use greed_iroh::PROTOCOL;
+use iroh::endpoint::{Builder, Connection, RelayMode, presets};
+use iroh::{Endpoint, RelayUrl, SecretKey};
+use pack::Packer;
+use serde_json::json;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader, Lines, Stdin};
+use tokio::sync::Semaphore;
+use tokio_tungstenite::tungstenite::Message;
+
+type Error = Box<dyn std::error::Error + Send + Sync>;
+
+const USAGE: &str = "usage: greed-iroh serve RELAY ADDRESS\n\
+Greed runs this itself; the machine's key is the first line of its input.";
+
+/// The longest message taken from a device, as the page's server has it.
+const MESSAGE_LIMIT: u64 = 1 << 20;
+
+/// The most connections at once: half of what the page's server takes, so
+/// there's room for browsers on this machine whatever comes from outside.
+const CONNECTION_LIMIT: usize = 32;
+
+/// How long a device may take to say its first message, and to take the last.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    if let Err(err) = run().await {
+        eprintln!("greed-iroh: {err}");
+        std::process::exit(1);
+    }
+}
+
+async fn run() -> Result<(), Error> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let [command, relay, address] = args.as_slice() else {
+        return Err(USAGE.into());
+    };
+    if command != "serve" {
+        return Err(USAGE.into());
+    }
+    let relay: RelayUrl = relay
+        .parse()
+        .map_err(|err| format!("{relay} isn't a relay's address: {err}"))?;
+    let mut input = BufReader::new(tokio::io::stdin()).lines();
+    let key = input.next_line().await?.unwrap_or_default();
+    let key = secret_key(&key).ok_or("the first line of input isn't a key")?;
+
+    let endpoint = builder(key, relay).bind().await?;
+    println!("{}", json!({ "machine": endpoint.id().to_string() }));
+    let near = endpoint.clone();
+    tokio::spawn(async move {
+        near.online().await;
+        println!("{}", json!({ "online": true }));
+    });
+    tokio::select! {
+        () = accept(&endpoint, address) => {}
+        () = ended(input) => {}
+    }
+    // Tells the devices, so they look for the machine again at once.
+    endpoint.close().await;
+    Ok(())
+}
+
+/// Until the program that started this one closes its input, or is gone.
+async fn ended(mut input: Lines<BufReader<Stdin>>) {
+    while let Ok(Some(_)) = input.next_line().await {}
+}
+
+/// The machine's endpoint at `relay`. It's reached through the relay only,
+/// as browsers can't connect any other way, so it opens no port.
+fn builder(key: SecretKey, relay: RelayUrl) -> Builder {
+    Endpoint::builder(presets::Minimal)
+        .secret_key(key)
+        .relay_mode(RelayMode::custom([relay]))
+        .clear_ip_transports()
+        .alpns(vec![PROTOCOL.to_vec()])
+}
+
+/// The key `hex` writes out, 64 digits.
+fn secret_key(hex: &str) -> Option<SecretKey> {
+    if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut key = [0; 32];
+    for (byte, at) in key.iter_mut().zip((0..64).step_by(2)) {
+        *byte = u8::from_str_radix(&hex[at..at + 2], 16).ok()?;
+    }
+    Some(SecretKey::from_bytes(&key))
+}
+
+/// Takes connections for the page at `address` until the endpoint closes.
+async fn accept(endpoint: &Endpoint, address: &str) {
+    let room = Arc::new(Semaphore::new(CONNECTION_LIMIT));
+    while let Some(incoming) = endpoint.accept().await {
+        let Ok(place) = room.clone().try_acquire_owned() else {
+            incoming.refuse();
+            continue;
+        };
+        let address = address.to_owned();
+        tokio::spawn(async move {
+            // One that fails ends for the device as any closed connection.
+            if let Ok(Ok(connection)) = tokio::time::timeout(PATIENCE, incoming).await {
+                let _ = pass(&connection, &address).await;
+            }
+            drop(place);
+        });
+    }
+}
+
+/// Passes messages between `connection` and the page's server at `address`
+/// until either ends.
+async fn pass(connection: &Connection, address: &str) -> Result<(), Error> {
+    let (mut out, input) = tokio::time::timeout(PATIENCE, connection.accept_bi()).await??;
+    let (socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}/ws")).await?;
+    let (mut to_page, mut from_page) = socket.split();
+    let up = async {
+        let mut input = BufReader::new(input);
+        while let Some(line) = next_line(&mut input).await? {
+            to_page.send(Message::text(line)).await?;
+        }
+        Ok::<_, Error>(())
+    };
+    let down = async {
+        let mut packer = Packer::default();
+        while let Some(message) = from_page.next().await {
+            if let Message::Text(text) = message? {
+                out.write_all(&packer.pack(format!("{text}\n").as_bytes())?)
+                    .await?;
+            }
+        }
+        Ok::<_, Error>(())
+    };
+    let passed = tokio::select! {
+        passed = up => passed,
+        passed = down => passed,
+    };
+    // The last message may say why it ends, so it's let arrive.
+    if out.finish().is_ok() {
+        let _ = tokio::time::timeout(PATIENCE, out.stopped()).await;
+    }
+    let _ = to_page.close().await;
+    passed
+}
+
+/// The next line, without its end; none at the end of `input`.
+async fn next_line(input: &mut (impl AsyncBufReadExt + Unpin)) -> Result<Option<String>, Error> {
+    let mut line = String::new();
+    let read = input.take(MESSAGE_LIMIT).read_line(&mut line).await?;
+    if read == 0 {
+        return Ok(None);
+    }
+    if line.pop() != Some('\n') {
+        return Err("a message too long, or cut off".into());
+    }
+    Ok(Some(line))
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the macOS release on a Mac: greed and the programs its sessions
-# run (greed-mail, greed-matrix, greed-mattermost), each one binary for
+# run (greed-mail, greed-matrix, greed-mattermost, greed-iroh), each one binary for
 # Apple silicon and Intel, as Greed.app (zipped; it opens the window) and
 # on their own (a tarball, for the terminal and Homebrew). Both land in
 # target/packages.
@@ -23,13 +23,13 @@ export RUSTUP_TOOLCHAIN=stable
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 for target in aarch64-apple-darwin x86_64-apple-darwin; do
   cargo build --locked --profile dist -p greed-editor -p greed-mail -p greed-matrix \
-    -p greed-mattermost --target "$target"
+    -p greed-mattermost -p greed-iroh --target "$target"
 done
 rm -rf "$out"
 mkdir -p "$out"
 # Greed, and beside it the programs its sessions run: greed-mail for mail,
-# greed-matrix and greed-mattermost for chat.
-companions=(greed-mail greed-matrix greed-mattermost)
+# greed-matrix and greed-mattermost for chat, greed-iroh for the web page.
+companions=(greed-mail greed-matrix greed-mattermost greed-iroh)
 built=()
 for bin in greed "${companions[@]}"; do
   lipo -create -output "$out/$bin" \

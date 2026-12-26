@@ -59,7 +59,8 @@ rustPlatform.buildRustPackage {
   };
   # The release profile with full link-time optimization (Cargo.toml).
   buildType = "dist";
-  # Greed, and the programs its sessions run beside it: mail, and chat.
+  # Greed, and the programs its sessions run beside it: mail, chat,
+  # and the page from anywhere.
   cargoBuildFlags = [
     "--package"
     "greed-editor"
@@ -69,6 +70,8 @@ rustPlatform.buildRustPackage {
     "greed-matrix"
     "--package"
     "greed-mattermost"
+    "--package"
+    "greed-iroh"
   ];
   buildNoDefaultFeatures = !gui;
 
