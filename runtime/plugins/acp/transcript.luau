@@ -114,19 +114,16 @@ local SHORT_THOUGHT = 100
 local function thought_tail(text: string, room: number): { string }
 	local cells = math.max(room - 4, 10)
 	-- Enough of the end for the rows shown, in whole characters.
-	local from = math.max(#text - THOUGHT_TAIL * cells * 4, 1)
-	while from <= #text and bit32.band(string.byte(text, from), 0xC0) == 0x80 do
-		from += 1
-	end
+	local ending = core.text.ending(text, THOUGHT_TAIL * cells * 4)
 	local rows: { string } = {}
-	for _, line in string.split(string.sub(text, from), "\n") do
+	for _, line in string.split(ending, "\n") do
 		for _, wrapped in string.split(core.text.reflow(line, cells), "\n") do
 			if string.find(wrapped, "%S") then
 				table.insert(rows, core.text.clip(wrapped, cells))
 			end
 		end
 	end
-	if from == 1 then
+	if ending == text then
 		table.remove(rows, 1)
 	end
 	return table.move(rows, math.max(#rows - THOUGHT_TAIL + 1, 1), #rows, 1, {})

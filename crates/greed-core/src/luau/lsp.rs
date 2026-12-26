@@ -462,7 +462,7 @@ fn add_documents(lua: &Lua, lsp: &Table, owner: &PluginId) -> LuaResult<()> {
         "offset",
         lua.create_function(
             |lua, (buffer, position, server): (UserDataRef<BufferRef>, Value, Option<lsp::ServerId>)| {
-                let position: serde_json::Value = lua.from_value(position)?;
+                let position = super::json::from_lua(lua, position)?;
                 let state = state(lua);
                 let b = buffer_ref(&state.editor, &buffer)?;
                 let encoding = encoding_for(&state.lsp, b, server)?;
@@ -557,7 +557,7 @@ fn request_function(lua: &Lua, owner: &PluginId) -> LuaResult<Function> {
             if method == "workspace/executeCommand" {
                 capabilities::check_for(lua, &owner, "proc")?;
             }
-            let params: serde_json::Value = lua.from_value(params)?;
+            let params = super::json::from_lua(lua, params)?;
             let state = &mut *state_mut(lua);
             let b = buffer_ref(&state.editor, &buffer)?;
             let server = server_for(&state.lsp, b, server)?;

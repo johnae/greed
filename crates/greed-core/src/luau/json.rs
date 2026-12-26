@@ -12,14 +12,7 @@ pub(super) fn module(lua: &Lua) -> LuaResult<Table> {
     let json = lua.create_table()?;
     json.set(
         "encode",
-        lua.create_function(|lua, value: Value| {
-            let value: serde_json::Value = match lua.from_value(value.clone()) {
-                Ok(value) => value,
-                // Bytes that aren't UTF-8 can't be JSON: they become U+FFFD.
-                Err(_) => lua.from_value(lossy(lua, value, 0)?)?,
-            };
-            Ok(value.to_string())
-        })?,
+        lua.create_function(|lua, value: Value| Ok(from_lua(lua, value)?.to_string()))?,
     )?;
     json.set(
         "decode",
@@ -48,6 +41,15 @@ pub(super) fn module(lua: &Lua) -> LuaResult<Table> {
         })?,
     )?;
     Ok(json)
+}
+
+/// `value` as JSON. Bytes that aren't UTF-8, like the output of a program or
+/// text cut inside a character, can't be JSON: they become U+FFFD.
+pub(super) fn from_lua(lua: &Lua, value: Value) -> LuaResult<serde_json::Value> {
+    match lua.from_value(value.clone()) {
+        Ok(json) => Ok(json),
+        Err(_) => lua.from_value(lossy(lua, value, 0)?),
+    }
 }
 
 /// How deep [`lossy`] copies tables, past any JSON worth writing; deeper,

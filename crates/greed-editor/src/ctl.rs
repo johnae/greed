@@ -186,7 +186,8 @@ fn follow(agent: &str) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Prints what `method` answers, then the params of each `notification`
-/// that follows, a line each, until the connection ends or goes quiet.
+/// that follows, a line each, until the session ends; an error if it goes
+/// quiet.
 fn stream(
     client: &mut Client,
     method: &str,
@@ -209,6 +210,8 @@ fn stream(
             {
                 return Err("the session went quiet".into());
             }
+            // The session ended, and so does this.
+            Err(err) if err.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
             Err(err) => return Err(err.into()),
         };
         if message["method"] == notification {

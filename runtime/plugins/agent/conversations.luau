@@ -38,16 +38,16 @@ export type Conversation = {
 	stop: (() -> ())?,
 }
 
---- The most of a tool's output that goes along, in characters, from its end.
+--- The most of a tool's output that goes along, in bytes, from its end.
 M.OUTPUT = 8000
 
---- A tool call's output as it goes along: its last `M.OUTPUT` characters,
---- and whether some were cut.
+--- A tool call's output as it goes along: its last `M.OUTPUT` bytes, and
+--- whether some were cut.
 function M.output(text: string): (string, boolean)
 	if #text <= M.OUTPUT then
 		return text, false
 	end
-	return string.sub(text, -M.OUTPUT), true
+	return core.text.ending(text, M.OUTPUT), true
 end
 
 --- What finds the conversation an id names, for one kind of agent.

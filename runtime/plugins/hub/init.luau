@@ -593,13 +593,13 @@ end
 
 --- Runs `greed ctl ARGS` in the session `found` is in, as you, for as long
 --- as it prints: each line it prints as JSON goes to `on_value`, and
---- `on_end` hears it end. Returns the program, to kill when it's no longer
---- wanted, or nil and why it couldn't start.
+--- `on_end` hears it end, and what it said was wrong. Returns the program,
+--- to kill when it's no longer wanted, or nil and why it couldn't start.
 function M.stream(
 	found: Place,
 	args: { string },
 	on_value: (value: any) -> (),
-	on_end: () -> ()
+	on_end: (why: string?) -> ()
 ): (greed.Child?, string?)
 	local command, cant = M.command(found, args)
 	if command == nil then
@@ -616,7 +616,7 @@ function M.stream(
 				on_value(value)
 			end
 		end)
-		on_end()
+		on_end(string.match(child:stderr(), "greed: ([^\n]+)"))
 	end)
 	return child, nil
 end

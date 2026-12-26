@@ -799,6 +799,18 @@ test("a thought still coming in shows its first line, its last lines and a count
 	assert(not string.find(drawn, "then the test", 1, true), drawn)
 end)
 
+test("a short thought still coming in shows its first line once", function(t)
+	local s = start(t)
+	s.status = "working"
+	local text = "Look at a.txt.\nIt's short."
+	table.insert(s.entries, { kind = "thought", text = text, since = greed.now() })
+	s.changed()
+	t:wait(30)
+	local drawn = screen(t, 70)
+	local _, shown = string.gsub(drawn, "Look at a.txt.", "")
+	assert(shown == 1 and string.find(drawn, "    It's short.\n", 1, true), drawn)
+end)
+
 test("a thought is done once something comes after it", function(t)
 	local s = start(t)
 	s.status = "working"

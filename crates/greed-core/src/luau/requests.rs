@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use mlua::{Lua, LuaSerdeExt, Table, Value};
+use mlua::{Lua, Table, Value};
 
 use super::{api, lsp, state, state_mut};
 
@@ -68,7 +68,7 @@ pub(super) fn module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
             };
             let answer = match error {
                 Some(message) => Err(message),
-                None => Ok(lua.from_value::<serde_json::Value>(result)?),
+                None => Ok(super::json::from_lua(lua, result)?),
             };
             request.respond(answer);
             Ok(())
@@ -99,7 +99,7 @@ pub(super) fn module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
         "send",
         lua.create_function(
             |lua, (connection, method, params): (Option<u64>, String, Value)| {
-                let params: serde_json::Value = lua.from_value(params)?;
+                let params = super::json::from_lua(lua, params)?;
                 let sent = connection
                     .and_then(|id| state(lua).control.connections.get(&id).cloned())
                     .is_some_and(|notifier| notifier.notify(&method, &params));
@@ -112,7 +112,7 @@ pub(super) fn module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
     )?;
     let request =
         lua.create_function(|lua, (connection, method, params): (u64, String, Value)| {
-            let params: serde_json::Value = lua.from_value(params)?;
+            let params = super::json::from_lua(lua, params)?;
             let token = state_mut(lua).tasks.token();
             let done = super::jobs::sender(lua);
             let answered: crate::control::Answer = Box::new(move |answer| {
@@ -140,7 +140,7 @@ pub(super) fn module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
     control.set(
         "notify",
         lua.create_function(|lua, (method, params): (String, Value)| {
-            let params: serde_json::Value = lua.from_value(params)?;
+            let params = super::json::from_lua(lua, params)?;
             if let Some((_, ide)) = &state(lua).ide {
                 ide.notify(&method, &params);
             }

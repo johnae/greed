@@ -212,7 +212,8 @@ export function heard(message) {
   if (message.type === "transcript") {
     applyChange(message.change);
   } else if (message.type === "transcript-ended") {
-    note("This agent's session ended.");
+    if (message.why) note(`Can't follow this agent: ${message.why}`, "problem");
+    else note("This agent's session ended.");
   } else if (message.type === "done") {
     if (message.of === "send") {
       $("message").value = "";

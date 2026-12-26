@@ -489,8 +489,8 @@ end
 --- Follows the transcript of the agent `key` names for `connection`, in
 --- place of any it followed: `{ type = "transcript", agent, change }` for
 --- the transcript now and each change (see acp's remote.luau), and
---- `{ type = "transcript-ended", agent }` when it can't be followed any
---- more.
+--- `{ type = "transcript-ended", agent, why }` when it can't be followed any
+--- more, `why` if it said.
 function M.open(connection: number, key: any)
 	unfollow(connection)
 	local where = place_of(connection, key)
@@ -504,10 +504,10 @@ function M.open(connection: number, key: any)
 		if followed[connection] == mine then
 			send(connection, { type = "transcript", agent = key, change = change })
 		end
-	end, function()
+	end, function(ended: string?)
 		if followed[connection] == mine then
 			followed[connection] = nil
-			send(connection, { type = "transcript-ended", agent = key })
+			send(connection, { type = "transcript-ended", agent = key, why = ended })
 		end
 	end)
 	if child == nil then

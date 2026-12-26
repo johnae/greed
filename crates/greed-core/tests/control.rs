@@ -71,6 +71,25 @@ fn plugins_answer_requests_from_the_session_socket() {
 }
 
 #[test]
+fn an_answer_with_broken_utf8_arrives_with_the_broken_bytes_replaced() {
+    let plugin = r#"
+local greed = require("@greed")
+greed.on("control.request", function(req)
+  greed.control.send(req.connection, "said", { text = "\xA5 sent" })
+  greed.control.reply(req.id, { text = "\xA5 cut" })
+end)
+"#;
+    let (conn, socket, token) = start(&name("broken-utf8"), plugin);
+    let mut client = Client::connect(&socket, &token).unwrap();
+    assert_eq!(
+        client.call("any", &json!(null)).unwrap(),
+        Ok(json!({ "text": "\u{fffd} cut" }))
+    );
+    conn.input.send(Input::Quit).unwrap();
+    conn.server.join().unwrap().unwrap();
+}
+
+#[test]
 fn a_services_session_is_named_apart_from_any_projects() {
     assert_eq!(control::service_session("chat"), "chat.service");
     assert_eq!(control::service_of("chat.service"), Some("chat"));

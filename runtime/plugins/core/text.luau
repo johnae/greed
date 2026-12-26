@@ -422,6 +422,15 @@ function M.clip(text: string, width: number): string
 	return string.sub(text, 1, cut) .. "…"
 end
 
+--- The end of `text`, `bytes` long at most, starting at a whole character.
+function M.ending(text: string, bytes: number): string
+	local from = math.max(#text - bytes + 1, 1)
+	while from <= #text and bit32.band(string.byte(text, from), 0xC0) == 0x80 do
+		from += 1
+	end
+	return string.sub(text, from)
+end
+
 --- `text`'s lines, without their breaks (`\n` or `\r\n`), and without the
 --- empty one after a last break, which ends the last line rather than
 --- starting another. No text has no lines.

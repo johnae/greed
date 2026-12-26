@@ -179,8 +179,8 @@ pub(super) fn awaited(lua: &Lua) -> bool {
 fn respond_function(lua: &Lua, conn: u64) -> LuaResult<Function> {
     lua.create_function(
         move |lua, (id, result, problem): (Value, Value, Option<String>)| {
-            let id: serde_json::Value = lua.from_value(id)?;
-            let result: serde_json::Value = lua.from_value(result)?;
+            let id = super::json::from_lua(lua, id)?;
+            let result = super::json::from_lua(lua, result)?;
             let error =
                 problem.map(|message| serde_json::json!({ "code": -32603, "message": message }));
             let outcome = match &error {
@@ -198,7 +198,7 @@ fn respond_function(lua: &Lua, conn: u64) -> LuaResult<Function> {
 fn handle_to_lua(lua: &Lua, id: u64) -> LuaResult<Table> {
     let conn = lua.create_table()?;
     let request = lua.create_function(move |lua, (method, params): (String, Value)| {
-        let params: serde_json::Value = lua.from_value(params)?;
+        let params = super::json::from_lua(lua, params)?;
         // Not counted as a job: a request can be answered whenever the
         // program likes, as an agent's prompt is once it has done its turn.
         let token = state_mut(lua).tasks.token();
@@ -226,7 +226,7 @@ fn handle_to_lua(lua: &Lua, id: u64) -> LuaResult<Table> {
     conn.set(
         "notify",
         lua.create_function(move |lua, (method, params): (String, Value)| {
-            let params: serde_json::Value = lua.from_value(params)?;
+            let params = super::json::from_lua(lua, params)?;
             // Closed meanwhile: there's nobody left to tell.
             Ok(with_peer(lua, id, |peer| {
                 peer.connection.notify(&method, &params).is_ok()
