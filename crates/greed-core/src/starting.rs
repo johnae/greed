@@ -17,6 +17,23 @@ pub const AGENT_ENV: &str = "GREED_AGENT_SOCK";
 /// loads anything, so this is only long for a loaded machine.
 const STARTUP: Duration = Duration::from_secs(30);
 
+/// This greed's program, to run it again. When it was replaced since it
+/// started, as an upgrade in place does, that's the new one.
+pub fn program() -> std::io::Result<PathBuf> {
+    Ok(replaced(std::env::current_exe()?))
+}
+
+/// `exe` without the " (deleted)" Linux ends it with once its file is gone,
+/// if there's a file there now.
+fn replaced(exe: PathBuf) -> PathBuf {
+    let now = exe
+        .to_str()
+        .and_then(|exe| exe.strip_suffix(" (deleted)"))
+        .map(PathBuf::from)
+        .filter(|now| !exe.exists() && now.exists());
+    now.unwrap_or(exe)
+}
+
 /// Where a background session's output goes.
 pub fn log_path(name: &str) -> PathBuf {
     control::sessions_dir().join(format!("{name}.log"))
@@ -43,7 +60,7 @@ pub fn spawn_server(name: &str, file: Option<&Path>, remote: bool) -> std::io::R
     // The last session's log stays beside it, to say how that one ended.
     let _ = std::fs::rename(&log_path, log_path.with_extension("log.1"));
     let log = std::fs::File::create(&log_path)?;
-    let exe = std::env::current_exe()?;
+    let exe = program()?;
     // Commands over ssh may come without it; the session and the programs
     // in its terminals should have what a login has.
     let runtime = control::runtime_dir();
@@ -189,4 +206,21 @@ fn path_with_greed() -> Option<std::ffi::OsString> {
         .unwrap_or_default();
     dirs.push(exe.parent()?.to_path_buf());
     std::env::join_paths(dirs).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_replaced_program_is_the_one_there_now() {
+        let dir = std::env::temp_dir().join(format!("greed-replaced-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (exe, gone) = (dir.join("greed"), dir.join("greed (deleted)"));
+        assert_eq!(replaced(gone.clone()), gone, "nothing took its place");
+        std::fs::write(&exe, "").unwrap();
+        assert_eq!(replaced(gone), exe);
+        assert_eq!(replaced(exe.clone()), exe);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

@@ -65,7 +65,7 @@ pub(super) fn module(lua: &Lua) -> LuaResult<Table> {
     session.set(
         "program",
         lua.create_function(|_, NoArgs| {
-            Ok(std::env::current_exe()
+            Ok(crate::starting::program()
                 .ok()
                 .map(|path| path.to_string_lossy().into_owned()))
         })?,
