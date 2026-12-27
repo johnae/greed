@@ -2627,6 +2627,7 @@ greed.keymap.bind({ kind = "agent-transcript" }, {
 	["alt-M"] = "agent-model",
 	["alt-v"] = "paste-image",
 	["alt-x"] = "agent-drop-images",
+	["alt-b"] = "agent-background",
 	-- Over moving between panes, which alt-h/j/k/l still do here.
 	["alt-up"] = "agent-row-up",
 	["alt-down"] = "agent-row-down",
@@ -2933,6 +2934,35 @@ core.actions.action({
 			if not ok then
 				say(`couldn't stop it: {why}`)
 			end
+		end)
+	end,
+})
+
+greed.command({
+	name = "agent-background",
+	doc = "List what the agent in this chat left running in the background, everyone's elsewhere, and do something with one: stop it or see its output",
+	run = function(ctx)
+		local here = by_buffer[ctx.buffer:id()]
+		local items: { picker.Item } = {}
+		local those: { Session } = if here then { here } else sessions
+		for _, s in those do
+			for _, task in session.running_tasks(s) do
+				local took = core.time.duration(greed.now() - task.started, true)
+				table.insert(items, {
+					label = task.description,
+					detail = if here
+						then `{task.kind} · {took}`
+						else `{s.name} · {task.kind} · {took}`,
+					value = task_object(s, task),
+				})
+			end
+		end
+		if #items == 0 then
+			say("nothing runs in the background")
+			return
+		end
+		picker.pick("In the background", items, function(item)
+			picker.act({ core.objects.target(item.value) })
 		end)
 	end,
 })

@@ -1039,7 +1039,9 @@ session that looks done isn't quietly busy:
 
 That's the line under the box once the turn is over, in place of
 "ready": how many things run, the newest and how long it's been going.
-While the agent works the line ends with `· 2 in background` instead.
+While the agent works the line ends with `◌ 2 in background` instead.
+`alt-b` lists them, with how long each has run; enter on one offers to
+stop it or show its output.
 The transcript gets a row where each one starts and another at the
 bottom when it ends, with how it went.
 

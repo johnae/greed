@@ -43,6 +43,8 @@ type Session = session.Session
 local M = {}
 
 local HINTS = "alt-enter sends · ctrl-c stops"
+-- Before them while something runs in the background.
+local BACKGROUND_HINT = "alt-b lists · "
 
 -- The box's width when no view shows the transcript yet.
 local DEFAULT_WIDTH = 60
@@ -1058,9 +1060,11 @@ function M.bottom(s: Session, cells: number, now: number?, hint: string?): { any
 	local background = session.running_tasks(s)
 	local after = (if queued > 0 then ` · {queued} queued` else "")
 		.. (if busy(s) and s.since then ` · {elapsed(s.since)}` else "")
-		.. (
-			if #background > 0 and s.status ~= "idle" then ` · {#background} in background` else ""
-		)
+	local breath = if now then BREATH[(now // 400) % #BREATH + 1] else "◌"
+	-- While it works too, what it left running shows as its own.
+	local behind = if #background > 0 and s.status ~= "idle"
+		then `  {breath} {#background} in background`
+		else ""
 	if s.status == "working" then
 		piece(if now then spinner_frame(now) else "●", "agent.working")
 		piece(" ", "agent.hint")
@@ -1095,7 +1099,7 @@ function M.bottom(s: Session, cells: number, now: number?, hint: string?): { any
 		-- may go on by itself when what runs ends.
 		local newest = background[#background]
 		local since = ` · {elapsed(newest.started)}`
-		piece(if now then BREATH[(now // 400) % #BREATH + 1] else "◌", "agent.working")
+		piece(breath, "agent.working")
 		piece(` {#background} in background`, "agent.working")
 		local room = cells - 24 - width(since)
 		if room > 10 then
@@ -1108,8 +1112,11 @@ function M.bottom(s: Session, cells: number, now: number?, hint: string?): { any
 	if after ~= "" then
 		piece(after, "agent.hint")
 	end
+	if behind ~= "" then
+		piece(behind, "agent.working")
+	end
 	local fields, keys = box_text(s)
-	local hints = if keys then HINTS else ""
+	local hints = if keys then (if #background > 0 then BACKGROUND_HINT .. HINTS else HINTS) else ""
 	local context, context_style = "", "agent.hint"
 	if s.tokens then
 		context = if s.window

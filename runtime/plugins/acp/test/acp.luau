@@ -1048,6 +1048,16 @@ test("a task left in the background is stopped from its object", function(t)
 		return #acp.running_tasks(s) == 1
 	end)
 	local task = acp.running_tasks(s)[1]
+	-- While it works on something else, it still shows as its own.
+	s.status = "working"
+	local line = bottom_text(s, 120)
+	s.status = "idle"
+	assert(string.find(line, "◌ 1 in background", 1, true), line)
+	assert(string.find(line, "alt-b lists", 1, true), line)
+	greed.run("agent-background")
+	local listed = greed.view():buffer():text()
+	assert(string.find(listed, "tail -f the log", 1, true), listed)
+	t:keys("esc")
 	local object = assert(core.objects.get(`agent-task:{s.id}/{task.id}`))
 	assert(core.objects.inspect(object).description == "tail -f the log")
 	local of_session = core.objects.related(assert(core.objects.get(`agent-session:{s.id}`)))
