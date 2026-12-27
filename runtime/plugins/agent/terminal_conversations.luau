@@ -109,11 +109,17 @@ function M.line(read: Read, line: string)
 			then
 				table.insert(read.entries, { kind = "thought", text = block.thinking } :: Entry)
 			elseif block.type == "tool_use" then
+				local input = if type(block.input) == "table" then block.input else {}
+				local runs = type(input.command) == "string"
 				local entry: Entry = {
 					kind = "tool",
 					tool = {
 						title = hooks.describe(block.name, block.input),
 						kind = tostring(block.name),
+						command = if runs then input.command else nil,
+						description = if runs and type(input.description) == "string"
+							then input.description
+							else nil,
 						status = "in_progress",
 						detail = greed.json.array({}),
 						output = "",

@@ -89,6 +89,33 @@ test(
 	end
 )
 
+test("a command goes along whole, with what the agent says it's for", function(t)
+	local s = start(t, t:tempdir({}))
+	local id = `agent-session:{s.id}`
+	conversations.send(request({ id = id, text = "describe" }))
+	local function tool(): any
+		local all: any = conversations.follow(request({ id = id }))
+		for _, entry in all.entries do
+			if entry.kind == "tool" then
+				return entry.tool
+			end
+		end
+		return nil
+	end
+	t:wait_for(function()
+		local now = tool()
+		return now ~= nil and now.description ~= nil
+	end)
+	local running = tool()
+	assert(running.description == "Run the tests", tostring(running.description))
+	assert(running.command == "make test 2>&1 |\n tail", tostring(running.command))
+	assert(running.output == "" and #running.detail == 0, "the description isn't output")
+	settled(t, s)
+	local done = tool()
+	assert(done.output == "one\ntwo" and done.detail[1] == "2 lines", done.output)
+	assert(done.description == "Run the tests", "still there once it's done")
+end)
+
 -- A 1 by 1 pixel PNG, as base64.
 local PIXEL =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="

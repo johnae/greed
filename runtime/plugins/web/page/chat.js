@@ -76,6 +76,9 @@ export function renamed(about) {
 
 const GLYPHS = { completed: "✓", failed: "✗", in_progress: "●", pending: "○" };
 
+// The longest title sure to fit on a phone; a longer one opens to show whole.
+const SHORT_TITLE = 30;
+
 // A row that folds: `summary` always, `body` once opened, remembered by the
 // entry's place so a change to it doesn't close it again.
 function fold(index, className, summary, body) {
@@ -169,12 +172,19 @@ function entryNode(entry, index) {
     case "tool": {
       const tool = entry.tool;
       const glyph = GLYPHS[tool.status] || "○";
-      const summary = [el("span", `glyph ${tool.status || ""}`, glyph), el("span", "tool-title", tool.title)];
+      // What the agent says it's for, else what it is; the rest once opened.
+      const title = tool.description || tool.title;
+      const summary = [el("span", `glyph ${tool.status || ""}`, glyph), el("span", "tool-title", title)];
       const detail = words((tool.detail && tool.detail[0]) || "");
       if (detail) summary.push(el("span", "detail", detail));
       const output = words(tool.output || "");
-      if (output) {
-        item.append(fold(index, "tool", summary, el("pre", null, (tool.cut ? "…\n" : "") + output)));
+      const named = !tool.description && tool.title.endsWith(tool.command);
+      const command = named ? "" : tool.command;
+      if (command || output || title.length > SHORT_TITLE) {
+        const body = el("div");
+        if (command) body.append(el("pre", "command", command));
+        if (output) body.append(el("pre", null, (tool.cut ? "…\n" : "") + output));
+        item.append(fold(index, "tool", summary, body));
       } else {
         const row = el("div", "tool");
         row.append(...summary);

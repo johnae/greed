@@ -19,12 +19,13 @@
 -- Greed's own and ACP agents (`agent-session:3`, the acp plugin), agents in
 -- terminals (`terminal:12`). A transcript goes as entries, each a table:
 -- `kind` ("user", "agent", "thought", "tool", "plan", "permission",
--- "note") and `text`, `open`, `tool` ({ title, kind, status, detail,
--- output, cut }), `items`, `permission` ({ title, kind, command, firm,
--- options = { { id, name, kind } } }), `chosen` and `images` ({ { id, width,
--- height, loading } }, not ready yet while `loading`). A change sends the
--- entries from the first that changed (`from`, counted from 1) to the end,
--- so a streamed answer costs its own entry and not the whole transcript.
+-- "note") and `text`, `open`, `tool` ({ title, kind, command,
+-- description, status, detail, output, cut }), `items`, `permission`
+-- ({ title, kind, command, firm, options = { { id, name, kind } } }),
+-- `chosen` and `images` ({ { id, width, height, loading } }, not ready yet
+-- while `loading`). A change sends the entries from the first that changed
+-- (`from`, counted from 1) to the end, so a streamed answer costs its own
+-- entry and not the whole transcript.
 
 local greed = require("@greed")
 local core = require("@core")

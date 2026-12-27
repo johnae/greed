@@ -26,6 +26,7 @@
 #   mcp          reports two MCP tool calls, as Claude Code names them
 #   widen        writes a plugin.toml asking for "proc", and says if it could
 #   script       asks to run a tool whose title has two lines
+#   describe     runs a command it says what is for
 #   stars        runs a tool whose output has Markdown-looking stars and backticks
 #   /review      its own slash command, which it offers once a session starts
 #   /compact     says it compacted, as Claude Code's own /compact would
@@ -272,6 +273,13 @@ while IFS= read -r line; do
 				update '{"sessionUpdate":"tool_call_update","toolCallId":"t5","status":"completed"}'
 				turn_done "$id" end_turn
 				;;
+		describe*)
+			update '{"sessionUpdate":"tool_call","toolCallId":"t6","title":"make test 2>&1 | tail","kind":"execute","status":"pending","rawInput":{}}'
+			update '{"sessionUpdate":"tool_call_update","toolCallId":"t6","rawInput":{"command":"make test 2>&1 |\n tail","description":"Run the tests"},"content":[{"type":"content","content":{"type":"text","text":"Run the tests"}}]}'
+			sleep 0.3
+			update '{"sessionUpdate":"tool_call_update","toolCallId":"t6","status":"completed","content":[{"type":"content","content":{"type":"text","text":"one\ntwo"}}]}'
+			turn_done "$id" end_turn
+			;;
 		stars*)
 			update '{"sessionUpdate":"tool_call","toolCallId":"t4","title":"Run python","kind":"execute","status":"in_progress","rawInput":{"command":"python"}}'
 			update '{"sessionUpdate":"tool_call_update","toolCallId":"t4","status":"completed","content":[{"type":"content","content":{"type":"text","text":"def f(**kwargs):\n    return *ptr, `x`\n- not a list"}}]}'

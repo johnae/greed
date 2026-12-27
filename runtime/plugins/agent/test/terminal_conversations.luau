@@ -42,7 +42,7 @@ test("a Claude Code session file reads as a transcript, read on as it grows", fu
 								type = "tool_use",
 								id = "t1",
 								name = "Bash",
-								input = { command = "cargo test" },
+								input = { command = "cargo test", description = "Run the tests" },
 							},
 						},
 					},
@@ -66,6 +66,8 @@ test("a Claude Code session file reads as a transcript, read on as it grows", fu
 		table.concat(kinds, "|")
 	)
 	assert(read.entries[4].tool.status == "in_progress", "running until its result comes")
+	assert(read.entries[4].tool.command == "cargo test")
+	assert(read.entries[4].tool.description == "Run the tests")
 
 	-- The rest of that line, and the tool's result, come later.
 	local rest = 'ult","tool_use_id":"t1","content":"2 passed","is_error":false}]}}\n'

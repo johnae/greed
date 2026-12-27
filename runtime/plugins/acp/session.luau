@@ -17,6 +17,8 @@ export type Tool = {
 	kind: string?,
 	--- The command line it runs, for one that runs a command.
 	command: string?,
+	--- What the agent says the command is for, in a few words.
+	description: string?,
 	status: string?,
 	--- The files it says it touches.
 	locations: { string }?,
@@ -689,6 +691,11 @@ local function some(value: any): string?
 	return if type(value) == "string" and value ~= "" then value else nil
 end
 
+-- What the agent says a tool call is for, from its input, when it does.
+local function description_of(input: any): string?
+	return if type(input) == "table" then some(input.description) else nil
+end
+
 -- A row for `task` in the transcript, or the one it has brought up to date.
 local function task_row(task: Task, row: Tool?): Tool
 	local tool: Tool = row
@@ -947,6 +954,7 @@ local function update(session: Session, u: any)
 			title = M.tool_title(u.title) or "a tool",
 			kind = u.kind,
 			command = if u.kind == "execute" then command_of(u.rawInput) else nil,
+			description = if u.kind == "execute" then description_of(u.rawInput) else nil,
 			status = u.status or "pending",
 			locations = paths_of(u, session.cwd),
 			detail = detail,
@@ -966,6 +974,7 @@ local function update(session: Session, u: any)
 		tool.kind = u.kind or tool.kind
 		if tool.kind == "execute" then
 			tool.command = command_of(u.rawInput) or tool.command
+			tool.description = description_of(u.rawInput) or tool.description
 		end
 		tool.status = u.status or tool.status
 		tool.locations = paths_of(u, session.cwd) or tool.locations
