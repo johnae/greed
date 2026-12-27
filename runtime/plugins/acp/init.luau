@@ -936,16 +936,44 @@ end
 -- opens something in the editor.
 local FROM_ELSEWHERE = { "model", "effort", "mode", "auto", "compact", "rename" }
 
+-- Greed's chat commands `s` has that `M.slash` runs.
+local function from_elsewhere(s: Session): { slash.Command }
+	local found: { slash.Command } = {}
+	for _, name in FROM_ELSEWHERE do
+		local c = slash.find(s, `/{name}`)
+		if c then
+			table.insert(found, c)
+		end
+	end
+	return found
+end
+
+--- What can follow a slash in what's written to `s` from elsewhere:
+--- Greed's chat commands `M.slash` runs, then the agent's own, each once,
+--- with what it does and what it takes.
+function M.slash_commands(s: Session): { { name: string, description: string, hint: string? } }
+	local out = {}
+	local taken: { [string]: boolean } = {}
+	for _, c in from_elsewhere(s) do
+		taken[c.name] = true
+		table.insert(out, { name = c.name, description = c.doc, hint = c.hint })
+	end
+	local offered: { session.Command } = s.commands or {}
+	for _, c in offered do
+		if not taken[c.name] then
+			table.insert(out, { name = c.name, description = c.description, hint = c.hint })
+		end
+	end
+	return out
+end
+
 --- The chat commands `s` has that `M.slash` runs, as `/name hint: doc`
 --- lines, for saying what there is.
 function M.slash_help(s: Session): string
 	local lines: { string } = {}
-	for _, name in FROM_ELSEWHERE do
-		local c = slash.find(s, `/{name}`)
-		if c then
-			local hint = if c.hint then ` {c.hint}` else ""
-			table.insert(lines, `/{c.name}{hint}: {c.doc}`)
-		end
+	for _, c in from_elsewhere(s) do
+		local hint = if c.hint then ` {c.hint}` else ""
+		table.insert(lines, `/{c.name}{hint}: {c.doc}`)
 	end
 	return table.concat(lines, "\n")
 end

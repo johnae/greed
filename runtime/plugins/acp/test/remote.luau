@@ -131,6 +131,28 @@ test("work left running in the background is said, and what the newest is", func
 	acp.close(s)
 end)
 
+test("slash commands go along, Greed's first, and Greed's run from elsewhere", function(t)
+	local s = start(t, t:tempdir({}))
+	local id = `agent-session:{s.id}`
+	local about: any = conversations.follow(request({ id = id })).session
+	local names: { string } = {}
+	for _, c in about.commands do
+		table.insert(names, c.name)
+	end
+	local all = table.concat(names, " ")
+	assert(names[1] == "model" and string.find(all, "review", 1, true), all)
+	local _, compacts = string.gsub(" " .. all .. " ", " compact ", "")
+	assert(compacts == 1, "each once: " .. all)
+
+	assert(conversations.send(request({ id = id, text = "/model berget/big" })).sent)
+	t:wait_for(function()
+		return s.model == "berget/big"
+	end)
+	local last = s.entries[#s.entries]
+	assert(last.kind == "note" and string.find(last.text, "Big", 1, true), last.text)
+	acp.close(s)
+end)
+
 -- A 1 by 1 pixel PNG, as base64.
 local PIXEL =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="

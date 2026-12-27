@@ -30,6 +30,9 @@ it works:
   the status line says how many (`◌ 2 in background`); tap it to see each
   and how long it's been going. Once its turn is done, the newest is what
   it's doing, since it may go on by itself when that ends.
+- Typing `/` lists the slash commands there are, Greed's own (`/model`,
+  `/effort`, `/mode`, ...) and the agent's; tap one to write it in. Greed's
+  run in Greed, as from a chat room, and say what they did as a note.
 - A long chat opens at its end, and what came earlier loads as you scroll
   up.
 - Images show in the transcript, yours and the ones the agent sends, and

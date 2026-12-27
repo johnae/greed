@@ -39,6 +39,7 @@ export function open(key, about) {
   $("chat-empty").hidden = true;
   showState();
   note(null);
+  showSlash();
   follow();
   // On a phone this would bring up the keyboard over what you came to read.
   if (matchMedia("(pointer: fine)").matches) $("message").focus();
@@ -69,6 +70,7 @@ export function close() {
   chat = null;
   delete document.body.dataset.chat;
   showState();
+  showSlash();
 }
 
 /** Takes the name the list has for it now. */
@@ -133,7 +135,10 @@ function permissionNode(entry, waiting) {
       if (!allows && draft) message.note = draft;
       if (send(message)) {
         for (const other of row.children) other.disabled = true;
-        if (message.note) $("message").value = "";
+        if (message.note) {
+          $("message").value = "";
+          showSlash();
+        }
       }
     });
     row.append(answer);
@@ -438,6 +443,7 @@ export function heard(message) {
       photos.sent();
       $("message").value = "";
       grow();
+      showSlash();
     }
     $("send").disabled = false;
   } else if (message.type === "error") {
@@ -445,6 +451,30 @@ export function heard(message) {
     note(message.message, "problem");
   } else return false;
   return true;
+}
+
+// While a command's name is typed after a slash, the commands it could be,
+// above the box; a tap writes it in.
+function showSlash() {
+  const list = $("slash");
+  const box = $("message");
+  const typed = /^\/(\S*)$/.exec(box.value);
+  const commands = (chat && chat.session && chat.session.commands) || [];
+  const matching = typed ? commands.filter((c) => c.name.startsWith(typed[1])) : [];
+  list.hidden = matching.length === 0;
+  list.replaceChildren(...matching.map((c) => {
+    const row = button("slash-command", "", () => {
+      box.value = `/${c.name} `;
+      box.focus();
+      showSlash();
+    });
+    // Before the keyboard takes the tap as a move away from the box.
+    row.addEventListener("pointerdown", (event) => event.preventDefault());
+    row.append(el("span", "name", `/${c.name}`), el("span", "about", c.hint ? `${c.description} (${c.hint})` : c.description));
+    const item = el("li");
+    item.append(row);
+    return item;
+  }));
 }
 
 // The box as high as what's in it.
@@ -483,6 +513,7 @@ export function setup(sender) {
   $("background-close").addEventListener("click", () => $("background").close());
   const box = $("message");
   box.addEventListener("input", grow);
+  box.addEventListener("input", showSlash);
   box.addEventListener("paste", (event) => {
     const files = [...event.clipboardData.files].filter((file) => file.type.startsWith("image/"));
     if ($("photo").hidden || files.length === 0) return;

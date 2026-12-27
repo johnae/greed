@@ -92,6 +92,9 @@ function M.id(s: Session): string
 	return `agent-session:{s.id}`
 end
 
+-- The plugin's own module, once set up: its slash commands.
+local plugin: Plugin? = nil
+
 --- `s` as a conversation.
 function M.conversation(s: Session, send: (s: Session, text: string) -> string?): agent.Conversation
 	return {
@@ -131,6 +134,7 @@ function M.conversation(s: Session, send: (s: Session, text: string) -> string?)
 				mode = s.mode,
 				model = s.model,
 				queued = if s.queued then greed.json.array(s.queued) else nil,
+				commands = if plugin then greed.json.array(plugin.slash_commands(s)) else nil,
 			}
 		end,
 		send = function(text: string, given: { string }?)
@@ -179,6 +183,9 @@ end
 type Plugin = {
 	sessions: () -> { Session },
 	send: (s: Session, text: string) -> string?,
+	slash: (s: Session, text: string) -> (boolean, string?),
+	slash_commands: (s: Session) -> { { name: string, description: string, hint: string? } },
+	note: (s: Session, text: string) -> (),
 	on_changed: (listener: (s: Session) -> ()) -> (),
 	start: (agent: agents.Agent, root: string, own: boolean?) -> (Session?, string?),
 }
@@ -214,6 +221,17 @@ end
 --- Provides the sessions of `acp`, the plugin's own module, as
 --- conversations, and starting more.
 function M.setup(acp: Plugin)
+	plugin = acp
+	-- One of Greed's chat commands runs here, as from a chat room, and what
+	-- it said shows as a note; anything else goes to the agent.
+	local function send(s: Session, text: string): string?
+		local ran, said = acp.slash(s, text)
+		if ran then
+			acp.note(s, said or text)
+			return nil
+		end
+		return acp.send(s, text)
+	end
 	agent.method("agent/kinds", M.kinds)
 	agent.method("agent/new", function(request)
 		return M.new(acp, request)
@@ -221,7 +239,7 @@ function M.setup(acp: Plugin)
 	agent.conversations.provide("agent-session", function(id: string)
 		for _, s in acp.sessions() do
 			if M.id(s) == id then
-				return M.conversation(s, acp.send)
+				return M.conversation(s, send)
 			end
 		end
 		return nil

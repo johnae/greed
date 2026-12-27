@@ -274,6 +274,11 @@ button.steps { width: 100%; border: 0; background: none; text-align: left; }
 #photo { flex: none; width: 44px; padding: 0; font-size: 24px; font-weight: 400; }
 
 .composer { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; width: 100%; max-width: 48rem; margin: 0 auto; padding: 8px 16px; }
+/* The slash commands that fit what's typed, above the box. */
+.slash { flex-basis: 100%; max-height: min(16rem, 35dvh); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.slash-command { display: flex; gap: 12px; width: 100%; padding: 8px 4px; border: 0; background: none; text-align: left; align-items: baseline; }
+.slash-command .name { flex: none; font-family: var(--mono); color: var(--accent); }
+.slash-command .about { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 14px; }
 /* A share of the height, so the box fits above a keyboard on a short screen. */
 .composer textarea { flex: 1; width: 0; max-height: min(200px, 30dvh); resize: none; line-height: 1.5; }
 
