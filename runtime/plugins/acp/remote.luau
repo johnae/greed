@@ -47,17 +47,14 @@ function M.entry(entry: Entry): { [string]: any }
 	local out: { [string]: any } = { kind = entry.kind, text = entry.text, open = entry.open }
 	local tool = entry.tool
 	if tool then
-		local text = table.concat(tool.output, "\n")
-		-- Claude's adapter gives the description as the output until there is some.
-		local waits = tool.description ~= nil and text == tool.description
-		local output, cut = agent.conversations.output(if waits then "" else text)
+		local output, cut = agent.conversations.output(table.concat(tool.output, "\n"))
 		out.tool = {
 			title = tool.title,
 			kind = tool.kind,
 			command = tool.command,
 			description = tool.description,
 			status = tool.status,
-			detail = greed.json.array(if waits then {} else tool.detail),
+			detail = greed.json.array(tool.detail),
 			output = output,
 			cut = cut,
 		}

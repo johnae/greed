@@ -1175,6 +1175,24 @@ test("the command a tool runs is coloured as shell, opened all of it", function(
 	acp.stop(s)
 end)
 
+test("a command the agent says what it's for shows that, opened the command", function(t)
+	local s = start(t)
+	send(t, s, "describe")
+	t:wait_for(function()
+		return s.tools.t6 and s.tools.t6.status == "completed"
+	end)
+	t:wait(60)
+	local text = greed.view():buffer():text()
+	assert(string.find(text, "✓ Run the tests · 2 lines ▸", 1, true), text)
+	assert(not string.find(text, "make test", 1, true), "the command waits until it's opened")
+	s.tools.t6.open = true
+	s.changed()
+	t:wait(60)
+	assert(language_at("make test") == "bash", "the command, opened")
+	assert(language_at(" tail") == "bash", "all its lines")
+	acp.stop(s)
+end)
+
 test("an edit's change is coloured as its file's language", function(t)
 	local s = start(t)
 	send(t, s, "hello")

@@ -281,9 +281,14 @@ local function entry_lines(
 		local status = tool.status or "pending"
 		local glyph = GLYPH[status] or GLYPH.pending
 		-- A title of several lines, like a script it runs, shows its first
-		-- and how many there are; opened, the rest under it.
-		local title_lines = string.split(tool.title, "\n")
-		local more = #title_lines > 1 or #tool.output > 1
+		-- and how many there are; opened, the rest under it. A command the
+		-- agent says what it's for shows that, and opened the command.
+		local described = tool.description ~= nil
+		local title_lines = string.split(tool.description or tool.title, "\n")
+		local command_lines: { string } = if described and tool.command
+			then string.split(tool.command, "\n")
+			else {}
+		local more = #title_lines > 1 or #command_lines > 0 or #tool.output > 1
 		local text = `  {glyph} {title_lines[1]}`
 		local named = #text
 		local summary = table.concat(tool.detail, " · ")
@@ -311,7 +316,9 @@ local function entry_lines(
 		-- same at any width.
 		table.insert(line.marks, { from = 0, to = #text, style = "", nowrap = true })
 		-- The command it runs, coloured as shell, where the title shows it.
-		local command = if tool.command then string.split(tool.command, "\n")[1] else ""
+		local command = if tool.command and not described
+			then string.split(tool.command, "\n")[1]
+			else ""
 		local command_at = if command ~= "" then string.find(text, command, 1, true) else nil
 		if command_at then
 			table.insert(line.marks, {
@@ -341,6 +348,14 @@ local function entry_lines(
 						{ from = 4, to = #rest.text, style = "", language = "bash" }
 					)
 				end
+			end
+			for _, command_line in command_lines do
+				local whole = add(out, `    {command_line}`)
+				whole.value = { tool = id }
+				table.insert(
+					whole.marks,
+					{ from = 4, to = #whole.text, style = "", language = "bash" }
+				)
 			end
 			-- An edit's change, in the language of the file it changes.
 			local file = tool.locations and tool.locations[1]
@@ -412,6 +427,7 @@ local function version(s: Session, index: number, e: any, speaker: string?): str
 		local tool = e.tool
 		local output = tool.output
 		v ..= `|{tool.status}|{tool.kind}|{tool.open}|{tool.helper ~= nil}|{tool.title}`
+		v ..= `|{tool.description}|{tool.command}`
 		v ..= `|{table.concat(tool.detail, " · ")}|{#output}|{output[#output]}`
 	elseif e.kind == "plan" then
 		for _, item in e.items do

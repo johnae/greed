@@ -696,6 +696,16 @@ local function description_of(input: any): string?
 	return if type(input) == "table" then some(input.description) else nil
 end
 
+-- Takes in a tool call's `content`: its summary and its lines. Claude's
+-- adapter says a command's description as its output until there's some,
+-- which isn't output.
+local function take_content(session: Session, tool: Tool, content: any)
+	tool.detail, tool.output = detail_of(content, session.cwd)
+	if tool.description and table.concat(tool.output, "\n") == tool.description then
+		tool.detail, tool.output = {}, {}
+	end
+end
+
 -- A row for `task` in the transcript, or the one it has brought up to date.
 local function task_row(task: Task, row: Tool?): Tool
 	local tool: Tool = row
@@ -948,7 +958,6 @@ local function update(session: Session, u: any)
 		end
 		session.commands = commands
 	elseif kind == "tool_call" then
-		local detail, output = detail_of(u.content, session.cwd)
 		local tool: Tool = {
 			id = u.toolCallId,
 			title = M.tool_title(u.title) or "a tool",
@@ -957,11 +966,12 @@ local function update(session: Session, u: any)
 			description = if u.kind == "execute" then description_of(u.rawInput) else nil,
 			status = u.status or "pending",
 			locations = paths_of(u, session.cwd),
-			detail = detail,
-			output = output,
+			detail = {},
+			output = {},
 			pictures = pictures_in(session, u.content),
 			open = false,
 		}
+		take_content(session, tool, u.content)
 		session.tools[tool.id] = tool
 		table.insert(session.entries, { kind = "tool", tool = tool })
 		session.tool = tool.title
@@ -979,7 +989,7 @@ local function update(session: Session, u: any)
 		tool.status = u.status or tool.status
 		tool.locations = paths_of(u, session.cwd) or tool.locations
 		if u.content then
-			tool.detail, tool.output = detail_of(u.content, session.cwd)
+			take_content(session, tool, u.content)
 			tool.pictures = pictures_in(session, u.content)
 		end
 		if tool.status == "completed" or tool.status == "failed" then

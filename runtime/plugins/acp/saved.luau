@@ -334,6 +334,8 @@ local function plain(entry: session.Entry): any
 				id = tool.id,
 				title = tool.title,
 				kind = tool.kind,
+				command = tool.command,
+				description = tool.description,
 				status = if cut_off then "failed" else tool.status,
 				locations = tool.locations,
 				detail = if cut_off then { "ended with the session" } else tool.detail,

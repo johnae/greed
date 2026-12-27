@@ -704,7 +704,9 @@ plain, and each of its turns ends with a dim line saying who answered and
 how long it took. Each tool call is one row: `○` waiting, `◐` running, `✓`
 done or `✗` failed, with a short summary like `read src/main.rs · 120
 lines`. A command of several lines shows its first and how many (`· 4 lines
-▸`). A `▸` means there's more: `tab` unfolds and folds it. When Greed's own
+▸`). When the agent says what a command is for, like Claude Code does, the
+row shows that, and the command is there when you open it. A `▸` means
+there's more: `tab` unfolds and folds it. When Greed's own
 agent asks before an edit, the row already holds the change (`-1 +1 · tab
 shows the change`), shown in the theme's diff colours. Commands are coloured
 as shell, and a change as the language of the file it changes.
