@@ -630,7 +630,7 @@ local function reacted(r: any)
 	end
 	local option = option_for(entry.permission, key)
 	if option then
-		acp.choose(l.session, option)
+		acp.choose(l.session, option, nil, entry.permission.id)
 		flush(l)
 	end
 end

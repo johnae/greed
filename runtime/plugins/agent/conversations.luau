@@ -12,7 +12,10 @@
 --                                      images (PNG, JPEG or GIF) as base64
 --   agent/image {id, image}            an image of the transcript, by its
 --                                      id: its `data` as base64 and `type`
---   agent/answer {id, option, note?}   answers the question it waits on
+--   agent/answer {id, question, option, note?, confirmed?}
+--                                      answers the question it waits on,
+--                                      `question` being its id; allowing a
+--                                      `firm` one takes `confirmed`
 --   agent/stop {id}                    ends what it's doing
 --   agent/choices {id, name, path?}    what its slash command `name` takes:
 --                                      `choices` ({ { value, label, doc,
@@ -29,7 +32,7 @@
 -- `kind` ("user", "agent", "thought", "tool", "plan", "permission",
 -- "note") and `text`, `open`, `tool` ({ title, kind, command,
 -- description, status, detail, output, cut }), `items`, `permission`
--- ({ title, kind, command, firm, options = { { id, name, kind } } }),
+-- ({ id, title, kind, command, firm, options = { { id, name, kind } } }),
 -- `chosen`, `doc` ({ name, title }, a doc the tool call wrote, which
 -- `doc/read` gives) and `images` ({ { id, width, height, loading } }, not ready yet
 -- while `loading`). A change sends the entries from the first that changed
@@ -42,12 +45,21 @@ local registry = require("./registry")
 
 local M = {}
 
+--- An answer to a question: the question's id, the option picked, what to do
+--- instead with a rejection, and whether you said twice that you allow it.
+export type Answer = {
+	question: string,
+	option: string,
+	note: string?,
+	confirmed: boolean?,
+}
+
 --- One conversation: how many entries it has, those from one to another
 --- (all of them without), and its state now (`id`, `name`,
 --- `agent`, `status`, `doing`, ...; `images` when it takes and shows them),
 --- and sending to it and answering it.
---- `send` gives nil once it's on its way, else why not; `answer` whether it
---- waited on a question with that option. `stop`, where it can, stops what
+--- `send` gives nil once it's on its way, else why not; `answer` nil once the
+--- question it names got its answer, else why not. `stop`, where it can, stops what
 --- it does now, and `image`, where it has them, gives an image's bytes, or
 --- nil and why not. `choices`, where its slash commands take some, lists
 --- those of one after the ones picked in `path`, nil when there are none, and
@@ -58,7 +70,7 @@ export type Conversation = {
 	entries: (from: number?, to: number?) -> { { [string]: any } },
 	about: () -> { [string]: any },
 	send: (text: string, images: { string }?) -> string?,
-	answer: (option: string, note: string?) -> boolean,
+	answer: (answer: Answer) -> string?,
 	stop: (() -> ())?,
 	image: ((id: string) -> (string?, string?))?,
 	choices: ((name: string, path: { string }) -> { [string]: any }?)?,
@@ -340,10 +352,22 @@ end
 function M.answer(request: greed.ControlRequest): { [string]: any }
 	M.yours(request)
 	local params = request.params or {}
-	local note = if type(params.note) == "string" then params.note else nil
 	local conversation = M.find(params.id)
-	if type(params.option) ~= "string" or not conversation.answer(params.option, note) then
-		error("it doesn't wait on a question with that answer")
+	-- Never the question that happens to be open: you may have seen another.
+	if type(params.question) ~= "string" or type(params.option) ~= "string" then
+		error(
+			"an answer names its question; reload the page, or update Greed where it came from",
+			0
+		)
+	end
+	local why = conversation.answer({
+		question = params.question,
+		option = params.option,
+		note = if type(params.note) == "string" then params.note else nil,
+		confirmed = params.confirmed == true,
+	})
+	if why then
+		error(why, 0)
 	end
 	return { answered = true }
 end

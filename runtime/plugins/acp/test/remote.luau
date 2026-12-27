@@ -356,7 +356,7 @@ test("a big image goes elsewhere as a JPEG", function()
 				return nil
 			end,
 			answer = function()
-				return false
+				return "it asks nothing"
 			end,
 			image = function()
 				return big, nil
@@ -437,7 +437,10 @@ test(
 		end
 		assert(asked and #asked.options >= 2, "the question and its options go along")
 		assert(
-			not pcall(conversations.answer, request({ id = id, option = "no-such-option" })),
+			not pcall(
+				conversations.answer,
+				request({ id = id, question = asked.id, option = "no-such-option" })
+			),
 			"an answer it doesn't offer"
 		)
 		local reject = nil
@@ -447,7 +450,13 @@ test(
 			end
 		end
 		assert(
-			conversations.answer(request({ id = id, option = reject, note = "not that file" })).answered
+			not pcall(conversations.answer, request({ id = id, option = reject })),
+			"an answer that doesn't say to what"
+		)
+		assert(
+			conversations.answer(
+				request({ id = id, question = asked.id, option = reject, note = "not that file" })
+			).answered
 		)
 		-- The note goes to the agent as your next message once its turn ends.
 		t:wait_for(function()
@@ -462,6 +471,61 @@ test(
 		assert(string.find(chosen, "Reject", 1, true), chosen)
 	end
 )
+
+test("an answer from elsewhere goes to the question it names, or to none", function(t)
+	local s = start(t, t:tempdir({}))
+	local id = `agent-session:{s.id}`
+	local answers: { [string]: string? } = {}
+	local function ask(title: string, firm: boolean?)
+		greed.spawn(function()
+			answers[title] = session.ask(s, title, "execute", session.ONCE, nil, firm, title)
+				or "none"
+		end)
+	end
+	ask("rm -rf ~", true)
+	ask("ls")
+	local first, second = unpack(session.pending(s))
+	assert(first.id ~= second.id, "each question has an id of its own")
+	local function answer(question: any, option: string, confirmed: boolean?): (boolean, any)
+		return pcall(
+			conversations.answer,
+			request({
+				id = id,
+				question = question,
+				option = option,
+				confirmed = confirmed,
+			})
+		)
+	end
+	local ok, why = answer(second.id, "once")
+	assert(not ok and string.find(tostring(why), "before that", 1, true), tostring(why))
+	t:wait(20)
+	assert(next(answers) == nil, "allowing one never allows the other")
+
+	ok, why = answer(first.id, "once")
+	assert(not ok and string.find(tostring(why), "confirm", 1, true), tostring(why))
+	assert(answer(first.id, "no"), "rejecting takes no confirming")
+	t:wait_for(function()
+		return answers["rm -rf ~"] ~= nil
+	end)
+	assert(answers["rm -rf ~"] == "no" and answers.ls == nil)
+
+	ok, why = answer(first.id, "once", true)
+	assert(not ok and string.find(tostring(why), "any more", 1, true), "answered already")
+	assert(not acp.choose(s, "once", nil, first.id), "from a chat room either")
+	assert(answer(second.id, "once"))
+	t:wait_for(function()
+		return answers.ls ~= nil
+	end)
+	assert(answers.ls == "once")
+
+	ask("deploy", true)
+	assert(answer(session.pending(s)[1].id, "once", true), "said twice")
+	t:wait_for(function()
+		return answers.deploy ~= nil
+	end)
+	assert(answers.deploy == "once")
+end)
 
 test("an agent is started from elsewhere, and stopped", function(t)
 	local before = greed.project.current().id

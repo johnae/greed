@@ -21,6 +21,7 @@
 
 local greed = require("@greed")
 local core = require("@core")
+local agent = require("@agent")
 local session = require("./session")
 
 type Session = session.Session
@@ -337,11 +338,14 @@ end
 
 --- Answers the question `s` waits on with its option `id`, from elsewhere
 --- (a chat room on your phone), as picking it in the row does; a rejection
---- takes `note` along as what to do instead. False when it waits on no
---- question with that option.
-function M.choose(s: Session, id: string, note: string?): boolean
+--- takes `note` along as what to do instead. `question` is the id of the
+--- one you saw. False when it waits on no question with that option, or on
+--- another one.
+function M.choose(s: Session, id: string, note: string?, question: string?): boolean
 	local state = state_of(s)
 	if state == nil or state.answered then
+		return false
+	elseif question and state.permission.id ~= question then
 		return false
 	end
 	local chosen: Option? = nil
@@ -375,6 +379,33 @@ function M.refuse(s: Session, note: string?): boolean
 	local state = state_of(s)
 	local option = if state and not state.answered then reject_of(state.permission) else nil
 	return option ~= nil and M.choose(s, option.id, note)
+end
+
+--- Answers a question of `s` as a phone or a script says to (`agent/answer`).
+--- Returns why it can't: only the first question open is answered, as in the
+--- editor, and only you allow a `firm` one, saying so twice.
+function M.answer_from(s: Session, given: agent.Answer): string?
+	local gone = "that question isn't open any more"
+	local state = state_of(s)
+	if state == nil or state.answered then
+		return gone
+	end
+	if state.permission.id ~= given.question then
+		for _, permission in session.pending(s) do
+			if permission.id == given.question then
+				return "it asked something else before that: answer that first"
+			end
+		end
+		return gone
+	end
+	if state.permission.firm and not given.confirmed then
+		for _, option in state.permission.options do
+			if option.id == given.option and not string.match(option.kind or "", "^reject") then
+				return "only you can allow this: confirm it"
+			end
+		end
+	end
+	return if M.choose(s, given.option, given.note) then nil else "it doesn't offer that answer"
 end
 
 --- Whether `s` waits on a question that isn't answered yet.

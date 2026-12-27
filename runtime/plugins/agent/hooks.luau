@@ -143,8 +143,15 @@ M.HOLD = 30 * 60 * 1000
 
 --- A question held for you: what it asks, where the answer goes, and the
 --- rules Claude Code offers for not asking again.
---- `note` is what you wrote with a rejection: what to do instead.
-export type Held = { title: string, answer: greed.Signal, suggestions: any, note: string? }
+--- `note` is what you wrote with a rejection: what to do instead. `id` is
+--- what an answer from elsewhere names it by.
+export type Held = {
+	id: string,
+	title: string,
+	answer: greed.Signal,
+	suggestions: any,
+	note: string?,
+}
 
 -- The questions held, by the terminal's buffer id.
 local held: { [number]: Held } = {}
@@ -252,6 +259,7 @@ registry.tool({
 			return ""
 		end
 		local mine: Held = {
+			id = greed.hash.random(8),
 			title = M.describe(hook.tool_name, hook.tool_input),
 			answer = greed.signal(),
 			suggestions = hook.permission_suggestions,

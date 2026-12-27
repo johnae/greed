@@ -36,7 +36,7 @@ function describe(about) {
 }
 
 export function open(key, about) {
-  chat = { key, about, first: 0, entries: [], nodes: [], open: new Set(), steps: new Set(), lines: new Map(), session: null };
+  chat = { key, about, first: 0, entries: [], nodes: [], open: new Set(), steps: new Set(), lines: new Map(), shown: new Map(), session: null };
   photos.reset((image) => send({ type: "image", agent: key, image }));
   describe(about);
   document.body.dataset.chat = "open";
@@ -108,6 +108,34 @@ function fold(index, className, summary, body) {
   return details;
 }
 
+const isOpen = (entry) => entry.permission && !entry.chosen;
+
+// How long a question shows before its buttons work, so a tap meant for what
+// was there before doesn't answer it.
+const ANSWER_PAUSE = 700;
+
+// Has the buttons of `permission` wait until it's been answerable for a while.
+function settle(permission, buttons) {
+  const key = permission.id || permission.title;
+  if (!chat.shown.has(key)) chat.shown.set(key, Date.now());
+  const left = chat.shown.get(key) + ANSWER_PAUSE - Date.now();
+  if (left <= 0) return;
+  for (const one of buttons) one.disabled = true;
+  setTimeout(() => {
+    for (const one of buttons) one.disabled = false;
+  }, left);
+}
+
+// Draws the questions still open again: which one takes an answer changed.
+function redrawQuestions() {
+  chat.entries.forEach((entry, i) => {
+    if (!isOpen(entry)) return;
+    const node = entryNode(entry, chat.first + i);
+    chat.nodes[i].replaceWith(node);
+    chat.nodes[i] = node;
+  });
+}
+
 function permissionNode(entry, waiting) {
   const permission = entry.permission;
   const card = el("div", entry.chosen || !waiting ? "question answered" : "question");
@@ -125,9 +153,14 @@ function permissionNode(entry, waiting) {
     card.append(el("p", "chosen", entry.chosen || "no longer asked"));
     return card;
   }
+  // One at a time, the first asked, as in the editor.
+  if (chat.entries.find(isOpen) !== entry) {
+    card.append(el("p", "chosen", "Answer the question above first."));
+    return card;
+  }
   const row = el("div", "options");
   for (const option of permission.options) {
-    const allows = /^allow/.test(option.kind || "");
+    const allows = !/^reject/.test(option.kind || "");
     // Questions only you may answer, firm ones, take a second tap to allow.
     let armed = false;
     const answer = button(allows ? "option allow" : "option", option.name, () => {
@@ -140,7 +173,7 @@ function permissionNode(entry, waiting) {
         }, 4000);
         return;
       }
-      const message = { type: "answer", agent: chat.key, option: option.id };
+      const message = { type: "answer", agent: chat.key, question: permission.id, option: option.id, confirmed: armed };
       const draft = $("message").value.trim();
       if (!allows && draft) message.note = draft;
       if (send(message)) {
@@ -153,6 +186,7 @@ function permissionNode(entry, waiting) {
     });
     row.append(answer);
   }
+  settle(permission, [...row.children]);
   card.append(row);
   return card;
 }
@@ -432,11 +466,12 @@ function addEarlier({ before, from, entries, why }) {
   }
   const view = $("transcript");
   const below = view.scrollHeight - view.scrollTop;
-  const nodes = entries.map((entry, i) => entryNode(entry, from - 1 + i));
   chat.first = from - 1;
   chat.entries.unshift(...entries);
+  const nodes = entries.map((entry, i) => entryNode(entry, from - 1 + i));
   chat.nodes.unshift(...nodes);
   $("entries").prepend(...nodes);
+  if (entries.some(isOpen)) redrawQuestions();
   foldSteps(entries.length);
   showEarlier();
   view.scrollTop = view.scrollHeight - below;
@@ -466,6 +501,7 @@ export function heard(message) {
   } else if (message.type === "error") {
     $("send").disabled = false;
     note(message.message, "problem");
+    if (message.of === "answer") redrawQuestions();
   } else return false;
   return true;
 }

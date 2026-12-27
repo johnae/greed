@@ -211,6 +211,7 @@ function M.conversation(id: string): conversations.Conversation?
 				{
 					kind = "permission",
 					permission = {
+						id = held.id,
 						title = held.title,
 						kind = "execute",
 						options = greed.json.array(options_of(held)),
@@ -254,8 +255,14 @@ function M.conversation(id: string): conversations.Conversation?
 			term.terminal:key("enter")
 			return nil
 		end,
-		answer = function(option: string, note: string?)
-			return hooks.answer(buffer, option, note)
+		answer = function(given: conversations.Answer)
+			local held = hooks.held(buffer)
+			if held == nil or held.id ~= given.question then
+				return "that question isn't open any more"
+			end
+			return if hooks.answer(buffer, given.option, given.note)
+				then nil
+				else "it doesn't offer that answer"
 		end,
 	}
 end

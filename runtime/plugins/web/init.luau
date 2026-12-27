@@ -698,8 +698,10 @@ function M.talk(connection: number, message: { [string]: any })
 		method = "agent/answer"
 		params = {
 			id = where.id,
+			question = if type(message.question) == "string" then message.question else nil,
 			option = tostring(message.option or ""),
 			note = if type(message.note) == "string" then message.note else nil,
+			confirmed = message.confirmed == true,
 		}
 	end
 	local got, why = hub.call(where.place, method, params)

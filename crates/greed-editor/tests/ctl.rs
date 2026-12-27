@@ -909,23 +909,30 @@ fn an_agents_transcript_is_followed_and_talked_to_from_another_session() {
         std::fs::read_to_string(&sent).is_ok_and(|said| said == "sent")
     });
     long_params_arrive(&world, "session = 'beta'", |code| world.eval("alpha", code));
-    // The option that allows it, from the question as alpha heard it.
-    let allow = || -> Option<String> {
+    // The question's id and the option that allows it, as alpha heard them.
+    let allow = || -> Option<(String, String)> {
         let said = std::fs::read_to_string(&log).ok()?;
         said.lines()
             .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
             .flat_map(|change| change["entries"].as_array().cloned().unwrap_or_default())
-            .filter_map(|entry| entry["permission"]["options"].as_array().cloned())
-            .flatten()
-            .find(|option| option["kind"] == "allow_once")
-            .and_then(|option| option["id"].as_str().map(str::to_owned))
+            .find_map(|entry| {
+                let asked = &entry["permission"];
+                let option = asked["options"]
+                    .as_array()?
+                    .iter()
+                    .find(|option| option["kind"] == "allow_once")?;
+                Some((
+                    asked["id"].as_str()?.to_owned(),
+                    option["id"].as_str()?.to_owned(),
+                ))
+            })
     };
     common::wait_until("the question to reach alpha", || allow().is_some());
-    let option = allow().unwrap();
+    let (question, option) = allow().unwrap();
     world.eval(
         "alpha",
         &format!(
-            "require('@greed').spawn(function() require('@hub').call({{ session = 'beta' }}, 'agent/answer', {{ id = '{agent}', option = '{option}' }}) end)"
+            "require('@greed').spawn(function() require('@hub').call({{ session = 'beta' }}, 'agent/answer', {{ id = '{agent}', question = '{question}', option = '{option}' }}) end)"
         ),
     );
     world.wait_for("the edit, allowed from alpha", |_| {

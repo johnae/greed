@@ -241,6 +241,7 @@ test(
 					message({
 						type = "answer",
 						agent = "eris/greed/agent-session:1",
+						question = "q1",
 						option = "no",
 						note = "not that",
 					})
@@ -248,7 +249,9 @@ test(
 				local answered = called[#called]
 				assert(
 					answered.method == "agent/answer"
+						and answered.params.question == "q1"
 						and answered.params.option == "no"
+						and answered.params.confirmed == false
 						and answered.params.note == "not that"
 				)
 			end)

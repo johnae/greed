@@ -83,6 +83,7 @@ function M.entry(entry: Entry): { [string]: any }
 			table.insert(options, { id = option.id, name = option.name, kind = option.kind })
 		end
 		out.permission = {
+			id = permission.id,
 			title = permission.title,
 			kind = permission.kind,
 			command = permission.command,
@@ -255,8 +256,8 @@ function M.conversation(s: Session, send: (s: Session, text: string) -> string?)
 			end
 			return nil, "that image isn't in the conversation any more"
 		end,
-		answer = function(option: string, note: string?)
-			return question.choose(s, option, note)
+		answer = function(given: agent.Answer)
+			return question.answer_from(s, given)
 		end,
 		stop = function()
 			session.cancel(s)

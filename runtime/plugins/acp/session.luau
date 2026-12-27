@@ -73,6 +73,9 @@ export type Task = {
 
 --- A question the agent waits on you for.
 export type Permission = {
+	--- What an answer from elsewhere names it by, so it can't land on
+	--- another question.
+	id: string,
 	title: string,
 	--- `title` is the question as it stands ("Remember for this project:
 	--- ..."), rather than what to allow.
@@ -1447,6 +1450,7 @@ function M.ask(
 	fine: string?
 ): (string?, string?, string?)
 	local permission: Permission = {
+		id = greed.hash.random(8),
 		title = title,
 		whole = whole,
 		kind = kind,

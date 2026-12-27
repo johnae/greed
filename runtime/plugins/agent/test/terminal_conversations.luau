@@ -145,16 +145,24 @@ test(
 			return hooks.held(id) ~= nil
 		end)
 		local asked = conversation.entries()
-		local question = asked[#asked]
+		local question: any = asked[#asked]
 		assert(
 			question.kind == "permission" and question.permission.title == "Bash: rm -rf build",
 			question.kind
 		)
+		local held = question.permission.id
 		assert(
-			not conversation.answer("allow-always", nil),
+			conversation.answer({ question = held, option = "allow-always" }) ~= nil,
 			"allowing for good isn't offered without rules"
 		)
-		assert(conversation.answer("reject", "keep the build"))
+		assert(
+			conversation.answer({ question = "one before", option = "allow" }) ~= nil,
+			"an answer meant for another question"
+		)
+		assert(
+			conversation.answer({ question = held, option = "reject", note = "keep the build" })
+				== nil
+		)
 		t:wait_for(function()
 			return decided ~= nil
 		end)
