@@ -274,7 +274,8 @@ button.steps { width: 100%; border: 0; background: none; text-align: left; }
 #photo { flex: none; width: 44px; padding: 0; font-size: 24px; font-weight: 400; }
 
 .composer { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; width: 100%; max-width: 48rem; margin: 0 auto; padding: 8px 16px; }
-.composer textarea { flex: 1; width: 0; max-height: 200px; resize: none; line-height: 1.5; }
+/* A share of the height, so the box fits above a keyboard on a short screen. */
+.composer textarea { flex: 1; width: 0; max-height: min(200px, 30dvh); resize: none; line-height: 1.5; }
 
 /* The status line, Greed's own: pills on the deepest shade. It's how you
    get around, under your thumb; with an agent open it says how it's doing. */
@@ -391,4 +392,9 @@ dialog.small { height: fit-content; max-height: 70dvh; }
   body[data-chat] .view { display: none; }
   [data-chat] .statusline nav { display: none; }
   [data-chat] .stop:not([hidden]) + .host { display: none; }
+}
+/* With the keyboard up on a small screen, the chat and the box get what room
+   there is. */
+@media (max-height: 420px) {
+  [data-chat] .chat-head, [data-chat] .statusline { display: none; }
 }
