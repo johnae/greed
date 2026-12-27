@@ -1,7 +1,8 @@
 -- The devices paired with the web page, and the one-time codes that pair
--- them. Kept in Greed's data folder, readable only by you, so any session
--- can make a code and the hub's page can take it. Only hashes are kept: a
--- device's token stays on the device.
+-- them. Kept in Greed's data folder, readable only by you. Any session may
+-- read them, but only the hub writes: two sessions writing at once would
+-- undo each other, and a device let go could come back. Only hashes are
+-- kept: a device's token stays on the device.
 
 local greed = require("@greed")
 
@@ -36,12 +37,17 @@ local function file(): string?
 	return if data then `{data}/web-devices.json` else nil
 end
 
+-- Fails when there's a file it can't read: taking that as no devices would
+-- let them all go.
 local function read(): Kept
 	local path = file()
-	local text = if path then greed.fs.read(path) else nil
+	if path == nil or greed.fs.stat(path) == nil then
+		return { devices = {}, codes = {} }
+	end
+	local text, why = greed.fs.read(path)
 	local kept = if text then greed.json.decode(text) else nil
 	if type(kept) ~= "table" then
-		return { devices = {}, codes = {} }
+		error(`can't read the paired devices: {why or path .. " isn't JSON"}`, 0)
 	end
 	return {
 		devices = if type(kept.devices) == "table" then kept.devices else {},
@@ -76,13 +82,47 @@ function M.list(): { Device }
 	return read().devices
 end
 
+--- Whether device `id` is still paired.
+function M.paired(id: string): boolean
+	for _, device in M.list() do
+		if device.id == id then
+			return true
+		end
+	end
+	return false
+end
+
+--- A one-time code and its hash, which pairs nothing until the hub expects
+--- it (`M.expect`).
+function M.fresh(): (string, string)
+	local code = greed.hash.random(16)
+	return code, greed.hash.sha256(code)
+end
+
+--- Lets the code with `hash` pair one device within `M.CODE_LIFE` seconds.
+function M.expect(hash: string)
+	local kept = read()
+	table.insert(kept.codes, { hash = hash, expires = os.time() + M.CODE_LIFE })
+	write(kept)
+end
+
+--- Has the code with `hash` pair nothing any more.
+function M.drop(hash: string)
+	local kept = read()
+	for i, code in kept.codes do
+		if code.hash == hash then
+			table.remove(kept.codes, i)
+			write(kept)
+			return
+		end
+	end
+end
+
 --- Makes a one-time code that pairs one device within `M.CODE_LIFE`
 --- seconds.
 function M.code(): string
-	local code = greed.hash.random(16)
-	local kept = read()
-	table.insert(kept.codes, { hash = greed.hash.sha256(code), expires = os.time() + M.CODE_LIFE })
-	write(kept)
+	local code, hash = M.fresh()
+	M.expect(hash)
 	return code
 end
 
@@ -120,6 +160,9 @@ end
 --- paired again.
 M.IDLE = 60 * 24 * 3600
 
+--- How often, in seconds, it's noted that a device was seen.
+M.SEEN_EVERY = 300
+
 --- The device that signs in with `token`, marked as seen now; nil for one
 --- that isn't paired, was let go, or wasn't seen for `M.IDLE` (which lets
 --- it go).
@@ -129,13 +172,16 @@ function M.find(token: string): Device?
 	local now = os.time()
 	for i, device in kept.devices do
 		if device.hash == hash then
-			if now - (device.seen or device.created) > M.IDLE then
+			local ago = now - (device.seen or device.created)
+			if ago > M.IDLE then
 				table.remove(kept.devices, i)
 				write(kept)
 				return nil
 			end
-			device.seen = now
-			write(kept)
+			if device.seen == nil or ago >= M.SEEN_EVERY then
+				device.seen = now
+				write(kept)
+			end
 			return device
 		end
 	end

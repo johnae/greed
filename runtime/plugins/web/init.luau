@@ -393,9 +393,31 @@ function M.snapshot(): {
 	return { type = "status", machines = greed.json.array(machines), colors = M.colors() }
 end
 
+-- Refuses the connections of devices that were let go.
+local function refuse_unpaired()
+	if next(signed) == nil then
+		return
+	end
+	local ok, list = pcall(devices.list)
+	if not ok then
+		-- It can't tell now; it looks again in a second.
+		return
+	end
+	local paired: { [string]: boolean } = {}
+	for _, device in list do
+		paired[device.id] = true
+	end
+	for connection, device in table.clone(signed) do
+		if not paired[device.id] then
+			refuse(connection, "this device was let go", "unpaired")
+		end
+	end
+end
+
 -- Sends each signed-in connection what the page shows, if it changed since
 -- it was last sent.
 local function update()
+	refuse_unpaired()
 	if next(signed) == nil then
 		return
 	end
@@ -815,9 +837,14 @@ function M.start(connection: number, message: { [string]: any })
 	local function failed(why: string)
 		send(connection, { type = "error", message = why, place = key })
 	end
+	local device = signed[connection]
 	local place, gone = session_for(key)
 	if place == nil then
 		failed(gone or "it didn't start")
+		return
+	end
+	-- Starting a session takes a while, and the device may be let go meanwhile.
+	if not devices.paired(device.id) then
 		return
 	end
 	local answer, why = hub.call(place, "agent/new", {
@@ -883,6 +910,16 @@ function M.receive(connection: number, text: string)
 	if type(message) ~= "table" or type(message.type) ~= "string" then
 		refuse(connection, "that's not a message Greed knows")
 		return
+	end
+	if signed[connection] then
+		if message.type == "pair" or message.type == "hello" then
+			refuse(connection, "this connection is signed in already")
+			return
+		end
+		refuse_unpaired()
+		if signed[connection] == nil then
+			return
+		end
 	end
 	if message.type == "pair" then
 		local code = message.code
@@ -1171,7 +1208,12 @@ function M.push_all()
 			greed.spawn(function()
 				local result, why = push.send(endpoint, subject())
 				if result == "gone" then
-					devices.set_push(device.id, nil)
+					-- Unless it gave another one meanwhile.
+					for _, now in devices.list() do
+						if now.id == device.id and now.push == endpoint then
+							devices.set_push(device.id, nil)
+						end
+					end
 				elseif result == "failed" then
 					problem = `can't push to {device.name}: {why}`
 				end
@@ -1221,15 +1263,58 @@ end
 --- Lets go of device `id` and closes its connections. False if there's no
 --- such device.
 function M.revoke(id: string): boolean
-	if not devices.revoke(id) then
-		return false
-	end
-	for connection, device in signed do
-		if device.id == id then
-			refuse(connection, "this device was let go", "unpaired")
+	local there = devices.revoke(id)
+	refuse_unpaired()
+	return there
+end
+
+-- What changes the paired devices and codes, which only the hub does.
+local changes: { [string]: (params: any) -> () } = {
+	-- `web/revoke`: lets go of the device `id`.
+	["web/revoke"] = function(params)
+		M.revoke(tostring(params.id))
+	end,
+	-- `web/code`: the code with `hash` pairs a device, or with `drop`
+	-- nothing any more.
+	["web/code"] = function(params)
+		local hash = tostring(params.hash)
+		if params.drop == true then
+			devices.drop(hash)
+		else
+			devices.expect(hash)
 		end
+	end,
+}
+
+for name, change in changes do
+	agent.method(name, function(request: greed.ControlRequest): { [string]: any }
+		agent.conversations.yours(request)
+		change(request.params or {})
+		return {}
+	end)
+end
+
+--- The session that writes the paired devices, nil for this one: the hub,
+--- or this one when there's none. Tests put their own in.
+function M.writer(): string?
+	local me = greed.session.current()
+	local other = if me then hub.hub() else nil
+	return if other ~= me then other else nil
+end
+
+--- Makes the change `name` ("web/revoke", "web/code") where the devices are
+--- written. Nil once done, else why it couldn't.
+function M.change(name: string, params: { [string]: any }): string?
+	local writer = M.writer()
+	if writer == nil then
+		local ok, err: any = pcall(function(): any
+			changes[name](params)
+			return nil
+		end)
+		return if ok then nil else tostring(err)
 	end
-	return true
+	local _, why = hub.call({ session = writer }, name, params)
+	return why
 end
 
 --- `text` as lines of half blocks, two rows of the code a line, with a
@@ -1354,7 +1439,17 @@ greed.command({
 	doc = "Pair a phone or browser with this machine's web page: a code to scan, or a link to open",
 	run = function()
 		M.reconcile()
-		local code, made = devices.code(), os.time()
+		-- The code shown, once the hub expects it, or why there's none.
+		local code: string? = nil
+		local trouble: string? = nil
+		local hash, made = "", 0
+		local function renew()
+			local fresh, its_hash = devices.fresh()
+			made = os.time()
+			trouble = M.change("web/code", { hash = its_hash })
+			code = if trouble then nil else fresh
+			hash = its_hash
+		end
 		local known: { [string]: boolean } = {}
 		for _, device in devices.list() do
 			known[device.id] = true
@@ -1363,25 +1458,35 @@ greed.command({
 		buffer:set_line_numbers(false)
 		local view = greed.float(buffer, { title = "Pair a device", width = 76, height = "90%" })
 		local drawn = ui.mount(buffer, function()
-			return pairing(code)
+			if trouble then
+				return ui.text(trouble, "error")
+			end
+			return if code then pairing(code) else ui.text("Making a code…", "comment")
 		end)
 		-- The hub may still be connecting, and may be another session, so what
 		-- it does is seen in the devices it keeps.
 		greed.spawn(function()
-			greed.sleep(M.PAIR_LOOK)
+			renew()
 			while view:valid() do
-				for _, device in devices.list() do
-					if not known[device.id] then
-						view:close()
-						greed.echo(`paired {device.name}`)
-						return
-					end
-				end
-				if os.time() - made >= devices.CODE_LIFE then
-					code, made = devices.code(), os.time()
-				end
 				drawn:redraw()
 				greed.sleep(M.PAIR_LOOK)
+				for _, device in devices.list() do
+					if view:valid() and not known[device.id] then
+						view:close()
+						greed.echo(`paired {device.name}`)
+					end
+				end
+				if view:valid() and (trouble or os.time() - made >= devices.CODE_LIFE) then
+					renew()
+				end
+			end
+			if code == nil then
+				return
+			end
+			-- A code no longer shown pairs nothing, whoever saw it.
+			local why = M.change("web/code", { hash = hash, drop = true })
+			if why then
+				greed.echo(`the pairing code works for a while still: {why}`)
 			end
 		end)
 	end,
@@ -1417,8 +1522,12 @@ greed.command({
 			greed.spawn(function()
 				greed.echo(`let {item.label} go? y yes, n no`)
 				if greed.next_key() == "y" then
-					M.revoke(item.value)
-					greed.echo("let go; it has to be paired again")
+					local why = M.change("web/revoke", { id = item.value })
+					greed.echo(
+						if why
+							then `it's still paired: {why}`
+							else "let go; it has to be paired again"
+					)
 				else
 					greed.echo("kept")
 				end

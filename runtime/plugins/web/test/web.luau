@@ -1,5 +1,6 @@
 local test = require("@greed/test")
 local greed = require("@greed")
+local hub = require("@hub")
 local web = require("@web")
 
 -- What the page was sent, by connection, and which connections were
@@ -144,6 +145,99 @@ test(":web-pair closes by itself once a device paired", function(t)
 	web.PAIR_LOOK = 1000
 end)
 
+test("a pairing code pairs nothing once another one paired a device", function(t)
+	web.devices.dirs.data = t:tempdir()
+	web.PAIR_LOOK = 10
+	t:buffer("|x")
+	t:run("web-pair")
+	assert((web.devices.pair(web.devices.code(), "phone")))
+	local file = `{web.devices.dirs.data}/web-devices.json`
+	t:wait_for(function()
+		return #greed.json.decode((assert(greed.fs.read(file)))).codes == 0
+	end)
+	assert(#t:floats() == 0, "its window closed")
+	web.PAIR_LOOK = 1000
+end)
+
+test(":web-pair shows a code only once the hub expects it, and why it doesn't", function(t)
+	web.devices.dirs.data = t:tempdir()
+	web.PAIR_LOOK = 10
+	local answering, reachable = false, false
+	local expected: { [string]: boolean } = {}
+	local dropped: { string } = {}
+	local writer, call = web.writer, hub.call
+	web.writer = function(): string?
+		return "work"
+	end
+	hub.call = function(_, _, params): (any, string?)
+		while not answering do
+			greed.sleep(5)
+		end
+		if params.drop then
+			table.insert(dropped, params.hash)
+		elseif reachable then
+			expected[params.hash] = true
+		end
+		return nil, if reachable then nil else "work doesn't answer"
+	end
+	local ok, err = pcall(function()
+		t:buffer("|x")
+		t:run("web-pair")
+		assert(not string.find(t:floats()[1], "#pair=", 1, true), "no code yet")
+		answering = true
+		t:wait_for(function()
+			return string.find(t:floats()[1], "work doesn't answer", 1, true) ~= nil
+		end)
+		assert(not string.find(t:floats()[1], "#pair=", 1, true), "no code that wouldn't work")
+		reachable = true
+		t:wait_for(function()
+			return string.find(t:floats()[1], "#pair=", 1, true) ~= nil
+		end)
+		local code = assert(string.match(t:floats()[1], "/#pair=(%x+)"))
+		local hash = greed.hash.sha256(code)
+		assert(expected[hash], "the hub expects the one shown")
+		t:keys("q")
+		t:wait_for(function()
+			return #dropped > 0
+		end)
+		assert(#dropped == 1 and dropped[1] == hash, "and no more once it's closed")
+	end)
+	web.writer, hub.call = writer, call
+	web.PAIR_LOOK = 1000
+	assert(ok, tostring(err))
+end)
+
+test("a change that can't be written says why", function()
+	local data = web.devices.dirs.data
+	web.devices.dirs.data = nil
+	local why = web.change("web/code", { hash = "00" })
+	web.devices.dirs.data = data
+	assert(why and string.find(why, "no data folder", 1, true), why)
+end)
+
+test("a device let go while a session starts gets no agent in it", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local called: { string } = {}
+	local call = hub.call
+	hub.call = function(_, method): (any, string?)
+		table.insert(called, method)
+		assert(web.revoke(web.devices.list()[1].id))
+		return { session = "wrath" }
+	end
+	web.projects["eris:/src/wrath"] = { place = { session = "greed" }, root = "/src/wrath" }
+	local ok, err = pcall(function()
+		captured(function(_, closed)
+			web.receive(1, message({ type = "pair", code = web.devices.code(), name = "phone" }))
+			web.receive(1, message({ type = "new", place = "eris:/src/wrath", agent = "claude" }))
+			assert(closed[1], "refused")
+		end)
+	end)
+	hub.call = call
+	web.projects["eris:/src/wrath"] = nil
+	assert(ok, tostring(err))
+	assert(#called == 1 and called[1] == "web/session", table.concat(called, ", "))
+end)
+
 test(":web-pair waits for the first connection from anywhere to show a code", function(t)
 	web.devices.dirs.data = t:tempdir()
 	web.PAIR_LOOK = 10
@@ -160,6 +254,111 @@ test(":web-pair waits for the first connection from anywhere to show a code", fu
 	end)
 	t:keys("q")
 	web.PAIR_LOOK = 1000
+end)
+
+test("a pairing code pairs nothing once its window closed", function(t)
+	web.devices.dirs.data = t:tempdir()
+	web.PAIR_LOOK = 10
+	t:buffer("|x")
+	t:run("web-pair")
+	local code = assert(string.match(t:floats()[1], "/#pair=(%x+)"))
+	t:keys("q")
+	local file = `{web.devices.dirs.data}/web-devices.json`
+	t:wait_for(function()
+		return #greed.json.decode((assert(greed.fs.read(file)))).codes == 0
+	end)
+	assert(web.devices.pair(code, "late") == nil, "it's gone")
+	web.PAIR_LOOK = 1000
+end)
+
+test("a device let go elsewhere is heard no more, and doesn't come back", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local device, token = web.devices.pair(web.devices.code(), "phone")
+	assert(device and token)
+	captured(function(sent, closed)
+		web.receive(1, message({ type = "hello", token = token }))
+		assert(sent[1][1].type == "welcome")
+		-- As another session's edit of the file.
+		assert(web.devices.revoke(device.id))
+		web.receive(1, message({ type = "todo-add", text = "no" }))
+		local last = sent[1][#sent[1]]
+		assert(last.kind == "unpaired" and closed[1], greed.json.encode(last))
+		web.receive(2, message({ type = "hello", token = token }))
+		assert(sent[2][1].kind == "unpaired" and closed[2], "nor signed in again")
+	end)
+	assert(#web.devices.list() == 0)
+end)
+
+test("a list of devices that can't be read lets none go", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local device, token = web.devices.pair(web.devices.code(), "phone")
+	assert(device and token)
+	local file = `{web.devices.dirs.data}/web-devices.json`
+	local kept = assert(greed.fs.read(file))
+	captured(function(sent, closed)
+		web.receive(1, message({ type = "hello", token = token }))
+		assert(greed.fs.write(file, "{ half"))
+		web.receive(1, message({ type = "visible", visible = true }))
+		assert(not closed[1], "it stays")
+		assert(not pcall(web.devices.code), "and nothing is written over it")
+		assert(greed.fs.read(file) == "{ half")
+		assert(greed.fs.write(file, kept))
+		assert(sent[1][1].type == "welcome")
+	end)
+end)
+
+test("a connection signs in once", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local device, token = web.devices.pair(web.devices.code(), "phone")
+	assert(device and token)
+	captured(function(sent, closed)
+		web.receive(1, message({ type = "hello", token = token }))
+		web.receive(1, message({ type = "hello", token = token }))
+		local last = sent[1][#sent[1]]
+		assert(last.type == "error" and last.kind == nil and closed[1], "but stays paired")
+	end)
+end)
+
+test("being seen is noted now and then, not at each sign-in", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local _, token = web.devices.pair(web.devices.code(), "phone")
+	local file = `{web.devices.dirs.data}/web-devices.json`
+	local kept = greed.json.decode((assert(greed.fs.read(file))))
+	local recent = os.time() - 60
+	kept.devices[1].seen = recent
+	assert(greed.fs.write(file, greed.json.encode(kept)))
+	assert(web.devices.find(token :: string))
+	assert(web.devices.list()[1].seen == recent, "a minute ago is close enough")
+	kept.devices[1].seen = os.time() - 3600
+	assert(greed.fs.write(file, greed.json.encode(kept)))
+	assert(web.devices.find(token :: string))
+	assert((web.devices.list()[1].seen :: number) > recent, "an hour ago isn't")
+end)
+
+test("only the hub writes the paired devices; others ask it", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local device = assert((web.devices.pair(web.devices.code(), "phone")))
+	local asked: { any } = {}
+	local answer: string? = nil
+	local writer, call = web.writer, hub.call
+	web.writer = function(): string?
+		return "work"
+	end
+	hub.call = function(place, method, params)
+		table.insert(asked, { session = place.session, method = method, params = params })
+		return nil, answer
+	end
+	local ok, err = pcall(function()
+		assert(web.change("web/revoke", { id = device.id }) == nil)
+		answer = "it's gone"
+		assert(web.change("web/revoke", { id = device.id }) == "it's gone", "and says why not")
+	end)
+	web.writer, hub.call = writer, call
+	assert(ok, tostring(err))
+	assert(asked[1].session == "work" and asked[1].method == "web/revoke")
+	assert(#web.devices.list() == 1, "untouched here")
+	assert(web.change("web/revoke", { id = device.id }) == nil)
+	assert(#web.devices.list() == 0, "done here when this is the hub")
 end)
 
 test("the page is served from the plugin's folder", function()

@@ -201,9 +201,9 @@ tool calls, starts new ones and changes your todos. Let a lost phone go with
   pointing its own name at 127.0.0.1.
 - A connection that doesn't sign in within 10 seconds is closed, and no
   more than 64 are served at once.
-- A pairing code works once, for ten minutes. It's in the link's `#`, so
-  it never reaches a server's logs, and the page takes it out of the
-  address once read.
+- A pairing code works once, for ten minutes, and stops working when you
+  close `:web-pair`. It's in the link's `#`, so it never reaches a server's
+  logs, and the page takes it out of the address once read.
 - An agent in Greed asks you before running `:web-pair`.
 
 ## Options
