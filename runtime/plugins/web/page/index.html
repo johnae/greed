@@ -81,6 +81,7 @@
     <button type="button" class="pill tab" data-view="machines">Machines</button>
   </nav>
   <span class="pill state" id="chat-state" role="status" hidden></span>
+  <button type="button" class="pill state working" id="chat-background" hidden></button>
   <span class="doing wave" id="chat-doing"></span>
   <button type="button" class="pill stop" id="stop" hidden>Stop</button>
   <span class="pill host" id="link" role="status">connecting</span>
@@ -102,6 +103,14 @@
   <ul class="rows" id="new-projects"></ul>
   <p class="quiet" id="new-none" hidden></p>
   <label class="own"><input type="checkbox" id="new-own"> Give it a workspace of its own</label>
+</dialog>
+
+<dialog id="background" class="small" aria-labelledby="background-title">
+  <header>
+    <h1 id="background-title" tabindex="-1" autofocus>In the background</h1>
+    <button type="button" class="quiet-button" id="background-close">Close</button>
+  </header>
+  <ul class="rows" id="background-list"></ul>
 </dialog>
 </body>
 </html>

@@ -1,6 +1,6 @@
 // An agent's transcript, live, and talking to it.
 
-import { $, button, el, onMachine, tell } from "./dom.js";
+import { $, ago, button, el, onMachine, tell } from "./dom.js";
 import { markdown } from "./markdown.js";
 import * as photos from "./photos.js";
 
@@ -65,6 +65,7 @@ export function welcomed(message) {
 export function close() {
   if (!chat) return;
   send({ type: "close" });
+  $("background").close();
   chat = null;
   delete document.body.dataset.chat;
   showState();
@@ -220,9 +221,17 @@ function showState() {
   pill.className = `pill state ${state}`;
   pill.textContent = state === "waiting" ? "for you" : state || "opening";
   pill.hidden = !chat;
-  const doing = state === "working" ? session.doing || session.tool || "" : "";
+  // What it left running, working or not; its turn done, the newest is what
+  // it does, as it may go on from there by itself.
+  const background = (chat && chat.background) || [];
+  const chip = $("chat-background");
+  chip.hidden = background.length === 0;
+  chip.textContent = `◌ ${background.length} in background`;
+  const newest = background[background.length - 1];
+  const doing = state === "working" ? session.doing || session.tool || "" : newest ? newest.description : "";
   const queued = session && session.queued && session.queued.length ? `${session.queued.length} queued` : "";
   $("chat-doing").textContent = [doing, queued].filter(Boolean).join(", ");
+  if ($("background").open) showBackground();
   $("photo").hidden = !images || !session || !session.images;
   $("stop").hidden = !/^(working|waiting)$/.test(state) || !session.stops;
 }
@@ -317,6 +326,20 @@ function foldSteps(from = 0) {
   }
 }
 
+// The list of what it left running, which the chip opens.
+function showBackground() {
+  const background = (chat && chat.background) || [];
+  if (background.length === 0) {
+    $("background").close();
+    return;
+  }
+  $("background-list").replaceChildren(...background.map((task) => {
+    const row = el("li", "background-task");
+    row.append(el("span", null, task.description), el("span", "when", ago(task.since)));
+    return row;
+  }));
+}
+
 // Applies a change from the hub: the entries from `from` on are replaced.
 function applyChange(change) {
   const list = $("entries");
@@ -328,6 +351,9 @@ function applyChange(change) {
   const statusBefore = chat.session && chat.session.status;
   if (change.session) {
     chat.session = change.session;
+    // How long each has run counts on here.
+    const now = Math.floor(Date.now() / 1000);
+    chat.background = (change.session.background || []).map((task) => ({ ...task, since: now - task.seconds }));
     showState();
   }
   const from = change.from - 1;
@@ -450,6 +476,11 @@ export function setup(sender) {
     addPhotos(files);
   });
   $("stop").addEventListener("click", () => chat && send({ type: "stop", agent: chat.key }));
+  $("chat-background").addEventListener("click", () => {
+    showBackground();
+    $("background").showModal();
+  });
+  $("background-close").addEventListener("click", () => $("background").close());
   const box = $("message");
   box.addEventListener("input", grow);
   box.addEventListener("paste", (event) => {

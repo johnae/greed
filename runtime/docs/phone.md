@@ -26,6 +26,10 @@ it works:
 - Three or more finished tool calls in a row fold to one line, like
   `✓ 6 steps · read 3 · ran 2 · 1 edit`, as in the editor
   (`agent-fold-steps`). Tap it to see them.
+- When the agent left work running in the background, like a long build,
+  the status line says how many (`◌ 2 in background`); tap it to see each
+  and how long it's been going. Once its turn is done, the newest is what
+  it's doing, since it may go on by itself when that ends.
 - A long chat opens at its end, and what came earlier loads as you scroll
   up.
 - Images show in the transcript, yours and the ones the agent sends, and

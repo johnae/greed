@@ -117,6 +117,20 @@ test("a command goes along whole, with what the agent says it's for", function(t
 	assert(done.description == "Run the tests", "still there once it's done")
 end)
 
+test("work left running in the background is said, and what the newest is", function(t)
+	local s = start(t, t:tempdir({}))
+	local id = `agent-session:{s.id}`
+	conversations.send(request({ id = id, text = "lingers" }))
+	t:wait_for(function()
+		return #acp.running_tasks(s) == 1
+	end)
+	local about: any = conversations.follow(request({ id = id })).session
+	assert(#about.background == 1, tostring(#about.background))
+	assert(about.background[1].description == "tail -f the log", about.background[1].description)
+	assert(about.background[1].seconds == 0, tostring(about.background[1].seconds))
+	acp.close(s)
+end)
+
 -- A 1 by 1 pixel PNG, as base64.
 local PIXEL =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="

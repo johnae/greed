@@ -106,6 +106,14 @@ function M.conversation(s: Session, send: (s: Session, text: string) -> string?)
 			return out
 		end,
 		about = function()
+			local background = {}
+			for _, task in session.running_tasks(s) do
+				table.insert(background, {
+					description = task.description,
+					kind = task.kind,
+					seconds = (greed.now() - task.started) // 1000,
+				})
+			end
 			return {
 				id = M.id(s),
 				name = s.name,
@@ -117,6 +125,9 @@ function M.conversation(s: Session, send: (s: Session, text: string) -> string?)
 				fold_steps = tonumber(greed.option.get("agent-fold-steps")),
 				doing = s.doing,
 				tool = s.tool,
+				-- What it left running, oldest first, which it may go on
+				-- from by itself when it ends.
+				background = greed.json.array(background),
 				mode = s.mode,
 				model = s.model,
 				queued = if s.queued then greed.json.array(s.queued) else nil,

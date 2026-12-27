@@ -332,6 +332,11 @@ dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 dialog .rows { flex: 1; min-height: 0; overflow-y: auto; margin-top: 8px; }
 dialog .quiet { flex: 1; }
 dialog .rows:empty { flex: none; }
+/* A short list: as high as what's in it. */
+dialog.small { height: fit-content; max-height: 70dvh; }
+.background-task { display: flex; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--rule); }
+.background-task > :first-child { flex: 1; min-width: 0; }
+.background-task > .when { flex: none; color: var(--muted); }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .chip { position: relative; display: flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 20px; background: var(--high); font-size: 15px; cursor: pointer; }
