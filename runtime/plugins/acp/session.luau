@@ -1175,17 +1175,28 @@ local function handlers(session: Session): Handlers
 		end
 		local call: any = params.toolCall or {}
 		local tool = session.tools[call.toolCallId or ""]
+		local kind = call.kind or (tool and tool.kind)
+		local input: any = if type(call.rawInput) == "table" then call.rawInput else {}
+		local command = command_of(input)
+		local url = if type(input.url) == "string" then input.url else nil
+		-- What it's given, but for those whose row shows it: an edit's diff,
+		-- the file it reads, a plan.
+		local preview = if kind == nil
+				or kind == "other"
+				or kind == "execute"
+				or kind == "fetch"
+			then agent.rest(input, kind, command ~= nil)
+			else nil
 		local chosen = M.ask(
 			session,
 			M.tool_title(call.title) or (tool and tool.title) or "a tool call",
-			call.kind or (tool and tool.kind),
+			kind,
 			options,
 			paths_of(call, session.cwd) or (tool and tool.locations),
 			nil,
-			command_of(call.rawInput),
-			if type(call.rawInput) == "table" and type(call.rawInput.url) == "string"
-				then call.rawInput.url
-				else nil
+			command,
+			url,
+			preview
 		)
 		if chosen == nil then
 			return { outcome = { outcome = "cancelled" } }

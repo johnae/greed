@@ -1,6 +1,8 @@
 // What an agent writes, as elements: the Markdown they use, nothing more.
 // Everything goes in as text, so nothing an agent says becomes markup.
 
+import { visible } from "./dom.js";
+
 const INLINE = /(`+)(.+?)\1|\*\*(.+?)\*\*|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])|(?<!\w)_(?!\s)(.+?)(?<!\s)_(?!\w)|\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>)\]]*[^\s<>)\].,;:!?'"])/g;
 
 function made(tag, ...inside) {
@@ -36,7 +38,7 @@ function inline(text) {
 
 /** `text` as a block of code, with a button that copies it. */
 function code(text) {
-  const pre = made("pre", text);
+  const pre = made("pre", visible(text));
   pre.className = "code";
   const around = made("div", pre);
   around.className = "code-block";

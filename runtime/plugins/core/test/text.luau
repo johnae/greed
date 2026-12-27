@@ -128,3 +128,17 @@ test("an option's fields come in order and once each, | and quoted text too", fu
 		table.concat(fields, ",")
 	)
 end)
+
+test("characters you wouldn't see are written out", function()
+	local visible = text.visible
+	assert(
+		visible("ls -la\n\tåäö 日本 👍🏽") == "ls -la\n\tåäö 日本 👍🏽",
+		"what shows stays"
+	)
+	assert(visible("a\u{202E}b\u{2066}c") == "a⟨U+202E⟩b⟨U+2066⟩c")
+	assert(visible("x\u{200B}\r\27[2K") == "x⟨U+200B⟩⟨U+000D⟩⟨U+001B⟩[2K")
+	assert(visible("t\u{E0041}") == "t⟨U+E0041⟩")
+	assert(visible("a\x80b") == "a�b")
+	local broken = visible("a\xE2\x80 \u{202E}")
+	assert(string.find(broken, "⟨U+202E⟩", 1, true), "text that isn't all UTF-8 too")
+end)

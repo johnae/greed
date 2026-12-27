@@ -17,7 +17,9 @@ it works:
   for a new line). While the agent works, the message waits its turn;
   while it asks something, the message rejects that and says what to do
   instead, as in the editor.
-- A question shows its answers as buttons. With text in the box, a
+- A question shows the whole of what you'd allow, as it's written (characters
+  you wouldn't see are spelled out, like `⟨U+202E⟩`), and its answers as
+  buttons. With text in the box, a
   rejection takes it along. A question only you may answer takes a second
   tap to allow. When it asks several things at once, you answer them one at
   a time, the first asked first, and the buttons wait a moment when a new

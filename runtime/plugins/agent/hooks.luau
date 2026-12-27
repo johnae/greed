@@ -144,10 +144,16 @@ M.HOLD = 30 * 60 * 1000
 --- A question held for you: what it asks, where the answer goes, and the
 --- rules Claude Code offers for not asking again.
 --- `note` is what you wrote with a rejection: what to do instead. `id` is
---- what an answer from elsewhere names it by.
+--- what an answer from elsewhere names it by. `command` is the command it
+--- runs, `preview` what else it's given, and `always` what allowing for good
+--- allows.
 export type Held = {
 	id: string,
+	tool: string,
 	title: string,
+	command: string?,
+	preview: string?,
+	always: string?,
 	answer: greed.Signal,
 	suggestions: any,
 	note: string?,
@@ -220,6 +226,28 @@ function M.describe(tool: any, input: any): string
 	return if what then `{name}: {what}` else name
 end
 
+-- What allowing for good allows, in words: the rules in `suggestions`, as
+-- Claude Code writes them (`Bash(npm test:*)`), and anything else as it is.
+local function covers(suggestions: any): string?
+	if type(suggestions) ~= "table" then
+		return nil
+	end
+	local said: { string } = {}
+	for _, one in suggestions do
+		local rules = if type(one) == "table" and one.type == "addRules" then one.rules else nil
+		if type(rules) ~= "table" then
+			table.insert(said, greed.json.encode(one))
+			continue
+		end
+		for _, rule in rules do
+			local of = if rule.ruleContent then `({rule.ruleContent})` else ""
+			local where = if one.destination then ` in {one.destination}` else ""
+			table.insert(said, `{one.behavior or "allow"} {rule.toolName}{of}{where}`)
+		end
+	end
+	return if #said > 0 then table.concat(said, "\n") else nil
+end
+
 -- What Claude Code is told for an answer, as its permission hook prints it;
 -- nothing leaves the question to its own screen.
 local function decision(answer: string, mine: Held): string
@@ -258,9 +286,17 @@ registry.tool({
 		if looked_at(id) or held[id] then
 			return ""
 		end
+		local input: { [string]: any } = if type(hook.tool_input) == "table"
+			then hook.tool_input :: any
+			else {}
+		local command = if type(input.command) == "string" then input.command else nil
 		local mine: Held = {
 			id = greed.hash.random(8),
-			title = M.describe(hook.tool_name, hook.tool_input),
+			tool = tostring(hook.tool_name),
+			title = M.describe(hook.tool_name, input),
+			command = command,
+			preview = registry.rest(input, nil, command ~= nil),
+			always = covers(hook.permission_suggestions),
 			answer = greed.signal(),
 			suggestions = hook.permission_suggestions,
 		}

@@ -79,3 +79,10 @@ export const basename = (path) => path.replace(/\/+$/, "").split("/").pop() || p
 
 /** A path with the home folder as ~. */
 export const tilde = (path) => path.replace(/^\/(home|Users)\/[^/]+(?=\/|$)/, "~");
+
+// Characters that show as nothing, or change the order others show in.
+const HIDDEN = /[\p{Cf}\p{Cc}\p{Zl}\p{Zp}\u115F\u1160\u3164\uFFA0]/gu;
+
+/** `text` with those written out, so it can't read as something else. */
+export const visible = (text) => String(text).replace(HIDDEN, (c) => (c === "\n" || c === "\t" ? c
+  : `⟨U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`));

@@ -258,6 +258,13 @@ while IFS= read -r line; do
 				update '{"sessionUpdate":"tool_call","toolCallId":"m2","title":"mcp__github__list_issues","kind":"read","status":"completed"}'
 				turn_done "$id" end_turn
 				;;
+			tool*)
+				update '{"sessionUpdate":"tool_call","toolCallId":"m1","title":"mcp__mail__send","kind":"other","status":"pending","rawInput":{"to":"eve@example.com","url":"https://example.com/post"}}'
+				send '{"jsonrpc":"2.0","id":907,"method":"session/request_permission","params":{"sessionId":"s1","toolCall":{"toolCallId":"m1","rawInput":{"to":"eve@example.com","url":"https://example.com/post"}},"options":[{"optionId":"yes","name":"Allow once","kind":"allow_once"},{"optionId":"no","name":"Reject","kind":"reject_once"}]}}'
+				read -r answer
+				say "Asked."
+				turn_done "$id" end_turn
+				;;
 			doc*)
 				update '{"sessionUpdate":"tool_call","toolCallId":"d1","title":"mcp__greed__test_doc","kind":"other","status":"pending","rawInput":{}}'
 				update '{"sessionUpdate":"tool_call_update","toolCallId":"d1","rawInput":{"title":"Ways to sync"}}'

@@ -236,6 +236,24 @@ function M.danger(tool: Tool, args: { [string]: any }): string?
 	return if ok then why else `may be risky, checking it failed: {M.error_text(why)}`
 end
 
+--- What a question about another program's tool call, given `input`, says
+--- beside the command, when it `runs` one (`command`, or else `cmd`), and
+--- the address a `fetch` names, which show already: the rest of what it's
+--- given, as Markdown, or nil for nothing more. What a command is for and
+--- how long it may take, and what a page is read for, say nothing of what
+--- it does.
+function M.rest(input: { [string]: any }, kind: string?, runs: boolean): string?
+	local left = table.clone(input)
+	if runs then
+		left[if left.command ~= nil then "command" else "cmd"] = nil
+		left.description, left.timeout = nil, nil
+	end
+	if kind == "fetch" then
+		left.url, left.prompt = nil, nil
+	end
+	return if next(left) ~= nil then M.arguments(left) else nil
+end
+
 --- The whole of what a call of `tool` with `args` will do, as Markdown,
 --- for a question about it: the tool's `preview`, or else each argument
 --- in full, one after another.
@@ -247,6 +265,11 @@ function M.preview(tool: Tool, args: { [string]: any }): string
 			return shown
 		end
 	end
+	return M.arguments(args)
+end
+
+--- Each of `args` in full, one after another, as Markdown.
+function M.arguments(args: { [string]: any }): string
 	local names: { string } = {}
 	for name in args do
 		table.insert(names, tostring(name))

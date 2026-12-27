@@ -86,33 +86,41 @@ function M.question(entry: any): string
 		return `{if no then "✗" else "✓"} **{literal(permission.title, 200)}** - {name}`
 	end
 	-- Room for the whole of a memory to keep.
-	local lines = { `❓ **{literal(permission.title, 400)}**` }
+	local visible = core.text.visible
+	local lines = { `❓ **{literal(visible(permission.title), 400)}**` }
 	if permission.flagged then
-		table.insert(lines, `⚠️ {literal(permission.flagged, 200)}`)
+		table.insert(lines, `⚠️ {literal(visible(permission.flagged), 200)}`)
 	end
 	if permission.command then
-		table.insert(lines, fenced(permission.command))
-	elseif permission.url then
-		table.insert(lines, permission.url)
+		table.insert(lines, fenced(visible(permission.command)))
+	end
+	if permission.url then
+		table.insert(lines, visible(permission.url))
 	end
 	local preview = permission.preview
 	if preview then
+		preview = visible(preview)
 		-- Cut so how to answer always shows, at a line's end.
-		if #preview > M.PREVIEW then
+		local more = #preview > M.PREVIEW
+		if more then
 			local cut = string.sub(preview, 1, M.PREVIEW)
-			preview = (string.match(cut, "^(.*)\n") or cut) .. "\n\n… the rest is in Greed"
+			preview = string.match(cut, "^(.*)\n") or cut
 		end
+		-- As it's written, so a link in it can't hide where it goes.
 		table.insert(lines, "")
-		table.insert(lines, preview)
+		table.insert(lines, fenced(preview))
+		if more then
+			table.insert(lines, "\n… the rest is in Greed")
+		end
 	end
 	for _, path in permission.locations or {} do
-		table.insert(lines, `\`{path}\``)
+		table.insert(lines, `\`{visible(path)}\``)
 	end
 	local answers = {}
 	for _, option in permission.options do
 		local reaction = M.REACTIONS[option.kind]
 		if reaction then
-			table.insert(answers, `{reaction} {option.name}`)
+			table.insert(answers, `{reaction} {visible(option.name)}`)
 		end
 	end
 	table.insert(answers, "or reply with what to do instead")

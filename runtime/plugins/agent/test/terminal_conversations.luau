@@ -137,7 +137,11 @@ test(
 				hook = {
 					hook_event_name = "PermissionRequest",
 					tool_name = "Bash",
-					tool_input = { command = "rm -rf build" },
+					tool_input = {
+						command = "# tidy\nrm -rf build",
+						description = "Tidies up",
+						sandbox = "off",
+					},
 				},
 			}, agent.caller())
 		end)
@@ -147,8 +151,15 @@ test(
 		local asked = conversation.entries()
 		local question: any = asked[#asked]
 		assert(
-			question.kind == "permission" and question.permission.title == "Bash: rm -rf build",
-			question.kind
+			question.kind == "permission"
+				and question.permission.title == "Bash runs a command"
+				and question.permission.command == "# tidy\nrm -rf build",
+			"the whole command, its lines kept"
+		)
+		assert(
+			string.find(question.permission.preview, "sandbox", 1, true)
+				and not string.find(question.permission.preview, "Tidies", 1, true),
+			question.permission.preview
 		)
 		local held = question.permission.id
 		assert(

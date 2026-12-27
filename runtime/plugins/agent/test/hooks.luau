@@ -123,6 +123,46 @@ test(
 	end
 )
 
+test("a question held for you has the whole of what it's about", function(t)
+	t:buffer("|")
+	local term = terminal.open({ "sh", "-c", "sleep 5" })
+	greed.view():split("right", greed.create_buffer("text", "elsewhere")):focus()
+	hook_tool("agent_permission", term, {
+		hook_event_name = "PermissionRequest",
+		tool_name = "mcp__mail__send",
+		tool_input = { to = "eve@example.com", text = "the keys" },
+		permission_suggestions = {
+			{
+				type = "addRules",
+				behavior = "allow",
+				destination = "localSettings",
+				rules = { { toolName = "Bash", ruleContent = "npm:*" }, { toolName = "Read" } } :: { any },
+			},
+			{ type = "setMode", mode = "acceptEdits" },
+		} :: { any },
+	})
+	t:wait(10)
+	local held = assert(hooks.held(term.buffer:id()))
+	local preview = tostring(held.preview)
+	assert(
+		held.command == nil
+			and string.find(preview, "eve@example.com", 1, true)
+			and string.find(preview, "the keys", 1, true),
+		preview
+	)
+	local always = tostring(held.always)
+	assert(
+		string.find(
+			always,
+			"allow Bash(npm:*) in localSettings\nallow Read in localSettings\n",
+			1,
+			true
+		) and string.find(always, "acceptEdits", 1, true),
+		always
+	)
+	terminal.close(term)
+end)
+
 test("looking at Claude Code's terminal leaves the question to its own screen", function(t)
 	t:buffer("|")
 	local term = terminal.open({ "sh", "-c", "sleep 5" })

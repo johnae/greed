@@ -212,7 +212,12 @@ function M.conversation(id: string): conversations.Conversation?
 					kind = "permission",
 					permission = {
 						id = held.id,
-						title = held.title,
+						title = if held.command
+							then `{held.tool} runs a command`
+							else string.match(held.title, "^[^\n]*"),
+						command = held.command,
+						preview = held.preview,
+						always = held.always,
 						kind = "execute",
 						options = greed.json.array(options_of(held)),
 					},

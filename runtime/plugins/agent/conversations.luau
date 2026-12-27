@@ -32,7 +32,8 @@
 -- `kind` ("user", "agent", "thought", "tool", "plan", "permission",
 -- "note") and `text`, `open`, `tool` ({ title, kind, command,
 -- description, status, detail, output, cut }), `items`, `permission`
--- ({ id, title, kind, command, firm, options = { { id, name, kind } } }),
+-- ({ id, title, kind, command, url, preview, locations, always (what an
+-- answer for good allows), firm, options = { { id, name, kind } } }),
 -- `chosen`, `doc` ({ name, title }, a doc the tool call wrote, which
 -- `doc/read` gives) and `images` ({ { id, width, height, loading } }, not ready yet
 -- while `loading`). A change sends the entries from the first that changed

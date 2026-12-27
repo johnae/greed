@@ -260,9 +260,12 @@ button.steps { width: 100%; border: 0; background: none; text-align: left; }
 .plan .completed { color: var(--muted); }
 
 .question { padding: 14px; background: var(--raised); border-radius: 8px; }
-.question .title { font-weight: 600; color: var(--waiting); }
+.question .title { font-weight: 600; color: var(--waiting); white-space: pre-wrap; overflow-wrap: anywhere; }
 .question .flagged { color: var(--waiting); font-size: 14px; }
 .question .whole { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); }
+/* In the order it's written, whatever script it's in. */
+.question .command { direction: ltr; unicode-bidi: bidi-override; }
+.question .covers { margin: 8px 0 4px; font-size: 14px; }
 .question .options { margin-top: 12px; }
 .question .chosen { color: var(--muted); font-size: 14px; }
 .question.answered .title { color: inherit; font-weight: 400; margin-bottom: 4px; }

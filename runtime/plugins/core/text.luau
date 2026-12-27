@@ -400,6 +400,59 @@ function M.literal(text: string): string
 	return (string.gsub(text, "([\\`*_~%[%]<>#|])", "\\%1"))
 end
 
+-- Characters that show as nothing, or change the order the ones around them
+-- show in, as ranges of code points.
+local HIDDEN: { { number } } = {
+	{ 0x00, 0x08 },
+	{ 0x0B, 0x1F },
+	{ 0x7F, 0x9F },
+	{ 0xAD, 0xAD },
+	{ 0x600, 0x605 },
+	{ 0x61C, 0x61C },
+	{ 0x6DD, 0x6DD },
+	{ 0x70F, 0x70F },
+	{ 0x890, 0x891 },
+	{ 0x8E2, 0x8E2 },
+	{ 0x115F, 0x1160 },
+	{ 0x180E, 0x180E },
+	{ 0x200B, 0x200F },
+	{ 0x2028, 0x202E },
+	{ 0x2060, 0x206F },
+	{ 0x3164, 0x3164 },
+	{ 0xFEFF, 0xFEFF },
+	{ 0xFFA0, 0xFFA0 },
+	{ 0xFFF9, 0xFFFB },
+	{ 0x110BD, 0x110BD },
+	{ 0x110CD, 0x110CD },
+	{ 0x13430, 0x1343F },
+	{ 0x1BCA0, 0x1BCA3 },
+	{ 0x1D173, 0x1D17A },
+	{ 0xE0000, 0xE007F },
+}
+
+--- `text` with each character that would show as nothing, or have others
+--- show in another order, written out (`⟨U+202E⟩`), for what you decide by:
+--- a command can't read as another. Line breaks and tabs stay.
+function M.visible(text: string): string
+	if not string.find(text, "[%z\1-\8\11-\31\127-\255]") then
+		return text
+	end
+	return (
+		string.gsub(text, utf8.charpattern, function(char)
+			if utf8.len(char) == nil then
+				return (string.gsub(char, "[\128-\255]+", "�"))
+			end
+			local code = utf8.codepoint(char)
+			for _, range in HIDDEN do
+				if code >= range[1] and code <= range[2] then
+					return string.format("⟨U+%04X⟩", code)
+				end
+			end
+			return char
+		end)
+	)
+end
+
 --- `text` cut to `width` cells, the last an ellipsis when it's longer.
 function M.clip(text: string, width: number): string
 	if M.width(text) <= width then

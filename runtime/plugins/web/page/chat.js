@@ -1,6 +1,6 @@
 // An agent's transcript, live, and talking to it.
 
-import { $, ago, button, el, onMachine, tell } from "./dom.js";
+import { $, ago, button, el, onMachine, tell, visible } from "./dom.js";
 import * as choose from "./choose.js";
 import * as docs from "./docs.js";
 import { markdown } from "./markdown.js";
@@ -139,15 +139,16 @@ function redrawQuestions() {
 function permissionNode(entry, waiting) {
   const permission = entry.permission;
   const card = el("div", entry.chosen || !waiting ? "question answered" : "question");
-  card.append(el("p", "title", permission.title));
-  if (permission.flagged) card.append(el("p", "flagged", permission.flagged));
-  // The whole of what you'd allow, never cut.
-  const whole = permission.command || permission.url;
-  if (whole) card.append(el("pre", "whole", whole));
-  if (permission.preview) {
-    const preview = el("div");
-    preview.append(markdown(permission.preview));
-    card.append(preview);
+  card.append(el("p", "title", visible(permission.title)));
+  if (permission.flagged) card.append(el("p", "flagged", visible(permission.flagged)));
+  // The whole of what you'd allow, never cut, and as it's written: Markdown
+  // would show a link without where it goes.
+  if (permission.command) card.append(el("pre", "whole command", visible(permission.command)));
+  for (const text of [permission.url, permission.preview, permission.locations?.join("\n")]) {
+    if (text) card.append(el("pre", "whole", visible(text)));
+  }
+  if (permission.always) {
+    card.append(el("p", "covers", "Allow always covers:"), el("pre", "whole", visible(permission.always)));
   }
   if (entry.chosen || !waiting) {
     card.append(el("p", "chosen", entry.chosen || "no longer asked"));
@@ -163,13 +164,14 @@ function permissionNode(entry, waiting) {
     const allows = !/^reject/.test(option.kind || "");
     // Questions only you may answer, firm ones, take a second tap to allow.
     let armed = false;
-    const answer = button(allows ? "option allow" : "option", option.name, () => {
+    const name = visible(option.name);
+    const answer = button(allows ? "option allow" : "option", name, () => {
       if (permission.firm && allows && !armed) {
         armed = true;
-        answer.textContent = `Tap again: ${option.name}`;
+        answer.textContent = `Tap again: ${name}`;
         setTimeout(() => {
           armed = false;
-          answer.textContent = option.name;
+          answer.textContent = name;
         }, 4000);
         return;
       }

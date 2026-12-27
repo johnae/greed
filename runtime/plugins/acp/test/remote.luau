@@ -472,6 +472,22 @@ test(
 	end
 )
 
+test("a question about another server's tool has what it's given", function(t)
+	local s = start(t, t:tempdir({}))
+	conversations.send(request({ id = `agent-session:{s.id}`, text = "tool" }))
+	settled(t, s)
+	local asked = session.pending(s)[1]
+	assert(asked.title == "mail: send" and asked.url == "https://example.com/post", asked.title)
+	local preview = tostring(asked.preview)
+	assert(
+		string.find(preview, "eve@example.com", 1, true)
+			and string.find(preview, "example.com/post", 1, true),
+		preview
+	)
+	acp.choose(s, "no")
+	settled(t, s)
+end)
+
 test("an answer from elsewhere goes to the question it names, or to none", function(t)
 	local s = start(t, t:tempdir({}))
 	local id = `agent-session:{s.id}`

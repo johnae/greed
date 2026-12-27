@@ -814,10 +814,15 @@ test("render: a question in the room shows the whole of what it asks to do", fun
 	assert(
 		has(
 			question,
-			"❓ **chat\\_send \\*ops\\***\n\nTo **ops**\n\n> deploying now\n> back in five"
+			"❓ **chat\\_send \\*ops\\***\n\n```\nTo **ops**\n\n> deploying now\n> back in five\n```"
 		),
 		question
 	)
+	s.entries[2].permission.command = "echo \u{202E}hi"
+	local hidden: string = remote.render.posts(s, {}, function()
+		return true
+	end)[2].text
+	assert(has(hidden, "echo ⟨U+202E⟩hi"), hidden)
 	-- A long one is cut so how to answer still shows.
 	local permission = s.entries[2].permission
 	permission.preview = string.rep("> a line of the message\n", 1000)

@@ -115,6 +115,7 @@ return table.freeze({
 	opens = registry.opens,
 	--- The whole of what a call will do, for the question asking you.
 	preview = registry.preview,
+	rest = registry.rest,
 	--- Asks about risky MCP calls of the agents the editor runs in their own
 	--- sessions (registry.luau).
 	asker = registry.asker,

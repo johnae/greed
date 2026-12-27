@@ -89,6 +89,9 @@ function M.entry(entry: Entry): { [string]: any }
 			command = permission.command,
 			url = permission.url,
 			preview = permission.preview,
+			locations = if permission.locations
+				then greed.json.array(permission.locations)
+				else nil,
 			flagged = permission.flagged,
 			firm = permission.firm,
 			options = greed.json.array(options),
