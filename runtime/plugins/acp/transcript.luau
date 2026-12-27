@@ -674,14 +674,16 @@ local function history(buffer: greed.Buffer, s: Session): { core.UiNode }
 	local said = M.speaker(s)
 	local speaker: ("user" | "agent")? = nil
 	local fold_at = tonumber(greed.option.get("agent-fold-steps")) or 0
-	-- The entries a folded run of steps covers are drawn by its line.
+	-- The entries a folded run of steps covers are drawn by its line; an
+	-- opened run's are drawn each as usual, and don't fold again.
 	local folded_to = 0
+	local opened_to = 0
 	for index, entry in s.entries do
 		local e = entry :: any
 		if index <= folded_to then
 			continue
 		end
-		if fold_at > 0 and e.kind == "tool" and foldable(s, index) then
+		if fold_at > 0 and index > opened_to and e.kind == "tool" and foldable(s, index) then
 			local last, calls = run_from(s, index)
 			if calls >= fold_at then
 				-- Opened, the line folds it again and each step follows as
@@ -710,6 +712,7 @@ local function history(buffer: greed.Buffer, s: Session): { core.UiNode }
 					folded_to = last
 					continue
 				end
+				opened_to = last
 			end
 		end
 		if e.kind == "thought" and (not thoughts or not string.find(e.text or "", "%S")) then

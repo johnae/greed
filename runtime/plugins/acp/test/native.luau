@@ -4085,6 +4085,13 @@ test("a run of finished tool calls folds to one line, which tab opens and folds 
 	greed.run("agent-fold")
 	text = view:buffer():text()
 	assert(string.find(text, "▾ 3 steps", 1, true) and string.find(text, "b.txt", 1, true), text)
+	-- Opened, the steps under it don't fold again, however few fold.
+	greed.option.set("agent-fold-steps", 2)
+	t:wait(50)
+	text = view:buffer():text()
+	assert(not string.find(text, "2 steps", 1, true), "folded inside the opened run: " .. text)
+	greed.option.set("agent-fold-steps", 3)
+	t:wait(50)
 	greed.run("agent-fold")
 	text = view:buffer():text()
 	assert(string.find(text, "✓ 3 steps · read 3 ▸", 1, true), "folded again: " .. text)
