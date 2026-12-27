@@ -226,6 +226,8 @@ div.tool, .tool > summary { display: flex; gap: 10px; align-items: baseline; fon
 /* What it did, on one line beside the title, which takes what's left;
    cut short past 60% of the row. */
 .detail { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+/* Under the title, past the mark. */
+.entry.tool > .pictures { margin-left: calc(1ch + 10px); font: 13px/1.5 var(--mono); }
 .tool > pre { max-height: 50vh; overflow-y: auto; }
 
 .plan { list-style: none; margin: 0; padding: 0; font-size: 15px; }

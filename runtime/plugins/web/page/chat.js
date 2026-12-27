@@ -170,18 +170,18 @@ function entryNode(entry, index) {
       const tool = entry.tool;
       const glyph = GLYPHS[tool.status] || "○";
       const summary = [el("span", `glyph ${tool.status || ""}`, glyph), el("span", "tool-title", tool.title)];
-      if (tool.detail && tool.detail[0]) summary.push(el("span", "detail", tool.detail[0]));
+      const detail = words((tool.detail && tool.detail[0]) || "");
+      if (detail) summary.push(el("span", "detail", detail));
       const output = words(tool.output || "");
-      if (output || shown) {
-        const body = el("div");
-        if (output) body.append(el("pre", null, (tool.cut ? "…\n" : "") + output));
-        if (shown) body.append(shown);
-        item.append(fold(index, "tool", summary, body));
+      if (output) {
+        item.append(fold(index, "tool", summary, el("pre", null, (tool.cut ? "…\n" : "") + output)));
       } else {
         const row = el("div", "tool");
         row.append(...summary);
         item.append(row);
       }
+      // Its images show under it, folded or not.
+      if (shown) item.append(shown);
       break;
     }
     case "plan": {

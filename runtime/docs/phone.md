@@ -20,7 +20,8 @@ it works:
 - A question shows its answers as buttons. With text in the box, a
   rejection takes it along. A question only you may answer takes a second
   tap to allow.
-- Thoughts and tool calls are folded; tap one to open it.
+- Thoughts and tool calls are folded; tap one to open it. A tool's images
+  show under it either way.
 - A long chat opens at its end, and what came earlier loads as you scroll
   up.
 - Images show in the transcript, yours and the ones the agent sends, and
