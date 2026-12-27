@@ -214,6 +214,24 @@ pre {
   line-height: 1.5;
 }
 
+/* Copy stays in the corner while a long line scrolls under it; the room
+   after the text lets the line's end out from behind it. */
+.code-block { position: relative; }
+.code-block:has(.copy) pre { padding-right: 72px; }
+.copy {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 10px 12px 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--accent);
+  font: 13px/1.5 var(--sans);
+}
+/* It covers the first line only, but takes taps a little below too. */
+.copy::after { content: ""; position: absolute; inset: 0 0 -10px; }
+
 details > summary { list-style: none; cursor: pointer; }
 details > summary::-webkit-details-marker { display: none; }
 .thought > summary { color: var(--muted); font-size: 14px; }

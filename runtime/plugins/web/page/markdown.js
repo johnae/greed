@@ -34,6 +34,26 @@ function inline(text) {
   return out;
 }
 
+/** `text` as a block of code, with a button that copies it. */
+function code(text) {
+  const pre = made("pre", text);
+  pre.className = "code";
+  const around = made("div", pre);
+  around.className = "code-block";
+  // Browsers have a clipboard only on https and localhost.
+  if (navigator.clipboard) {
+    const copy = made("button", "Copy");
+    copy.type = "button";
+    copy.className = "copy";
+    copy.onclick = async () => {
+      copy.textContent = await navigator.clipboard.writeText(text).then(() => "Copied", () => "Couldn't copy");
+      setTimeout(() => { copy.textContent = "Copy"; }, 1500);
+    };
+    around.append(copy);
+  }
+  return around;
+}
+
 const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 
@@ -95,12 +115,10 @@ export function markdown(text) {
     const heading = line.match(/^(#{1,6})\s+(.*)$/);
     if (fence) {
       flush();
-      const code = [];
-      for (at += 1; at < lines.length && !lines[at].trim().startsWith(fence[1]); at++) code.push(lines[at]);
+      const inside = [];
+      for (at += 1; at < lines.length && !lines[at].trim().startsWith(fence[1]); at++) inside.push(lines[at]);
       at += 1;
-      const node = made("pre", code.join("\n"));
-      node.className = "code";
-      out.append(node);
+      out.append(code(inside.join("\n")));
     } else if (heading) {
       flush();
       out.append(made(`h${Math.min(heading[1].length + 2, 6)}`, inline(heading[2])));

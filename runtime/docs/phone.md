@@ -44,6 +44,8 @@ it works:
 - A doc the agent wrote for you ([more](agents.md#a-plan-docs-and-decisions-you-share))
   shows as a card. Tap it to read it, and it follows along when the agent
   changes it. Docs, at the top of a chat, lists those in the project.
+- Code blocks have a Copy button, in the chat and in docs. It needs the page
+  over https, or on the machine itself.
 - A long chat opens at its end, and what came earlier loads as you scroll
   up.
 - Images show in the transcript, yours and the ones the agent sends, and
