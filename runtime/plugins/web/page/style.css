@@ -222,8 +222,10 @@ div.tool, .tool > summary { display: flex; gap: 10px; align-items: baseline; fon
 .glyph { flex: none; color: var(--working); }
 .glyph.completed { color: var(--done); }
 .glyph.failed { color: var(--failed); }
-.tool-title { min-width: 0; }
-.detail { color: var(--muted); }
+.tool-title { flex: 1; min-width: 0; }
+/* What it did, on one line beside the title, which takes what's left;
+   cut short past 60% of the row. */
+.detail { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .tool > pre { max-height: 50vh; overflow-y: auto; }
 
 .plan { list-style: none; margin: 0; padding: 0; font-size: 15px; }
