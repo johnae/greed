@@ -33,6 +33,9 @@ it works:
 - Typing `/` lists the slash commands there are, Greed's own (`/model`,
   `/effort`, `/mode`, ...) and the agent's; tap one to write it in. Greed's
   run in Greed, as from a chat room, and say what they did as a note.
+- `/resume` lists the project's other sessions, running and saved, with a
+  search field. Tap one to go on in it; a saved one is taken up again first.
+  Those of Claude Code in a terminal aren't listed.
 - `/model`, `/mode` and `/effort` list what there is to pick from, with the
   one in use marked. For Greed's own agent, `Another model…` goes on to the
   providers and their models. A model picked there becomes the `agent` role's,

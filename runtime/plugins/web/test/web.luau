@@ -267,6 +267,8 @@ test("what a slash command takes is listed and picked at the agent", function(t)
 		table.insert(called, { method = method, params = params })
 		if params.name == "gone" then
 			return nil, "there's nothing to pick from"
+		elseif params.name == "resume" then
+			return { chosen = true, id = "agent-session:7" }, nil
 		end
 		return { choices = { { value = "big", label = "Big", now = false } } }, nil
 	end
@@ -289,6 +291,14 @@ test("what a slash command takes is listed and picked at the agent", function(t)
 		local done: any = sent[1][#sent[1]]
 		assert(done.type == "done" and done.of == "choose", done.type)
 		assert(called[3].method == "agent/choose" and called[3].params.path[1] == "big")
+		assert(done.opens == nil, "nothing else to open")
+		web.receive(
+			1,
+			message({ type = "choose", agent = key, name = "resume", path = { "saved:a" } })
+		)
+		local resumed: any = sent[1][#sent[1]]
+		local opens = web.places[resumed.opens]
+		assert(opens and opens.id == "agent-session:7", tostring(resumed.opens))
 		web.receive(1, message({ type = "choose", agent = key, name = "gone", path = { "x" } }))
 		local failed: any = sent[1][#sent[1]]
 		assert(failed.type == "error" and failed.of == "choose", failed.type)

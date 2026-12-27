@@ -190,6 +190,60 @@ test("what /model and /mode take is listed elsewhere, and picked there", functio
 	acp.close(s)
 end)
 
+test("/resume lists the project's other sessions elsewhere, and goes on in one", function(t)
+	local root = t:tempdir({})
+	local kept = start(t, root)
+	assert(conversations.send(request({ id = `agent-session:{kept.id}`, text = "hello" })).sent)
+	settled(t, kept)
+	local kept_id = kept.session_id
+	acp.stop(kept)
+	local running = start(t, root)
+	-- The stand-in calls every session the same; a real agent doesn't.
+	running.session_id = "running"
+	assert(conversations.send(request({ id = `agent-session:{running.id}`, text = "hello" })).sent)
+	settled(t, running)
+	local fresh = start(t, root)
+	fresh.session_id = "fresh"
+	local id = `agent-session:{fresh.id}`
+
+	local about: any = conversations.follow(request({ id = id })).session
+	local found = false
+	for _, c in about.commands do
+		found = found or (c.name == "resume" and c.choices == true)
+	end
+	assert(found, "among the commands, with a list")
+
+	local listed: any = conversations.choices(request({ id = id, name = "resume" })).choices
+	local by: { [string]: any } = {}
+	for _, choice in listed do
+		by[choice.value] = choice
+	end
+	local again = by[`saved:{kept_id}`]
+	assert(#listed == 2 and again and again.label == "hello" and again.doc == "Fake", `{#listed}`)
+	local other = by[`agent-session:{running.id}`]
+	assert(other and other.when == "running", "the one running, by its id")
+
+	local function pick(from: string, value: string): any
+		return conversations.choose(request({ id = from, name = "resume", path = { value } }))
+	end
+	assert(not pcall(pick, id, "saved:nothing"), "none like that")
+	assert(table.find(acp.sessions(), fresh), "and it stays then")
+	local went = pick(id, again.value)
+	assert(not table.find(acp.sessions(), fresh), "nothing was said in it, so it goes")
+	local taken: any = nil
+	for _, s in acp.sessions() do
+		if `agent-session:{s.id}` == went.id then
+			taken = s
+		end
+	end
+	assert(taken, "the saved one, taken up")
+	settled(t, taken)
+	assert(taken.session_id == kept_id, tostring(taken.session_id))
+	assert(pick(went.id, other.value).id == other.value, "a running one is only gone to")
+	acp.close(taken)
+	acp.close(running)
+end)
+
 -- A 1 by 1 pixel PNG, as base64.
 local PIXEL =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="

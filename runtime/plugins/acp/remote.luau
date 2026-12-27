@@ -9,11 +9,13 @@ local core = require("@core")
 local agents = require("./agents")
 local native = require("./native")
 local session = require("./session")
+local saved = require("./saved")
 local slash = require("./slash")
 local question = require("./question")
 
 type Session = session.Session
 type Entry = session.Entry
+type Other = saved.Other
 
 local M = {}
 
@@ -97,14 +99,63 @@ end
 -- The plugin's own module, once set up: its slash commands.
 local plugin: Plugin? = nil
 
+-- The chat command that goes on in another session, which from elsewhere is
+-- picked from a list only.
+local RESUME = "resume"
+
+-- The sessions `/resume` offers in place of `s`, by the value each is picked
+-- with. One in a terminal has no transcript to go on in from elsewhere.
+local function resumable(acp: Plugin, s: Session): ({ slash.Choice }, { [string]: Other })
+	local choices: { slash.Choice } = {}
+	local by: { [string]: Other } = {}
+	for _, other in acp.others(s) do
+		if other.terminal then
+			continue
+		end
+		local running, entry = other.running, other.entry
+		local value = if running then M.id(running) else `saved:{entry and entry.session_id}`
+		by[value] = other
+		table.insert(choices, {
+			value = value,
+			label = other.title,
+			doc = other.agent,
+			now = false,
+			when = saved.last_used(other),
+		})
+	end
+	return choices, by
+end
+
+-- What there is to pick for the chat command `name` of `s`, after `path`.
+local function offered(s: Session, name: string, path: { string }): slash.Step?
+	if name == RESUME and plugin and #path == 0 then
+		local choices = resumable(plugin, s)
+		return {
+			choices = choices,
+			why = if #choices == 0 then "No other sessions in this project." else nil,
+		}
+	end
+	return slash.step(s, name, path)
+end
+
 -- Has `s` use what was picked for the chat command `name`, `path` being each
--- choice on the way to it; a note says what it did. Returns why it can't.
-local function choose(s: Session, name: string, path: { string }): string?
+-- choice on the way to it; a note says what it did. Returns why it can't, or
+-- the id of the session to go on in, for `/resume`.
+local function choose(s: Session, name: string, path: { string }): (string?, string?)
 	local picked = path[#path]
+	if name == RESUME and plugin and #path == 1 then
+		local _, by = resumable(plugin, s)
+		local other = by[picked]
+		if other == nil then
+			return "that session isn't there any more", nil
+		end
+		local again, why = plugin.go_on(other, s)
+		return why, if again then M.id(again) else nil
+	end
 	local before = table.move(path, 1, #path - 1, 1, {})
 	local step = if picked then slash.step(s, name, before) else nil
 	if plugin == nil or step == nil or core.text.trim(picked) == "" then
-		return `/{name} has no such choice`
+		return `/{name} has no such choice`, nil
 	end
 	local found: slash.Choice? = nil
 	for _, choice in step.choices do
@@ -113,14 +164,14 @@ local function choose(s: Session, name: string, path: { string }): string?
 		end
 	end
 	if (found == nil and not step.typed) or (found and found.more) then
-		return `/{name} has no choice called {picked}`
+		return `/{name} has no choice called {picked}`, nil
 	elseif #before > 0 then
 		plugin.note(s, native.use_model(s, before[2], picked))
 	else
 		local _, said = plugin.slash(s, `/{name} {picked}`)
 		plugin.note(s, said or picked)
 	end
-	return nil
+	return nil, nil
 end
 
 --- `s` as a conversation.
@@ -205,9 +256,9 @@ function M.conversation(s: Session, send: (s: Session, text: string) -> string?)
 			session.cancel(s)
 		end,
 		choices = function(name: string, path: { string })
-			return slash.step(s, name, path) :: any
+			return offered(s, name, path) :: any
 		end,
-		choose = function(name: string, path: { string }): string?
+		choose = function(name: string, path: { string }): (string?, string?)
 			return choose(s, name, path)
 		end,
 	}
@@ -220,6 +271,8 @@ type Plugin = {
 	slash: (s: Session, text: string) -> (boolean, string?),
 	slash_commands: (s: Session) -> { slash.Listed },
 	note: (s: Session, text: string) -> (),
+	others: (s: Session?) -> { Other },
+	go_on: (other: Other, s: Session?, shown: ((Session) -> ())?) -> (Session?, string?),
 	on_changed: (listener: (s: Session) -> ()) -> (),
 	start: (agent: agents.Agent, root: string, own: boolean?) -> (Session?, string?),
 }

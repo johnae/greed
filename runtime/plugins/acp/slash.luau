@@ -24,11 +24,18 @@ local M = {}
 --- What a command takes, as its picker and tab after it list it: `value`
 --- is what's given to the command, `label` what's shown, `doc` what it is,
 --- `now` whether it's the one the session has, and `more` whether it leads
---- to more to pick from.
-export type Choice = { value: string, label: string, doc: string?, now: boolean, more: boolean? }
+--- to more to pick from. `when` is when it was last used, where that matters.
+export type Choice = {
+	value: string,
+	label: string,
+	doc: string?,
+	now: boolean,
+	more: boolean?,
+	when: string?,
+}
 
 --- A slash command as it's listed elsewhere, Greed's or the agent's:
---- `choices` when `step` lists what it takes.
+--- `choices` when what it takes is picked from a list.
 export type Listed = { name: string, description: string, hint: string?, choices: boolean? }
 
 --- One of Greed's chat commands: `/name`, what it does, a hint for what

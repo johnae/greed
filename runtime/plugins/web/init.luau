@@ -623,11 +623,22 @@ function M.choices(connection: number, message: { [string]: any })
 	})
 end
 
+-- The key of the agent `id` at `place`, which just began, so it can be opened
+-- before its session's status has it.
+local function begin(place: hub.Place, id: string): string
+	local key = `{place.machine or agent.host().name}/{place.session}/{id}`
+	local where = { place = place, id = id }
+	M.places[key] = where
+	begun[key] = { where = where, expires = os.time() + M.BEGUN_FOR }
+	return key
+end
+
 --- Sends a message to an agent, answers its question, stops it or picks what
 --- a slash command takes, as you, for `connection`: `{ type = "send", agent,
 --- text }`, which takes the photos sent before it along, `{ type = "answer",
 --- agent, option, note? }`, `{ type = "stop", agent }` or `{ type =
 --- "choose", agent, name, path }`. It hears `{ type = "done", agent, of }`,
+--- with `opens`, the key of the agent to go on in, when that's another now,
 --- or an error saying why not.
 function M.talk(connection: number, message: { [string]: any })
 	local key = message.agent
@@ -665,12 +676,18 @@ function M.talk(connection: number, message: { [string]: any })
 			note = if type(message.note) == "string" then message.note else nil,
 		}
 	end
-	local _, why = hub.call(where.place, method, params)
+	local got, why = hub.call(where.place, method, params)
 	if why then
 		send(connection, { type = "error", message = why, agent = key, of = message.type })
-	else
-		send(connection, { type = "done", agent = key, of = message.type })
+		return
 	end
+	local id = if message.type == "choose" and type(got) == "table" then got.id else nil
+	send(connection, {
+		type = "done",
+		agent = key,
+		of = message.type,
+		opens = if id then begin(where.place, tostring(id)) else nil,
+	})
 end
 
 --- Tells `connection` where agents can be started besides the sessions
@@ -783,11 +800,7 @@ function M.start(connection: number, message: { [string]: any })
 		failed(why or "it didn't answer")
 		return
 	end
-	local agent_key = `{place.machine or agent.host().name}/{place.session}/{answer.id}`
-	local where = { place = place, id = tostring(answer.id) }
-	M.places[agent_key] = where
-	begun[agent_key] = { where = where, expires = os.time() + M.BEGUN_FOR }
-	send(connection, { type = "started", place = key, agent = agent_key })
+	send(connection, { type = "started", place = key, agent = begin(place, tostring(answer.id)) })
 end
 
 --- Answers questions an agent asks on a page, as you, for `connection`:

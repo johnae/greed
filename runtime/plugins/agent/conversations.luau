@@ -16,10 +16,12 @@
 --   agent/stop {id}                    ends what it's doing
 --   agent/choices {id, name, path?}    what its slash command `name` takes:
 --                                      `choices` ({ { value, label, doc,
---                                      now, more } }), `about`, `typed` and
---                                      `why`; `path` the choices with `more`
---                                      picked on the way
---   agent/choose {id, name, path}      picks the last of `path`
+--                                      now, more, when } }), `about`, `typed`
+--                                      and `why`; `path` the choices with
+--                                      `more` picked on the way
+--   agent/choose {id, name, path}      picks the last of `path`; its `id` is
+--                                      the conversation to go on in, when
+--                                      that's another, as after /resume
 --
 -- Each kind of agent provides its conversations by the prefix of its id:
 -- Greed's own and ACP agents (`agent-session:3`, the acp plugin), agents in
@@ -48,7 +50,8 @@ local M = {}
 --- it does now, and `image`, where it has them, gives an image's bytes, or
 --- nil and why not. `choices`, where its slash commands take some, lists
 --- those of one after the ones picked in `path`, nil when there are none, and
---- `choose` picks the last of `path`, giving why not when it can't.
+--- `choose` picks the last of `path`, giving why not when it can't, or else
+--- the id of the conversation to go on in when that's another.
 export type Conversation = {
 	count: () -> number,
 	entries: (from: number?, to: number?) -> { { [string]: any } },
@@ -58,7 +61,7 @@ export type Conversation = {
 	stop: (() -> ())?,
 	image: ((id: string) -> (string?, string?))?,
 	choices: ((name: string, path: { string }) -> { [string]: any }?)?,
-	choose: ((name: string, path: { string }) -> string?)?,
+	choose: ((name: string, path: { string }) -> (string?, string?))?,
 }
 
 --- The most of a tool's output that goes along, in bytes, from its end.
@@ -386,11 +389,11 @@ function M.choose(request: greed.ControlRequest): { [string]: any }
 	if choose == nil then
 		error("there's nothing to pick from", 0)
 	end
-	local problem = choose(tostring(params.name), steps(params.path))
+	local problem, id = choose(tostring(params.name), steps(params.path))
 	if problem then
 		error(problem, 0)
 	end
-	return { chosen = true }
+	return { chosen = true, id = id }
 end
 
 registry.method("agent/follow", M.follow)

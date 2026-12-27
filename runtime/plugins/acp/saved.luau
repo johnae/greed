@@ -30,6 +30,18 @@ export type Saved = {
 	tokens: number?,
 }
 
+--- Another session of a project, to go on with in place of one: its agent and
+--- title, when it was last used, and the session itself when it's `running`,
+--- else what was kept of it. `terminal` when its agent runs in a terminal.
+export type Other = {
+	agent: string,
+	title: string,
+	time: number,
+	terminal: boolean,
+	running: Session?,
+	entry: Saved?,
+}
+
 --- What Greed's own agent keeps of a session to take it up again: what
 --- was said as the model sees it, the transcript's entries, the role it
 --- used and the tool groups it switched on.
@@ -194,6 +206,11 @@ end
 
 --- The title of a session asked nothing yet.
 M.UNTITLED = "(nothing asked yet)"
+
+--- When `other` was last used, for a list of them.
+function M.last_used(other: Other): string
+	return if other.running then "running" else core.time.ago(os.time() - other.time)
+end
 
 --- What tells `s` apart: the name you gave it, else the title a model
 --- wrote, else the first line of what it was asked first.

@@ -276,7 +276,8 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-for (const part of [asks, chat, push, todos]) part.setup(send);
+for (const part of [asks, push, todos]) part.setup(send);
+chat.setup(send, openAgent);
 start.setup(send, openAgent);
 // Reloaded with an agent open: open it again once connected.
 if (history.state && history.state.agent) chat.open(history.state.agent, history.state.about);

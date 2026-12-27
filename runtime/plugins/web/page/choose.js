@@ -5,12 +5,13 @@
 import { $, tapRows, tell } from "./dom.js";
 
 let send = null;
+let opened = null;
 // What's being picked: the agent, the command's name, the choices picked on
 // the way and the step they led to (null until it comes), and the one being
 // set, if any.
 let picking = null;
 
-const TITLES = { model: "Model", mode: "Mode", effort: "Effort" };
+const TITLES = { model: "Model", mode: "Mode", effort: "Effort", resume: "Resume a session" };
 
 function render() {
   if (!picking) return;
@@ -27,8 +28,8 @@ function render() {
   });
   const rows = shown.map((choice) => ({
     name: choice.label,
-    when: choice.now ? "now" : choice.more ? "›" : "",
-    where: setting === choice.value ? "Switching…" : choice.doc,
+    when: choice.now ? "now" : choice.more ? "›" : choice.when || "",
+    where: setting === choice.value ? (name === "resume" ? "Opening…" : "Switching…") : choice.doc,
     busy: setting === choice.value,
     now: choice.now,
     run: () => (choice.more ? go([...path, choice.value]) : choose(choice.value)),
@@ -96,14 +97,22 @@ export function heard(message) {
   } else if (message.of === "choices" || message.of === "choose") {
     // Its answer doesn't matter once you've gone back.
     if (picking?.agent !== message.agent || (message.of === "choose" && picking.setting === null)) return true;
-    if (message.type === "done") close();
-    else fail(message.message);
+    if (message.type === "done") {
+      const label = picking.step.choices.find((choice) => choice.value === picking.setting)?.doc;
+      close();
+      if (message.opens) opened(message.opens, label);
+    } else fail(message.message);
   } else return false;
   return true;
 }
 
-export function setup(sender) {
+/**
+ * Asks with `sender`; `open(key, label)` shows the agent a pick goes on in,
+ * when that's another.
+ */
+export function setup(sender, open) {
   send = sender;
+  opened = open;
   $("choose-cancel").addEventListener("click", close);
   $("choose-back").addEventListener("click", () => go(picking.path.slice(0, -1)));
   $("choose").addEventListener("close", () => {

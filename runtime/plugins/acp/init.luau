@@ -949,8 +949,9 @@ local function from_elsewhere(s: Session): { slash.Command }
 end
 
 --- What can follow a slash in what's written to `s` from elsewhere:
---- Greed's chat commands `M.slash` runs, then the agent's own, each once,
---- with what it does and what it takes, `choices` when `slash.step` lists it.
+--- Greed's chat commands `M.slash` runs, `/resume`, then the agent's own,
+--- each once, with what it does and what it takes, `choices` when that's
+--- picked from a list.
 function M.slash_commands(s: Session): { slash.Listed }
 	local out: { slash.Listed } = {}
 	local taken: { [string]: boolean } = {}
@@ -962,6 +963,12 @@ function M.slash_commands(s: Session): { slash.Listed }
 			hint = c.hint,
 			choices = if c.choices then true else nil,
 		})
+	end
+	-- Picked from a list only, so `M.slash` doesn't run it.
+	local resume = slash.find(s, "/resume")
+	if resume then
+		taken.resume = true
+		table.insert(out, { name = resume.name, description = resume.doc, choices = true })
 	end
 	local offered: { session.Command } = s.commands or {}
 	for _, c in offered do
@@ -1646,60 +1653,81 @@ function M.clear(s: Session): (Session?, string?)
 	return fresh, nil
 end
 
---- Offers the other sessions of the project of `s` (or the one you're in),
---- running and kept, by when they were last used, those with `query` in
---- them when given. One picked shows in `view`, taken up first if kept.
---- `s` goes if nothing was said in it yet, as it'd only be left empty.
-function M.resume_picked(view: greed.View, s: Session?, query: string?)
+--- The other sessions of the project of `s` (or the one you're in), running
+--- and kept, those last used first.
+function M.others(s: Session?): { saved.Other }
 	local root = (s and s.root) or core.project.root()
 	local key = repository(root)
-	type Choice = { time: number, label: string, running: Session?, entry: Saved? }
-	local choices: { Choice } = {}
+	local others: { saved.Other } = {}
 	for _, other in sessions do
 		if other ~= s and other.status ~= "exited" and repository(other.root) == key then
-			table.insert(choices, {
+			table.insert(others, {
+				agent = other.name,
+				title = saved.title(other),
 				time = active[other.id] or os.time(),
-				label = `{other.name} · {saved.title(other)}`,
+				terminal = other.agent == IN_TERMINAL,
 				running = other,
 			})
 		end
 	end
 	for _, entry in M.saved(root) do
-		table.insert(choices, {
+		table.insert(others, {
+			agent = agent_title(entry),
+			title = entry.title,
 			time = entry.time,
-			label = `{agent_title(entry)} · {entry.title}`,
+			terminal = entry.agent == IN_TERMINAL,
 			entry = entry,
 		})
 	end
+	table.sort(others, function(a: saved.Other, b: saved.Other)
+		return a.time > b.time
+	end)
+	return others
+end
+
+--- Goes on with `other`, taken up first if it was kept: its session, or nil
+--- and why not. `shown` is given it before `s`, the one it's in place of,
+--- goes: it does if nothing was said in it yet, as it'd only be left empty.
+function M.go_on(other: saved.Other, s: Session?, shown: ((Session) -> ())?): (Session?, string?)
+	local again: Session?, err: string? = other.running, nil
+	if again == nil and other.entry then
+		again, err = M.resume(other.entry)
+	end
+	if again == nil then
+		return nil, `can't take it up: {err}`
+	end
+	if shown then
+		shown(again)
+	end
+	if s and s ~= again and untouched(s) then
+		M.close(s)
+	end
+	return again, nil
+end
+
+--- Offers the `others` of `s`, those with `query` in them when given. One
+--- picked shows in `view` (see `go_on`).
+function M.resume_picked(view: greed.View, s: Session?, query: string?)
+	local choices = M.others(s)
 	if #choices == 0 then
 		say("no other sessions to take up here")
 		return
 	end
-	table.sort(choices, function(a: Choice, b: Choice)
-		return a.time > b.time
-	end)
-	local now = os.time()
 	local items: { picker.Item } = {}
 	for _, choice in choices do
-		local when = if choice.running then "running" else core.time.ago(now - choice.time)
-		table.insert(items, { label = `{choice.label} · {when}`, value = choice })
+		local label = `{choice.agent} · {choice.title} · {saved.last_used(choice)}`
+		table.insert(items, { label = label, value = choice })
 	end
 	picker.pick("Take up a session", items, function(chosen)
-		local again: Session?, err: string? = chosen.value.running, nil
-		if again == nil then
-			again, err = M.resume(chosen.value.entry)
-		end
-		if again == nil then
-			say(`can't take it up: {err}`)
-			return
-		end
-		if view:valid() then
-			view:show(buffer_of(again))
-			view:focus()
-			transcript.focus_prompt(view)
-		end
-		if s and s ~= again and untouched(s) then
-			M.close(s)
+		local _, err = M.go_on(chosen.value, s, function(again)
+			if view:valid() then
+				view:show(buffer_of(again))
+				view:focus()
+				transcript.focus_prompt(view)
+			end
+		end)
+		if err then
+			say(err)
 		end
 	end, { query = query })
 end

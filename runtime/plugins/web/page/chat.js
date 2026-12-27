@@ -510,10 +510,11 @@ async function addPhotos(files) {
   if (problem) note(problem, "problem");
 }
 
-export function setup(sender) {
+/** Asks with `sender`; `opened(key, about)` shows another agent. */
+export function setup(sender, opened) {
   send = sender;
   photos.setup();
-  choose.setup(sender);
+  choose.setup(sender, (key, label) => opened(key, { ...chat.about, label }));
   $("earlier").addEventListener("click", askEarlier);
   // Reached by scrolling up, it's as good as tapped.
   $("transcript").addEventListener("scroll", ({ target }) => {
