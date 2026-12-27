@@ -158,6 +158,10 @@ M.sessions = {} :: { [string]: hub.Place }
 --- that can start one there. As last asked for (`M.list_projects`).
 M.projects = {} :: { [string]: { place: hub.Place, root: string } }
 
+--- The session asked on each machine, by its name, as last asked for
+--- projects: where folders are listed from too.
+M.asked = {} :: { [string]: hub.Place }
+
 -- Tells `connection` why it's refused, and closes it.
 local function refuse(connection: number, why: string, kind: string?)
 	send(connection, { type = "error", message = why, kind = kind })
@@ -642,7 +646,8 @@ end
 --- A machine whose greed is too old to say is left out.
 function M.list_projects(connection: number)
 	-- A session on each machine to ask, one of a project if there is one.
-	local asked: { [string]: hub.Place } = {}
+	local asked = M.asked
+	table.clear(asked)
 	for _, machine in M.snapshot().machines do
 		for _, session in machine.sessions do
 			local place = if session.key then M.sessions[session.key] else nil
@@ -672,6 +677,35 @@ function M.list_projects(connection: number)
 			})
 		end)
 	end
+end
+
+--- Tells `connection` the folders in folder `path` on `machine`: `{ type =
+--- "folders", machine, path }` is answered with `{ type = "folders",
+--- machine, asked, path, key, folders }`, `path` being where it is, `key`
+--- what starts an agent there (a project's key) and `folders` their names;
+--- or with `why` when it can't be.
+function M.folders(connection: number, message: { [string]: any })
+	local machine = tostring(message.machine)
+	local asked = tostring(message.path)
+	local place = M.asked[machine]
+	local function answer(out: { [string]: any })
+		out.type, out.machine, out.asked = "folders", machine, asked
+		send(connection, out)
+	end
+	if place == nil then
+		answer({ why = "that machine isn't known here" })
+		return
+	end
+	greed.spawn(function()
+		local found, why = hub.call(place, "web/folders", { path = asked })
+		if type(found) ~= "table" then
+			answer({ why = why or "it didn't answer" })
+			return
+		end
+		local key = `{machine}:{found.path}`
+		M.projects[key] = { place = place, root = tostring(found.path) }
+		answer({ path = found.path, key = key, folders = greed.json.array(found.folders or {}) })
+	end)
 end
 
 -- The session to start an agent in, for the session or project `key`
@@ -809,6 +843,8 @@ function M.receive(connection: number, text: string)
 		unfollow(connection)
 	elseif message.type == "projects" then
 		M.list_projects(connection)
+	elseif message.type == "folders" then
+		M.folders(connection, message)
 	elseif message.type == "new" then
 		M.start(connection, message)
 	elseif message.type == "send" or message.type == "answer" or message.type == "stop" then
@@ -958,6 +994,58 @@ agent.method("web/projects", function(request: greed.ControlRequest): { [string]
 		end
 	end
 	return { projects = greed.json.array(roots) }
+end)
+
+--- Where folders may be opened from a page: your home folder and what's in
+--- it, as an absolute path without `..` or a trailing slash; nil and why
+--- for anywhere else.
+function M.folder(path: string, home: string): (string?, string?)
+	if string.sub(home, 1, 1) ~= "/" then
+		return nil, "there's no home folder here"
+	end
+	local full = if path == "~"
+		then home
+		elseif string.sub(path, 1, 2) == "~/" then home .. string.sub(path, 2)
+		else path
+	if string.sub(full, 1, 1) ~= "/" then
+		return nil, "only folders in your home folder"
+	end
+	local parts: { string } = {}
+	for part in string.gmatch(full, "[^/]+") do
+		if part == ".." or part == "." then
+			return nil, "a path with . or .. in it"
+		end
+		table.insert(parts, part)
+	end
+	full = "/" .. table.concat(parts, "/")
+	local root = string.gsub(home, "/+$", "")
+	if full ~= root and string.sub(full, 1, #root + 1) ~= root .. "/" then
+		return nil, "only folders in your home folder"
+	end
+	return full, nil
+end
+
+-- `web/folders`: the folders in `path` on this machine, in your home folder,
+-- hidden ones too.
+agent.method("web/folders", function(request: greed.ControlRequest): { [string]: any }
+	agent.conversations.yours(request)
+	local params = request.params or {}
+	local home = greed.fs.dirs().home or ""
+	local path, refused = M.folder(tostring(params.path or "~"), home)
+	if path == nil then
+		error(refused, 0)
+	end
+	local entries, why = greed.fs.list(path, { hidden = true, ignored = true })
+	if entries == nil then
+		error(why or "there's no folder there", 0)
+	end
+	local folders: { string } = {}
+	for _, entry in entries do
+		if entry.dir then
+			table.insert(folders, entry.name)
+		end
+	end
+	return { path = path, folders = greed.json.array(folders) }
 end)
 
 -- `web/session`: the name of the session for the project at `root`, started

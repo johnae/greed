@@ -360,6 +360,70 @@ test("an agent is started from the page, in a session or a project without one",
 	assert(ok, tostring(err))
 end)
 
+test("folders open from a page only in your home folder", function()
+	assert(web.folder("~", "/home/me") == "/home/me")
+	assert(web.folder("~/src/", "/home/me") == "/home/me/src")
+	assert(web.folder("/home/me/src//", "/home/me") == "/home/me/src")
+	assert(web.folder("/home/mean", "/home/me") == nil, "a neighbour that starts the same")
+	assert(web.folder("/etc", "/home/me") == nil)
+	assert(web.folder("~/../other", "/home/me") == nil)
+	assert(web.folder("~/./src", "/home/me") == nil)
+	assert(web.folder("~user/src", "/home/me") == nil)
+	assert(web.folder("src", "/home/me") == nil)
+	assert(web.folder("~/a//b", "/home/me/") == "/home/me/a/b")
+	assert(web.folder("/etc", "") == nil, "no home, no folders")
+	assert(web.folder("/", "") == nil)
+	assert(web.folder("/etc", "/") == "/etc", "home being / is everything")
+end)
+
+test("a folder's folders are listed for a page, and an agent starts there", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local hub = require("@hub")
+	local call = hub.call
+	local called: { any } = {}
+	hub.call = function(place: any, method: string, params: any): (any, string?)
+		table.insert(called, { place = place, method = method, params = params })
+		if method == "web/folders" then
+			if params.path == "~/src/" then
+				return { path = "/home/me/src", folders = { "greed", "wrath" } }
+			end
+			return nil, "only folders in your home folder"
+		elseif method == "web/session" then
+			return { session = "src" }
+		end
+		return { id = "agent-session:7" }
+	end
+	local ok, err = pcall(function()
+		captured(function(sent, _)
+			web.receive(1, message({ type = "pair", code = web.devices.code(), name = "phone" }))
+			web.asked["eris"] = { session = "greed", via = "eris", machine = "eris" }
+			local function folders(machine: string, path: string): any
+				web.receive(1, message({ type = "folders", machine = machine, path = path }))
+				t:wait_for(function()
+					local last = sent[1][#sent[1]]
+					return last.type == "folders" and last.asked == path
+				end)
+				return sent[1][#sent[1]]
+			end
+			local listed = folders("eris", "~/src/")
+			assert(listed.path == "/home/me/src" and listed.key == "eris:/home/me/src", listed.key)
+			assert(#listed.folders == 2 and listed.folders[2] == "wrath")
+			assert(folders("eris", "/etc/").why == "only folders in your home folder")
+			assert(folders("attic", "~/").why == "that machine isn't known here")
+
+			web.receive(1, message({ type = "new", place = listed.key, agent = "claude" }))
+			local started = sent[1][#sent[1]]
+			assert(
+				started.type == "started" and started.agent == "eris/src/agent-session:7",
+				started.message
+			)
+			assert(called[3].method == "web/session" and called[3].params.root == "/home/me/src")
+		end)
+	end)
+	hub.call = call
+	assert(ok, tostring(err))
+end)
+
 test("the page hears which projects each machine has and what can start there", function(t)
 	web.devices.dirs.data = t:tempdir()
 	local hub = require("@hub")

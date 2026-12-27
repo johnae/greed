@@ -40,6 +40,10 @@ it works:
 
 New agent starts one: tap a project and its chat opens. The projects are
 the ones `space P` lists, on every machine whose Greed is new enough.
+To start one somewhere else, type a path like `~/src/`: it lists the
+folders there, and Open starts a session in the one you're in, with the
+agent. Only folders in your home folder are listed, hidden ones once you
+type a dot.
 Those with a session running say "open"; the others get one started. The
 agent you used last is picked already, and it can have a workspace of
 its own if the project is a repository.

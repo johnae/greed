@@ -1,6 +1,8 @@
 // Starting an agent: pick which, tap a project, and its chat opens. The
 // projects are the sessions running and, from each machine as it answers,
-// the ones a session could be started for.
+// the ones a session could be started for. Typing a path (`~/` or `/`)
+// goes through the folders of this machine instead, to start one anywhere
+// in your home folder.
 
 import { $, basename, button, el, keep, kept, onMachine, tell, tilde } from "./dom.js";
 
@@ -12,6 +14,46 @@ const known = new Map();
 let machines = [];
 // The project an agent is being started in, and the agent's title.
 let starting = null;
+// The folders of the folder last asked about, as the hub said them.
+let folders = null;
+
+// The path typed, split into the folder it's in and the start of a name;
+// null when it isn't a path.
+function typedPath() {
+  const text = $("new-find").value.trim();
+  if (!/^[~/]/.test(text)) return null;
+  const cut = text === "~" ? 1 : text.lastIndexOf("/") + 1;
+  return { folder: text.slice(0, cut) || "/", name: text.slice(cut) };
+}
+
+// Asks for the folders of the folder being typed in, unless they're here.
+function askFolders(typed) {
+  const machine = machines[0]?.name;
+  if (!machine || folders?.asked === typed.folder) return;
+  folders = { asked: typed.folder, waiting: true };
+  send({ type: "folders", machine, path: typed.folder });
+}
+
+// The rows for a path: open the folder typed in, or go into one of its own.
+function folderRows(typed, agent) {
+  if (folders?.asked !== typed.folder || folders.waiting || folders.why) return [];
+  const rows = [];
+  if (typed.name === "") {
+    const project = { key: folders.key, name: basename(folders.path), root: folders.path, machine: machines[0]?.name };
+    rows.push({ name: `Open ${project.name || project.root}`, where: tilde(project.root), when: "starts a session", mine: starting?.key === project.key, run: () => start(project, agent) });
+  }
+  // Hidden ones once a dot is typed.
+  const begins = typed.name.toLowerCase();
+  for (const name of folders.folders) {
+    if (!name.toLowerCase().startsWith(begins) || (name.startsWith(".") && !begins.startsWith("."))) continue;
+    const path = `${typed.folder}${name}/`;
+    rows.push({ name: `${name}/`, where: tilde(`${folders.path}/${name}`.replace("//", "/")), when: "go in", run: () => {
+      $("new-find").value = path;
+      render();
+    } });
+  }
+  return rows;
+}
 
 // The titles of the agents there are on any machine, by name.
 function agents() {
@@ -67,6 +109,16 @@ function render() {
     row.append(pick, title);
     return row;
   }));
+  const none = $("new-none");
+  const typed = typedPath();
+  if (typed) {
+    askFolders(typed);
+    const rows = folderRows(typed, agent);
+    showRows(rows);
+    none.hidden = rows.length > 0;
+    none.textContent = folders?.why || (folders?.waiting ? "Looking…" : "No folder called that.");
+    return;
+  }
   const words = $("new-find").value.toLowerCase().split(/\s+/).filter(Boolean);
   const several = isSeveral();
   const shown = projects().filter((project) => {
@@ -74,24 +126,32 @@ function render() {
     const text = `${project.root || project.name} ${project.machine}`.toLowerCase();
     return said?.agents.some((a) => a.name === agent) && words.every((word) => text.includes(word));
   });
-  $("new-projects").replaceChildren(...shown.map((project) => {
-    const item = el("li");
-    const row = button("project", undefined, () => start(project, agent));
-    const mine = starting?.key === project.key;
-    row.disabled = starting !== null;
-    const body = el("span", "body");
-    const top = el("span", "top");
-    top.append(el("span", "name", project.name), el("span", "when", project.running ? "open" : "starts a session"));
-    body.append(top);
-    const where = onMachine(tilde(project.root), several ? project.machine : null);
-    body.append(el("span", mine ? "where wave" : "where", mine ? "Starting…" : where));
-    row.append(body);
-    item.append(row);
-    return item;
-  }));
-  const none = $("new-none");
+  showRows(shown.map((project) => ({
+    name: project.name,
+    when: project.running ? "open" : "starts a session",
+    where: onMachine(tilde(project.root), several ? project.machine : null),
+    mine: starting?.key === project.key,
+    run: () => start(project, agent),
+  })));
   none.hidden = shown.length > 0;
   none.textContent = known.size === 0 ? "Asking your machines…" : words.length ? "No project called that." : "No projects to start one in.";
+}
+
+// Shows `rows` to tap, each `{ name, when, where, mine, run }`, `mine`
+// being the one an agent is starting in.
+function showRows(rows) {
+  $("new-projects").replaceChildren(...rows.map((row) => {
+    const item = el("li");
+    const tap = button("project", undefined, row.run);
+    tap.disabled = starting !== null;
+    const body = el("span", "body");
+    const top = el("span", "top");
+    top.append(el("span", "name", row.name), el("span", "when", row.when));
+    body.append(top, el("span", row.mine ? "where wave" : "where", row.mine ? "Starting…" : row.where));
+    tap.append(body);
+    item.append(tap);
+    return item;
+  }));
 }
 
 function start(project, agent) {
@@ -110,6 +170,7 @@ function problem(text) {
 
 function show() {
   starting = null;
+  folders = null;
   problem(null);
   $("new-find").value = "";
   $("new-own").checked = false;
@@ -128,6 +189,10 @@ export function status(now) {
 export function heard(message) {
   if (message.type === "projects") {
     known.set(message.machine, message);
+    render();
+  } else if (message.type === "folders") {
+    if (folders?.asked !== message.asked) return true;
+    folders = message;
     render();
   } else if (message.type === "started") {
     if (message.place !== starting?.key) return true;
