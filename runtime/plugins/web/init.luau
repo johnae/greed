@@ -483,12 +483,16 @@ local function signed_in(connection: number, device: devices.Device)
 end
 
 -- Where the agent `key` names is, or nil after telling `connection` it's gone.
-local function place_of(connection: number, key: any): { place: hub.Place, id: string }?
+local function place_of(
+	connection: number,
+	key: any,
+	of: string?
+): { place: hub.Place, id: string }?
 	local where = if type(key) == "string" then M.places[key] else nil
 	if where == nil then
 		send(
 			connection,
-			{ type = "error", message = "that agent isn't here any more", agent = key }
+			{ type = "error", message = "that agent isn't here any more", agent = key, of = of }
 		)
 	end
 	return where
@@ -594,10 +598,36 @@ function M.image(connection: number, message: { [string]: any })
 	send(connection, answer)
 end
 
---- Sends a message to an agent, answers its question or stops it, as you,
---- for `connection`: `{ type = "send", agent, text }`, which takes the
---- photos sent before it along, `{ type = "answer", agent, option, note? }`
---- or `{ type = "stop", agent }`. It hears `{ type = "done", agent, of }`,
+--- Sends `connection` what a slash command of an agent takes, to pick from:
+--- `{ type = "choices", agent, name, path }`, `path` being the choices picked
+--- on the way, is answered with the same and `step` (see `agent/choices`), or
+--- `why` not.
+function M.choices(connection: number, message: { [string]: any })
+	local where = place_of(connection, message.agent, message.type)
+	if where == nil then
+		return
+	end
+	local got, why = hub.call(
+		where.place,
+		"agent/choices",
+		{ id = where.id, name = message.name, path = message.path }
+	)
+	local found = type(got) == "table"
+	send(connection, {
+		type = "choices",
+		agent = message.agent,
+		name = message.name,
+		path = message.path,
+		step = if found then got else nil,
+		why = if found then nil else why or "it didn't answer",
+	})
+end
+
+--- Sends a message to an agent, answers its question, stops it or picks what
+--- a slash command takes, as you, for `connection`: `{ type = "send", agent,
+--- text }`, which takes the photos sent before it along, `{ type = "answer",
+--- agent, option, note? }`, `{ type = "stop", agent }` or `{ type =
+--- "choose", agent, name, path }`. It hears `{ type = "done", agent, of }`,
 --- or an error saying why not.
 function M.talk(connection: number, message: { [string]: any })
 	local key = message.agent
@@ -605,7 +635,7 @@ function M.talk(connection: number, message: { [string]: any })
 	if message.type == "send" then
 		images, photos[connection] = photos[connection], nil
 	end
-	local where = place_of(connection, key)
+	local where = place_of(connection, key, message.type)
 	if where == nil then
 		return
 	end
@@ -624,6 +654,9 @@ function M.talk(connection: number, message: { [string]: any })
 	elseif message.type == "stop" then
 		method = "agent/stop"
 		params = { id = where.id }
+	elseif message.type == "choose" then
+		method = "agent/choose"
+		params = { id = where.id, name = message.name, path = message.path }
 	else
 		method = "agent/answer"
 		params = {
@@ -634,7 +667,7 @@ function M.talk(connection: number, message: { [string]: any })
 	end
 	local _, why = hub.call(where.place, method, params)
 	if why then
-		send(connection, { type = "error", message = why, agent = key })
+		send(connection, { type = "error", message = why, agent = key, of = message.type })
 	else
 		send(connection, { type = "done", agent = key, of = message.type })
 	end
@@ -793,6 +826,8 @@ local function greeting(type: string, device: devices.Device): { [string]: any }
 		-- That it takes photos and hands out images, which the page may be
 		-- too new to count on.
 		images = true,
+		-- And that it lists what a slash command takes.
+		choices = true,
 	}
 end
 
@@ -847,8 +882,15 @@ function M.receive(connection: number, text: string)
 		M.folders(connection, message)
 	elseif message.type == "new" then
 		M.start(connection, message)
-	elseif message.type == "send" or message.type == "answer" or message.type == "stop" then
+	elseif
+		message.type == "send"
+		or message.type == "answer"
+		or message.type == "stop"
+		or message.type == "choose"
+	then
 		M.talk(connection, message)
+	elseif message.type == "choices" then
+		M.choices(connection, message)
 	elseif message.type == "photo" then
 		M.photo(connection, message.data)
 	elseif message.type == "image" then

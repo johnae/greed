@@ -7,7 +7,9 @@ local greed = require("@greed")
 local agent = require("@agent")
 local core = require("@core")
 local agents = require("./agents")
+local native = require("./native")
 local session = require("./session")
+local slash = require("./slash")
 local question = require("./question")
 
 type Session = session.Session
@@ -95,6 +97,32 @@ end
 -- The plugin's own module, once set up: its slash commands.
 local plugin: Plugin? = nil
 
+-- Has `s` use what was picked for the chat command `name`, `path` being each
+-- choice on the way to it; a note says what it did. Returns why it can't.
+local function choose(s: Session, name: string, path: { string }): string?
+	local picked = path[#path]
+	local before = table.move(path, 1, #path - 1, 1, {})
+	local step = if picked then slash.step(s, name, before) else nil
+	if plugin == nil or step == nil or core.text.trim(picked) == "" then
+		return `/{name} has no such choice`
+	end
+	local found: slash.Choice? = nil
+	for _, choice in step.choices do
+		if choice.value == picked then
+			found = choice
+		end
+	end
+	if (found == nil and not step.typed) or (found and found.more) then
+		return `/{name} has no choice called {picked}`
+	elseif #before > 0 then
+		plugin.note(s, native.use_model(s, before[2], picked))
+	else
+		local _, said = plugin.slash(s, `/{name} {picked}`)
+		plugin.note(s, said or picked)
+	end
+	return nil
+end
+
 --- `s` as a conversation.
 function M.conversation(s: Session, send: (s: Session, text: string) -> string?): agent.Conversation
 	return {
@@ -176,6 +204,12 @@ function M.conversation(s: Session, send: (s: Session, text: string) -> string?)
 		stop = function()
 			session.cancel(s)
 		end,
+		choices = function(name: string, path: { string })
+			return slash.step(s, name, path) :: any
+		end,
+		choose = function(name: string, path: { string }): string?
+			return choose(s, name, path)
+		end,
 	}
 end
 
@@ -184,7 +218,7 @@ type Plugin = {
 	sessions: () -> { Session },
 	send: (s: Session, text: string) -> string?,
 	slash: (s: Session, text: string) -> (boolean, string?),
-	slash_commands: (s: Session) -> { { name: string, description: string, hint: string? } },
+	slash_commands: (s: Session) -> { slash.Listed },
 	note: (s: Session, text: string) -> (),
 	on_changed: (listener: (s: Session) -> ()) -> (),
 	start: (agent: agents.Agent, root: string, own: boolean?) -> (Session?, string?),

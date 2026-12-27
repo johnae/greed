@@ -353,7 +353,11 @@ dialog.small { height: fit-content; max-height: 70dvh; }
 .project { display: flex; width: 100%; padding: 9px 16px; border: 0; background: none; text-align: left; }
 .project:disabled { opacity: 1; }
 .project .name { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 15px/1.5 var(--mono); }
+.project[aria-current] .name, .project[aria-current] .when { color: var(--accent); }
 .project .where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What a choice is, whole. */
+#choose-list .where { white-space: normal; }
+#choose-back { margin-left: -16px; }
 .own { display: flex; align-items: center; gap: 10px; min-height: 44px; border-top: 1px solid var(--rule); margin: 0 -16px; padding: 8px 16px 0; }
 .own input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 

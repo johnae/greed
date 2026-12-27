@@ -258,6 +258,50 @@ test(
 	end
 )
 
+test("what a slash command takes is listed and picked at the agent", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local hub = require("@hub")
+	local call = hub.call
+	local called: { any } = {}
+	hub.call = function(_place: any, method: string, params: any): (any, string?)
+		table.insert(called, { method = method, params = params })
+		if params.name == "gone" then
+			return nil, "there's nothing to pick from"
+		end
+		return { choices = { { value = "big", label = "Big", now = false } } }, nil
+	end
+	local ok: boolean, err: any = pcall(captured, function(sent, _)
+		web.receive(1, message({ type = "pair", code = web.devices.code(), name = "phone" }))
+		assert(sent[1][1].choices == true, "the page hears that it can")
+		local key = "eris/greed/agent-session:1"
+		web.places[key] = { place = { session = "greed" }, id = "agent-session:1" }
+
+		web.receive(1, message({ type = "choices", agent = key, name = "model", path = { "a" } }))
+		local got: any = sent[1][#sent[1]]
+		assert(got.type == "choices" and got.name == "model" and got.path[1] == "a", got.type)
+		assert(got.step.choices[1].value == "big" and called[1].method == "agent/choices")
+		assert(called[1].params.id == "agent-session:1" and called[1].params.path[1] == "a")
+		web.receive(1, message({ type = "choices", agent = key, name = "gone", path = {} }))
+		local refused: any = sent[1][#sent[1]]
+		assert(refused.step == nil and string.find(refused.why, "nothing", 1, true), refused.why)
+
+		web.receive(1, message({ type = "choose", agent = key, name = "model", path = { "big" } }))
+		local done: any = sent[1][#sent[1]]
+		assert(done.type == "done" and done.of == "choose", done.type)
+		assert(called[3].method == "agent/choose" and called[3].params.path[1] == "big")
+		web.receive(1, message({ type = "choose", agent = key, name = "gone", path = { "x" } }))
+		local failed: any = sent[1][#sent[1]]
+		assert(failed.type == "error" and failed.of == "choose", failed.type)
+		for _, kind in { "choices", "choose" } do
+			web.receive(1, message({ type = kind, agent = "left", name = "model", path = {} }))
+			local gone: any = sent[1][#sent[1]]
+			assert(gone.type == "error" and gone.of == kind, "the sheet hears the agent has left")
+		end
+	end)
+	hub.call = call
+	assert(ok, tostring(err))
+end)
+
 test("photos go with the next message, and a transcript's images come when asked for", function(t)
 	web.devices.dirs.data = t:tempdir()
 	local hub = require("@hub")

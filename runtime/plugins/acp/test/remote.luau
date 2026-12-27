@@ -153,6 +153,43 @@ test("slash commands go along, Greed's first, and Greed's run from elsewhere", f
 	acp.close(s)
 end)
 
+test("what /model and /mode take is listed elsewhere, and picked there", function(t)
+	local s = start(t, t:tempdir({}))
+	local id = `agent-session:{s.id}`
+	local listed: any = conversations.choices(request({ id = id, name = "model" }))
+	assert(#listed.choices == 2 and not listed.typed, tostring(#listed.choices))
+	local big = listed.choices[2]
+	assert(big.value == "berget/big" and big.label == "Big" and not big.now, big.value)
+
+	assert(conversations.choose(request({ id = id, name = "model", path = { big.value } })).chosen)
+	assert(s.model == "berget/big", s.model)
+	listed = conversations.choices(request({ id = id, name = "model" }))
+	assert(listed.choices[2].now, "marked as the one in use")
+	assert(conversations.choose(request({ id = id, name = "mode", path = { "plan" } })).chosen)
+	assert(s.mode == "plan", s.mode)
+
+	for _, wrong in
+		{
+			{ name = "model", path = { "huge" } },
+			{ name = "model", path = {} },
+			{ name = "model", path = { "Another model…", "ollama", "x" } },
+			{ name = "clear", path = { "yes" } },
+		} :: { any }
+	do
+		wrong.id = id
+		assert(not pcall(conversations.choose, request(wrong)), wrong.name)
+	end
+	assert(not pcall(conversations.choices, request({ id = id, name = "effort" })), "none here")
+	assert(not pcall(conversations.choices, request({ id = id, name = "model" }, "mcp")))
+	assert(
+		not pcall(
+			conversations.choose,
+			request({ id = id, name = "model", path = { "small" } }, "mcp")
+		)
+	)
+	acp.close(s)
+end)
+
 -- A 1 by 1 pixel PNG, as base64.
 local PIXEL =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="

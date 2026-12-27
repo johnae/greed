@@ -14,6 +14,12 @@
 --                                      id: its `data` as base64 and `type`
 --   agent/answer {id, option, note?}   answers the question it waits on
 --   agent/stop {id}                    ends what it's doing
+--   agent/choices {id, name, path?}    what its slash command `name` takes:
+--                                      `choices` ({ { value, label, doc,
+--                                      now, more } }), `about`, `typed` and
+--                                      `why`; `path` the choices with `more`
+--                                      picked on the way
+--   agent/choose {id, name, path}      picks the last of `path`
 --
 -- Each kind of agent provides its conversations by the prefix of its id:
 -- Greed's own and ACP agents (`agent-session:3`, the acp plugin), agents in
@@ -40,7 +46,9 @@ local M = {}
 --- `send` gives nil once it's on its way, else why not; `answer` whether it
 --- waited on a question with that option. `stop`, where it can, stops what
 --- it does now, and `image`, where it has them, gives an image's bytes, or
---- nil and why not.
+--- nil and why not. `choices`, where its slash commands take some, lists
+--- those of one after the ones picked in `path`, nil when there are none, and
+--- `choose` picks the last of `path`, giving why not when it can't.
 export type Conversation = {
 	count: () -> number,
 	entries: (from: number?, to: number?) -> { { [string]: any } },
@@ -49,6 +57,8 @@ export type Conversation = {
 	answer: (option: string, note: string?) -> boolean,
 	stop: (() -> ())?,
 	image: ((id: string) -> (string?, string?))?,
+	choices: ((name: string, path: { string }) -> { [string]: any }?)?,
+	choose: ((name: string, path: { string }) -> string?)?,
 }
 
 --- The most of a tool's output that goes along, in bytes, from its end.
@@ -345,12 +355,52 @@ function M.stop(request: greed.ControlRequest): { [string]: any }
 	return { stopped = true }
 end
 
+-- The choices picked on the way that `path` lists.
+local function steps(path: any): { string }
+	local out: { string } = {}
+	for _, value in if type(path) == "table" then path else {} do
+		table.insert(out, tostring(value))
+	end
+	return out
+end
+
+--- `agent/choices`: what one of its slash commands takes, to pick from.
+function M.choices(request: greed.ControlRequest): { [string]: any }
+	M.yours(request)
+	local params = request.params or {}
+	local choices = M.find(params.id).choices
+	local step = choices and choices(tostring(params.name), steps(params.path))
+	if step == nil then
+		error("there's nothing to pick from", 0)
+	end
+	local out = table.clone(step)
+	out.choices = greed.json.array(out.choices)
+	return out
+end
+
+--- `agent/choose`: picks one of what `agent/choices` lists.
+function M.choose(request: greed.ControlRequest): { [string]: any }
+	M.yours(request)
+	local params = request.params or {}
+	local choose = M.find(params.id).choose
+	if choose == nil then
+		error("there's nothing to pick from", 0)
+	end
+	local problem = choose(tostring(params.name), steps(params.path))
+	if problem then
+		error(problem, 0)
+	end
+	return { chosen = true }
+end
+
 registry.method("agent/follow", M.follow)
 registry.method("agent/entries", M.entries)
 registry.method("agent/send", M.send)
 registry.method("agent/image", M.image)
 registry.method("agent/answer", M.answer)
 registry.method("agent/stop", M.stop)
+registry.method("agent/choices", M.choices)
+registry.method("agent/choose", M.choose)
 
 greed.on("control.closed", function(event: greed.ControlClosed)
 	for _, following in followers do

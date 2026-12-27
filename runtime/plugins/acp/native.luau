@@ -2471,19 +2471,27 @@ function M.drives(s: Session): boolean
 	return states[s.id] ~= nil
 end
 
+-- Switches `s` to the model of the `agent` role, just picked: what to add to
+-- what's said when it can't.
+local function to_role(s: Session): string
+	local ok, err = DRIVER.set_model(s, M.ROLE)
+	return if ok then "" else `; can't switch to it: {err}`
+end
+
 --- Has `s`, a session of Greed's own agent, use a model you pick from
 --- those a provider lists: it plays the `agent` role from now on, kept as
 --- :models keeps it. Returns what happened, to tell you, or nil when you
 --- picked no provider.
 function M.pick_model(s: Session): string?
 	local said, changed = models.ask_role(M.ROLE)
-	if changed then
-		local ok, err = DRIVER.set_model(s, M.ROLE)
-		if not ok then
-			return `{said}; can't switch to it: {err}`
-		end
-	end
-	return said
+	return if said and changed then said .. to_role(s) else said
+end
+
+--- As `pick_model`, with `model` at `provider` picked already.
+function M.use_model(s: Session, provider: string, model: string): string
+	local said = models.use(M.ROLE, provider, model) .. to_role(s)
+	local _, missing = models.key_state(provider)
+	return if missing then `{said}; {missing}` else said
 end
 
 --- How hard the model of `s`, a session of Greed's own agent, thinks: as

@@ -16,6 +16,27 @@ export function button(className, text, onClick) {
   return node;
 }
 
+/**
+ * Fills `list` with `rows` to tap, each `{ name, when, where, busy, now, run }`:
+ * `busy` while it's being done, `now` when it's the one in use.
+ */
+export function tapRows(list, rows, disabled) {
+  list.replaceChildren(...rows.map((row) => {
+    const tap = button("project", undefined, row.run);
+    tap.disabled = disabled;
+    if (row.now) tap.setAttribute("aria-current", "true");
+    const body = el("span", "body");
+    const top = el("span", "top");
+    top.append(el("span", "name", row.name), el("span", "when", row.when));
+    body.append(top);
+    if (row.where) body.append(el("span", row.busy ? "where wave" : "where", row.where));
+    tap.append(body);
+    const item = el("li");
+    item.append(tap);
+    return item;
+  }));
+}
+
 /** Shows `text` in the line called `id`, or hides the line without any. */
 export function tell(id, text) {
   $(id).hidden = !text;

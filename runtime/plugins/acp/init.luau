@@ -950,13 +950,18 @@ end
 
 --- What can follow a slash in what's written to `s` from elsewhere:
 --- Greed's chat commands `M.slash` runs, then the agent's own, each once,
---- with what it does and what it takes.
-function M.slash_commands(s: Session): { { name: string, description: string, hint: string? } }
-	local out = {}
+--- with what it does and what it takes, `choices` when `slash.step` lists it.
+function M.slash_commands(s: Session): { slash.Listed }
+	local out: { slash.Listed } = {}
 	local taken: { [string]: boolean } = {}
 	for _, c in from_elsewhere(s) do
 		taken[c.name] = true
-		table.insert(out, { name = c.name, description = c.doc, hint = c.hint })
+		table.insert(out, {
+			name = c.name,
+			description = c.doc,
+			hint = c.hint,
+			choices = if c.choices then true else nil,
+		})
 	end
 	local offered: { session.Command } = s.commands or {}
 	for _, c in offered do
@@ -2026,7 +2031,10 @@ greed.command({
 		if named == nil then
 			return
 		elseif own and named == slash.ANOTHER_MODEL then
-			local said = native.pick_model(s)
+			-- Asked from elsewhere, nobody's at the editor to pick one.
+			local said = if remote_said
+				then "another model is picked in Greed, or from the list on the phone page"
+				else native.pick_model(s)
 			if said then
 				say(said)
 			end

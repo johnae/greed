@@ -33,6 +33,11 @@ it works:
 - Typing `/` lists the slash commands there are, Greed's own (`/model`,
   `/effort`, `/mode`, ...) and the agent's; tap one to write it in. Greed's
   run in Greed, as from a chat room, and say what they did as a note.
+- `/model`, `/mode` and `/effort` list what there is to pick from, with the
+  one in use marked. For Greed's own agent, `Another model…` goes on to the
+  providers and their models. A model picked there becomes the `agent` role's,
+  as in the editor, so new sessions use it too. A provider's key is still set
+  in Greed itself (`:models`).
 - A long chat opens at its end, and what came earlier loads as you scroll
   up.
 - Images show in the transcript, yours and the ones the agent sends, and

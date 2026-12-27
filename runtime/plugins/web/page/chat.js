@@ -1,6 +1,7 @@
 // An agent's transcript, live, and talking to it.
 
 import { $, ago, button, el, onMachine, tell } from "./dom.js";
+import * as choose from "./choose.js";
 import { markdown } from "./markdown.js";
 import * as photos from "./photos.js";
 
@@ -12,6 +13,8 @@ let send = null;
 let chat = null;
 // Whether the hub hands out images and takes photos; an older one doesn't.
 let images = false;
+// Whether it lists what a slash command takes.
+let choices = false;
 
 /** The key of the agent open, or null. */
 export const current = () => chat && chat.key;
@@ -60,6 +63,7 @@ export function follow() {
 /** Takes what the hub says it can as this device signs in. */
 export function welcomed(message) {
   images = message.images === true;
+  choices = message.choices === true;
   showState();
 }
 
@@ -67,6 +71,7 @@ export function close() {
   if (!chat) return;
   send({ type: "close" });
   $("background").close();
+  choose.close();
   chat = null;
   delete document.body.dataset.chat;
   showState();
@@ -428,6 +433,7 @@ function addEarlier({ before, from, entries, why }) {
 
 /** Handles what the hub says about the agent open; false for anything else. */
 export function heard(message) {
+  if (choose.heard(message)) return true;
   if (!chat || message.agent !== chat.key) return false;
   if (message.type === "transcript") {
     applyChange(message.change);
@@ -453,17 +459,31 @@ export function heard(message) {
   return true;
 }
 
+// The slash commands there are.
+const commands = () => chat?.session?.commands || [];
+
+// Opens the list of what the slash command `c` takes, in place of what's in
+// the box; false when there's none to pick from.
+function pick(c) {
+  if (!choices || !c?.choices) return false;
+  $("message").value = "";
+  grow();
+  showSlash();
+  choose.show(chat.key, c.name);
+  return true;
+}
+
 // While a command's name is typed after a slash, the commands it could be,
-// above the box; a tap writes it in.
+// above the box; a tap writes it in, or lists what it takes.
 function showSlash() {
   const list = $("slash");
   const box = $("message");
   const typed = /^\/(\S*)$/.exec(box.value);
-  const commands = (chat && chat.session && chat.session.commands) || [];
-  const matching = typed ? commands.filter((c) => c.name.startsWith(typed[1])) : [];
+  const matching = typed ? commands().filter((c) => c.name.startsWith(typed[1])) : [];
   list.hidden = matching.length === 0;
   list.replaceChildren(...matching.map((c) => {
     const row = button("slash-command", "", () => {
+      if (pick(c)) return;
       box.value = `/${c.name} `;
       box.focus();
       showSlash();
@@ -493,6 +513,7 @@ async function addPhotos(files) {
 export function setup(sender) {
   send = sender;
   photos.setup();
+  choose.setup(sender);
   $("earlier").addEventListener("click", askEarlier);
   // Reached by scrolling up, it's as good as tapped.
   $("transcript").addEventListener("scroll", ({ target }) => {
@@ -537,6 +558,7 @@ export function setup(sender) {
       note("The photos aren't ready yet.");
       return;
     }
+    if (text.startsWith("/") && pick(commands().find((c) => text === `/${c.name}`))) return;
     const pictures = photos.take();
     if (!text && pictures.length === 0) return;
     // Each on its own, since a message may only be so big.

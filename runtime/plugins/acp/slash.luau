@@ -11,6 +11,7 @@
 
 local greed = require("@greed")
 local core = require("@core")
+local models = require("@models")
 local session = require("./session")
 local native = require("./native")
 local transcript = require("./transcript")
@@ -21,9 +22,14 @@ type Item = core.CompletionItem
 local M = {}
 
 --- What a command takes, as its picker and tab after it list it: `value`
---- is what's given to the command, `label` what's shown, `doc` what it is
---- and `now` whether it's the one the session has.
-export type Choice = { value: string, label: string, doc: string?, now: boolean }
+--- is what's given to the command, `label` what's shown, `doc` what it is,
+--- `now` whether it's the one the session has, and `more` whether it leads
+--- to more to pick from.
+export type Choice = { value: string, label: string, doc: string?, now: boolean, more: boolean? }
+
+--- A slash command as it's listed elsewhere, Greed's or the agent's:
+--- `choices` when `step` lists what it takes.
+export type Listed = { name: string, description: string, hint: string?, choices: boolean? }
 
 --- One of Greed's chat commands: `/name`, what it does, a hint for what
 --- it takes, the editor command it runs (given what follows as its
@@ -86,7 +92,7 @@ M.COMMANDS = {
 			if native.drives(s) then
 				table.insert(
 					choices,
-					{ value = M.ANOTHER_MODEL, label = M.ANOTHER_MODEL, now = false }
+					{ value = M.ANOTHER_MODEL, label = M.ANOTHER_MODEL, now = false, more = true }
 				)
 			end
 			return choices
@@ -164,6 +170,53 @@ function M.find(s: Session, text: string): (Command?, string?)
 		end
 	end
 	return nil, nil
+end
+
+--- What there is to pick at one step: the choices, `about` what picking one
+--- does when that needs saying, `typed` whether something not listed may be
+--- named, and `why` there's nothing.
+export type Step = { choices: { Choice }, about: string?, typed: boolean?, why: string? }
+
+--- What the chat command `name` takes in `s`, for picking it away from the
+--- editor, `path` being the choices picked so far, each with `more`. Only
+--- `ANOTHER_MODEL` has more: the providers, then the models of one. Nil when
+--- there's no such step.
+function M.step(s: Session, name: string, path: { string }): Step?
+	local c = M.find(s, `/{name}`)
+	if c == nil or c.choices == nil then
+		return nil
+	elseif #path == 0 then
+		return { choices = c.choices(s) }
+	elseif name ~= "model" or path[1] ~= M.ANOTHER_MODEL or #path > 2 or not native.drives(s) then
+		return nil
+	end
+	local choices: { Choice } = {}
+	local provider = path[2]
+	if provider == nil then
+		for _, p in models.provider_choices() do
+			table.insert(
+				choices,
+				{ value = p.name, label = p.name, doc = p.about, now = false, more = true }
+			)
+		end
+		return { choices = choices }
+	end
+	local offered, why = models.offered(native.ROLE, provider)
+	for _, model in offered do
+		local now = model.about == "now"
+		table.insert(choices, {
+			value = model.id,
+			label = model.id,
+			doc = if now then nil else model.about,
+			now = now,
+		})
+	end
+	return {
+		choices = choices,
+		about = `This becomes the {native.ROLE} role's model, so new sessions use it too.`,
+		typed = true,
+		why = why,
+	}
 end
 
 --- Runs the chat command `c` with `arg`, as `find` found them.

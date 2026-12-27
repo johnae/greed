@@ -61,7 +61,10 @@ many of its last entries, fewer when they're big, and `agent/entries {id,
 before, last}` gives the ones before. `greed ctl call` reaches the session's
 methods: `agent/send {id, text}` sends a message as the transcript's box
 does, `agent/answer {id, option, note}` answers the question it waits on,
-and `agent/stop {id}` ends what it's doing. For Claude Code in a terminal, a
+and `agent/stop {id}` ends what it's doing. `agent/choices {id, name}` lists
+what its `/model`, `/mode` or `/effort` takes, and `agent/choose {id, name,
+path}` picks one (a choice with `more` leads to more of them: list those with
+it in `path`). For Claude Code in a terminal, a
 message is typed at its prompt only while it waits there, and the answers
 are `allow`, `allow-always` (when it offers rules) and `reject`. They work
 only from your shell, never for an agent connected over MCP. The [phone

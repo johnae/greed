@@ -1746,34 +1746,64 @@ end
 -- The item that lets you type a model's name in the model picker.
 local TYPE_NAME = "type a name…"
 
--- Asks which model `role` gets at the provider `name`: one of those it
--- lists, `start` first, or typed, when you pick that, type one that isn't
--- listed, or it lists none.
-local function pick_model(role: string, name: string, provider: Provider, start: string?): string?
-	local title = `Model for {role} at {name}`
+-- The model suggested for `role` at the provider `name`: the role's own when
+-- it's there, else the provider's preset.
+local function suggested(role: string, name: string): string?
+	local current = M.roles[role]
+	if current and current.provider == name then
+		return current.model
+	end
+	local preset = M.presets[name]
+	return if preset == nil then nil elseif role == "fast" then preset.fast else preset.reasoning
+end
+
+--- A model to pick, `about` saying "now" or "suggested" where it's that.
+export type Offered = { id: string, about: string? }
+
+--- The models to pick from for `role` at the provider `name`, the role's own
+--- or the provider's preset first and marked "now" or "suggested". None, and
+--- why, when it lists none; one can still be named.
+function M.offered(role: string, name: string): ({ Offered }, string?)
+	local provider = M.providers[name]
+	if provider == nil then
+		return {}, `the provider "{name}" isn't set up`
+	end
+	local start = suggested(role, name)
 	local ids, why = M.list(name)
 	if ids == nil or #ids == 0 then
-		greed.echo(
-			why
-				or if is_ollama(name, provider)
-					then `Ollama has no models yet: \`ollama pull {start or "llama3.2"}\``
-					else `{name} lists no models; type one`
-		)
-		return core.prompt.ask(title, start)
+		return {},
+			why or if is_ollama(name, provider)
+				then `Ollama has no models yet: \`ollama pull {start or "llama3.2"}\``
+				else `{name} lists no models; type one`
 	end
-	local items: { picker.Item } = {}
+	local offered: { Offered } = {}
 	if start then
 		local current = M.roles[role]
-		local now = current and current.provider == name and current.model == start
-		table.insert(
-			items,
-			{ label = start, detail = if now then "now" else "suggested", value = start }
-		)
+		local now = current and current.provider == name
+		table.insert(offered, { id = start, about = if now then "now" else "suggested" })
 	end
 	for _, id in ids do
 		if id ~= start then
-			table.insert(items, { label = id, value = id })
+			table.insert(offered, { id = id })
 		end
+	end
+	return offered, nil
+end
+
+-- Asks which model `role` gets at the provider `name`: one of those
+-- `offered`, or typed, when you pick that, type one that isn't listed, or it
+-- lists none.
+local function pick_model(role: string, name: string): string?
+	local title = `Model for {role} at {name}`
+	local start = suggested(role, name)
+	local offered, why = M.offered(role, name)
+	if why then
+		greed.echo(why)
+		return core.prompt.ask(title, start)
+	end
+	local items: { picker.Item } = {}
+	for _, model in offered do
+		table.insert(items, { label = model.id, detail = model.about, value = model.id })
 	end
 	table.insert(items, { label = TYPE_NAME, value = TYPE_NAME })
 	local typed: string? = nil
@@ -1788,52 +1818,60 @@ local function pick_model(role: string, name: string, provider: Provider, start:
 	return if item then item.value else typed
 end
 
+--- Has `role` use `model` at the provider `name` from now on, kept as
+--- `choose` keeps it. Returns what happened, to tell you.
+function M.use(role: string, name: string, model: string): string
+	local unkept = M.choose(role, name, model)
+	return `{role} uses {model} at {name}`
+		.. if unkept then ` for now (can't keep it: {unkept})` else ""
+end
+
 --- Has `role` use a model at the provider `name`, asking which: one of
---- those it lists (see `list`), the role's own or the provider's preset
---- first, or a name you type. Then asks for a key if the provider needs
---- one it hasn't got. Returns what happened, to tell you, and whether
---- `role` now uses the model picked.
+--- those it lists (see `offered`), or a name you type. Then asks for a key
+--- if the provider needs one it hasn't got. Returns what happened, to tell
+--- you, and whether `role` now uses the model picked.
 function M.ask_model(role: string, name: string): (string, boolean)
 	local provider = M.providers[name]
 	if provider == nil then
 		return `the provider "{name}" isn't set up`, false
 	end
-	local current = M.roles[role]
-	local preset = M.presets[name]
-	local start = if current and current.provider == name
-		then current.model
-		elseif preset then (if role == "fast" then preset.fast else preset.reasoning)
-		else nil
-	local model = pick_model(role, name, provider, start)
+	local model = pick_model(role, name)
 	if model == nil or model == "" then
 		return "no model chosen", false
 	end
-	local unkept = M.choose(role, name, model)
-	local said = `{role} uses {model} at {name}`
-		.. if unkept then ` for now (can't keep it: {unkept})` else ""
+	local said = M.use(role, name, model)
 	if M.key_state(name) == nil then
 		said ..= if provider.login then `; :login {name} signs in` else "; " .. M.ask_key(name)
 	end
 	return said, true
 end
 
+--- A provider to pick, `about` being its address and how it stands for keys.
+export type ProviderChoice = { name: string, about: string }
+
+--- The providers there are, by name.
+function M.provider_choices(): { ProviderChoice }
+	local choices: { ProviderChoice } = {}
+	for name, known in M.providers do
+		local provider = known :: Provider
+		table.insert(choices, {
+			name = name,
+			about = `{provider.url}  {M.key_state(name) or "no key yet"}`,
+		})
+	end
+	table.sort(choices, function(a: ProviderChoice, b: ProviderChoice)
+		return a.name < b.name
+	end)
+	return choices
+end
+
 --- Has `role` use a model you pick: a provider, then one of its models
 --- (see `ask_model`). Returns what happened, to tell you, or nil when you
 --- picked no provider, and whether `role` now uses the model picked.
 function M.ask_role(role: string): (string?, boolean)
-	local names: { string } = {}
-	for name in M.providers do
-		table.insert(names, name)
-	end
-	table.sort(names)
 	local items = {}
-	for _, name in names do
-		local provider = M.providers[name] :: Provider
-		table.insert(items, {
-			label = name,
-			detail = `{provider.url}  {M.key_state(name) or "no key yet"}`,
-			value = name,
-		})
+	for _, choice in M.provider_choices() do
+		table.insert(items, { label = choice.name, detail = choice.about, value = choice.name })
 	end
 	local item = picker.choose(`Provider for {role}`, items)
 	if item == nil then

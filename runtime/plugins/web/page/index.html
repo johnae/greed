@@ -106,6 +106,19 @@
   <label class="own"><input type="checkbox" id="new-own"> Give it a workspace of its own</label>
 </dialog>
 
+<dialog id="choose" aria-labelledby="choose-title">
+  <header>
+    <button type="button" class="quiet-button" id="choose-back" hidden>Back</button>
+    <h1 id="choose-title" tabindex="-1" autofocus></h1>
+    <button type="button" class="quiet-button" id="choose-cancel">Cancel</button>
+  </header>
+  <input type="search" class="field" id="choose-find" placeholder="Find" aria-label="Find a choice" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <p class="note problem" id="choose-note" role="alert" hidden></p>
+  <p class="note" id="choose-about" hidden></p>
+  <ul class="rows" id="choose-list"></ul>
+  <p class="quiet" id="choose-none" hidden></p>
+</dialog>
+
 <dialog id="background" class="small" aria-labelledby="background-title">
   <header>
     <h1 id="background-title" tabindex="-1" autofocus>In the background</h1>

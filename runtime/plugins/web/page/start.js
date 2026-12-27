@@ -4,7 +4,7 @@
 // goes through the folders of this machine instead, to start one anywhere
 // in your home folder.
 
-import { $, basename, button, el, keep, kept, onMachine, tell, tilde } from "./dom.js";
+import { $, basename, el, keep, kept, onMachine, tapRows, tell, tilde } from "./dom.js";
 
 let send = null;
 let opened = null;
@@ -137,21 +137,9 @@ function render() {
   none.textContent = known.size === 0 ? "Asking your machines…" : words.length ? "No project called that." : "No projects to start one in.";
 }
 
-// Shows `rows` to tap, each `{ name, when, where, mine, run }`, `mine`
-// being the one an agent is starting in.
+// Shows `rows` to tap, `mine` being the one an agent is starting in.
 function showRows(rows) {
-  $("new-projects").replaceChildren(...rows.map((row) => {
-    const item = el("li");
-    const tap = button("project", undefined, row.run);
-    tap.disabled = starting !== null;
-    const body = el("span", "body");
-    const top = el("span", "top");
-    top.append(el("span", "name", row.name), el("span", "when", row.when));
-    body.append(top, el("span", row.mine ? "where wave" : "where", row.mine ? "Starting…" : row.where));
-    tap.append(body);
-    item.append(tap);
-    return item;
-  }));
+  tapRows($("new-projects"), rows.map(({ mine, ...row }) => (mine ? { ...row, where: "Starting…", busy: true } : row)), starting !== null);
 }
 
 function start(project, agent) {

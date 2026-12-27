@@ -1134,6 +1134,65 @@ test("alt-M's Another model… has the agent use any model a provider lists", fu
 	models.roles.agent = nil
 end)
 
+test("Another model… is picked from elsewhere step by step, nothing opening here", function(t)
+	script({})
+	local s = ask(t, "hi")
+	local conversations: any = agent.conversations
+	local function request(path: { string }): any
+		return {
+			client = "shell",
+			params = { id = `agent-session:{s.id}`, name = "model", path = path },
+		}
+	end
+	local list, use = models.list, models.roles.agent
+	models.list = function(name: string): ({ string }?, string?)
+		if name == "ollama" then
+			return { "llama3.2", "qwen3" }, nil
+		end
+		return nil, "not listed here"
+	end
+	local ok: boolean, err: any = pcall(function()
+		local roles = conversations.choices(request({})).choices
+		local another = roles[#roles]
+		assert(another.more and another.label == "Another model…", another.label)
+		assert(not pcall(conversations.choose, request({ another.value })), "it only leads on")
+
+		local providers: { string } = {}
+		for _, choice in conversations.choices(request({ another.value })).choices do
+			assert(choice.more, choice.value)
+			table.insert(providers, choice.value)
+		end
+		assert(table.find(providers, "ollama"), table.concat(providers, " "))
+
+		local step = conversations.choices(request({ another.value, "ollama" }))
+		local ids: { string } = {}
+		for _, choice in step.choices do
+			table.insert(ids, choice.value)
+		end
+		assert(table.find(ids, "qwen3") and step.typed, table.concat(ids, " "))
+		assert(string.find(step.about, "new sessions", 1, true), step.about)
+		local unlisted = conversations.choices(request({ another.value, "openai" }))
+		assert(#unlisted.choices == 0 and unlisted.why == "not listed here", unlisted.why)
+
+		assert(conversations.choose(request({ another.value, "ollama", "qwen3" })).chosen)
+		local role = models.roles.agent
+		assert(role.provider == "ollama" and role.model == "qwen3", role.model)
+		assert(s.model == "agent", s.model)
+		local last = s.entries[#s.entries]
+		assert(last.kind == "note" and string.find(last.text, "qwen3", 1, true), last.text)
+		assert(conversations.choose(request({ another.value, "ollama", "my-own" })).chosen)
+		assert(models.roles.agent.model == "my-own", "one not listed can be named")
+
+		assert(conversations.send({
+			client = "shell",
+			params = { id = `agent-session:{s.id}`, text = "/model Another model…" },
+		}).sent)
+		assert(#t:floats() == 0, "no picker opens in the editor")
+	end)
+	models.list, models.roles.agent = list, use
+	assert(ok, tostring(err))
+end)
+
 test("a group switched on in one turn is offered in the next", function(t)
 	local asked = script({
 		{
