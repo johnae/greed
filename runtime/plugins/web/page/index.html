@@ -57,6 +57,7 @@
         <h1 id="chat-title"></h1>
         <p class="where" id="chat-where"></p>
       </div>
+      <button type="button" class="quiet-button" id="docs-open" hidden>Docs</button>
     </header>
     <div class="transcript" id="transcript">
       <button type="button" class="quiet-button" id="earlier" hidden>Show earlier</button>
@@ -117,6 +118,17 @@
   <p class="note" id="choose-about" hidden></p>
   <ul class="rows" id="choose-list"></ul>
   <p class="quiet" id="choose-none" hidden></p>
+</dialog>
+
+<dialog id="docs" aria-labelledby="docs-title">
+  <header>
+    <button type="button" class="quiet-button" id="docs-back" hidden>Back</button>
+    <h1 id="docs-title" tabindex="-1" autofocus></h1>
+    <button type="button" class="quiet-button" id="docs-close">Close</button>
+  </header>
+  <p class="note" id="docs-note" role="status" hidden></p>
+  <ul class="rows" id="docs-list" hidden></ul>
+  <article class="doc" id="doc" tabindex="0" aria-labelledby="docs-title" hidden></article>
 </dialog>
 
 <dialog id="background" class="small" aria-labelledby="background-title">

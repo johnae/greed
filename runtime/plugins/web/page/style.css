@@ -184,19 +184,20 @@ button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 #earlier { display: block; }
 .entries { list-style: none; margin-block: 0; padding: 0; }
 .entry { margin: 0 0 14px; overflow-wrap: anywhere; }
-.entry p { margin: 0 0 8px; }
-.entry :is(h3, h4, h5, h6) { margin: 16px 0 6px; font-size: 16px; font-weight: 650; }
-.entry :is(ul, ol):not(.plan) { margin: 0 0 8px; padding-left: 1.4em; }
-.entry li { margin: 2px 0; }
-.entry ul:not(.plan) { list-style: disc; }
-.entry code { padding: 1px 4px; background: var(--raised); border-radius: 4px; }
-.entry a { color: var(--accent); }
-.entry blockquote { margin: 0 0 8px; padding-left: 12px; border-left: 2px solid var(--rule); color: var(--muted); }
-.entry hr { border: 0; border-top: 1px solid var(--rule); margin: 12px 0; }
-.entry .table { overflow-x: auto; margin: 0 0 8px; }
-.entry table { border-collapse: collapse; font-size: 14px; }
-.entry :is(th, td) { padding: 5px 12px 5px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
-.entry th { color: var(--muted); font-weight: 600; }
+:is(.entry, .doc) p { margin: 0 0 8px; }
+:is(.entry, .doc) :is(h3, h4, h5, h6) { margin: 16px 0 6px; font-size: 16px; font-weight: 650; }
+:is(.entry, .doc) :is(ul, ol):not(.plan) { margin: 0 0 8px; padding-left: 1.4em; }
+:is(.entry, .doc) .task { list-style: none; margin-left: -1.4em; }
+:is(.entry, .doc) li { margin: 2px 0; }
+:is(.entry, .doc) ul:not(.plan) { list-style: disc; }
+:is(.entry, .doc) code { padding: 1px 4px; background: var(--raised); border-radius: 4px; }
+:is(.entry, .doc) a { color: var(--accent); }
+:is(.entry, .doc) blockquote { margin: 0 0 8px; padding-left: 12px; border-left: 2px solid var(--rule); color: var(--muted); }
+:is(.entry, .doc) hr { border: 0; border-top: 1px solid var(--rule); margin: 12px 0; }
+:is(.entry, .doc) .table { overflow-x: auto; margin: 0 0 8px; overflow-wrap: normal; }
+:is(.entry, .doc) table { border-collapse: collapse; font-size: 14px; }
+:is(.entry, .doc) :is(th, td) { padding: 5px 12px 5px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
+:is(.entry, .doc) th { color: var(--muted); font-weight: 600; }
 .entry p:last-child { margin-bottom: 0; }
 
 .entry.user { display: flex; padding: 10px 12px; background: var(--high); border-radius: 8px; }
@@ -247,6 +248,39 @@ button.steps { width: 100%; border: 0; background: none; text-align: left; }
 .question .options { margin-top: 12px; }
 .question .chosen { color: var(--muted); font-size: 14px; }
 .question.answered .title { color: inherit; font-weight: 400; margin-bottom: 4px; }
+
+/* A doc an agent wrote: its card in the chat, and the doc to read, which
+   fills a phone's screen. */
+.doc-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--raised);
+  text-align: left;
+}
+.doc-card .name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.doc-card .about { flex: none; color: var(--accent); font-size: 14px; font-weight: 600; }
+#docs-open { flex: none; margin-left: auto; padding-right: 0; }
+#docs { height: 100dvh; border-radius: 0; background: var(--bg); }
+#docs-back { margin-left: -16px; }
+#docs-close { margin-right: -16px; }
+.doc { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -16px -12px; padding: 4px 16px 48px; font-size: 17px; line-height: 1.6; overflow-wrap: anywhere; }
+.doc:focus-visible { outline-offset: -2px; }
+.doc p { margin-bottom: 14px; }
+.doc li { margin: 5px 0; }
+.doc :is(ul, ol):not(.plan) { margin-bottom: 14px; }
+.doc h3 { margin: 32px 0 10px; font-size: 25px; line-height: 1.25; }
+.doc h3:first-child { margin-top: 0; }
+.doc h4 { margin: 28px 0 8px; font-size: 20px; line-height: 1.3; }
+.doc :is(h5, h6) { margin: 22px 0 6px; font-size: 17px; }
+.doc :is(pre, .table, blockquote) { margin-bottom: 16px; }
+.doc pre code { padding: 0; background: none; }
+.doc table { font-size: 15px; }
 
 /* Images, as big as they are but no higher than 320px; tapped, one fills
    the screen. */
@@ -395,6 +429,8 @@ dialog.small { height: fit-content; max-height: 70dvh; }
   .tab, .stop { min-height: 32px; }
   .state { margin-left: 12px; }
   dialog { margin: auto; border-radius: 14px; }
+  #docs { width: min(94vw, 50rem); height: 92dvh; border-radius: 14px; padding-inline: 32px; }
+  .doc { margin-inline: -32px; padding-inline: 32px; }
   button.row:hover, .project:hover:enabled { background: var(--high); }
 }
 @media (max-width: 899px) {

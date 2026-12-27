@@ -41,6 +41,9 @@ it works:
   providers and their models. A model picked there becomes the `agent` role's,
   as in the editor, so new sessions use it too. A provider's key is still set
   in Greed itself (`:models`).
+- A doc the agent wrote for you ([more](agents.md#a-plan-docs-and-decisions-you-share))
+  shows as a card. Tap it to read it, and it follows along when the agent
+  changes it. Docs, at the top of a chat, lists those in the project.
 - A long chat opens at its end, and what came earlier loads as you scroll
   up.
 - Images show in the transcript, yours and the ones the agent sends, and

@@ -62,6 +62,9 @@ export type Later = {
 --- What a tool does beyond reading, named as ACP names tool kinds.
 export type Kind = "read" | "edit" | "execute" | "fetch"
 
+--- A file for you to read, and what it's called.
+export type Opens = { path: string, title: string }
+
 export type Tool = {
 	--- Letters, digits, `_` and `-`, which every MCP client accepts.
 	name: string,
@@ -110,6 +113,10 @@ export type Tool = {
 	--- Only for `greed ctl` and the programs Greed's shell runs, like
 	--- `greed edit`: agents aren't offered it and can't call it.
 	shell_only: boolean?,
+	--- What a call with `args` leaves for you to read, a doc it writes, or
+	--- nil: once it's done, the agent's chat shows it as a card that opens
+	--- the file.
+	opens: ((args: { [string]: any }) -> Opens?)?,
 	--- Does the work for `caller`. It can wait, e.g. for the user. A string
 	--- result goes to the agent as is, one made with `result` as that MCP
 	--- result, anything else as JSON. Errors go back as errors.
@@ -252,6 +259,18 @@ function M.preview(tool: Tool, args: { [string]: any }): string
 		table.insert(parts, `{name}:\n{core.text.fenced(text)}`)
 	end
 	return table.concat(parts, "\n\n")
+end
+
+--- What a call of the tool `name` with `args` leaves for you to read (its
+--- `opens`), if anything.
+function M.opens(name: string, args: any): Opens?
+	local tool = (tools.socket or {})[name]
+	local opens = if tool then tool.opens else nil
+	if opens == nil or type(args) ~= "table" then
+		return nil
+	end
+	local ok, found = pcall(opens, args)
+	return if ok then found else nil
 end
 
 -- The arguments that best say what a call is about, in the order they're

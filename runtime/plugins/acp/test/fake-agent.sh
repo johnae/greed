@@ -24,6 +24,7 @@
 #                that can't be read
 #   twice        asks two questions, one after the other
 #   mcp          reports two MCP tool calls, as Claude Code names them
+#   doc          writes a doc with a tool of Greed's, as Claude Code reports it
 #   widen        writes a plugin.toml asking for "proc", and says if it could
 #   script       asks to run a tool whose title has two lines
 #   describe     runs a command it says what is for
@@ -255,6 +256,12 @@ while IFS= read -r line; do
 			mcp*)
 				update '{"sessionUpdate":"tool_call","toolCallId":"m1","title":"mcp__greed__describe","kind":"read","status":"completed"}'
 				update '{"sessionUpdate":"tool_call","toolCallId":"m2","title":"mcp__github__list_issues","kind":"read","status":"completed"}'
+				turn_done "$id" end_turn
+				;;
+			doc*)
+				update '{"sessionUpdate":"tool_call","toolCallId":"d1","title":"mcp__greed__test_doc","kind":"other","status":"pending","rawInput":{}}'
+				update '{"sessionUpdate":"tool_call_update","toolCallId":"d1","rawInput":{"title":"Ways to sync"}}'
+				update '{"sessionUpdate":"tool_call_update","toolCallId":"d1","status":"completed"}'
 				turn_done "$id" end_turn
 				;;
 			widen*)

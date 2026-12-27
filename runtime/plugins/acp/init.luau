@@ -2338,7 +2338,17 @@ local function open_row(ctx: greed.Context, s: Session): boolean
 		return true
 	end
 	local row = transcript.row_at(ctx.buffer, ctx.buffer:line_of(ctx.view:cursor()))
-	if row and (s.tools[row.key] or transcript.thought_of(row.key)) then
+	local tool = if row then s.tools[row.key] else nil
+	local left = if tool then session.left(tool) else nil
+	if left then
+		if greed.fs.stat(left.path) == nil and greed.buffer_for(left.path) == nil then
+			say(`{left.title} isn't there any more`)
+		else
+			greed.open(left.path)
+		end
+		return true
+	end
+	if row and (tool or transcript.thought_of(row.key)) then
 		greed.run("agent-fold")
 		return true
 	end
@@ -2347,7 +2357,7 @@ end
 
 greed.command({
 	name = "agent-answer",
-	doc = "On a row of a transcript, open it: a helper's transcript in a float, a tool's output or a thought; on a button, like a code block's run, press it; else draw the question the agent waits on in the box again, to answer it there",
+	doc = "On a row of a transcript, open it: a helper's transcript in a float, a doc it wrote, a tool's output or a thought; on a button, like a code block's run, press it; else draw the question the agent waits on in the box again, to answer it there",
 	run = function(ctx)
 		local s = current(ctx)
 		if s and by_buffer[ctx.buffer:id()] == s and open_row(ctx, s) then

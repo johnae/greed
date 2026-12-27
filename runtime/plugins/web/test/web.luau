@@ -950,3 +950,37 @@ test("from anywhere, a program connects devices to the page through relays", fun
 	anywhere.reconcile(nil)
 	anywhere.launch = nil
 end)
+
+test("the page reads the docs agents write", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local hub = require("@hub")
+	local call = hub.call
+	hub.call = function(_place: any, method: string, params: any): (any, string?)
+		if method == "doc/list" then
+			return { docs = { { name = "ways", title = "Ways", modified = 1 } } }, nil
+		elseif params.name == "ways" then
+			return { name = "ways", title = "Ways", text = "# Ways" }, nil
+		end
+		return nil, "no doc called gone"
+	end
+	local ok: boolean, err: any = pcall(captured, function(sent, _)
+		web.receive(1, message({ type = "pair", code = web.devices.code(), name = "phone" }))
+		assert(sent[1][1].docs == true, "the page hears that it can")
+		local key = "eris/greed/agent-session:1"
+		web.places[key] = { place = { session = "greed" }, id = "agent-session:1" }
+		local function asked(what: { [string]: any }): any
+			web.receive(1, message(what))
+			return sent[1][#sent[1]]
+		end
+		local listed = asked({ type = "docs", agent = key })
+		assert(listed.type == "docs" and listed.docs[1].name == "ways", listed.type)
+		local doc = asked({ type = "doc", agent = key, name = "ways" })
+		assert(doc.name == "ways" and doc.doc.text == "# Ways", doc.type)
+		local gone = asked({ type = "doc", agent = key, name = "gone" })
+		assert(gone.doc == nil and gone.why == "no doc called gone", tostring(gone.why))
+		local left = asked({ type = "doc", agent = "left", name = "ways" })
+		assert(left.type == "error" and left.of == "doc", left.type)
+	end)
+	hub.call = call
+	assert(ok, tostring(err))
+end)

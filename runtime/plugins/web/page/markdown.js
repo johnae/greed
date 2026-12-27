@@ -53,6 +53,7 @@ function list(lines, at) {
     } else if (m && m[1].length === indent.length) {
       const box = m[3].match(/^\[([ xX])\]\s+(.*)$/);
       item = made("li", box ? `${box[1] === " " ? "☐" : "☑"} ` : "", inline(box ? box[2] : m[3]));
+      if (box) item.className = "task";
       node.append(item);
       at += 1;
     } else if (!m && item && /^\s+\S/.test(lines[at])) {

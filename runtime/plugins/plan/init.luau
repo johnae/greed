@@ -11,15 +11,21 @@
 -- sessions: "use sqlite", "never touch the generated code". Ones an agent
 -- adds stay proposed until you accept them, and agents are told so, so an
 -- agent can't make itself rules the next one follows.
+--
+-- Docs (`project:docs/*`) are what agents write for you to read (docs.luau).
 
 local greed = require("@greed")
 local core = require("@core")
 local notes = require("@notes")
 local agent = require("@agent")
-agent.group("plan", "The plan you share with the user, and what was decided for the project")
+agent.group(
+	"plan",
+	"The plan you share with the user, docs you write for them, and what was decided for the project"
+)
 local picker = require("@picker")
+local docs = require("@self/docs")
 
-local M = {}
+local M = { docs = docs }
 
 local PLAN_START = "# Plan\n\n"
 
@@ -48,9 +54,7 @@ notes.guard(function(path: string): string?
 end)
 
 --- A short fingerprint of `text`, for telling whether it changed.
-function M.version(text: string): string
-	return string.sub(greed.hash.sha256(text), 1, 16)
-end
+M.version = docs.version
 
 export type Task = { line: number, done: boolean, text: string, depth: number }
 
@@ -118,18 +122,10 @@ function M.decisions(): { Decision }
 	return list
 end
 
--- `title` as a file name: lowercase words joined by dashes.
-local function slug(title: string): string
-	local words = string.gsub(string.lower(title), "[^%w]+", "-")
-	words = string.gsub(words, "^%-+", "")
-	words = string.gsub(words, "%-+$", "")
-	return string.sub(if words == "" then "decision" else words, 1, 60)
-end
-
 --- Adds a decision, `proposed` (by an agent) or accepted (by you), and
 --- returns its file name.
 function M.decide(title: string, text: string, proposed: boolean): string
-	local name = string.format("%04d-%s.md", #M.decisions() + 1, slug(title))
+	local name = string.format("%04d-%s.md", #M.decisions() + 1, docs.slug(title, "decision"))
 	local status = if proposed then "proposed" else "accepted"
 	local body = `# {title}\n\nStatus: {status}\nDate: {os.date("%Y-%m-%d")}\n\n{text}\n`
 	core.file.write(decision_path(name), body)

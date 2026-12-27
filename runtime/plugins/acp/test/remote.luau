@@ -1,7 +1,8 @@
 local test = require("@greed/test")
 local greed = require("@greed")
 local acp = require("@acp")
-local conversations = require("@agent").conversations
+local agent = require("@agent")
+local conversations = agent.conversations
 local session = require("../session")
 
 local FAKE: acp.Agent = {
@@ -513,4 +514,34 @@ test("only greed ctl from your shell may follow, talk to or start agents", funct
 		not pcall(conversations.follow, request({ id = "agent-session:9999" })),
 		"no such session"
 	)
+end)
+
+test("a doc an agent wrote is a card in its chat, which opens it", function(t)
+	local dir = t:tempdir({ ["ways.md"] = "# Ways to sync\n" })
+	agent.tool({
+		name = "test_doc",
+		description = "Writes a doc",
+		opens = function(args): agent.Opens?
+			local title: any = args.title
+			return if title then { path = `{dir}/ways.md`, title = title } else nil
+		end,
+		run = function(): any
+			return nil
+		end,
+	})
+	local s = start(t, dir)
+	assert(acp.send(s, "doc") == nil)
+	settled(t, s)
+	local found: any = nil
+	for _, entry in acp.remote.conversation(s, acp.send).entries() do
+		found = found or entry.doc
+	end
+	assert(found and found.name == "ways" and found.title == "Ways to sync", "it goes elsewhere")
+
+	acp.show(s)
+	t:run("agent-row-up")
+	local text = greed.view():buffer():text()
+	assert(string.find(text, "▤ Ways to sync", 1, true), text)
+	t:run("agent-answer")
+	assert(greed.view():buffer():path() == `{dir}/ways.md`, "enter opens it")
 end)

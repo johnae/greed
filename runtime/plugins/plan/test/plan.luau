@@ -155,3 +155,52 @@ test("a proposed decision says how to accept it, and accepting says so, line for
 	messages = t:messages()
 	assert(messages[#messages] == '"Use sqlite" is accepted already', messages[#messages])
 end)
+
+test("a doc an agent writes is a note, replaced only by who read it as it is", function(t)
+	local dir = project(t)
+	local wrote = tool("doc_write", { title = "Ways to sync!", text = "Two ways.\n" })
+	assert(wrote.name == "ways-to-sync", wrote.name)
+	local path = `{dir}/.greed/notes/docs/ways-to-sync.md`
+	assert(greed.fs.read(path) == "# Ways to sync!\n\nTwo ways.\n", "with its title")
+	local ok, why = pcall(tool, "doc_write", { title = "Ways to sync", text = "Other" })
+	assert(not ok and string.find(tostring(why), "already", 1, true), tostring(why))
+
+	local again = tool("doc_write", {
+		title = "Ways to sync!",
+		text = "# Ways to sync!\n\nThree ways.",
+		name = wrote.name,
+		version = wrote.version,
+	})
+	assert(greed.fs.read(path) == "# Ways to sync!\n\nThree ways.\n", "its title once")
+	-- You change it, so what the agent has isn't it any more.
+	greed.fs.write(path, "# Mine\n\nThree ways.\n")
+	ok, why = pcall(tool, "doc_write", {
+		title = "Mine",
+		text = "x",
+		name = wrote.name,
+		version = again.version,
+	})
+	assert(not ok and string.find(tostring(why), "changed", 1, true), tostring(why))
+	tool("doc_edit", {
+		name = wrote.name,
+		edits = { { old_text = "Three", new_text = "Four" } },
+	})
+	local read = tool("doc_read", { name = wrote.name })
+	assert(read.text == "# Mine\n\nFour ways.\n", read.text)
+	local list = tool("doc_read")
+	assert(#list == 1 and list[1].title == "Mine" and list[1].name == wrote.name, "listed")
+end)
+
+test("a doc's name stays in the docs folder, and its call says what it opens", function(t)
+	local dir = project(t)
+	local docs = `{dir}/.greed/notes/docs`
+	assert(plan.docs.path("../../../a") == `{docs}/a.md`, plan.docs.path("../../../a"))
+	assert(plan.docs.path("??") == `{docs}/doc.md`, plan.docs.path("??"))
+	local opens = assert(agent.opens("doc_write", { title = "Ways to sync", text = "" }))
+	assert(opens.path == `{docs}/ways-to-sync.md` and opens.title == "Ways to sync", opens.path)
+	opens = assert(agent.opens("doc_write", { title = "Ways to sync", text = "", name = "" }))
+	assert(opens.path == `{docs}/ways-to-sync.md`, "an empty name is none")
+	assert(agent.opens("doc_write", {}) == nil, "not while its arguments are on their way")
+	assert(agent.opens("doc_edit", { name = "gone" }) == nil, "nor for one that isn't there")
+	assert(agent.opens("plan_read", {}) == nil, "nor for other tools")
+end)

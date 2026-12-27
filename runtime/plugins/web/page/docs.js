@@ -1,0 +1,104 @@
+// The docs agents write for you, to read: one opened from its card in a
+// transcript, or picked from the list of those in the agent's project.
+
+import { $, ago, button, el, tapRows, tell } from "./dom.js";
+import { markdown } from "./markdown.js";
+
+let send = null;
+// The agent whose project the docs are in, the name of the one open (null
+// for the list), whether it was picked from the list, and whether it's there
+// yet.
+let reading = null;
+
+function ask() {
+  const { agent, name } = reading;
+  const sent = send(name === null ? { type: "docs", agent } : { type: "doc", agent, name });
+  if (!sent) tell("docs-note", "Not connected. Open it again once it is.");
+}
+
+// Shows the doc `name`, or the list for null.
+function go(name, listed) {
+  reading = { ...reading, name, listed, here: false };
+  $("docs-title").textContent = name === null ? "Docs" : "Doc";
+  $("docs-back").hidden = !listed || name === null;
+  $("docs-list").replaceChildren();
+  $("docs-list").hidden = name !== null;
+  $("doc").replaceChildren();
+  $("doc").hidden = name === null;
+  tell("docs-note", "Opening…");
+  ask();
+}
+
+/** Opens the doc `name` of the project `agent` works in, or their list for null. */
+export function show(agent, name) {
+  reading = { agent };
+  if (!$("docs").open) $("docs").showModal();
+  go(name, false);
+}
+
+/** Lists the docs of the project `agent` works in. */
+export const list = (agent) => show(agent, null);
+
+export function close() {
+  $("docs").close();
+}
+
+/** Reads the doc open again when `agent` just wrote it. */
+export function wrote(agent, name) {
+  if (reading?.agent === agent && reading.name === name) ask();
+}
+
+/** The card for the doc a tool call wrote. */
+export function card(agent, doc) {
+  const node = button("doc-card", undefined, () => show(agent, doc.name));
+  node.append(el("span", "name", doc.title), el("span", "about", "Read it"));
+  return node;
+}
+
+function render(doc) {
+  const page = $("doc");
+  // Written again while you read, it stays where you were.
+  const at = reading.here ? page.scrollTop : 0;
+  page.replaceChildren(markdown(doc.text));
+  if (doc.cut) page.append(el("p", "note", "The rest is too long to show here."));
+  page.scrollTop = at;
+  reading.here = true;
+}
+
+/** Handles what the hub says about docs; false for anything else. */
+export function heard(message) {
+  const of = message.type === "error" ? message.of : message.type;
+  if (of !== "doc" && of !== "docs") return false;
+  if (reading?.agent !== message.agent) return true;
+  if (message.type === "error") {
+    tell("docs-note", message.message);
+    return true;
+  }
+  // One gone back from may still answer.
+  if ((of === "doc" ? message.name : null) !== reading.name) return true;
+  if (message.why) {
+    tell("docs-note", `Can't show it: ${message.why}`);
+  } else if (of === "doc") {
+    tell("docs-note", null);
+    render(message.doc);
+  } else {
+    tell("docs-note", message.docs.length > 0 ? null : "No docs yet. Ask the agent to write one.");
+    tapRows($("docs-list"), message.docs.map((doc) => ({
+      name: doc.title,
+      when: ago(doc.modified),
+      run: () => go(doc.name, true),
+    })), false);
+  }
+  return true;
+}
+
+/** Asks with `sender`. */
+export function setup(sender) {
+  send = sender;
+  $("docs-close").addEventListener("click", close);
+  $("docs-back").addEventListener("click", () => go(null, false));
+  $("docs").addEventListener("close", () => {
+    // It comes a moment later, when it may be open again.
+    if (!$("docs").open) reading = null;
+  });
+}

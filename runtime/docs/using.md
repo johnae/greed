@@ -2399,7 +2399,7 @@ the agenda, and capture puts todos in the project's inbox. Their names
 start with `project:`, like `project:plan`; a link in a project note goes
 to a note beside it first, so `[[design]]` there means `project:design`
 when there is one. The plan and decisions you share with
-agents (see [Agents](agents.md#a-plan-and-decisions-you-share)) are notes
+agents (see [Agents](agents.md#a-plan-docs-and-decisions-you-share)) are notes
 there too. Commit the folder to share it, or leave it out of the
 repository to keep it yours.
 

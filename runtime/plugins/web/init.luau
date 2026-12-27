@@ -623,6 +623,32 @@ function M.choices(connection: number, message: { [string]: any })
 	})
 end
 
+--- Sends `connection` a doc in the project of an agent: `{ type = "doc",
+--- agent, name }` is answered with the same and `doc` (see the plan plugin's
+--- docs.luau), or `why` not. `{ type = "docs", agent }` is answered with
+--- `docs`, those there are.
+function M.docs(connection: number, message: { [string]: any })
+	local where = place_of(connection, message.agent, message.type)
+	if where == nil then
+		return
+	end
+	local one = message.type == "doc"
+	local got, why = hub.call(
+		where.place,
+		if one then "doc/read" else "doc/list",
+		if one then { name = message.name } else {}
+	)
+	local found: any = if type(got) == "table" then got else nil
+	send(connection, {
+		type = message.type,
+		agent = message.agent,
+		name = message.name,
+		doc = if one then found else nil,
+		docs = if found and not one then greed.json.array(found.docs or {}) else nil,
+		why = if found then nil else why or "it didn't answer",
+	})
+end
+
 -- The key of the agent `id` at `place`, which just began, so it can be opened
 -- before its session's status has it.
 local function begin(place: hub.Place, id: string): string
@@ -841,6 +867,8 @@ local function greeting(type: string, device: devices.Device): { [string]: any }
 		images = true,
 		-- And that it lists what a slash command takes.
 		choices = true,
+		-- And the docs agents write.
+		docs = true,
 	}
 end
 
@@ -904,6 +932,8 @@ function M.receive(connection: number, text: string)
 		M.talk(connection, message)
 	elseif message.type == "choices" then
 		M.choices(connection, message)
+	elseif message.type == "doc" or message.type == "docs" then
+		M.docs(connection, message)
 	elseif message.type == "photo" then
 		M.photo(connection, message.data)
 	elseif message.type == "image" then

@@ -14,6 +14,8 @@ export type Status = "starting" | "idle" | "working" | "waiting" | "exited"
 export type Tool = {
 	id: string,
 	title: string,
+	--- The title as the agent sent it, which names an MCP tool in full.
+	named: string?,
 	kind: string?,
 	--- The command line it runs, for one that runs a command.
 	command: string?,
@@ -32,6 +34,9 @@ export type Tool = {
 	--- The `session_id` of the helper agent this call handed a task to
 	--- (subagent.luau), whose transcript enter on its row shows.
 	helper: string?,
+	--- What it leaves for you to read once it's done, like a doc it wrote:
+	--- its row is a card that opens it.
+	opens: agent.Opens?,
 	--- The row of a task running in the background (`Task`), which isn't
 	--- a step of the turn: it neither keeps the agent working nor folds.
 	background: boolean?,
@@ -473,6 +478,18 @@ function M.tool_title(title: string?): string?
 		return title
 	end
 	return if server == "greed" then rest else `{server}: {rest}`
+end
+
+-- What the call of the MCP tool `title` names, with `input`, leaves for you
+-- to read, if it's one of Greed's that does.
+local function opens_of(title: string?, input: any): agent.Opens?
+	local name = if title then string.match(title, "^mcp__greed__(.+)$") else nil
+	return if name then agent.opens(name, input) else nil
+end
+
+--- What `tool` left for you to read, now that it's there.
+function M.left(tool: Tool): agent.Opens?
+	return if tool.status == "completed" then tool.opens else nil
 end
 
 --- The first line of `text`, like a command a tool runs, with "…" when
@@ -969,6 +986,8 @@ local function update(session: Session, u: any)
 			detail = {},
 			output = {},
 			pictures = pictures_in(session, u.content),
+			opens = opens_of(u.title, u.rawInput),
+			named = u.title,
 			open = false,
 		}
 		take_content(session, tool, u.content)
@@ -981,6 +1000,8 @@ local function update(session: Session, u: any)
 			return
 		end
 		tool.title = M.tool_title(u.title) or tool.title
+		tool.named = u.title or tool.named
+		tool.opens = opens_of(tool.named, u.rawInput) or tool.opens
 		tool.kind = u.kind or tool.kind
 		if tool.kind == "execute" then
 			tool.command = command_of(u.rawInput) or tool.command

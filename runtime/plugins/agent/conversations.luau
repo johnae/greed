@@ -30,7 +30,8 @@
 -- "note") and `text`, `open`, `tool` ({ title, kind, command,
 -- description, status, detail, output, cut }), `items`, `permission`
 -- ({ title, kind, command, firm, options = { { id, name, kind } } }),
--- `chosen` and `images` ({ { id, width, height, loading } }, not ready yet
+-- `chosen`, `doc` ({ name, title }, a doc the tool call wrote, which
+-- `doc/read` gives) and `images` ({ { id, width, height, loading } }, not ready yet
 -- while `loading`). A change sends the entries from the first that changed
 -- (`from`, counted from 1) to the end, so a streamed answer costs its own
 -- entry and not the whole transcript.

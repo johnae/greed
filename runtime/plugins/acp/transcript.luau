@@ -277,6 +277,16 @@ local function entry_lines(
 				table.insert(line.marks, { from = 0, to = #line.text, style = "", nowrap = true })
 			end
 		end
+	elseif e.kind == "tool" and session.left(e.tool) then
+		-- A doc it wrote for you: a card, which enter or a click opens.
+		local left: any = session.left(e.tool)
+		local named = `  ▤ {session.first_line(left.title)}`
+		local text = `{named} · enter opens it`
+		local line = add(out, text, "agent.hint", #named)
+		table.insert(line.marks, 1, { from = 2, to = 2 + #"▤", style = "agent.working" })
+		table.insert(line.marks, { from = 0, to = #text, style = "", nowrap = true })
+		local id: string = e.tool.id
+		line.value = { tool = id, row = id }
 	elseif e.kind == "tool" then
 		local tool = e.tool
 		local id: string = tool.id
@@ -429,7 +439,7 @@ local function version(s: Session, index: number, e: any, speaker: string?): str
 		local tool = e.tool
 		local output = tool.output
 		v ..= `|{tool.status}|{tool.kind}|{tool.open}|{tool.helper ~= nil}|{tool.title}`
-		v ..= `|{tool.description}|{tool.command}`
+		v ..= `|{tool.description}|{tool.command}|{tool.opens and tool.opens.title}`
 		v ..= `|{table.concat(tool.detail, " · ")}|{#output}|{output[#output]}`
 	elseif e.kind == "plan" then
 		for _, item in e.items do
@@ -512,6 +522,7 @@ local function foldable(s: Session, index: number): boolean
 		and (tool.status == "completed" or tool.status == "failed")
 		and not tool.open
 		and tool.helper == nil
+		and session.left(tool) == nil
 		and not tool.background
 end
 

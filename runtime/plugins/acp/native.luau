@@ -1514,6 +1514,7 @@ local function call(
 			else nil,
 		status = "pending",
 		locations = locations,
+		opens = if own then nil else agent.opens(c.name, c.input),
 		detail = {},
 		output = {},
 		open = false,

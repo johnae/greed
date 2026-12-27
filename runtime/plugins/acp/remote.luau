@@ -62,6 +62,12 @@ function M.entry(entry: Entry): { [string]: any }
 			output = output,
 			cut = cut,
 		}
+		-- A doc it wrote, by the name `doc/read` takes.
+		local left = session.left(tool)
+		local doc = if left then string.match(left.path, "([^/]+)%.md$") else nil
+		if left and doc then
+			out.doc = { name = doc, title = left.title }
+		end
 	end
 	local images = images_of(entry)
 	if #images > 0 then

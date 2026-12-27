@@ -117,8 +117,8 @@ A link inside the project that points outside it is followed, as when the
 agent reads a file. Your [policies](#policies) go first, so one can still
 turn a command down. `:set agent-ask-looks true` asks about these too.
 
-The agent also writes its [plan](agents.md#a-plan-and-decisions-you-share)
-without asking.
+The agent also writes its [plan and docs](agents.md#a-plan-docs-and-decisions-you-share)
+without asking; both are notes in the project you can change.
 
 ## Auto mode
 

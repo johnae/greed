@@ -2,6 +2,7 @@
 
 import { $, ago, button, el, onMachine, tell } from "./dom.js";
 import * as choose from "./choose.js";
+import * as docs from "./docs.js";
 import { markdown } from "./markdown.js";
 import * as photos from "./photos.js";
 
@@ -15,6 +16,8 @@ let chat = null;
 let images = false;
 // Whether it lists what a slash command takes.
 let choices = false;
+// Whether it hands out the docs agents write.
+let written = false;
 
 /** The key of the agent open, or null. */
 export const current = () => chat && chat.key;
@@ -64,6 +67,7 @@ export function follow() {
 export function welcomed(message) {
   images = message.images === true;
   choices = message.choices === true;
+  written = message.docs === true;
   showState();
 }
 
@@ -72,6 +76,7 @@ export function close() {
   send({ type: "close" });
   $("background").close();
   choose.close();
+  docs.close();
   chat = null;
   delete document.body.dataset.chat;
   showState();
@@ -182,6 +187,10 @@ function entryNode(entry, index) {
       break;
     }
     case "tool": {
+      if (written && entry.doc) {
+        item.append(docs.card(chat.key, entry.doc));
+        break;
+      }
       const tool = entry.tool;
       const glyph = GLYPHS[tool.status] || "○";
       // What the agent says it's for, else what it is; the rest once opened.
@@ -242,6 +251,7 @@ function showState() {
   const queued = session && session.queued && session.queued.length ? `${session.queued.length} queued` : "";
   $("chat-doing").textContent = [doing, queued].filter(Boolean).join(", ");
   if ($("background").open) showBackground();
+  $("docs-open").hidden = !written || !chat;
   $("photo").hidden = !images || !session || !session.images;
   $("stop").hidden = !/^(working|waiting)$/.test(state) || !session.stops;
 }
@@ -257,12 +267,12 @@ const DID = {
 };
 
 // Whether entry `i` can fold into a run of steps: a tool call that's done,
-// with no images to show, or a thought between them that's no longer coming.
+// with no images or doc to show, or a thought between them that's no longer coming.
 function foldable(i) {
   const entry = chat.entries[i];
   if (entry.kind === "thought") return i < chat.entries.length - 1 && !entry.open;
   const tool = entry.kind === "tool" && entry.tool;
-  return Boolean(tool) && (tool.status === "completed" || tool.status === "failed") && !(images && entry.images);
+  return Boolean(tool) && (tool.status === "completed" || tool.status === "failed") && !(images && entry.images) && !(written && entry.doc);
 }
 
 // The line a run of steps, entries `first` to `last`, shows folded.
@@ -383,6 +393,7 @@ function applyChange(change) {
   }
   chat.entries.length = Math.min(chat.entries.length, from - chat.first);
   chat.entries.push(...change.entries);
+  for (const { doc } of change.entries) if (doc) docs.wrote(chat.key, doc.name);
   // A question's buttons follow whether it still waits.
   const restated = statusBefore !== (chat.session && chat.session.status);
   const redrawFrom = restated ? 0 : from - chat.first;
@@ -433,7 +444,7 @@ function addEarlier({ before, from, entries, why }) {
 
 /** Handles what the hub says about the agent open; false for anything else. */
 export function heard(message) {
-  if (choose.heard(message)) return true;
+  if (choose.heard(message) || docs.heard(message)) return true;
   if (!chat || message.agent !== chat.key) return false;
   if (message.type === "transcript") {
     applyChange(message.change);
@@ -515,6 +526,8 @@ export function setup(sender, opened) {
   send = sender;
   photos.setup();
   choose.setup(sender, (key, label) => opened(key, { ...chat.about, label }));
+  docs.setup(sender);
+  $("docs-open").addEventListener("click", () => chat && docs.list(chat.key));
   $("earlier").addEventListener("click", askEarlier);
   // Reached by scrolling up, it's as good as tapped.
   $("transcript").addEventListener("scroll", ({ target }) => {

@@ -133,6 +133,7 @@ and which [tool groups](#tool-groups) it can switch on. The tools:
 | `mail_search`, `mail_read`, `mail_show`, `mail_act` | Your mail: search it as the mail list does, read a thread (which stays unread), show one to you, and mark, flag, tag, archive or trash mail; changing mail asks you first, and nothing is deleted for good |
 | `search_everywhere` | Your notes, mail and chat at once, as `space n s` searches them, newest first; `in:notes` and the like pick some, `ref:PLAT-12` finds what mentions a ticket, MR, commit or link. Reading mail or chat asks you the first time in a project |
 | `plan_read`, `plan_write` | The plan you share (below): its checklist as you have it, and replacing it, which gives back the version to write with next |
+| `doc_write`, `doc_edit`, `doc_read` | Docs written for you to read (below): writing one, changing parts of one, and reading or listing them |
 | `decisions`, `decision_read`, `decision_propose` | What was decided for the project, and proposing a decision for you to accept |
 | `memory_list`, `memory_propose` | Your standing preferences (below), and proposing one for you to accept |
 | `subagent` | Hand a task to a helper agent with an empty context and get its report; Greed's own agent has it from the start, and can leave the helper working in the background (below) |
@@ -158,7 +159,7 @@ groups an agent switches on with `tools`. Always offered: `focus`,
 
 | Group | Tools |
 |---|---|
-| `plan` | `plan_read`, `plan_write`, `decisions`, `decision_read`, `decision_propose` |
+| `plan` | `plan_read`, `plan_write`, `doc_write`, `doc_edit`, `doc_read`, `decisions`, `decision_read`, `decision_propose` |
 | `map` | `repo_map`, `working_set` |
 | `refactor` | `rename`, `code_actions`, `code_action` |
 | `history` | `history_recent`, `why` |
@@ -318,7 +319,7 @@ The agent sends questions as plain data and Greed writes the page, with
 anything that could start Markdown syntax escaped, so a question can't add
 a button, a code block or a choice of its own. Only you can send the page.
 
-## A plan and decisions you share
+## A plan, docs and decisions you share
 
 An agent can keep its plan in the project's notes (`.greed/notes/plan.md`,
 the note `project:plan`; see [Using Greed](using.md#notes-in-a-project-and-other-places)):
@@ -330,6 +331,13 @@ the plan since, the write is refused and the agent gets your version.
 Agents like Claude Code and opencode keep todo lists of their own. To have
 them use this plan instead, say so in the project's `AGENTS.md` or
 `CLAUDE.md`, e.g. "Keep your plan with the plan_read and plan_write tools."
+
+Docs are for what's longer than an answer: a comparison, a write-up, a
+report. Ask for one ("write that up as a doc") and it shows as a card in the
+chat; `enter` or a click on it opens the doc beside it, and so does a tap on
+[your phone](phone.md). They're Markdown notes in `.greed/notes/docs/`, yours
+to change, and an agent can't write over what you changed without reading it
+first. `:agent-docs` lists them.
 
 Decisions are notes too, in `.greed/notes/decisions/`, one each: what was
 decided and why, like "use SQLite" or "never edit the generated code".

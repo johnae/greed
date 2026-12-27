@@ -59,6 +59,7 @@ export type Call = registry.Call
 export type Wait = registry.Wait
 export type Content = registry.Content
 export type Question = registry.Question
+export type Opens = registry.Opens
 export type Edit = proposals.Edit
 export type FileEdits = proposals.FileEdits
 export type FileChanges = proposals.FileChanges
@@ -109,6 +110,8 @@ return table.freeze({
 	--- names it, like "read src/main.rs" (registry.luau).
 	danger = registry.danger,
 	title = registry.title,
+	--- What a call leaves for you to read, like a doc (registry.luau).
+	opens = registry.opens,
 	--- The whole of what a call will do, for the question asking you.
 	preview = registry.preview,
 	--- Asks about risky MCP calls of the agents the editor runs in their own
