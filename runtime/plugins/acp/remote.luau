@@ -113,6 +113,8 @@ function M.conversation(s: Session, send: (s: Session, text: string) -> string?)
 				status = s.status,
 				stops = true,
 				images = true,
+				-- How many finished tool calls in a row fold, as in the editor.
+				fold_steps = tonumber(greed.option.get("agent-fold-steps")),
 				doing = s.doing,
 				tool = s.tool,
 				mode = s.mode,

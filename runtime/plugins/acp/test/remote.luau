@@ -43,6 +43,7 @@ test(
 			first.from == 1 and first.session.id == id and first.session.agent == "fake",
 			first.session.id
 		)
+		assert(first.session.fold_steps == 3, "folds as the editor does")
 
 		assert(conversations.send(request({ id = id, text = "hello" })).sent)
 		settled(t, s)

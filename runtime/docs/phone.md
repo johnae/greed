@@ -23,6 +23,9 @@ it works:
 - Thoughts and tool calls are folded; tap one to open it. A command shows what
   the agent says it's for, when it says, and opens to the whole command and
   its output. A tool's images show under it either way.
+- Three or more finished tool calls in a row fold to one line, like
+  `✓ 6 steps · read 3 · ran 2 · 1 edit`, as in the editor
+  (`agent-fold-steps`). Tap it to see them.
 - A long chat opens at its end, and what came earlier loads as you scroll
   up.
 - Images show in the transcript, yours and the ones the agent sends, and

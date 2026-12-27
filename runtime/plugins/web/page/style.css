@@ -216,9 +216,9 @@ pre {
 details > summary { list-style: none; cursor: pointer; }
 details > summary::-webkit-details-marker { display: none; }
 .thought > summary { color: var(--muted); font-size: 14px; }
-.thought > summary, .tool > summary, div.tool { padding: 4px 0; }
+.thought > summary, .tool > summary, div.tool, button.steps { padding: 4px 0; }
 .thought-text { white-space: pre-wrap; color: var(--muted); font-family: var(--sans); }
-div.tool, .tool > summary { display: flex; gap: 10px; align-items: baseline; font: 13px/1.5 var(--mono); }
+div.tool, .tool > summary, button.steps { display: flex; gap: 10px; align-items: baseline; font: 13px/1.5 var(--mono); }
 .glyph { flex: none; color: var(--working); }
 .glyph.completed { color: var(--done); }
 .glyph.failed { color: var(--failed); }
@@ -229,6 +229,9 @@ div.tool, .tool > summary { display: flex; gap: 10px; align-items: baseline; fon
    cut short past 40% of the row. */
 .detail { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 /* Under the title, past the mark. */
+/* A run of steps, one line until it's tapped. */
+.entry.folded { display: none; }
+button.steps { width: 100%; border: 0; background: none; text-align: left; }
 .entry.tool > .pictures { margin-left: calc(1ch + 10px); font: 13px/1.5 var(--mono); }
 .tool pre { max-height: 50vh; overflow-y: auto; }
 /* The command it ran, whole, above its output. */

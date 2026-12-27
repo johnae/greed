@@ -6,8 +6,9 @@ import * as photos from "./photos.js";
 
 let send = null;
 // The agent open: its key and what it's called, its entries as the hub sent
-// them and the elements drawn for them, and which folded rows are open. The
-// entries are those from `first` on; the ones before come when asked for.
+// them and the elements drawn for them, which folded rows and runs of steps
+// are open and the lines the runs show. The entries are those from `first`
+// on; the ones before come when asked for.
 let chat = null;
 // Whether the hub hands out images and takes photos; an older one doesn't.
 let images = false;
@@ -29,7 +30,7 @@ function describe(about) {
 }
 
 export function open(key, about) {
-  chat = { key, about, first: 0, entries: [], nodes: [], open: new Set(), session: null };
+  chat = { key, about, first: 0, entries: [], nodes: [], open: new Set(), steps: new Set(), lines: new Map(), session: null };
   photos.reset((image) => send({ type: "image", agent: key, image }));
   describe(about);
   document.body.dataset.chat = "open";
@@ -226,6 +227,96 @@ function showState() {
   $("stop").hidden = !/^(working|waiting)$/.test(state) || !session.stops;
 }
 
+// What a kind of tool call adds up to, as words for how many, as the
+// editor says it.
+const DID = {
+  read: (n) => `read ${n}`,
+  search: (n) => (n === 1 ? "1 search" : `${n} searches`),
+  edit: (n) => (n === 1 ? "1 edit" : `${n} edits`),
+  execute: (n) => `ran ${n}`,
+  fetch: (n) => `fetched ${n}`,
+};
+
+// Whether entry `i` can fold into a run of steps: a tool call that's done,
+// with no images to show, or a thought between them that's no longer coming.
+function foldable(i) {
+  const entry = chat.entries[i];
+  if (entry.kind === "thought") return i < chat.entries.length - 1 && !entry.open;
+  const tool = entry.kind === "tool" && entry.tool;
+  return Boolean(tool) && (tool.status === "completed" || tool.status === "failed") && !(images && entry.images);
+}
+
+// The line a run of steps, entries `first` to `last`, shows folded.
+function stepsLine(first, last) {
+  const calls = chat.entries.slice(first, last + 1).filter((entry) => entry.kind === "tool");
+  const failed = calls.filter((entry) => entry.tool.status === "failed").length;
+  const parts = [`${calls.length} steps`];
+  for (const [kind, words] of Object.entries(DID)) {
+    const n = calls.filter((entry) => entry.tool.kind === kind).length;
+    if (n) parts.push(words(n));
+  }
+  const other = calls.filter((entry) => !DID[entry.tool.kind]).length;
+  if (other) parts.push(`${other} other`);
+  if (failed) parts.push(`${failed} failed`);
+  return { text: parts.join(" · "), failed };
+}
+
+// Folds each run of finished tool calls long enough to one line, as the
+// editor does (`agent-fold-steps`); tapped, it opens to the calls. Only the
+// runs from entry `from` on are drawn again, so a streamed change to the
+// last entry doesn't redo a long chat.
+function foldSteps(from = 0) {
+  const entries = chat.entries;
+  // A run from before `from` may reach it. A thought only folds when
+  // something follows it, so one may have stopped a run before and not now.
+  let i = Math.min(from, entries.length);
+  while (i > 0 && (foldable(i - 1) || entries[i - 1].kind === "thought")) i -= 1;
+  for (const [key, line] of chat.lines) {
+    if (key < chat.first + i) continue;
+    line.remove();
+    chat.lines.delete(key);
+  }
+  const at = chat.session?.fold_steps ?? 3;
+  while (i < entries.length) {
+    let last = i;
+    let calls = 0;
+    if (entries[i].kind === "tool") {
+      for (let j = i; j < entries.length && foldable(j); j += 1) {
+        if (entries[j].kind === "tool") {
+          last = j;
+          calls += 1;
+        }
+      }
+    }
+    // Too short to fold, and so is any run starting inside it.
+    if (at <= 0 || calls < at) {
+      for (let k = i; k <= last; k += 1) chat.nodes[k].classList.remove("folded");
+      i = last + 1;
+      continue;
+    }
+    const key = chat.first + i;
+    const opened = chat.steps.has(key);
+    const { text, failed } = stepsLine(i, last);
+    const row = button("tool steps", "", () => {
+      if (chat.steps.has(key)) chat.steps.delete(key);
+      else chat.steps.add(key);
+      foldSteps(key - chat.first);
+    });
+    row.setAttribute("aria-expanded", String(opened));
+    row.append(
+      el("span", `glyph ${failed ? "failed" : "completed"}`, failed ? "✗" : "✓"),
+      el("span", "tool-title", opened ? `${calls} steps` : text),
+      el("span", "detail", opened ? "▾" : "›"),
+    );
+    const line = el("li", "entry steps");
+    line.append(row);
+    chat.nodes[i].before(line);
+    chat.lines.set(key, line);
+    for (let k = i; k <= last; k += 1) chat.nodes[k].classList.toggle("folded", !opened);
+    i = last + 1;
+  }
+}
+
 // Applies a change from the hub: the entries from `from` on are replaced.
 function applyChange(change) {
   const list = $("entries");
@@ -250,6 +341,9 @@ function applyChange(change) {
     chat.first = from;
     chat.entries = [];
     chat.open.clear();
+    chat.steps.clear();
+    for (const line of chat.lines.values()) line.remove();
+    chat.lines.clear();
   }
   chat.entries.length = Math.min(chat.entries.length, from - chat.first);
   chat.entries.push(...change.entries);
@@ -260,6 +354,7 @@ function applyChange(change) {
   const nodes = chat.entries.slice(redrawFrom).map((entry, i) => entryNode(entry, chat.first + redrawFrom + i));
   chat.nodes.push(...nodes);
   list.append(...nodes);
+  foldSteps(redrawFrom);
   $("chat-empty").hidden = chat.first + chat.entries.length > 0;
   showEarlier();
   if (near) view.scrollTop = view.scrollHeight;
@@ -295,6 +390,7 @@ function addEarlier({ before, from, entries, why }) {
   chat.entries.unshift(...entries);
   chat.nodes.unshift(...nodes);
   $("entries").prepend(...nodes);
+  foldSteps(entries.length);
   showEarlier();
   view.scrollTop = view.scrollHeight - below;
 }
