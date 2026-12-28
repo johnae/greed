@@ -35,6 +35,9 @@ greed.option.define({
 	doc = 'You on Matrix, the only one it listens to, like "@you:example.org"',
 	default = "",
 })
+for _, name in { "remote-matrix-account", "remote-matrix-user" } do
+	core.risk.option(name, "changes who your agents listen to")
+end
 
 local M = {}
 

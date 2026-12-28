@@ -239,6 +239,11 @@ test("agents find commands by what they do and run one, its arguments checked", 
 	assert(danger({ name = "quit-session" }) ~= nil, "quitting asks")
 	assert(danger({ name = "web-pair" }) ~= nil, "pairing a phone asks")
 	assert(danger({ name = "project-trust" }) ~= nil, "trusting a project asks")
+	for _, name in
+		{ "proposal-accept", "proposal-accept-all", "plugin-review-accept", "agent-choice-pick" }
+	do
+		assert(danger({ name = name }), `{name} answers for you`)
+	end
 	assert(danger({ name = "test-greet" }) == nil)
 	core.risk.editor_command("test-greet", "greets everyone you know")
 	assert(
@@ -257,6 +262,18 @@ test("an agent setting an option a plugin calls risky asks, however it's written
 	end
 	assert(danger({ name = "toggle-option", args = { "text-width" } }), "toggling too")
 	assert(danger({ name = "set", args = { "wrap" } }) == nil, "others don't")
+	-- What code needs a capability to set, an agent asks about.
+	for _, typed in
+		{ "terminal-shell /tmp/x", "web-serve", "noweb-serve", "web-page=https://x.example" }
+	do
+		local why = danger({ name = "set", args = string.split(typed, " ") })
+		assert(why and string.find(why, "capability", 1, true), `{typed}: {why}`)
+	end
+	-- And what decides who's asked, or who agents listen to.
+	for _, option in { "hub-session", "agent-auto", "agent-auto-rules", "remote-matrix-user" } do
+		assert(danger({ name = "set", args = { option, "x" } }), option)
+	end
+	assert(danger({ name = "agent-auto" }) and danger({ name = "agent-mode" }), "by command too")
 	assert(danger({ name = "set" }) == nil)
 end)
 

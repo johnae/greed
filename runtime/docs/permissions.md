@@ -613,8 +613,10 @@ can set them, besides you with `:set` or your config: `agent-eval`,
 `agent-workspace-edits`, `agent-tool-groups`, `agent-greed-tools` and
 `shell-production-contexts` need `eval`, the
 `ssh-agent-confirm` options need `ssh-agent`, and options whose value gets
-run as a program, like `terminal-shell`, need `proc`. `:describe-option`
-shows an option's value and doc.
+run as a program, like `terminal-shell`, need `proc`. The web page's need
+`web`. An agent that runs `:set` on one of these, or on the `agent-auto`,
+`hub-session` and `remote-matrix` ones, asks you first.
+`:describe-option` shows an option's value and doc.
 
 ## Setting up agentic coding
 

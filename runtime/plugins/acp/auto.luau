@@ -49,6 +49,9 @@ greed.option.define({
 	default = "ask",
 	choices = { "ask", "block" },
 })
+for _, name in { "agent-auto", "agent-auto-rules", "agent-auto-unsafe" } do
+	core.risk.option(name, "changes what an agent runs without asking")
+end
 
 --- How many blocks in a row before auto mode asks you instead, and how
 --- many in a session, as an agent that keeps trying what it shouldn't

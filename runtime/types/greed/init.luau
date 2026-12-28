@@ -573,6 +573,8 @@ export type OptionInfo = {
 	default: OptionValue,
 	--- The values it can take; empty when any value of its type will do.
 	choices: { OptionValue },
+	--- The capability code needs to set it, if it needs one.
+	needs: string?,
 	--- The plugin that defined it.
 	owner: string,
 	--- The plugin that last set it (your config is a plugin too), if anything has.

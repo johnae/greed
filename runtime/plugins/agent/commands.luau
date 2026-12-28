@@ -21,6 +21,10 @@ local CLOSING = { "quit", "close", "delete", "remove", "kill", "detach", "forget
 -- pairing a phone: such a run asks the user every time too.
 local GRANTING = { "pair", "trust" }
 
+-- Words in a command's name that say it answers what an agent asked the
+-- user, which isn't an agent's to do.
+local ANSWERING = { "accept", "approve", "agent-choice", "agent-answer" }
+
 local function mentions(name: string, words: { string }): boolean
 	for _, word in words do
 		if string.find(name, word, 1, true) then
@@ -143,6 +147,9 @@ registry.tool({
 		end
 		if mentions(name, GRANTING) then
 			return `{name} would let a device or another program in as the user`
+		end
+		if mentions(name, ANSWERING) then
+			return `{name} answers for the user what an agent asked them`
 		end
 		if mentions(name, CLOSING) then
 			-- A wrong view is said when it runs.

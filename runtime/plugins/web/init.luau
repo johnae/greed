@@ -39,24 +39,28 @@ greed.option.define({
 	name = "web-serve",
 	doc = "Serve the page phones and browsers reach Greed through, from this machine's hub session",
 	default = false,
+	needs = "web",
 })
 
 greed.option.define({
 	name = "web-address",
 	doc = "Where the web page listens: 127.0.0.1 for tailscale serve or an ssh tunnel to put in front",
 	default = "127.0.0.1",
+	needs = "web",
 })
 
 greed.option.define({
 	name = "web-port",
 	doc = "The port the web page listens on",
 	default = 7676,
+	needs = "web",
 })
 
 greed.option.define({
 	name = "web-url",
 	doc = 'The address devices reach the web page at, like "https://eris.tail1234.ts.net" from tailscale serve; empty for the address it listens on',
 	default = "",
+	needs = "web",
 })
 
 -- The pairing code drawn black on white whatever the theme, as cameras read

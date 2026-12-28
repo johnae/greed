@@ -31,6 +31,8 @@ greed.option.define({
 	doc = "The session that follows the others on this machine; empty for the first running one by name",
 	default = "",
 })
+core.risk.option("hub-hosts", "changes which machines this one follows")
+core.risk.option("hub-session", "changes which session other machines and your phone talk to")
 
 greed.option.define({
 	name = "hub-hosts",

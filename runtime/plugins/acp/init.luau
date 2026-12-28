@@ -2034,6 +2034,9 @@ greed.command({
 		end
 	end,
 })
+for _, name in { "agent-auto", "agent-mode" } do
+	core.risk.editor_command(name, "changes what an agent runs without asking")
+end
 
 greed.command({
 	name = "agent-model",

@@ -1478,6 +1478,7 @@ fn option_module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
                     .map(|c| option_to_lua(lua, c.clone()))
                     .collect::<LuaResult<_>>()?;
                 entry.set("choices", choices)?;
+                entry.set("needs", option.def.needs.as_deref())?;
                 entry.set("owner", &*option.def.owner)?;
                 entry.set("set_by", option.set_by.map(|by| &**by))?;
                 set_source(&entry, &state.sources, option.def.source.as_ref())?;

@@ -70,15 +70,33 @@ function M.option(name: string, why: string)
 	greed.plugin.cleanup(registry.set(options, name, why))
 end
 
+-- Why setting each option is risky, by name: what `M.option` said, and any
+-- that code needs a capability to set, as its value is run or lets others
+-- in. An agent has the user's `:set`, which needs none.
+local function risky_options(): { [string]: string }
+	local risky: { [string]: string } = {}
+	for _, option in greed.option.list() do
+		if option.needs then
+			risky[option.name] =
+				`changes {option.name}, which takes the capability "{option.needs}"`
+		end
+	end
+	for name, why in options do
+		risky[name] = why
+	end
+	return risky
+end
+
 -- Why `words` after `:set` are risky: one names such an option, in any of
 -- the forms `:set` takes (NAME, NAME=VALUE, NAME!, noNAME, invNAME).
 local function of_setting(words: { any }): string?
+	local risky = risky_options()
 	for _, word in words do
 		local name = string.match(tostring(word), "^[^=!]+")
 		if name then
-			local why = options[name]
-				or options[(string.gsub(name, "^no", ""))]
-				or options[(string.gsub(name, "^inv", ""))]
+			local why = risky[name]
+				or risky[(string.gsub(name, "^no", ""))]
+				or risky[(string.gsub(name, "^inv", ""))]
 			if why then
 				return why
 			end
