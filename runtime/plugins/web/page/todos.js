@@ -42,7 +42,7 @@ function todoItem(todo) {
     meta.append(el("span", words.kind, words.text));
   }
   for (const when of todo.reminds) meta.append(el("span", null, `reminds ${when}`));
-  if (todo.note !== "inbox") meta.append(el("span", null, todo.note));
+  if (todo.where) meta.append(el("span", null, todo.where));
   const remind = button("remind-add", "Remind…", () => {
     const input = el("input", "field when");
     input.type = "datetime-local";
@@ -62,7 +62,7 @@ function todoItem(todo) {
 export function renderTodos(message) {
   $("todo-list").replaceChildren(...message.todos.map(todoItem));
   $("no-todos").hidden = message.todos.length > 0;
-  $("todo-text").placeholder = message.inbox === "inbox" ? "Add a todo" : `Add a todo to ${message.inbox}`;
+  $("todo-text").placeholder = message.adds_to ? `Add a todo to ${message.adds_to}` : "Add a todo";
   const today = isoDay(new Date());
   const due = message.todos.filter((todo) => todo.due && todo.due <= today).length;
   $("todo-count").textContent = due > 0 ? String(due) : "";

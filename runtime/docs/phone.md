@@ -85,8 +85,10 @@ The phone answers as you, with the same rules as the editor.
 The page lists the open todos in your notes (and the hub session's
 project notes), soonest due first, as `space n a` does. Tap the box to
 tick one, Remind… to add a reminder to it, or add a new one with a due
-date and a reminder; it goes to the inbox note. Changes are made in the
-note itself, so they show in the editor at once.
+date and a reminder; it goes to the inbox note. A new one is read as in
+the editor too, so "call the bank tomorrow 18:00" is due tomorrow and
+reminds you at six. Changes are made in the note itself, so they show in
+the editor at once.
 
 ## Setting it up
 

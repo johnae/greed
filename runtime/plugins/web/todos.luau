@@ -8,9 +8,11 @@ local notes = require("@notes")
 local M = {}
 
 --- A todo as the page shows it. `note`, `line` (0-based) and `text` name it
---- when the page changes it, so a line that changed since isn't touched.
+--- when the page changes it, so a line that changed since isn't touched;
+--- `where` says which note it's in, in words, unless it's an inbox.
 export type Todo = {
 	note: string,
+	where: string?,
 	line: number,
 	text: string,
 	plain: string,
@@ -18,12 +20,24 @@ export type Todo = {
 	reminds: { string },
 }
 
+-- Note `name` in words: the project's by the project's name ("calc plan"),
+-- nil for an inbox, which is where todos go unless you say.
+local function where(name: string): string?
+	local mine = string.match(name, "^project:(.*)$")
+	if mine == nil then
+		return if name == "inbox" then nil else name
+	end
+	local project = string.match(greed.project.current().root, "([^/]+)/*$") or "the project"
+	return if mine == "inbox" then project else `{project} {mine}`
+end
+
 --- The open todos, soonest due first.
 function M.list(): { Todo }
 	local out: { Todo } = {}
 	for _, todo in notes.todos.list() do
 		table.insert(out, {
 			note = todo.note,
+			where = where(todo.note),
 			line = todo.line,
 			text = todo.text,
 			plain = notes.todos.plain(todo.text),
@@ -35,9 +49,15 @@ function M.list(): { Todo }
 end
 
 --- What the page is sent about todos: the open ones, and the note new ones
---- go to.
+--- go to, as its name and in words.
 function M.message(): { [string]: any }
-	return { type = "todos", todos = greed.json.array(M.list()), inbox = notes.todos.inbox() }
+	local inbox = notes.todos.inbox()
+	return {
+		type = "todos",
+		todos = greed.json.array(M.list()),
+		inbox = inbox,
+		adds_to = where(inbox),
+	}
 end
 
 -- `value` as text, if it's text that says something.
@@ -46,8 +66,9 @@ local function said(value: any): string?
 end
 
 --- Adds a todo as `message` says: its `text`, and maybe `due`
---- ("2026-10-20") and `remind` ("2026-10-20 18:00"). Nil once added, else
---- why not.
+--- ("2026-10-20") and `remind` ("2026-10-20 18:00"). Without those, the
+--- text is read as in the editor, so "call the bank tomorrow 18:00" is due
+--- tomorrow and reminds you at 18:00. Nil once added, else why not.
 function M.add(message: { [string]: any }): string?
 	local text = said(message.text)
 	if text == nil then
@@ -58,7 +79,16 @@ function M.add(message: { [string]: any }): string?
 	local ok, err = pcall(function()
 		local due = notes.todos.checked_date(said(message.due))
 		local remind = said(message.remind)
-		notes.todos.add(text, nil, due, if remind then notes.todos.checked_reminds(remind) else nil)
+		if due == nil and remind == nil then
+			notes.todos.capture(text)
+		else
+			notes.todos.add(
+				text,
+				nil,
+				due,
+				if remind then notes.todos.checked_reminds(remind) else nil
+			)
+		end
 	end)
 	return if ok then nil else tostring(err)
 end

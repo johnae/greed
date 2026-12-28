@@ -996,6 +996,8 @@ test("todos are listed, added, ticked and reminded from the page", function(t)
 			bank.plain == "call the bank" and bank.due == "2026-10-20" and bank.line == 0,
 			bank.plain
 		)
+		-- The inbox goes without saying.
+		assert(bank.where == nil and listed.adds_to == nil, tostring(bank.where))
 
 		web.receive(
 			1,
@@ -1010,6 +1012,14 @@ test("todos are listed, added, ticked and reminded from the page", function(t)
 		local text = assert(greed.fs.read(`{dir}/inbox.md`))
 		assert(
 			string.find(text, "- [ ] buy milk due:2026-10-21 remind:2026-10-21 09:30", 1, true),
+			text
+		)
+		-- Without a date from the form, the words say when, as in the editor.
+		web.receive(1, message({ type = "todo-add", text = "call mum tomorrow 18:00" }))
+		local tomorrow = os.date("%Y-%m-%d", os.time() + 86400) :: string
+		text = assert(greed.fs.read(`{dir}/inbox.md`))
+		assert(
+			string.find(text, `- [ ] call mum due:{tomorrow} remind:{tomorrow} 18:00`, 1, true),
 			text
 		)
 		web.receive(1, message({ type = "todo-add", text = "x", due = "tomorrow" }))
