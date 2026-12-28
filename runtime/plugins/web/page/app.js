@@ -4,7 +4,7 @@
 
 import * as asks from "./asks.js";
 import * as chat from "./chat.js";
-import { connect as reach, forget, paired } from "./connect.js";
+import { connect as reach, paired } from "./connect.js";
 import { $, ago, basename, button, el, keep, kept, onMachine, tell, tilde } from "./dom.js";
 import * as push from "./push.js";
 import * as start from "./start.js";
@@ -234,7 +234,8 @@ function heard(message) {
     tell("list-note", message.message);
     asks.sendAgain();
   } else if (type === "error" && (message.kind === "unpaired" || message.kind === "refused")) {
-    if (message.kind === "unpaired") forget();
+    // A link that didn't pair: it signs in as it was paired before.
+    if (message.kind === "unpaired" && paired()) return;
     setLink(message.kind === "unpaired" ? "not paired" : "refused", false);
     showPairing(message.message);
   }

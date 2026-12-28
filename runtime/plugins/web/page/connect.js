@@ -9,9 +9,37 @@ import { keep, kept } from "./dom.js";
 // see. Greed's own server forbids it in a header; not every host can.
 if (window.top !== window) throw new Error("Greed's page doesn't show inside another");
 
+// The pairing: the token, and for a browser that reaches it over iroh the
+// machine and its relays. Kept as one, so a token goes to no other machine.
+const PAIRING = "greed.pairing";
+// How they were kept before.
 const TOKEN = "greed.token";
-// The machine and its relays, for a browser that reaches it over iroh.
 const MACHINE = "greed.machine";
+
+function parsed(name) {
+  try {
+    return JSON.parse(kept(name));
+  } catch {
+    return null;
+  }
+}
+
+// The pairing, `{ token, machine, relays }`, or null.
+function pairing() {
+  const now = parsed(PAIRING);
+  if (now) return now;
+  const token = kept(TOKEN);
+  if (!token) return null;
+  const far = parsed(MACHINE);
+  // The first ones were kept with a single relay.
+  return far ? { token, machine: far.machine, relays: far.relays ?? [far.relay] } : { token };
+}
+
+function keepPairing(now) {
+  keep(PAIRING, now && JSON.stringify(now));
+  keep(TOKEN, null);
+  keep(MACHINE, null);
+}
 
 // What the link says, taken out of the address so it isn't kept: the code,
 // and from anywhere the machine.
@@ -23,7 +51,9 @@ function takeLink() {
   // The machine says its other relays once this browser signed in.
   const far = machine && relay ? { machine, relays: [relay] } : null;
   // Anyone can send a link, and what's typed here goes to the machine in it.
-  const known = knownMachine();
+  const known = pairing();
+  // One without a machine is for the page that machine serves itself.
+  if (!far && known?.machine) return null;
   if (far && known && known.machine !== machine
     && !confirm("This link pairs this browser with another machine, instead of the one it knows. Only go on if you made the link.")) return null;
   return { code, far };
@@ -33,20 +63,7 @@ function takeLink() {
 let link = takeLink();
 
 /** Whether this browser can sign in: it's paired, or its link pairs it. */
-export const paired = () => link !== null || kept(TOKEN) !== null;
-
-// The machine this browser paired with from anywhere, or null. The first
-// ones were kept with a single relay.
-function knownMachine() {
-  const known = JSON.parse(kept(MACHINE));
-  return known && { machine: known.machine, relays: known.relays ?? [known.relay] };
-}
-
-/** Forgets the pairing, which the hub said no longer holds. */
-export function forget() {
-  keep(TOKEN, null);
-  keep(MACHINE, null);
-}
+export const paired = () => link !== null || pairing() !== null;
 
 /**
  * Connects and signs in as `name`. `heard(message)` is called with each
@@ -55,15 +72,27 @@ export function forget() {
  * after `closed()` when it can't connect.
  */
 export async function connect(name, heard, closed) {
-  const far = link ? link.far : knownMachine();
-  const first = link ? { type: "pair", code: link.code, name } : { type: "hello", token: kept(TOKEN) };
+  const known = link ? null : pairing();
+  const far = link ? link.far : known.machine ? known : null;
+  const first = link ? { type: "pair", code: link.code, name } : { type: "hello", token: known.token };
+  let token = known?.token;
+  let signedIn = false;
+  // Another tab may have paired anew meanwhile, which isn't this one's to change.
+  const current = () => pairing()?.token === token;
   const took = (text) => {
     const message = JSON.parse(text);
-    if (message.type === "paired") keep(TOKEN, message.token);
-    if (message.type === "paired" || message.type === "welcome") {
-      // Without `far`, a machine it paired with before is forgotten.
-      keep(MACHINE, far && JSON.stringify({ machine: far.machine, relays: message.relays ?? far.relays }));
+    if (!signedIn && message.type !== "error") {
+      // Until it answers what it was sent, nothing else counts. Only a
+      // machine that took the code replaces the one known.
+      if (message.type !== (known ? "welcome" : "paired")) return;
+      signedIn = true;
+      if (!known) token = message.token;
+      if (!known || current()) {
+        keepPairing(far ? { token, machine: far.machine, relays: message.relays ?? far.relays } : { token });
+      }
     }
+    // A code that didn't work leaves an earlier pairing as it was.
+    if (message.type === "error" && message.kind === "unpaired" && token && current()) keepPairing(null);
     heard(message);
   };
   const reach = far ? overIroh(far) : overSocket;
