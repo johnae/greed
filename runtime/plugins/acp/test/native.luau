@@ -178,7 +178,17 @@ test("an edit asks first, and once allowed it's made and the model hears so", fu
 		tool.output[1] == "- two" and tool.output[2] == "+ TWO",
 		table.concat(tool.output, " | ")
 	)
-	assert(tool.detail[1] == "-1 +1 · tab shows the change", tool.detail[1])
+	assert(tool.detail[1] == "-1 +1", tool.detail[1])
+	-- Only the editor says how to see it; elsewhere has no tab.
+	local text = ""
+	t:wait_for(function()
+		for _, buffer in greed.buffers() do
+			if buffer:kind() == "agent-transcript" then
+				text = buffer:text()
+			end
+		end
+		return string.find(text, "-1 +1 · tab shows the change", 1, true) ~= nil
+	end)
 	question.answer:send("once")
 	t:wait(10)
 	assert(greed.fs.read(`{dir}/a.txt`) == "one\nTWO\n", "edited")

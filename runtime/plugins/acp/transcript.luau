@@ -314,6 +314,15 @@ local function entry_lines(
 		if tool.helper then
 			text ..= " · enter shows it"
 		end
+		-- An edit waiting to be allowed: what it would change, folded.
+		if
+			tool.kind == "edit"
+			and tool.status == "pending"
+			and #tool.output > 0
+			and not tool.open
+		then
+			text ..= " · tab shows the change"
+		end
 		if more then
 			text ..= if tool.open then " ▾" else " ▸"
 		end

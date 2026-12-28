@@ -1623,7 +1623,7 @@ local function call(
 			end
 		end
 		tool.output = before
-		tool.detail = { `-{removed} +{added} · tab shows the change` }
+		tool.detail = { `-{removed} +{added}` }
 		s.changed()
 	end
 	-- One letting a plugin do more asks you, and only you, every time.
