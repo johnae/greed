@@ -577,8 +577,13 @@ local function ctl_there(found: Place, args: { string }, stdin: string?): (strin
 	end
 	local ran, err = greed.process.run(command, { timeout = 30000, stdin = stdin })
 	if ran == nil or ran.code ~= 0 then
-		local why = if ran then string.match(ran.stderr, "[^\n]+") else err
-		return nil, `{args[1]} in {M.place(found)}: {why or "it failed"}`
+		local line = if ran then string.match(ran.stderr, "[^\n]+") else nil
+		local said = if line then string.match(line, "^greed: (.*)$") or line else nil
+		-- A method's own error is what to show, as the session said it.
+		if said and args[1] == "call" then
+			return nil, said
+		end
+		return nil, `{args[1]} in {M.place(found)}: {said or err or "it failed"}`
 	end
 	return ran.stdout, nil
 end

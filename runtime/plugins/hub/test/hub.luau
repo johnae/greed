@@ -255,3 +255,16 @@ test("who comes for something here is shown it when they attach, once", function
 	hub.arrived()
 	assert(table.concat(shown, " ") == "a", table.concat(shown, " "))
 end)
+
+test("a session's own error comes back as it said it, without the plumbing", function()
+	-- Only where greed runs itself; cargo test runs another program.
+	local program = greed.session.program()
+	if program == nil or not string.find(program, "/greed$") then
+		return
+	end
+	local answer, why = hub.call({ session = "no-such-session-here" }, "agent/answer", {})
+	assert(answer == nil and why, "it fails")
+	assert(not string.find(why, "^call in "), why)
+	assert(not string.find(why, "^greed: "), why)
+	assert(string.find(why, "no-such-session-here", 1, true), why)
+end)
