@@ -67,7 +67,7 @@ local function temporary(paths: { string }): boolean
 		return false
 	end
 	for _, path in paths do
-		if not core.project.inside(path, temp) then
+		if not core.project.really_inside(path, temp) then
 			return false
 		end
 	end

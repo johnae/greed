@@ -38,6 +38,20 @@ function M.path(name: string): string
 	return `{M.dir()}/{named(name)}.md`
 end
 
+-- The text of the doc `name`, nil when there's none, and writing it; both
+-- fail when it's a link to elsewhere.
+local function text_of(name: string): string?
+	local path = M.path(name)
+	notes.guard_project(path)
+	return (core.file.text(path))
+end
+
+local function write(name: string, text: string)
+	local path = M.path(name)
+	notes.guard_project(path)
+	core.file.write(path, text)
+end
+
 local function title_of(text: string, name: string): string
 	return string.match(text, "^#%s+([^\n]+)") or string.match(text, "\n#%s+([^\n]+)") or name
 end
@@ -55,10 +69,10 @@ function M.list(): { Doc }
 		if entry.dir or name == nil or named(name) ~= name then
 			continue
 		end
-		local path = M.path(name)
-		local text = core.file.text(path)
-		local stat = greed.fs.stat(path)
-		if text then
+		-- One that leads elsewhere isn't a doc.
+		local fine, text = pcall(text_of, name)
+		local stat = greed.fs.stat(M.path(name))
+		if fine and text then
 			table.insert(list, {
 				name = name,
 				title = title_of(text, name),
@@ -81,7 +95,7 @@ function M.version(text: string): string
 end
 
 local function read(name: string): string
-	local text = core.file.text(M.path(name))
+	local text = text_of(name)
 	if text == nil then
 		error(`no doc called {name}`, 0)
 	end
@@ -130,7 +144,7 @@ agent.tool({
 	end,
 	run = function(args)
 		local name = named(wanted(args))
-		local current = core.file.text(M.path(name))
+		local current = text_of(name)
 		if current and M.version(current) ~= args.version then
 			error(
 				if args.version
@@ -144,7 +158,7 @@ agent.tool({
 		if string.match(body, "^#%s+([^\n]+)") ~= args.title then
 			body = `# {args.title}\n\n{body}`
 		end
-		core.file.write(M.path(name), body .. "\n")
+		write(name, body .. "\n")
 		return { name = name, version = M.version(read(name)) }
 	end,
 })
@@ -170,13 +184,14 @@ agent.tool({
 		if type(args.name) ~= "string" then
 			return nil
 		end
-		local path = M.path(args.name)
-		local text = core.file.text(path)
-		return if text then { path = path, title = title_of(text, args.name) } else nil
+		local fine, text = pcall(text_of, args.name)
+		return if fine and text
+			then { path = M.path(args.name), title = title_of(text, args.name) }
+			else nil
 	end,
 	run = function(args)
 		local text = agent.apply_edits(read(args.name), args.edits, "the doc")
-		core.file.write(M.path(args.name), text)
+		write(args.name, text)
 		return { name = named(args.name), version = M.version(read(args.name)) }
 	end,
 })

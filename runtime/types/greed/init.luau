@@ -1879,6 +1879,8 @@ export type Fs = {
 	read_bytes: (path: string) -> (string?, string?),
 	--- What's at `path`; nil if nothing is, and nil and why when it can't tell, as when a folder above it can't be read.
 	stat: (path: string) -> (FileInfo?, string?),
+	--- Where `path` really is: its full path with every link followed, as far as it exists (a file not made yet is taken as where it would be made).
+	real: (path: string) -> string,
 	--- Replaces the file's contents with `text`, creating it and its folders
 	--- if needed. It's written whole or not at all. With `private`, only you
 	--- can read it (mode 0600), and folders made for it are only yours.

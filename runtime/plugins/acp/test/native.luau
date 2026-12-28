@@ -2826,6 +2826,38 @@ test("a change to the repository's own files asks every time, whatever was allow
 	assert(greed.fs.stat(`{dir}/sub/.git/config`) == nil, "not written")
 end)
 
+test("a change through a link asks by where it leads", function(t)
+	local elsewhere = t:tempdir({ ["b.txt"] = "b\n" })
+	script({
+		calling("write_file", { path = "b.txt", text = "b" }),
+		calling("write_file", { path = "away/new.txt", text = "x" }),
+		calling("write_file", { path = "linked/.git/config", text = "x" }),
+		{ text = "Done.", calls = {}, stop = "done" },
+	})
+	local s, dir = ask(t, "go")
+	assert(greed.fs.mkdir(`{dir}/linked/store`))
+	local function link(to: string, at: string)
+		local ran = assert(greed.process.run({ "ln", "-s", to, `{dir}/{at}` }))
+		assert(ran.code == 0, ran.stderr)
+	end
+	link(elsewhere, "away")
+	link("store", "linked/.git")
+	waiting(s).answer:send("always")
+	t:wait(10)
+	local question = waiting(s)
+	assert(question.title == "Write away/new.txt, outside the project", question.title)
+	question.answer:send("no")
+	t:wait(10)
+	local own = waiting(s)
+	assert(own.title == "Write linked/.git/config, in the repository's own files", own.title)
+	own.answer:send("no")
+	t:wait_for(function()
+		return s.status == "idle"
+	end)
+	assert(greed.fs.stat(`{elsewhere}/new.txt`) == nil, "not written")
+	assert(greed.fs.stat(`{dir}/linked/store/config`) == nil, "not written")
+end)
+
 test("a change outside the project asks apart, only once, whatever was allowed", function(t)
 	local elsewhere = t:tempdir({ ["gone.txt"] = "g\n" })
 	local asked = script({

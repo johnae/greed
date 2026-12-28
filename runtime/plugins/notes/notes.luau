@@ -45,6 +45,22 @@ function M.project_folder(): string
 	return core.project.resolve(greed.option.get("notes-project-folder") :: string)
 end
 
+--- Fails if `path`, in the project's notes, really is elsewhere: a
+--- repository can come with a link in it that leads to files of yours, and
+--- what's called a note is read and written unasked.
+function M.guard_project(path: string)
+	local folder, root = M.project_folder(), core.project.resolve(".")
+	-- A folder of notes you put outside the project is where you said.
+	local led_out = core.project.inside(folder, root)
+		and not core.project.really_inside(folder, root)
+	if led_out or not core.project.really_inside(path, folder) then
+		error(
+			`{path} is a link out of the project's notes; set notes-project-folder if they're elsewhere`,
+			0
+		)
+	end
+end
+
 -- Places added with `M.add_place`, by name.
 local added: { Place } = {}
 

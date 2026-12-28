@@ -16,10 +16,18 @@ local query = require("./query")
 
 local object = agent.schema.object
 
+-- `name`, once it's a note agents may read; an error saying why if not.
+local function readable(name: string): string
+	if notes.split(name).name == "project" then
+		notes.guard_project(notes.path(name))
+	end
+	return name
+end
+
 -- `name`, once it's a note agents may write; an error saying why if not.
 local function writable(name: string): string
 	notes.check_agent_write(name)
-	return name
+	return readable(name)
 end
 
 agent.tool({
@@ -57,7 +65,7 @@ agent.tool({
 	description = "A note's text, and the notes that link to it",
 	input = object({ name = { type = "string" } }, { "name" }),
 	run = function(args)
-		local text = notes.read(args.name)
+		local text = notes.read(readable(args.name))
 		if text == nil then
 			error(`there's no note called {args.name}`, 0)
 		end

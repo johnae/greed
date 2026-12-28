@@ -74,14 +74,20 @@ function M.shared_path(root: string?): string
 	return `{project_root(root)}/.greed/memory.md`
 end
 
+-- Whether the shared memories' file is a link out of the project, whose
+-- text isn't the project's to give agents.
+local function shared_leads_out(root: string?): boolean
+	return not core.project.really_inside(M.shared_path(root), project_root(root))
+end
+
 --- Fails if `path` (relative to `root`) is one of the memory files: agents
 --- add memories only by proposing them, never by writing the files.
 function M.guard(path: string, root: string?)
-	local resolved = core.project.resolve(path, root)
+	local real = greed.fs.real(core.project.resolve(path, root))
 	if
-		resolved == M.personal_path()
-		or resolved == M.shared_path(root)
-		or core.project.inside(resolved, M.folder())
+		real == greed.fs.real(M.personal_path())
+		or real == greed.fs.real(M.shared_path(root))
+		or core.project.really_inside(real, M.folder())
 	then
 		error(`{path} holds your memories: propose one with memory_propose instead`, 0)
 	end
@@ -115,7 +121,7 @@ function M.list(root: string?): Memories
 	return {
 		personal = M.read(M.personal_path()),
 		project = M.read(M.project_path(root)),
-		shared = M.read(M.shared_path(root)),
+		shared = if shared_leads_out(root) then {} else M.read(M.shared_path(root)),
 	}
 end
 
@@ -205,6 +211,9 @@ function M.propose(
 	local memory = checked(text)
 	local line = `- {memory} ({os.date("%Y-%m-%d")})\n`
 	local path = path_of(where, root)
+	if where == "shared" and shared_leads_out(root) then
+		error(`{path} is a link out of the project: ask the user to replace it`, 0)
+	end
 	local reason = string.match(string.gsub(why or "", "%s+", " "), "^%s*(.-)%s*$") or ""
 	local kept: boolean?, note: string? = nil, nil
 	if caller then

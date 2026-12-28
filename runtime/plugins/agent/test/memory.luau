@@ -132,6 +132,22 @@ test("agents can't write any of the memory files", function(t)
 	end
 	assert(pcall(memory.guard, "a.txt", dir), "other files are fine")
 	assert(pcall(memory.guard, ".greed/notes.md", dir), "other files are fine")
+	local ran = assert(greed.process.run({ "ln", "-s", ".greed", `{dir}/linked` }))
+	assert(ran.code == 0, ran.stderr)
+	assert(not pcall(memory.guard, "linked/memory.md", dir), "nor through a link")
+end)
+
+test("shared memories that are a link out of the project aren't read or added to", function(t)
+	local dir = project(t)
+	local away = t:tempdir({ ["list.md"] = "- mine\n" })
+	assert(greed.fs.mkdir(`{dir}/.greed`))
+	local ran =
+		assert(greed.process.run({ "ln", "-s", `{away}/list.md`, `{dir}/.greed/memory.md` }))
+	assert(ran.code == 0, ran.stderr)
+	assert(#memory.list(dir).shared == 0, "not read")
+	local ok, why = pcall(tool, "memory_propose", { text = "Use tabs", where = "shared" })
+	assert(not ok and string.find(tostring(why), "is a link", 1, true), tostring(why))
+	assert(greed.fs.read(`{away}/list.md`) == "- mine\n", "left alone")
 end)
 
 test("a memory goes after those already there, in your personal file", function(t)

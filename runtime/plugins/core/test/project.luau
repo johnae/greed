@@ -208,6 +208,38 @@ test("a path is inside a folder only once its .. and . are worked out", function
 	assert(project.inside("/p/notes/x/../a.md", "/p/notes"), "climbs out and back in")
 end)
 
+test("a link in a folder that leads out of it isn't really inside", function(t)
+	local dir = t:tempdir({ ["p/a.md"] = "a", ["out/b.md"] = "b" })
+	local function link(to: string, at: string)
+		local ran = assert(greed.process.run({ "ln", "-s", to, `{dir}/p/{at}` }))
+		assert(ran.code == 0, ran.stderr)
+	end
+	link("../out", "away")
+	link("../out/new.md", "dangling.md")
+	link("a.md", "here.md")
+	link("round.md", "round.md")
+	link("longer/x", "longer")
+	link("missing/../../out/new.md", "climbs.md")
+	local function inside(path: string): boolean
+		return project.really_inside(`{dir}/p/{path}`, `{dir}/p`)
+	end
+	assert(inside("a.md") and inside("here.md") and inside("sub/new.md"))
+	for _, path in
+		{
+			"away/b.md",
+			"away/new.md",
+			"away/missing/../new.md",
+			"dangling.md",
+			"climbs.md",
+			"../out/b.md",
+		}
+	do
+		assert(not inside(path), path)
+	end
+	assert(inside("round.md") and inside("longer/y"), "they lead nowhere")
+	assert(project.really_inside(`{dir}/p/away/b.md`, `{dir}/p/away`), "the folder's a link itself")
+end)
+
 test("a path's basename is its last part, trailing slashes or not", function()
 	assert(project.basename("src/main.rs") == "main.rs")
 	assert(project.basename("/home/me/src/") == "src")

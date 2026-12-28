@@ -59,6 +59,13 @@ function M.inside(path: string, folder: string): boolean
 	return p == f or f == "/" or string.sub(p, 1, #f + 1) == f .. "/"
 end
 
+--- Whether what's at `path` is really in `folder`, with links followed on
+--- both sides: a link in the folder that leads out of it isn't inside, nor
+--- what would be made through it. For deciding what may be read or written.
+function M.really_inside(path: string, folder: string): boolean
+	return M.inside(greed.fs.real(path), greed.fs.real(folder))
+end
+
 --- The nearest folder from `dir` up holding `marker` (a file or folder,
 --- like ".git"), if one does.
 function M.nearest(dir: string, marker: string): string?

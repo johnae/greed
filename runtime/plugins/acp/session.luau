@@ -663,9 +663,12 @@ local function paths_of(call: any, cwd: string): { string }?
 	return if #found > 0 then found else nil
 end
 
--- Whether `path`, a clean one inside `folder`, is one of a repository's own
--- files there. Its config names programs git and jj run.
+-- Whether `path` is one of a repository's own files in `folder`, both clean.
+-- Its config names programs git and jj run.
 local function in_repository(path: string, folder: string): boolean
+	if not core.project.inside(path, folder) then
+		return false
+	end
 	for part in string.gmatch(string.lower(string.sub(path, #folder + 1)), "[^/]+") do
 		if part == ".git" or part == ".jj" then
 			return true
@@ -674,11 +677,15 @@ local function in_repository(path: string, folder: string): boolean
 	return false
 end
 
---- Whether `path` is in the folder `session` works in, and not one of the
---- repository's own files (`.git`, `.jj`), which aren't the agent's to use.
+--- Whether `path` is in the folder `session` works in, links followed, and
+--- not one of the repository's own files (`.git`, `.jj`), which aren't the
+--- agent's to use.
 function M.within(session: Session, path: string): boolean
 	local full, folder = core.project.resolve(path, session.cwd), core.project.clean(session.cwd)
-	return core.project.inside(full, folder) and not in_repository(full, folder)
+	-- By its name too: `.git` can be a link itself.
+	return core.project.really_inside(full, folder)
+		and not in_repository(full, folder)
+		and not in_repository(greed.fs.real(full), greed.fs.real(folder))
 end
 
 --- The first of `paths` outside the folder `session` works in, if any.
@@ -1561,7 +1568,7 @@ function M.may_write(
 	elseif session.workspace then
 		return `{outside} is outside the workspace ({session.cwd})`, nil
 	end
-	local where = if core.project.inside(outside, session.cwd)
+	local where = if core.project.really_inside(outside, session.cwd)
 		then "in the repository's own files"
 		else "outside the project"
 	local chosen, note, by =

@@ -1,8 +1,9 @@
-//! Writing users' files.
+//! Writing users' files, and where they really are.
 
+use std::ffi::OsString;
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Writes a file whole: to a temporary file beside it, then moved over it,
@@ -100,6 +101,46 @@ fn resolve(path: &Path) -> std::io::Result<PathBuf> {
         "too many symlinks at {}",
         path.display()
     )))
+}
+
+/// Where `path` really is: absolute, with every link followed as far as it
+/// exists, so what isn't made yet is taken as where it would be made.
+#[must_use]
+pub fn real(path: &Path) -> PathBuf {
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+    if let Ok(real) = path.canonicalize() {
+        return real;
+    }
+    let parts = |path: &Path| -> Vec<OsString> {
+        path.components()
+            .rev()
+            .filter(|part| *part != Component::CurDir)
+            .map(|part| part.as_os_str().to_owned())
+            .collect()
+    };
+    // Links that go in circles are followed only so often.
+    let mut links = 40;
+    let mut real = PathBuf::new();
+    // What's still to go, the next one last.
+    let mut left = parts(&path);
+    while let Some(part) = left.pop() {
+        if part == ".." {
+            real.pop();
+            continue;
+        }
+        real.push(part);
+        if let Ok(there) = real.canonicalize() {
+            real = there;
+        } else if links > 0
+            && let Ok(target) = real.read_link()
+        {
+            // A link to what isn't there leads there still.
+            links -= 1;
+            real.pop();
+            left.extend(parts(&target));
+        }
+    }
+    real
 }
 
 /// A new temporary file beside `path`, made with `mode` (less the umask).

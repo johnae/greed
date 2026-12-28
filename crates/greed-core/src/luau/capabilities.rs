@@ -30,6 +30,7 @@ use mlua::{Function, Lua, Table, Value};
 
 use super::arity::NoArgs;
 use super::{state, state_mut};
+use crate::files::real;
 use crate::registry::PluginId;
 
 type LuaResult<T> = mlua::Result<T>;
@@ -82,6 +83,7 @@ const GATED: &[(&str, &str)] = &[
     ("fs.read_bytes", "fs.read"),
     ("fs.list", "fs.read"),
     ("fs.stat", "fs.read"),
+    ("fs.real", "fs.read"),
     ("fs.grep", "fs.read"),
     ("fs.scan", "fs.read"),
     ("fs.watch", "fs.read"),
@@ -858,18 +860,6 @@ fn in_project(lua: &Lua, path: &str) -> bool {
     };
     // Links are followed, so one in the project can't lead out of it.
     real(&full).starts_with(real(root))
-}
-
-/// `path` with its links followed, as far as it exists: a file not made yet
-/// is taken as in its folder.
-fn real(path: &Path) -> std::path::PathBuf {
-    if let Ok(real) = std::fs::canonicalize(path) {
-        return real;
-    }
-    match (path.parent(), path.file_name()) {
-        (Some(parent), Some(name)) => real(parent).join(name),
-        _ => path.to_owned(),
-    }
 }
 
 /// What sandboxed code is granted: `fs.read`, which only its `load` and

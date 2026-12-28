@@ -47,7 +47,7 @@ end
 -- An agent's note tools can't write decisions: one it wrote itself would
 -- read as accepted.
 notes.guard(function(path: string): string?
-	if core.project.inside(path, M.decisions_dir()) then
+	if core.project.really_inside(path, M.decisions_dir()) then
 		return "decisions are the user's to write; propose one with decision_propose"
 	end
 	return nil
@@ -74,6 +74,7 @@ end
 
 --- The plan as you have it, and its version; empty if there's none yet.
 function M.read_plan(): (string, string)
+	notes.guard_project(M.plan_path())
 	local text = core.file.text(M.plan_path()) or ""
 	return text, M.version(text)
 end
@@ -110,7 +111,8 @@ function M.decisions(): { Decision }
 	) or {}
 	for _, entry in entries do
 		if not entry.dir and string.match(entry.name, "%.md$") then
-			local text = core.file.text(decision_path(entry.name))
+			local path = decision_path(entry.name)
+			local text = if pcall(notes.guard_project, path) then core.file.text(path) else nil
 			if text then
 				table.insert(list, decision(entry.name, text))
 			end
@@ -128,6 +130,7 @@ function M.decide(title: string, text: string, proposed: boolean): string
 	local name = string.format("%04d-%s.md", #M.decisions() + 1, docs.slug(title, "decision"))
 	local status = if proposed then "proposed" else "accepted"
 	local body = `# {title}\n\nStatus: {status}\nDate: {os.date("%Y-%m-%d")}\n\n{text}\n`
+	notes.guard_project(decision_path(name))
 	core.file.write(decision_path(name), body)
 	return name
 end

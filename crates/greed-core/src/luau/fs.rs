@@ -79,40 +79,17 @@ pub(super) fn module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
     )?;
 
     fs.set(
-        "stat",
-        lua.create_function(|lua, UserPath(path): UserPath| {
-            let meta = match std::fs::metadata(&path) {
-                Ok(meta) => meta,
-                Err(err)
-                    if matches!(
-                        err.kind(),
-                        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-                    ) =>
-                {
-                    return mlua::Value::Nil.into_lua_multi(lua);
-                }
-                Err(err) => return failure(lua, format!("can't look at {path}: {err}")),
-            };
-            let kind = if meta.is_dir() {
-                "dir"
-            } else if meta.is_file() {
-                "file"
-            } else {
-                "other"
-            };
-            let stat = lua.create_table()?;
-            stat.set("kind", kind)?;
-            stat.set("size", if meta.is_dir() { 0 } else { meta.len() })?;
-            stat.set("mode", meta.permissions().mode() & 0o7777)?;
-            if let Some(since) = meta
-                .modified()
-                .ok()
-                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-            {
-                stat.set("modified", since.as_secs_f64())?;
-            }
-            stat.into_lua_multi(lua)
+        "real",
+        lua.create_function(|_, UserPath(path): UserPath| {
+            Ok(crate::files::real(Path::new(&path))
+                .to_string_lossy()
+                .into_owned())
         })?,
+    )?;
+
+    fs.set(
+        "stat",
+        lua.create_function(|lua, UserPath(path): UserPath| stat(lua, &path))?,
     )?;
 
     super::watch::add_to(lua, &fs, owner)?;
@@ -131,6 +108,41 @@ pub(super) fn module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
     fs.set("grep", grep_function(lua)?)?;
     fs.set("scan", scan_function(lua)?)?;
     Ok(fs)
+}
+
+/// What's at `path`: nil if nothing is, nil and why when it can't tell.
+fn stat(lua: &Lua, path: &str) -> LuaResult<mlua::MultiValue> {
+    let meta = match std::fs::metadata(path) {
+        Ok(meta) => meta,
+        Err(err)
+            if matches!(
+                err.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return mlua::Value::Nil.into_lua_multi(lua);
+        }
+        Err(err) => return failure(lua, format!("can't look at {path}: {err}")),
+    };
+    let kind = if meta.is_dir() {
+        "dir"
+    } else if meta.is_file() {
+        "file"
+    } else {
+        "other"
+    };
+    let stat = lua.create_table()?;
+    stat.set("kind", kind)?;
+    stat.set("size", if meta.is_dir() { 0 } else { meta.len() })?;
+    stat.set("mode", meta.permissions().mode() & 0o7777)?;
+    if let Some(since) = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+    {
+        stat.set("modified", since.as_secs_f64())?;
+    }
+    stat.into_lua_multi(lua)
 }
 
 /// The functions in `greed.fs` that change files.
