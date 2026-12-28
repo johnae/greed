@@ -216,6 +216,7 @@ pub(super) fn event_arrived(lua: &Lua, id: u64, event: Event) -> LuaResult<()> {
             }
         }
         Event::Message { connection, text } => {
+            let _ = with_server(lua, id, |hosted| hosted.server.taken(connection));
             if let Some(handler) = on_message {
                 tasks::spawn(lua, handler, (connection, text), owner, None)?;
             }

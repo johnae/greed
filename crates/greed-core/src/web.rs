@@ -7,11 +7,11 @@
 
 use std::collections::HashMap;
 use std::io::{self, ErrorKind, Read, Write};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, TryRecvError};
 use tungstenite::protocol::WebSocketConfig;
@@ -33,8 +33,20 @@ const FILE_LIMIT: u64 = 32 << 20;
 /// one to arrive.
 const POLL: Duration = Duration::from_millis(20);
 
-/// How long a client may take to send its request.
-const HANDSHAKE: Duration = Duration::from_secs(10);
+/// How long a client may take to send its request, and to take a piece of
+/// the answer.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// How long a connection may take nothing of what it's sent. What passes
+/// it on to a phone may read no more until a slow one has a whole photo.
+const TAKING: Duration = Duration::from_secs(60);
+
+/// How long a connection being closed has to take what was sent to it.
+const CLOSING: Duration = Duration::from_secs(2);
+
+/// How many of a connection's messages may wait for the plugin; no more are
+/// read until it took some.
+const WAITING_LIMIT: usize = 64;
 
 /// The most connections served at once, each with a thread; more are
 /// closed as they come, so a flood can't take the editor's threads.
@@ -71,7 +83,31 @@ enum Outgoing {
     Close,
 }
 
-type Connections = Arc<Mutex<HashMap<u64, Sender<Outgoing>>>>;
+/// An open connection, as the server has it.
+struct Open {
+    out: Sender<Outgoing>,
+    /// How many of its messages wait for the plugin.
+    waiting: Arc<AtomicUsize>,
+    stream: TcpStream,
+    /// Disconnected once its thread is done.
+    ended: Receiver<()>,
+}
+
+impl Open {
+    /// Closes it, after what was sent to it before.
+    fn close(self) {
+        let _ = self.out.send(Outgoing::Close);
+        let (stream, ended) = (self.stream, self.ended);
+        // Its thread may be busy with a client that sends a message bit by
+        // bit, or takes nothing.
+        let _ = std::thread::Builder::new().spawn(move || {
+            let _ = ended.recv_timeout(CLOSING);
+            let _ = stream.shutdown(Shutdown::Both);
+        });
+    }
+}
+
+type Connections = Arc<Mutex<HashMap<u64, Open>>>;
 
 /// A listening server. Dropping it stops listening and closes its
 /// connections.
@@ -138,13 +174,22 @@ impl Server {
     pub fn send(&self, connection: u64, text: String) -> bool {
         lock(&self.connections)
             .get(&connection)
-            .is_some_and(|out| out.send(Outgoing::Text(text)).is_ok())
+            .is_some_and(|open| open.out.send(Outgoing::Text(text)).is_ok())
+    }
+
+    /// Says a message of `connection` reached the plugin, so another may
+    /// wait in its place.
+    pub fn taken(&self, connection: u64) {
+        if let Some(open) = lock(&self.connections).get(&connection) {
+            open.waiting.fetch_sub(1, Ordering::AcqRel);
+        }
     }
 
     /// Closes `connection`, after what was sent to it before.
     pub fn close(&self, connection: u64) {
-        if let Some(out) = lock(&self.connections).remove(&connection) {
-            let _ = out.send(Outgoing::Close);
+        let open = lock(&self.connections).remove(&connection);
+        if let Some(open) = open {
+            open.close();
         }
     }
 }
@@ -152,8 +197,8 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         self.stopped.store(true, Ordering::Release);
-        for (_, out) in lock(&self.connections).drain() {
-            let _ = out.send(Outgoing::Close);
+        for (_, open) in lock(&self.connections).drain() {
+            open.close();
         }
         // The listener only sees it's stopped when a connection comes.
         let mut wake = self.address;
@@ -182,7 +227,7 @@ fn handle(
     connections: &Connections,
 ) -> io::Result<()> {
     // A client that stalls doesn't keep its thread.
-    stream.set_read_timeout(Some(HANDSHAKE))?;
+    stream.set_write_timeout(Some(PATIENCE))?;
     let head = read_head(&mut stream)?;
     let mut headers = [httparse::EMPTY_HEADER; 64];
     let mut request = httparse::Request::new(&mut headers);
@@ -241,7 +286,14 @@ fn handle(
 fn read_head(stream: &mut TcpStream) -> io::Result<Vec<u8>> {
     let mut head = Vec::with_capacity(1024);
     let mut chunk = [0; 1024];
+    // For all of it, however it comes.
+    let deadline = Instant::now() + PATIENCE;
     loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(ErrorKind::TimedOut.into());
+        }
+        stream.set_read_timeout(Some(left))?;
         let read = stream.read(&mut chunk)?;
         if read == 0 {
             return Err(ErrorKind::UnexpectedEof.into());
@@ -302,15 +354,27 @@ fn socket(
         .max_frame_size(Some(MESSAGE_LIMIT));
     let mut socket = tungstenite::accept_with_config(stream, Some(config))
         .map_err(|err| io::Error::other(err.to_string()))?;
-    socket.get_mut().stream.set_read_timeout(Some(POLL))?;
-    let (outgoing, queued) = crossbeam_channel::unbounded();
-    lock(connections).insert(connection, outgoing);
+    let stream = &socket.get_ref().stream;
+    stream.set_read_timeout(Some(POLL))?;
+    stream.set_write_timeout(Some(TAKING))?;
+    let (out, queued) = crossbeam_channel::unbounded();
+    let (_ending, ended) = crossbeam_channel::bounded(0);
+    let waiting = Arc::new(AtomicUsize::new(0));
+    let open = Open {
+        out,
+        waiting: waiting.clone(),
+        stream: stream.try_clone()?,
+        ended,
+    };
+    lock(connections).insert(connection, open);
     let talked = if events.send(opened).is_ok() {
-        talk(&mut socket, connection, &queued, events)
+        talk(&mut socket, connection, &queued, &waiting, events)
     } else {
         Ok(())
     };
     lock(connections).remove(&connection);
+    // Ended here, whoever else still holds it.
+    let _ = socket.get_ref().stream.shutdown(Shutdown::Both);
     let _ = events.send(Event::Closed { connection });
     talked.map_err(|err| io::Error::other(err.to_string()))
 }
@@ -319,6 +383,7 @@ fn talk(
     socket: &mut WebSocket<Replay>,
     connection: u64,
     queued: &Receiver<Outgoing>,
+    waiting: &AtomicUsize,
     events: &Sender<Event>,
 ) -> tungstenite::Result<()> {
     loop {
@@ -333,8 +398,13 @@ fn talk(
                 Err(TryRecvError::Empty) => break,
             }
         }
+        if waiting.load(Ordering::Acquire) >= WAITING_LIMIT {
+            std::thread::sleep(POLL);
+            continue;
+        }
         match socket.read() {
             Ok(Message::Text(text)) => {
+                waiting.fetch_add(1, Ordering::AcqRel);
                 let text = text.as_str().to_owned();
                 if events.send(Event::Message { connection, text }).is_err() {
                     return Ok(());

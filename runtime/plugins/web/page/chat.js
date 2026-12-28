@@ -197,7 +197,18 @@ function permissionNode(entry, waiting) {
 const CHIPS = /\n?🖼 image [^\n]*$/;
 const STAND_IN = /\n?\[image\]/g;
 
+// An entry as an element. One it can't draw says so, and leaves the rest of
+// the chat as it is.
 function entryNode(entry, index) {
+  try {
+    return drawEntry(entry, index);
+  } catch (error) {
+    console.error(error);
+    return el("li", `entry ${entry?.kind}`, "This can't be shown here; it's in the editor.");
+  }
+}
+
+function drawEntry(entry, index) {
   const shown = images && entry.images ? photos.pictures(entry.images) : null;
   const words = (text) => (shown ? (text || "").replace(CHIPS, "").replace(STAND_IN, "").trim() : text);
   const item = el("li", `entry ${entry.kind}`);

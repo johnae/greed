@@ -62,8 +62,8 @@ New agent starts one: tap a project and its chat opens. The projects are
 the ones `space P` lists, on every machine whose Greed is new enough.
 To start one somewhere else, type a path like `~/src/`: it lists the
 folders there, and Open starts a session in the one you're in, with the
-agent. Only folders in your home folder are listed, hidden ones once you
-type a dot.
+agent. Only folders in your home folder are listed (a link there may lead
+out of it), hidden ones once you type a dot.
 Those with a session running say "open"; the others get one started. The
 agent you used last is picked already, and it can have a workspace of
 its own if the project is a repository.
@@ -138,7 +138,7 @@ the folder it makes on any https server and set `web-page` to its address.
 
 - Everything between the phone and your machine is encrypted between those
   two. The relay sees which devices talk to which machine, when and how
-  much, and none of what they say.
+  much. It can't read what they say, though how much can hint at it.
 - Your machine isn't listed anywhere. The pairing link holds its public key
   and a relay, and a device still has to pair and sign in.
 - Whoever hosts the page could change it, and the page acts as you. With

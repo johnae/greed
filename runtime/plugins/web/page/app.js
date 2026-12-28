@@ -49,6 +49,12 @@ function showPairing(problem) {
 // The theme the editor uses, kept so the page opens in it next time; the
 // stylesheet's own until one is known.
 
+const COLORS = ["bg", "text", "raised", "high", "sunk", "rule", "accent", "idle", "host", "you", "working", "waiting", "done", "failed", "glow"];
+
+// Whether `colors` are colours for the page, and nothing else.
+const wearable = (colors) => colors?.bg !== undefined
+  && Object.entries(colors).every(([name, color]) => COLORS.includes(name) && /^#[0-9a-f]{6}$/i.test(color));
+
 function wear(colors) {
   const root = document.documentElement;
   for (const [name, color] of Object.entries(colors)) root.style.setProperty(`--${name}`, color);
@@ -58,14 +64,17 @@ function wear(colors) {
 }
 
 let worn = kept("greed.colors");
-if (worn) wear(JSON.parse(worn));
+try {
+  const colors = JSON.parse(worn);
+  if (wearable(colors)) wear(colors);
+} catch { /* The stylesheet's own do. */ }
 
 function recolor(colors) {
   const now = colors ? JSON.stringify(colors) : null;
-  if (!now || now === worn) return;
+  if (!now || now === worn || !wearable(colors)) return;
+  wear(colors);
   worn = now;
   keep("greed.colors", now);
-  wear(colors);
 }
 
 // The list ----------------------------------------------------------------

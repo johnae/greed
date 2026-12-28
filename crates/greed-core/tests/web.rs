@@ -127,6 +127,66 @@ fn a_websocket_connection_reaches_the_plugin_and_hears_back() {
 }
 
 #[test]
+fn a_connection_told_to_close_does_even_in_the_middle_of_a_message() {
+    let root = temp_dir("close");
+    let (host, port) = serving(&root);
+    let (mut socket, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}/ws")).unwrap();
+    socket.send(Message::text("hi")).unwrap();
+    until(&host, |host| {
+        host.eval("return #heard == 2").unwrap() == "true"
+    });
+    let tungstenite::stream::MaybeTlsStream::Plain(mut stream) = socket.into_inner() else {
+        panic!("not a plain stream");
+    };
+    // A long message, a byte at a time, faster than the server looks for
+    // what it has to send.
+    let sending = std::thread::spawn(move || {
+        let started = Instant::now();
+        stream
+            .write_all(&[0x81, 0xfe, 0xff, 0xff, 0, 0, 0, 0])
+            .unwrap();
+        while started.elapsed() < Duration::from_secs(8) {
+            if stream.write_all(b"x").is_err() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        false
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    host.eval("server:close(1)").ok();
+    host.eval("for n = 1, 100 do server:close(n) end").unwrap();
+    assert!(sending.join().unwrap(), "closed while it still sent");
+    until(&host, |host| {
+        host.eval("return heard[#heard] == 'closed'").unwrap() == "true"
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn messages_wait_with_the_client_while_the_plugin_is_behind() {
+    let (events, received) = crossbeam_channel::unbounded();
+    let server = greed_core::web::Server::start("127.0.0.1", 0, None, events).unwrap();
+    let port = server.address().port();
+    let (mut socket, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}/ws")).unwrap();
+    for n in 0..200 {
+        socket.send(Message::text(n.to_string())).unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let few = received.len();
+    assert!(few < 100, "{few} read ahead");
+    let mut heard = Vec::new();
+    while heard.len() < 200 {
+        let event = received.recv_timeout(Duration::from_secs(5)).unwrap();
+        if let greed_core::web::Event::Message { connection, text } = event {
+            server.taken(connection);
+            heard.push(text);
+        }
+    }
+    assert_eq!(heard.last().unwrap(), "199", "all of them, in order");
+}
+
+#[test]
 fn a_plugin_serves_only_its_own_folder_unless_it_may_read_files() {
     let host = Host::new(Editor::new(ClientId(1))).unwrap();
     let plugin = |name: &str, capabilities: &str, root: &str| {

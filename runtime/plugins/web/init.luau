@@ -36,6 +36,9 @@ agent.private_file(push.file)
 --- How long, in milliseconds, a new connection has to sign in.
 M.SIGN_IN_WITHIN = 10000
 
+--- The longest message, in bytes, taken from who hasn't signed in.
+M.SIGN_IN_MOST = 4096
+
 --- How often, in milliseconds, devices hear what changed.
 M.UPDATE_EVERY = 1000
 
@@ -175,6 +178,8 @@ local function refuse(connection: number, why: string, kind: string?)
 	send(connection, { type = "error", message = why, kind = kind })
 	M.transport.close(connection)
 	M.closed(connection)
+	-- What it sent before it closed comes yet; that isn't heard.
+	barred[connection] = true
 end
 
 --- An agent as the page shows it; one with a `key` can be opened, its
@@ -912,6 +917,10 @@ end
 --- Handles a message from `connection`.
 function M.receive(connection: number, text: string)
 	if barred[connection] then
+		return
+	end
+	if signed[connection] == nil and #text > M.SIGN_IN_MOST then
+		refuse(connection, "sign in first")
 		return
 	end
 	local message = greed.json.decode(text)

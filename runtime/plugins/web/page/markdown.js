@@ -101,8 +101,11 @@ function table(lines, at) {
   return [around, at];
 }
 
-/** `text` as elements. */
-export function markdown(text) {
+// How deep quotes nest; further in, they show as they're written.
+const DEEPEST = 50;
+
+/** `text` as elements. `depth` is how many quotes it's in. */
+export function markdown(text, depth = 0) {
   const out = document.createDocumentFragment();
   const lines = String(text ?? "").split("\n");
   let paragraph = [];
@@ -139,11 +142,11 @@ export function markdown(text) {
       const [node, next] = table(lines, at);
       out.append(node);
       at = next;
-    } else if (/^\s*>/.test(line)) {
+    } else if (depth < DEEPEST && /^\s*>/.test(line)) {
       flush();
       const quoted = [];
       while (at < lines.length && /^\s*>/.test(lines[at])) quoted.push(lines[at++].replace(/^\s*>\s?/, ""));
-      out.append(made("blockquote", markdown(quoted.join("\n"))));
+      out.append(made("blockquote", markdown(quoted.join("\n"), depth + 1)));
     } else {
       if (line.trim() === "") flush();
       else paragraph.push(line);

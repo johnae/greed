@@ -1060,6 +1060,9 @@ fn local_agent() -> Option<PathBuf> {
 /// like a terminal's whose window closed. With neither answering it's still
 /// `SSH_AUTH_SOCK`, so the session can say why requests fail.
 fn relays_agent(host: &str) -> Option<PathBuf> {
+    if host.starts_with('-') {
+        return None;
+    }
     let out = ssh_command()
         .args(["-G", host])
         .stdin(Stdio::null())
@@ -1252,6 +1255,9 @@ fn remote_with(
     options: &[&str],
     line: &str,
 ) -> Result<(Child, ChildStdin, BufReader<ChildStdout>), Error> {
+    if host.starts_with('-') {
+        return Err(format!("{host} isn't a host's name").into());
+    }
     let mut child = ssh_command()
         .args(options)
         .args(["-T", host, "sh", "-s"])
