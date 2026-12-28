@@ -366,10 +366,14 @@ agent_api.asker(function(key: string, question: agent_api.Question): (boolean?, 
 				else question.title
 			local options, answers = session.ONCE, question.answers
 			if answers then
-				options = table.clone(options)
-				for i, name in { answers.yes, answers.no } do
-					options[i] = table.clone(options[i])
-					options[i].name = name
+				local no = table.clone(options[2])
+				no.name = answers.no
+				if answers.yes then
+					local yes = table.clone(options[1])
+					yes.name = answers.yes
+					options = { yes, no }
+				else
+					options = { no }
 				end
 			elseif question.lasting then
 				options = { options[1], session.FOR_THE_SESSION, options[2] }
@@ -377,12 +381,26 @@ agent_api.asker(function(key: string, question: agent_api.Question): (boolean?, 
 			-- session.ask adds the question's entry first thing. It stops
 			-- waiting when the call is taken back, as when its `greed mcp` goes.
 			local at = #s.entries + 1
-			local stop = agent_api.if_taken_back(function()
+			local function unanswered(): any
 				local entry = s.entries[at]
-				if entry and entry.permission and entry.chosen == nil then
+				return if entry and entry.permission and entry.chosen == nil then entry else nil
+			end
+			local stop = agent_api.if_taken_back(function()
+				local entry = unanswered()
+				if entry then
 					entry.permission.answer:send(nil)
 				end
 			end)
+			local in_editor = false
+			if question.withdraw then
+				question.withdraw(function()
+					local entry = unanswered()
+					if entry then
+						in_editor = true
+						entry.permission.answer:send(nil)
+					end
+				end)
+			end
 			local chosen, note = session.ask(
 				s,
 				title,
@@ -396,6 +414,10 @@ agent_api.asker(function(key: string, question: agent_api.Question): (boolean?, 
 				answers ~= nil
 			)
 			stop()
+			if in_editor then
+				s.entries[at].chosen = "answered in the editor"
+				s.changed()
+			end
 			-- An ACP agent gets your note as the next prompt instead.
 			return chosen == "once" or chosen == "always",
 				if s.driver then note else nil,

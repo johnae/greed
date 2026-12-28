@@ -828,6 +828,63 @@ local function replace_overlapping(prepared: { Prepared })
 	end
 end
 
+-- The changes of `prepared`, file by file, as lines taken out and put in.
+local function diff_of(prepared: { Prepared }): string
+	local lines = {}
+	local function add(text: string, sign: string)
+		if text ~= "" then
+			for _, line in string.split((string.gsub(text, "\n$", "")), "\n") do
+				table.insert(lines, `{sign} {line}`)
+			end
+		end
+	end
+	for _, file in prepared do
+		table.insert(lines, core.project.short(file.path))
+		for _, hunk in file.hunks do
+			add(hunk.old, "-")
+			add(hunk.new, "+")
+		end
+	end
+	return table.concat(lines, "\n")
+end
+
+-- Asks about the whole of `started` in the chat of the agent making `call`
+-- too, when the editor runs it, so the phone page can accept or reject it
+-- all. Returns what takes the question back once you've decided here.
+local function ask_in_chat(
+	call: registry.Call?,
+	started: { Proposal },
+	prepared: { Prepared },
+	paths: { string }
+): () -> ()
+	local take_back = function() end
+	if call == nil or call.agent_session == nil then
+		return take_back
+	end
+	greed.spawn(function()
+		local yes, note = registry.ask_in_session(call, {
+			title = `Accept the changes to {where(paths)}?`,
+			preview = diff_of(prepared),
+			kind = "edit",
+			answers = { yes = "Accept all", no = "Reject all" },
+			withdraw = function(f)
+				take_back = f
+			end,
+		})
+		if yes == nil then
+			return
+		end
+		for _, p in started do
+			if table.find(proposals, p) then
+				decide(p, everything, yes, note)
+			end
+		end
+	end)
+	return function()
+		take_back()
+	end
+end
+
 -- Shows `prepared` for review as one operation, announced, and waits for
 -- the user. Returns each file's proposal once it's decided.
 local function offer(prepared: { Prepared }, reason: string?, tab: string?): { Proposal }
@@ -855,7 +912,8 @@ local function offer(prepared: { Prepared }, reason: string?, tab: string?): { P
 			end
 		end
 	end
-	return registry.wait_for_user(
+	local settled = ask_in_chat(registry.current_call(), started, prepared, paths)
+	local decided = registry.wait_for_user(
 		{ what = `changes to {where(paths)} to review` },
 		function(): { Proposal }
 			local all: { Proposal } = {}
@@ -866,6 +924,8 @@ local function offer(prepared: { Prepared }, reason: string?, tab: string?): { P
 		end,
 		withdraw
 	)
+	settled()
+	return decided
 end
 
 -- What the user decided on each of `decided`, in words.

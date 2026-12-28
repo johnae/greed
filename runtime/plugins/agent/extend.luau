@@ -381,7 +381,7 @@ function M.try(name: string, given: { [string]: string }): (string, boolean)
 end
 
 -- The review waiting for the user, if any.
-local review: { done: greed.Signal, view: greed.View }? = nil
+local review: { name: string, done: greed.Signal, view: greed.View }? = nil
 
 local function finish(accepted: boolean)
 	local r = review
@@ -399,16 +399,22 @@ greed.on("view.closed", function(event)
 	end
 end)
 
--- The review of `s`, the latest try of plugin `name`, and installing it.
-local function review_and_install(name: string, s: Staged): string
-	local target = `{M.dirs.plugins}/{name}`
+-- What plugin `name` would be and could do, as the review starts.
+local function about(name: string, s: Staged): { string }
 	local lines = {
-		`An agent wrote the plugin "{name}" and wants it installed in {target}.`,
+		`An agent wrote the plugin "{name}" and wants it installed in {M.dirs.plugins}/{name}.`,
 		"It can edit buffers and add commands, keys and agent tools; beyond the editor:",
 	}
 	for _, line in approvals.lines(greed.plugin.describe(s.dir)) do
 		table.insert(lines, line)
 	end
+	return lines
+end
+
+-- The review of `s`, the latest try of plugin `name`, and installing it.
+local function review_and_install(name: string, s: Staged): string
+	local target = `{M.dirs.plugins}/{name}`
+	local lines = about(name, s)
 	for _, line in { "", s.shown, "", "a  install, approve and load it    r  reject it" } do
 		table.insert(lines, line)
 	end
@@ -432,7 +438,7 @@ local function review_and_install(name: string, s: Staged): string
 		q = "plugin-review-reject",
 		esc = "plugin-review-reject",
 	})
-	local r = { done = greed.signal(), view = view }
+	local r = { name = name, done = greed.signal(), view = view }
 	review = r
 	greed.echo(`an agent wants to install the plugin {name} - a installs it, r rejects it`)
 	local stop = registry.if_taken_back(function()
@@ -490,9 +496,38 @@ function M.install(name: string): string
 			0
 		)
 	end
-	return pages.one_at_a_time(`the plugin {name} to review`, function()
+	-- The chat of the agent asking, when the editor runs it, says so, and
+	-- you can reject it there, like on the phone page; installing is for
+	-- the editor, where you can read all of it.
+	local call = registry.current_call()
+	local rejected = false
+	local take_back = function() end
+	if call and call.agent_session then
+		greed.spawn(function()
+			local yes = registry.ask_in_session(call, {
+				title = `Install the plugin {name}? Review it in the editor to install it`,
+				preview = table.concat(about(name, s), "\n"),
+				answers = { no = "Reject" },
+				withdraw = function(f)
+					take_back = f
+				end,
+			})
+			if yes == false then
+				rejected = true
+				if review and review.name == name then
+					finish(false)
+				end
+			end
+		end)
+	end
+	local said = pages.one_at_a_time(`the plugin {name} to review`, function()
+		if rejected then
+			return `the user rejected {name}`
+		end
 		return review_and_install(name, s)
 	end)
+	take_back()
+	return said
 end
 
 greed.command({

@@ -670,10 +670,14 @@ export type Question = {
 	kind: Kind?,
 	--- What yes and no are called, for a `title` that is the whole question
 	--- ("Remember for this project: ..."); without it the user is asked
-	--- whether to allow `title`.
-	answers: { yes: string, no: string }?,
+	--- whether to allow `title`. Without `yes`, it can only be refused
+	--- there, for something you say yes to in the editor.
+	answers: { yes: string?, no: string }?,
 	--- Whether a yes may hold for the rest of the agent's session too.
 	lasting: boolean?,
+	--- Called with what takes the question back unanswered, for something
+	--- you may also answer in the editor, once you have.
+	withdraw: ((take_back: () -> ()) -> ())?,
 }
 
 --- Asks the user about `question` in the agent session `agent_session` of
@@ -726,7 +730,10 @@ end
 --- editor runs it: their answer, and what they wrote with a no, as an
 --- `Asker` gives them; a yes to a call taken back meanwhile counts as a no.
 --- Nil when it has no session here to ask in.
-function M.ask_in_session(caller: Caller, question: Question): (boolean?, string?, boolean?)
+function M.ask_in_session(
+	caller: { agent_session: string? },
+	question: Question
+): (boolean?, string?, boolean?)
 	local agent_session = caller.agent_session
 	if agent_session then
 		if M.taken_back() then

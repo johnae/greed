@@ -1208,6 +1208,124 @@ test("code an agent's greed mcp wants to run is asked in its session", function(
 	acp.close(s)
 end)
 
+test("changes an agent proposes are asked in its session too, and either side decides", function(t)
+	local agent = require("@agent")
+	local s = start(t, t:tempdir({}))
+	local path = t:tempdir({ ["a.txt"] = "one two three\n" }) .. "/a.txt"
+	greed.open(path)
+	local buffer = greed.view():buffer()
+	local function propose(old: string, new: string): () -> string?
+		local answer: string? = nil
+		greed.spawn(function()
+			answer = agent.within_call(agent.new_call(nil, s.asks_key), function()
+				return agent.propose(path, { { old_text = old, new_text = new } }, "numbers")
+			end)
+		end)
+		return function()
+			return answer
+		end
+	end
+	-- Accepted in the chat, as the phone page does.
+	local answer = propose("one", "1")
+	local q = asked(t, s)
+	assert(string.find(q.title, "^Accept the changes to .*a%.txt%?$"), q.title)
+	assert(string.find(q.preview, "a%.txt\n%- one\n%+ 1$"), q.preview)
+	assert(q.options[1].name == "Accept all" and q.options[2].name == "Reject all")
+	q.answer:send("once")
+	t:wait_for(function()
+		return answer() ~= nil
+	end)
+	assert(buffer:text() == "1 two three\n", buffer:text())
+	-- Rejected in the chat.
+	answer = propose("two", "2")
+	asked(t, s).answer:send("no")
+	t:wait_for(function()
+		return answer() ~= nil
+	end)
+	assert(buffer:text() == "1 two three\n", buffer:text())
+	-- Decided in the editor, the question goes.
+	answer = propose("three", "3")
+	asked(t, s)
+	t:run("proposal-accept-all")
+	t:wait_for(function()
+		return answer() ~= nil
+	end)
+	assert(buffer:text() == "1 two 3\n", buffer:text())
+	t:wait_for(function()
+		return question(s) == nil
+	end)
+	local last = s.entries[#s.entries]
+	assert(last.kind == "permission" and last.chosen == "answered in the editor", last.chosen)
+	acp.close(s)
+end)
+
+test(
+	"a plugin an agent wants installed can be rejected in its session, and installed in the editor",
+	function(t)
+		local agent = require("@agent")
+		local s = start(t, t:tempdir({}))
+		local dir = t:tempdir()
+		local dirs = table.clone(agent.dirs)
+		agent.dirs.staging = dir .. "/staging"
+		agent.dirs.plugins = dir .. "/plugins"
+		agent.dirs.fallback = dir .. "/data/plugins"
+		local function in_call(f: () -> string): () -> string?
+			local said: string? = nil
+			greed.spawn(function()
+				said = agent.within_call(agent.new_call(nil, s.asks_key), f)
+			end)
+			return function()
+				return said
+			end
+		end
+		local tried = in_call(function()
+			return (
+				agent.try("hello", {
+					["init.luau"] = 'require("@greed").command({ name = "hello", run = function() end })\nreturn {}\n',
+				})
+			)
+		end)
+		t:wait_for(function()
+			return tried() ~= nil
+		end)
+		-- Rejected in the chat, as on the phone page: the review goes too.
+		local said = in_call(function()
+			return agent.install("hello")
+		end)
+		local q = asked(t, s)
+		assert(string.find(q.title, "Install the plugin hello?", 1, true), q.title)
+		assert(string.find(q.preview, 'plugin "hello"', 1, true), q.preview)
+		assert(#q.options == 1 and q.options[1].name == "Reject", "only rejecting is offered")
+		q.answer:send("no")
+		t:wait_for(function()
+			return said() ~= nil
+		end)
+		assert(said() == "the user rejected hello", said())
+		t:wait_for(function()
+			return #t:floats() == 0
+		end)
+		-- Installed in the editor, the question goes.
+		said = in_call(function()
+			return agent.install("hello")
+		end)
+		asked(t, s)
+		t:wait_for(function()
+			return #t:floats() > 0
+		end)
+		t:keys("a")
+		t:wait_for(function()
+			return said() ~= nil
+		end)
+		assert(string.find(said() :: string, "installed hello", 1, true), said())
+		t:wait_for(function()
+			return question(s) == nil
+		end)
+		agent.dirs.staging, agent.dirs.plugins, agent.dirs.fallback =
+			dirs.staging, dirs.plugins, dirs.fallback
+		acp.close(s)
+	end
+)
+
 test("an agent whose greed mcp call waits on a page waits for you; stopping closes it", function(t)
 	local agent = require("@agent")
 	local s = start(t, t:tempdir({}))

@@ -25,6 +25,11 @@ it works:
   tap to allow. When it asks several things at once, you answer them one at
   a time, the first asked first, and the buttons wait a moment when a new
   question shows, so a tap meant for something else doesn't answer it.
+- What an agent in Greed puts in front of you in the editor is asked here
+  too: code it wants to run, and changes it proposes, which you accept or
+  reject as a whole (change by change is for the editor). A plugin it
+  wants installed you can only reject here; you install it in the editor,
+  where you can read all of it. Whichever you answer first, the other goes.
 - Thoughts and tool calls are folded; tap one to open it. A command shows what
   the agent says it's for, when it says, and opens to the whole command and
   its output. A tool's images show under it either way.
