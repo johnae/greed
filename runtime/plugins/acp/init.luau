@@ -1996,9 +1996,10 @@ greed.command({
 			slash.run(command, arg)
 			return
 		end
-		-- Sent while it asks something, it rejects that, saying what to do
-		-- instead.
-		if text ~= "" and question.reject(ctx.buffer, s, text) then
+		-- Written since it asked something, it rejects that, saying what to
+		-- do instead; written before, it waits its turn.
+		local draft = transcript.prompt(ctx.buffer)
+		if question.written_since(s, draft) and question.reject(ctx.buffer, s, draft) then
 			transcript.clear_prompt(ctx.buffer)
 			return
 		end

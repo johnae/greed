@@ -1959,3 +1959,96 @@ test("a long memory to keep is there in full, over a row that fits its choices",
 	t:wait(30)
 	assert(string.find(screen(t, 80), ": Don't", 1, true), "what you said is kept")
 end)
+
+-- Asks `s` something with an "always" choice, from the editor's side.
+local function ask_always(
+	t: test.TestContext,
+	s: any
+): { chosen: string?, note: string?, done: boolean }
+	local result: { chosen: string?, note: string?, done: boolean } = { done = false }
+	local options = {
+		{ id = "once", name = "Allow once", kind = "allow_once" },
+		{ id = "always", name = "Allow always", kind = "allow_always" },
+		{ id = "no", name = "Reject", kind = "reject_once" },
+	}
+	greed.spawn(function()
+		result.chosen, result.note = session.ask(s, "Run cargo test", "execute", options, nil, true)
+		result.done = true
+	end)
+	t:wait(30)
+	local drawn = screen(t, 90)
+	assert(string.find(drawn, "[a] Allow always", 1, true), drawn)
+	return result
+end
+
+test("allow always by key takes a second press, and esc takes the first back", function(t)
+	local s = start(t)
+	local result = ask_always(t, s)
+	t:keys("a")
+	t:wait(30)
+	assert(not result.done, "one a doesn't answer")
+	assert(string.find(screen(t, 90), "a or enter again", 1, true), screen(t, 90))
+	assert(string.find(bottom(), "allows always · esc takes it back", 1, true), bottom())
+	t:keys("esc")
+	t:wait(30)
+	assert(not result.done, "esc took the first press back rather than rejecting")
+	assert(not string.find(screen(t, 90), "a or enter again", 1, true), screen(t, 90))
+	t:keys("a enter")
+	t:wait_for(function()
+		return result.done
+	end)
+	assert(result.chosen == "always", tostring(result.chosen))
+end)
+
+test("y answers at once while always waits for its second press", function(t)
+	local s = start(t)
+	local result = ask_always(t, s)
+	t:keys("a y")
+	t:wait_for(function()
+		return result.done
+	end)
+	assert(result.chosen == "once", tostring(result.chosen))
+end)
+
+test("what was in the box before a question stays out of its rejection", function(t)
+	local s = start(t)
+	type_in(t, "h e l l o")
+	local result = ask_always(t, s)
+	assert(string.find(bottom(), "esc rejects", 1, true), bottom())
+	assert(not string.find(bottom(), "with your message", 1, true), bottom())
+	t:keys("esc")
+	t:wait_for(function()
+		return result.done
+	end)
+	assert(result.chosen == "no", tostring(result.chosen))
+	assert(result.note == nil, tostring(result.note))
+	assert(draft() == "hello", draft())
+end)
+
+test("sending a message written before a question doesn't reject it", function(t)
+	local s = start(t)
+	type_in(t, "h e l l o")
+	local result = ask_always(t, s)
+	t:keys("alt-enter")
+	t:wait(50)
+	assert(not result.done, "the question still waits")
+	assert(session.queued_by_you(s), "the message waits its turn")
+	acp.choose(s, "no")
+	t:wait_for(function()
+		return result.done
+	end)
+end)
+
+test("what you write once a question came goes with its rejection", function(t)
+	local s = start(t)
+	type_in(t, "h i")
+	local result = ask_always(t, s)
+	type_in(t, "space t h e r e")
+	assert(string.find(bottom(), "esc rejects with your message", 1, true), bottom())
+	t:keys("esc")
+	t:wait_for(function()
+		return result.done
+	end)
+	assert(result.chosen == "no", tostring(result.chosen))
+	assert(result.note == "hi there", tostring(result.note))
+end)

@@ -38,7 +38,11 @@ You answer it from there in any mode and editing style:
 | `enter` | The highlighted choice (the first, until you move) |
 | `tab`, `shift-tab`, `left`, `right` | Highlight the next or previous choice |
 | `y`, `a`, `n`, `N` | Allow once, allow always, reject, and reject always when the agent offers it; a choice of some other kind goes by its number |
-| `esc` | Reject; what's in the box goes along as what to do instead (in insert mode, the first `esc` leaves it) |
+| `esc` | Reject; what you wrote since the question came goes along as what to do instead (in insert mode, the first `esc` leaves it) |
+
+Allowing always by key takes two presses: `a` highlights it and asks for
+`a` or `enter` again, and `esc` takes it back. One stray `a` never allows
+something for good.
 
 Clicking a choice picks it too. While you're typing with text in the box,
 letters, `enter` and the arrows go to your message, so it doesn't answer
@@ -50,7 +54,9 @@ came or you typed something, so one that shows up mid-sentence doesn't
 take your next letter for a yes. `answer-pause` sets how long, in
 milliseconds (`0` for no pause). Trusting a project and signing with your
 ssh key wait for the pause too. What you typed stays unless you reject
-with `esc`. The box's bottom line shows which keys answer now.
+with `esc`, and what was in the box before the question came stays out of
+it: sending that message doesn't reject the question, it waits its turn.
+The box's bottom line shows which keys answer now.
 
 To say no and what to do instead, write it in the box and press `esc` or
 `alt-enter`. Greed's own agent gets it with the rejection, in the same

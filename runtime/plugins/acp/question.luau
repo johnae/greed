@@ -6,12 +6,14 @@
 --   │ now add a test                                                   │
 --
 -- Enter picks the highlighted choice, tab and the arrows move it, and a
--- choice's letter picks it. Esc rejects, and what's in the box goes with
--- the rejection as what to do instead (alt-enter does the same). While
--- you're typing with something in the box already, letters, enter and the
--- arrows go to your message and no choice is highlighted, so it never
--- answers by accident; tab highlights one for enter to pick, until you
--- type on. Answers other than a rejection leave what's in the box as it
+-- choice's letter picks it, but "allow always" by key takes a second press
+-- of it or enter, so one stray key never grants that. Esc rejects, and
+-- what you wrote in the box since the question came goes with the
+-- rejection as what to do instead (alt-enter does the same); what was
+-- there before stays for later. While you're typing with something in the
+-- box already, letters, enter and the arrows go to your message and no
+-- choice is highlighted, so it never answers by accident; tab highlights
+-- one for enter to pick, until you type on. Answers other than a rejection leave what's in the box as it
 -- was. No key answers until you've paused (`answer-pause`), counted from
 -- when the question came or the box last changed.
 --
@@ -53,8 +55,9 @@ end
 -- Per session: the question shown, its highlighted option, whether you
 -- answered it, which hides the row before the agent hears, whether keys
 -- answer it yet, what the box held when last looked at, whether you've
--- highlighted a choice (tab) since it changed, and whether the row was
--- last drawn with a highlight.
+-- highlighted a choice (tab) since it changed, whether the row was last
+-- drawn with a highlight, what the box held when the question came, and
+-- the "allow always" choice pressed once, waiting for a second press.
 type State = {
 	permission: Permission,
 	index: number,
@@ -63,6 +66,8 @@ type State = {
 	draft: string?,
 	chosen: boolean,
 	lit: boolean,
+	before: string?,
+	arming: number?,
 }
 local states: { [number]: State } = {}
 
@@ -92,6 +97,18 @@ function M.on_box(text: (buffer: greed.Buffer) -> string, clear: (buffer: greed.
 	box.text, box.clear = text, clear
 end
 
+-- The transcript buffers showing `s`.
+local function buffers_of(s: Session): { greed.Buffer }
+	local found = {}
+	for id, shown in sessions do
+		local buffer = greed.buffer(id)
+		if shown == s and buffer and buffer:valid() then
+			table.insert(found, buffer)
+		end
+	end
+	return found
+end
+
 -- Has keys answer `state`, the question of `s`, once you've paused.
 local function settle(s: Session, state: State)
 	state.ready = core.keys.pause() <= 0
@@ -104,11 +121,8 @@ local function settle(s: Session, state: State)
 		if states[s.id] ~= state or state.answered then
 			return
 		end
-		for id, shown in sessions do
-			local buffer = greed.buffer(id)
-			if shown == s and buffer and buffer:valid() then
-				redraw(buffer, s)
-			end
+		for _, buffer in buffers_of(s) do
+			redraw(buffer, s)
 		end
 	end)
 end
@@ -133,9 +147,18 @@ local function state_of(s: Session): State?
 		}
 		state = new
 		states[s.id] = new
+		for _, buffer in buffers_of(s) do
+			new.before = box.text(buffer)
+		end
 		settle(s, new)
 	end
 	return state
+end
+
+-- Whether `draft` in the box was written since `state`'s question came, so
+-- it's about that question rather than left over from before.
+local function fresh(state: State, draft: string): boolean
+	return string.match(draft, "%S") ~= nil and draft ~= state.before
 end
 
 -- The state for the row shown in `buffer`, if one is.
@@ -170,7 +193,11 @@ function M.row(buffer: greed.Buffer, s: Session, cells: number): (string?, { gre
 	if state == nil or state.answered then
 		return nil, {}
 	end
-	state.lit = is_lit(state, box.text(buffer))
+	local draft = box.text(buffer)
+	if state.before == nil then
+		state.before = draft
+	end
+	state.lit = is_lit(state, draft)
 	local permission = state.permission
 	local keys = keys_of(permission)
 	local choices = ""
@@ -181,6 +208,9 @@ function M.row(buffer: greed.Buffer, s: Session, cells: number): (string?, { gre
 	local marks: { greed.Mark } = { { from = 0, to = #text, style = "agent.working" } }
 	for i, option in permission.options do
 		local choice = `[{keys[i]}] {option.name}`
+		if state.arming == i then
+			choice ..= `: {keys[i]} or enter again`
+		end
 		text ..= "  "
 		local button: greed.Mark = {
 			from = #text,
@@ -208,6 +238,7 @@ function M.keys(buffer: greed.Buffer, draft: string): { [string]: string }?
 	-- Typing starts the pause again, and drops the highlight.
 	if state.draft ~= nil and state.draft ~= draft then
 		state.chosen = false
+		state.arming = nil
 		if state.ready then
 			settle(s, state)
 		end
@@ -259,10 +290,14 @@ function M.hint(s: Session, draft: string): string
 	end
 	if not state.ready then
 		return "pause to answer"
+	elseif state.arming then
+		local key = keys_of(state.permission)[state.arming]
+		return `{key} or enter again allows always · esc takes it back`
 	end
 	local keys = `{table.concat(keys_of(state.permission), "/")} or enter answers`
-	if not string.match(draft, "%S") then
-		return `{keys} · esc rejects`
+	if not fresh(state, draft) then
+		local answers = if letters_answer(draft) then keys else "tab to answer"
+		return `{answers} · esc rejects`
 	end
 	-- Short, so the narrow box has room for what esc does with your message.
 	local answers = if letters_answer(draft)
@@ -307,29 +342,36 @@ local function answer(buffer: greed.Buffer, state: State, option: Option?)
 	state.permission.answer:send(option and option.id)
 end
 
--- Answers with option `index` of the row in `buffer`.
-local function pick(buffer: greed.Buffer, index: number)
+-- Answers with option `index` of the row in `buffer`. "Allow always" picked
+-- by key only highlights itself the first time, unless `confirmed`.
+local function pick(buffer: greed.Buffer, index: number, confirmed: boolean?)
 	-- Only you answer: not an agent's tool call or a plugin's code running
 	-- the command, which can't type as you (`commands`).
 	if not greed.plugin.started_within("commands") then
 		error("only you answer an agent's question", 0)
 	end
-	local _, state = shown_in(buffer)
+	local s, state = shown_in(buffer)
 	local option: Option? = state and state.permission.options[index]
-	if state and option then
-		answer(buffer, state, option)
+	if s == nil or state == nil or option == nil then
+		return
+	elseif option.kind == "allow_always" and not confirmed and state.arming ~= index then
+		state.arming, state.index, state.chosen = index, index, true
+		redraw(buffer, s)
+		return
 	end
+	answer(buffer, state, option)
 end
 
 --- Rejects the question `s` waits on, from its transcript `buffer`, with
 --- `note`, what you wrote, as what to do instead (`session.ask` passes it
---- on). Returns whether there was a question.
+--- on), when you wrote it since the question came. Returns whether there
+--- was a question.
 function M.reject(buffer: greed.Buffer, s: Session, note: string?): boolean
 	local state = state_of(s)
 	if state == nil or state.answered then
 		return false
 	end
-	if note and string.match(note, "%S") then
+	if note and fresh(state, note) then
 		state.permission.note = core.text.trim(note)
 	end
 	answer(buffer, state, reject_of(state.permission))
@@ -408,6 +450,14 @@ function M.answer_from(s: Session, given: agent.Answer): string?
 	return if M.choose(s, given.option, given.note) then nil else "it doesn't offer that answer"
 end
 
+--- Whether `draft`, in a transcript's box, was written since the question
+--- `s` waits on came: sending it then rejects the question with it, while
+--- a message written before waits its turn.
+function M.written_since(s: Session, draft: string): boolean
+	local state = state_of(s)
+	return state ~= nil and not state.answered and fresh(state, draft)
+end
+
 --- Whether `s` waits on a question that isn't answered yet.
 function M.waits(s: Session): boolean
 	local state = state_of(s)
@@ -427,6 +477,7 @@ end
 local function move(buffer: greed.Buffer, by: number)
 	local s, state = shown_in(buffer)
 	if s and state and state.ready then
+		state.arming = nil
 		if is_lit(state, box.text(buffer)) then
 			local count = #state.permission.options
 			state.index = (state.index - 1 + by) % count + 1
@@ -478,17 +529,24 @@ greed.command({
 
 greed.command({
 	name = "agent-choice-reject",
-	doc = "Reject the agent's question; what's in the box goes with it, as what to do instead",
+	doc = "Reject the agent's question; what you wrote since it came goes with it, as what to do instead",
 	run = function(ctx)
-		local s = shown_in(ctx.buffer)
+		local s, state = shown_in(ctx.buffer)
 		-- Typing in a style with modes, esc leaves insert mode as always;
 		-- the next esc rejects.
 		local style = core.style
-		if s and style.is_typing() and style.typing_mode() ~= style.home() then
+		if s and state and state.arming then
+			state.arming = nil
+			redraw(ctx.buffer, s)
+		elseif s and style.is_typing() and style.typing_mode() ~= style.home() then
 			greed.mode.set(style.home())
-		elseif s then
-			M.reject(ctx.buffer, s, box.text(ctx.buffer))
-			box.clear(ctx.buffer)
+		elseif s and state then
+			local draft = box.text(ctx.buffer)
+			local with = fresh(state, draft)
+			M.reject(ctx.buffer, s, draft)
+			if with then
+				box.clear(ctx.buffer)
+			end
 		end
 	end,
 })
@@ -502,7 +560,7 @@ greed.command({
 		local cursor = ctx.view:cursor()
 		for _, mark in ctx.buffer:decorations("acp-choices") do
 			if mark.from <= cursor and cursor < mark.to and mark.data then
-				pick(ctx.buffer, mark.data :: number)
+				pick(ctx.buffer, mark.data :: number, true)
 				return
 			end
 		end
