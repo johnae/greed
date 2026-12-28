@@ -247,7 +247,10 @@ local function session_of(
 				end
 				table.insert(agents, {
 					key = key,
-					label = text_or_nil(said.label) or text_or_nil(said.agent) or "agent",
+					-- What you named it, as the agents list in the editor shows.
+					label = text_or_nil(said.title) or text_or_nil(said.label) or text_or_nil(
+						said.agent
+					) or "agent",
 					agent = text_or_nil(said.agent),
 					status = text_or_nil(said.status),
 					question = text_or_nil(said.question),

@@ -1171,6 +1171,40 @@ test("from anywhere, a program connects devices to the page through relays", fun
 	anywhere.launch = nil
 end)
 
+test("an agent shows on the page by the name you gave it", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local hub = require("@hub")
+	local sessions = hub.sessions
+	hub.sessions = function(): any
+		return {
+			{
+				session = "greed",
+				machine = "eris",
+				status = {
+					agents = {
+						{ id = "agent-session:1", label = "Claude Code 2", title = "greed" } :: any,
+						{ id = "agent-session:2", label = "Claude Code 3" },
+						{ id = "terminal:4", agent = "opencode" },
+					},
+				},
+			},
+		}
+	end
+	local ok, err = pcall(function()
+		local names = {}
+		for _, machine in web.snapshot().machines do
+			for _, session in machine.sessions do
+				for _, found in session.agents do
+					table.insert(names, found.label)
+				end
+			end
+		end
+		assert(table.concat(names, ",") == "greed,Claude Code 3,opencode", table.concat(names, ","))
+	end)
+	hub.sessions = sessions
+	assert(ok, tostring(err))
+end)
+
 test("the page reads the docs agents write", function(t)
 	web.devices.dirs.data = t:tempdir()
 	local hub = require("@hub")
