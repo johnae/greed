@@ -1527,6 +1527,18 @@ local function like_rejected(
 	return nil
 end
 
+-- `args` with the paths in it as the project shows them: relative inside
+-- it, so a question reads "Edit src/main.py" whatever path the model gave.
+local function shown_paths(args: { [string]: any }, root: string): { [string]: any }
+	local shown = table.clone(args)
+	for _, key in { "path", "from", "to" } do
+		if type(shown[key]) == "string" then
+			shown[key] = core.project.short(shown[key], root)
+		end
+	end
+	return shown
+end
+
 -- Counts how an edit went, by model and how it edits, to tell which way
 -- works.
 local function count_edit(state: State, ok: boolean)
@@ -1581,7 +1593,9 @@ local function call(
 	end
 	local tool: session.Tool = {
 		id = c.id,
-		title = if own then own.title(c.input) else agent.title(c.name, c.input, s.root),
+		title = if own
+			then own.title(shown_paths(c.input, s.cwd))
+			else agent.title(c.name, c.input, s.root),
 		kind = kind,
 		command = if kind == "execute" and type(c.input.command) == "string"
 			then c.input.command

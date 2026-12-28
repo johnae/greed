@@ -2966,14 +2966,16 @@ test("a change outside the project asks apart, only once, whatever was allowed",
 	t:wait(10)
 	-- Edits are allowed always, yet the one outside asks, by itself.
 	local question = waiting(s)
-	assert(question.title == `Write {elsewhere}/new.txt, outside the project`, question.title)
+	-- Named as you'd write it: from ~ when it's under your home folder.
+	local shown = require("@core").project.tilde(elsewhere)
+	assert(question.title == `Write {shown}/new.txt, outside the project`, question.title)
 	assert(#question.options == 2, "it can only be allowed once")
 	local locations = question.locations
 	assert(locations and locations[1] == `{elsewhere}/new.txt`, "it names the file")
 	question.answer:send("no")
 	t:wait(10)
 	question = waiting(s)
-	assert(question.title == `Delete {elsewhere}/gone.txt, outside the project`, question.title)
+	assert(question.title == `Delete {shown}/gone.txt, outside the project`, question.title)
 	assert(#question.options == 2, "it can only be allowed once")
 	question.answer:send("once")
 	t:wait(10)
@@ -4545,3 +4547,27 @@ test(
 		assert(greed.fs.read(`{lib}/b.txt`) == "ONE\n")
 	end
 )
+
+test("a question names a file as the project shows it, whatever path the model gave", function(t)
+	script({
+		{
+			text = "",
+			calls = {
+				{
+					id = "c1",
+					name = "edit_file",
+					input = { path = "./sub/../a.txt", old_text = "one", new_text = "ONE" },
+				},
+			},
+			stop = "tools",
+		},
+		{ text = "Done.", calls = {}, stop = "done" },
+	})
+	local s = ask(t, "go")
+	t:wait_for(function()
+		return s.status == "waiting"
+	end)
+	local asked = waiting(s)
+	assert(asked.title == "Edit a.txt", asked.title)
+	acp.choose(s, "no")
+end)
