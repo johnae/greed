@@ -142,9 +142,7 @@ the folder it makes on any https server and set `web-page` to its address.
   can hint at it.
 - The keys for that are agreed with X25519 and ML-KEM-768 together, so
   traffic someone records today should stay unreadable to a quantum computer
-  later. That takes a Greed and a page that both have it; with an older one on
-  either end it's X25519 alone. What proves it's your machine (Ed25519) isn't
-  post-quantum yet.
+  later. What proves it's your machine (Ed25519) isn't post-quantum yet.
 - Your machine isn't listed anywhere. The pairing link holds its public key
   and a relay, and a device still has to pair and sign in.
 - Whoever hosts the page could change it, and the page acts as you. With
