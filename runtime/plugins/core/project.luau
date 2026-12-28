@@ -4,6 +4,11 @@
 -- another session (each runs in its own process), and `space P` picks
 -- between projects and sessions.
 --
+-- Other folders can be added to a project (`:project-add PATH`), like the
+-- library an app uses: searching, picking files and agents then cover them
+-- too (`M.roots`). They're yours to add, kept in Greed's data folder and
+-- never read from the project, so a repository can't add any.
+--
 -- A project's root is the nearest folder, from a file up, holding one of
 -- `markers`. Change them from your config, e.g. to stop at Rust workspaces:
 --
@@ -79,22 +84,28 @@ function M.nearest(dir: string, marker: string): string?
 	return nil
 end
 
--- The folder standing for the project in each thread running `M.within`.
-local standing_in: { [thread]: string } = setmetatable({}, { __mode = "k" }) :: any
+-- In each thread running `M.within`, the folder standing for the project
+-- and the project it's of.
+type Standing = { dir: string, of: string }
+local standing_in: { [thread]: Standing } = setmetatable({}, { __mode = "k" }) :: any
 
--- The root paths go from by default: the folder `M.within` gave this
--- thread, else the shown project's.
-local function base(): string
-	return standing_in[coroutine.running()] or greed.project.current().root
+--- The root of the shown project, whichever file you're in, which paths go
+--- from by default; inside `within`, its folder.
+function M.current(): string
+	local standing = standing_in[coroutine.running()]
+	return if standing then standing.dir else greed.project.current().root
 end
+local base = M.current
 
 --- Runs `f` with the folder `dir` standing for the project in this thread:
 --- `root()` without a path, `resolve` and `relative` go from it. For an
 --- agent in a workspace of its own, whose tools should see the workspace.
-function M.within<T>(dir: string, f: () -> T): T
+--- The folders added to the project at `of` (default: the shown one) go
+--- with it.
+function M.within<T>(dir: string, f: () -> T, of: string?): T
 	local thread = coroutine.running()
 	local before = standing_in[thread]
-	standing_in[thread] = M.clean(dir)
+	standing_in[thread] = { dir = M.clean(dir), of = of or greed.project.current().root }
 	local ok, result = pcall(f)
 	standing_in[thread] = before
 	if not ok then
@@ -110,7 +121,7 @@ end
 function M.root(path: string?): string
 	local within = if path == nil then standing_in[coroutine.running()] else nil
 	if within then
-		return within
+		return within.dir
 	end
 	local start = path or greed.view():buffer():path()
 	if start == nil then
@@ -411,6 +422,194 @@ function M.name(buffer: greed.Buffer): string
 	local path = buffer:path()
 	return if path then M.short(path) else "an unnamed buffer"
 end
+
+-- Where the folders added to each project are kept, by its root.
+local function folders_file(): string?
+	local data = greed.fs.dirs().data
+	return if data then `{data}/project-folders.json` else nil
+end
+
+-- The folders added to every project, by its root, and whether the file
+-- they're in could be read (or isn't there yet).
+local function every_folder(): ({ [string]: { string } }, boolean)
+	local file = folders_file()
+	local out: { [string]: { string } } = {}
+	if file == nil or greed.fs.stat(file) == nil then
+		return out, true
+	end
+	local ok, said = pcall(function()
+		return greed.json.decode(greed.fs.read(file) or "")
+	end)
+	if ok and type(said) == "table" then
+		for root, list in said do
+			if type(root) == "string" and type(list) == "table" then
+				out[root] = {}
+				for _, path in list do
+					if type(path) == "string" then
+						table.insert(out[root], path)
+					end
+				end
+			end
+		end
+	end
+	return out, ok and type(said) == "table"
+end
+
+-- The root of the project whose added folders count in this thread.
+local function folders_of(root: string?): string
+	local standing = standing_in[coroutine.running()]
+	return M.clean(root or (if standing then standing.of else greed.project.current().root))
+end
+
+local function keep_folders(root: string, list: { string })
+	local file = folders_file()
+	if file == nil then
+		error("Greed has no data folder to keep a project's folders in", 0)
+	end
+	local every, readable = every_folder()
+	if not readable then
+		error(`{M.tilde(file)} can't be read: fix it or delete it first`, 0)
+	end
+	local all: { [string]: { string }? } = every :: any
+	all[root] = if #list > 0 then list else nil
+	local wrote, why = greed.fs.write(file, greed.json.encode(all))
+	if not wrote then
+		error(`couldn't keep the project's folders: {why}`, 0)
+	end
+end
+
+--- The folders you added to the project at `root` (default: the shown one)
+--- that are there, as full paths with links followed.
+function M.folders(root: string?): { string }
+	-- As core, which keeps the list; the plugin asking may not read files.
+	return greed.vouch(function()
+		local out = {}
+		local all: { string } = every_folder()[folders_of(root)] or {}
+		for _, path in all do
+			local info = greed.fs.stat(path)
+			-- One that became a link since isn't the folder you added.
+			if info and info.kind == "dir" and greed.fs.real(path) == path then
+				table.insert(out, path)
+			end
+		end
+		return out
+	end)
+end
+
+--- The shown project's root (`current`), then the folders added to it: what
+--- searching and listing "the project" covers.
+function M.roots(): { string }
+	local out = { M.current() }
+	for _, folder in M.folders() do
+		table.insert(out, folder)
+	end
+	return out
+end
+
+-- Why `full` can't be added to the project at `root`, or nil: only a folder
+-- apart from it, and never one with Greed's own files or all of yours.
+local function not_a_folder(full: string, root: string): string?
+	local info = greed.fs.stat(full)
+	if info == nil or info.kind ~= "dir" then
+		return `there's no folder {M.tilde(full)}`
+	end
+	local dirs = greed.fs.dirs()
+	if full == "/" or (dirs.home and M.inside(greed.fs.real(dirs.home), full)) then
+		return `{M.tilde(full)} is too much to add: pick a folder in it`
+	elseif M.inside(full, root) then
+		return `{M.tilde(full)} is in the project already`
+	elseif M.inside(root, full) then
+		return `{M.tilde(full)} has the project in it`
+	end
+	for _, own in { dirs.config or "", dirs.data or "", dirs.cache or "" } do
+		local real = if own == "" then nil else greed.fs.real(own)
+		if real and (M.inside(full, real) or M.inside(real, full)) then
+			return `{M.tilde(full)} has Greed's own files`
+		end
+	end
+	return nil
+end
+
+--- Adds the folder at `path` to the project at `root` (default: the shown
+--- one), so searching, picking files and agents cover it too. It returns
+--- the folder as added, links followed, or nil and why it can't.
+function M.add_folder(path: string, root: string?): (string?, string?)
+	local of = folders_of(root)
+	local full = greed.fs.real(M.resolve(path))
+	local why = not_a_folder(full, greed.fs.real(of))
+	if why then
+		return nil, why
+	end
+	local list: { string } = {}
+	local had: { string } = every_folder()[of] or {}
+	for _, other in had do
+		if M.inside(full, other) then
+			return nil, `{M.tilde(other)} is added already`
+		elseif not M.inside(other, full) then
+			table.insert(list, other)
+		end
+	end
+	table.insert(list, full)
+	keep_folders(of, list)
+	return full, nil
+end
+
+--- Takes the folder at `path` out of the project at `root` (default: the
+--- shown one) again: its path, or its name if only one has it. It returns
+--- the folder, or nil and why not.
+function M.remove_folder(path: string, root: string?): (string?, string?)
+	local of = folders_of(root)
+	local list: { string } = every_folder()[of] or {}
+	local full = M.resolve(path)
+	local at = table.find(list, full) or table.find(list, greed.fs.real(full))
+	if at == nil then
+		for i, other in list do
+			if M.basename(other) == path then
+				if at then
+					return nil, `several folders are called {path}: give its path`
+				end
+				at = i
+			end
+		end
+	end
+	if at == nil then
+		return nil, `{path} isn't added to this project`
+	end
+	local gone = list[at]
+	table.remove(list, at)
+	keep_folders(of, list)
+	return gone, nil
+end
+
+greed.command({
+	name = "project-add",
+	doc = "Add another folder to this project: searching, picking files and agents cover it too",
+	args = {
+		{ name = "path", doc = "The folder", complete = "file", type = "string" },
+	},
+	run = function(ctx)
+		local added, why = M.add_folder(ctx.values.path)
+		if added == nil then
+			error(why, 0)
+		end
+		greed.echo(`added {M.tilde(added)} to this project`)
+	end,
+})
+
+greed.command({
+	name = "project-remove",
+	doc = "Take a folder added with project-add out of this project again",
+	args = {
+		{ name = "path", doc = "The folder, or its name", complete = "file", type = "string" },
+	},
+	run = function(ctx)
+		local gone, why = M.remove_folder(ctx.values.path)
+		if gone == nil then
+			error(why, 0)
+		end
+		greed.echo(`{M.tilde(gone)} isn't in this project any more`)
+	end,
+})
 
 greed.command({
 	name = "project",

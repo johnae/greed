@@ -294,7 +294,8 @@ greed.theme.set({ ["ui.float"] = { tui = { rounded = true } } })
 A project is the nearest folder above a file that holds `.jj` or `.git`,
 or the folder itself if none does. A session can hold several projects:
 each has its own files, main view and panels (file tree, search results),
-and the file picker, project search and tree work within the shown one.
+and the file picker, project search and tree work within the shown one,
+whichever file you're in.
 
 | Keys | |
 |---|---|
@@ -320,6 +321,33 @@ session, like a library and the app using it with one buffer list and one
 grep, open the second one here with `alt-o` in `space P` or `:project
 PATH`. Like every `space` key here, `space P` is on the leader: in the
 vscode style, where space types, it's `ctrl-space P`.
+
+### More folders in a project
+
+Working on an app and the library it uses? Add the library's folder:
+
+```vim
+:project-add ../my-library
+```
+
+The file picker, `space /`, `:grep` and `:todo-comments` then cover both, and
+so do [agents](agents.md#folders-you-add-to-a-project): they search the
+folder and change files there under the same rules as in the project. Files in
+it show with their whole path, like `~/src/my-library/src/lib.rs`.
+
+| Command | |
+|---|---|
+| `:project-add PATH` | Add a folder to the shown project |
+| `:project-folders` | List the added ones: `enter` opens one, `alt-r` takes it out |
+| `:project-remove PATH` | Take one out, by its path or its name |
+
+It's a folder, not a second project: the panes, the shell and the environment
+stay this project's. Greed remembers it for this project, in its own data
+folder, so a repository you clone can't add folders by itself. Your whole home
+folder, or one with Greed's own files, can't be added.
+
+You can open any file without adding its folder. Add it when you want to search
+there, or have an agent work in it.
 
 To find projects you haven't opened yet, give `space P` sources in your
 `init.luau`: folders to look in, and commands that print one path per line.

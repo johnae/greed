@@ -16,6 +16,8 @@
 #   plan         reports a plan and a tool call that fails
 #   context      says whether editor context came with the prompt
 #   servers      says what MCP servers it was given
+#   folders      says what other folders it was given (it takes them when
+#                started as "folders")
 #   markdown     says something in Markdown: bold, code and a list
 #   long         says a long paragraph, a table and a list in Markdown
 #   code         says to run two shell blocks, one of them risky
@@ -76,10 +78,13 @@ while IFS= read -r line; do
 		if [ "$1" = images ]; then images=",\"promptCapabilities\":{\"image\":true}"; fi
 		async=""
 		case "$line" in *'"asyncTasks"'*) async=1 ;; esac
-		send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"sessionCapabilities\":{\"fork\":{}}$images},\"authMethods\":[]}}"
+		takes=""
+		if [ "$1" = folders ]; then takes=",\"additionalDirectories\":{}"; fi
+		send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true,\"sessionCapabilities\":{\"fork\":{}$takes}$images},\"authMethods\":[]}}"
 		;;
 	*'"method":"session/new"'*)
 		cwd=$(field "$line" cwd)
+		folders=$(printf "%s" "$line" | sed -n 's/.*"additionalDirectories":\["\([^]]*\)"\].*/\1/p')
 		servers=$(printf "%s" "$line" | sed -n "s/.*\"mcpServers\":\(\[[^]]*\]\).*/\1/p")
 		send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"sessionId\":\"s1\",\"modes\":{\"currentModeId\":\"default\",\"availableModes\":[{\"id\":\"default\",\"name\":\"Manual\"},{\"id\":\"plan\",\"name\":\"Plan\",\"description\":\"Plan before doing\"}]},$models}}"
 		update '{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"review","description":"Review the changes","input":{"hint":"what to look at"}},{"name":"compact","description":"Compact the conversation"}]}'
@@ -304,6 +309,10 @@ while IFS= read -r line; do
 			*'<editor-context>'*'File: '*) say "with context" ;;
 			*) say "without context" ;;
 			esac
+			turn_done "$id" end_turn
+			;;
+		folders*)
+			say "folders: ${folders:-none}"
 			turn_done "$id" end_turn
 			;;
 		servers*)

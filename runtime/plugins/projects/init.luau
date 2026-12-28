@@ -318,6 +318,32 @@ greed.command({
 	end,
 })
 
+greed.command({
+	name = "project-folders",
+	doc = "List the folders added to this project: open one, or take it out (alt-r)",
+	run = function()
+		local list: { picker.Item } = {}
+		for _, folder in core.project.folders() do
+			table.insert(list, { label = core.project.tilde(folder), value = folder })
+		end
+		if #list == 0 then
+			greed.echo("no folders added to this project: :project-add PATH adds one")
+			return
+		end
+		picker.pick("Added to this project (alt-r: take out)", list, function(item)
+			greed.run("folder", { args = { item.value } })
+		end, {
+			keys = {
+				["alt-r"] = function(_, current)
+					if current then
+						greed.run("project-remove", { args = { current.value } })
+					end
+				end,
+			},
+		})
+	end,
+})
+
 greed.keymap.bind({ layer = "leader" }, { P = "pick-project" })
 
 load_cache()

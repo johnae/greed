@@ -1,6 +1,7 @@
 local test = require("@greed/test")
 local greed = require("@greed")
 local agent = require("@agent")
+local core = require("@core")
 
 -- A small Rust project: main uses the parser, the parser uses the lexer,
 -- and nothing uses the unused file.
@@ -15,7 +16,7 @@ local PROJECT = {
 -- Opens a file in the project, so the project is the shown one.
 local function project(t: any, files: { [string]: string }?): string
 	local dir = t:tempdir(files or PROJECT)
-	greed.open(`{dir}/src/main.rs`)
+	core.project.open(`{dir}/src/main.rs`)
 	return dir
 end
 
@@ -146,4 +147,47 @@ test("grep finding nothing in the project looks in Greed's own code, and says so
 	assert(string.find(said, "types/greed/init.luau", 1, true), said)
 	local none = tool.run({ pattern = "qzx" .. "jwv" .. "kq" }, agent.caller())
 	assert(none == "no lines match in the project", none)
+end)
+
+test("agents search, list and map the folders added to the project too", function(t)
+	local dir = t:tempdir({
+		["app/.git/HEAD"] = "",
+		["app/src/main.rs"] = "fn main() { helper(); }\n",
+		["lib/src/lib.rs"] = "pub fn helper() {}\n",
+		["other/src/x.rs"] = "pub fn helper_of_other() {}\n",
+	})
+	core.project.open(`{dir}/app/src/main.rs`)
+	local lib = greed.fs.real(`{dir}/lib`)
+	local function grep(path: string?): string
+		local hits, why = agent.map.grep("helper", path)
+		local out = {}
+		if hits then
+			for _, hit in hits do
+				table.insert(out, hit.path)
+			end
+		end
+		return why or table.concat(out, " ")
+	end
+	assert(grep() == "src/main.rs", grep())
+	assert(string.find(grep(lib), "outside the project", 1, true), grep(lib))
+	assert(core.project.add_folder(lib))
+	assert(grep() == `src/main.rs {lib}/src/lib.rs`, grep())
+	assert(grep(`{lib}/src`) == `{lib}/src/lib.rs`, grep(`{lib}/src`))
+	assert(string.find(grep(`{dir}/other`), "outside the project", 1, true) ~= nil)
+	local found = agent.map.symbols("helper")
+	assert(#found == 1 and found[1].path == `{lib}/src/lib.rs`, tostring(#found))
+	-- What's unsaved there counts once, and what's in neither doesn't.
+	for _, path in { `{lib}/src/lib.rs`, `{dir}/other/src/x.rs` } do
+		greed.open(path)
+		t:keys("i / / space esc")
+	end
+	assert(grep() == `src/main.rs {lib}/src/lib.rs`, grep())
+	-- No way out of it, nor of the project.
+	greed.process.run({ "ln", "-s", `{dir}/other`, `{lib}/link` })
+	for _, path in { `{lib}/../other`, `{lib}/link`, "../other", `{dir}/app/../other` } do
+		assert(string.find(grep(path), "outside the project", 1, true) ~= nil, grep(path))
+	end
+	assert(core.project.remove_folder(lib))
+	assert(grep() == "src/main.rs", "taken out again")
+	assert(#agent.map.symbols("helper") == 0)
 end)

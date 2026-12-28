@@ -50,7 +50,7 @@ end
 --- `path` relative to the project, as the working set and the repo map key
 --- files.
 function M.relative(path: string): string
-	return core.project.relative(path, core.project.root())
+	return core.project.relative(path)
 end
 
 -- Notes `kind` of activity in `buffer` at `line`.

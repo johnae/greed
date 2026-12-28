@@ -161,12 +161,12 @@ tool("getOpenEditors", function()
 end)
 
 tool("getWorkspaceFolders", function()
-	local root = core.project.root()
-	return json({
-		success = true,
-		folders = { { name = string.match(root, "[^/]*$"), uri = uri(root), path = root } },
-		rootPath = root,
-	})
+	local roots = core.project.roots()
+	local listed = {}
+	for _, root in roots do
+		table.insert(listed, { name = string.match(root, "[^/]*$"), uri = uri(root), path = root })
+	end
+	return json({ success = true, folders = listed, rootPath = roots[1] })
 end)
 
 local SEVERITY = { "Error", "Warning", "Information", "Hint" }

@@ -4405,3 +4405,50 @@ test("stopping the agent closes the page it waits on, and it hears you didn't an
 	assert(not string.find(result, "may have done part", 1, true), result)
 	greed.option.set("agent-eval", "auto")
 end)
+
+test(
+	"the model hears of the folders you added, and changes files there as in the project",
+	function(t)
+		local lib = greed.fs.real(t:tempdir({ ["b.txt"] = "one\n" }))
+		local edit = { path = `{lib}/b.txt`, old_text = "one", new_text = "ONE" }
+		local turns = {}
+		for n = 1, 2 do
+			table.insert(turns, {
+				text = "",
+				calls = { { id = `c{n}`, name = "edit_file", input = edit } },
+				stop = "tools",
+			})
+			table.insert(turns, { text = "Done.", calls = {}, stop = "done" })
+		end
+		local heard = script(turns)
+		local s, dir = ask(t, "go")
+		t:wait_for(function()
+			return s.status == "waiting"
+		end)
+		assert(not string.find(heard[1].system, lib, 1, true), "none added yet")
+		local title = waiting(s).title
+		assert(string.find(title, "outside the project", 1, true), title)
+		-- With a message, the model answers rather than the turn stopping.
+		waiting(s).note = "not yet"
+		waiting(s).answer:send("no")
+		t:wait_for(function()
+			return s.status == "idle"
+		end)
+		assert(require("@core").project.add_folder(lib, dir))
+		greed.spawn(function()
+			acp.prompt(s, "again")
+		end)
+		t:wait_for(function()
+			return s.status == "waiting"
+		end)
+		assert(string.find(heard[#heard].system, lib, 1, true), "the model hears of it")
+		local question = waiting(s)
+		assert(not string.find(question.title, "outside", 1, true), question.title)
+		assert(#question.options == 3, "it can be allowed always")
+		question.answer:send("once")
+		t:wait_for(function()
+			return s.status == "idle"
+		end)
+		assert(greed.fs.read(`{lib}/b.txt`) == "ONE\n")
+	end
+)

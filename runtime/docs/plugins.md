@@ -697,6 +697,8 @@ Greed started. `core.project` turns them into full paths and back:
 local core = require("@core")
 core.project.resolve("src/main.rs")    -- the shown project's root/src/main.rs; ~ is home
 core.project.resolve("a.rs", "/tmp/x") -- from another folder
+core.project.current()                 -- the shown project's root, whichever file you're in
+core.project.roots()                   -- that, then the folders added to it: what to search
 core.project.relative(path)            -- "src/main.rs", or the full path outside the project
 core.project.short(path)               -- like relative, but "~/..." under your home folder
 core.project.tilde(path)               -- "~/src/greed" for a path in your home folder

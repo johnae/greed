@@ -11,7 +11,8 @@
 -- them, enter opens the match under the cursor, and q closes the panel.
 --
 -- Patterns are regexes; ones in lowercase ignore case. The project is the
--- folder holding .jj or .git (see core's project.luau).
+-- shown one, whichever file you're in, with the folders added to it (see
+-- core's project.luau).
 
 local greed = require("@greed")
 local core = require("@core")
@@ -24,8 +25,15 @@ local function key(path: string, line: number): string
 	return `{path}:{line + 1}`
 end
 
-local function grep(pattern: string, root: string): Found
-	local found, err = greed.fs.grep(core.search.pattern(pattern), root)
+-- The lines matching `pattern` in the folder `dir`, or else the project.
+local function grep(pattern: string, dir: string?): Found
+	local regex = core.search.pattern(pattern)
+	local found, err
+	if dir then
+		found, err = greed.fs.grep(regex, dir)
+	else
+		found, err = core.search.project_lines(regex)
+	end
 	if found == nil then
 		error(err, 0)
 	end
@@ -143,13 +151,13 @@ greed.command({
 	name = "search-project",
 	doc = "Search the project for a regex as you type, and go to a match",
 	run = function()
-		local root = core.project.root()
+		local root = core.project.current()
 		search_as_you_type({
 			title = "Search",
 			root = root,
 			find = function(query)
 				-- A half-typed pattern that doesn't parse yet finds nothing.
-				return greed.fs.grep(core.search.pattern(query), root, { limit = LIVE_LIMIT }) or {}
+				return core.search.project_lines(core.search.pattern(query), LIVE_LIMIT) or {}
 			end,
 			go = function(f)
 				core.file.open_at(core.project.resolve(f.path, root), f.line, f.matches[1].from)
@@ -172,7 +180,7 @@ greed.command({
 	run = function(ctx)
 		local buffer, view = ctx.buffer, ctx.view
 		local file = buffer:path()
-		local root = if file then core.project.root() else nil
+		local root = if file then core.project.current() else nil
 		local path = if file then core.project.relative(file) else core.project.name(buffer)
 		search_as_you_type({
 			title = `Search {path}`,
@@ -203,8 +211,8 @@ greed.command({
 		if pattern == nil then
 			error("grep needs a pattern, e.g. :grep todo", 0)
 		end
-		local root = ctx.args[2] or core.project.root()
-		show(pattern, root, grep(pattern, root))
+		local dir = ctx.args[2]
+		show(pattern, dir or core.project.current(), grep(pattern, dir))
 	end,
 })
 

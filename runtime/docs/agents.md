@@ -133,8 +133,8 @@ and which [tool groups](#tool-groups) it can switch on. The tools:
 | `working_set` | The files you've worked in lately, most active first, with how much you and agents edited each and the lines you were on |
 | `repo_map` | A map of the project: the functions and types that matter most, with their files and lines, ranked toward what you're working on (below) |
 | `symbols` | Functions and types anywhere in the project whose names match, with their files and lines |
-| `grep` | The lines matching a regex in the project, with open files searched as you have them, unsaved changes included; also in your config and its plugins, and Greed's own plugins and types |
-| `files` | The project's files, or those whose paths match a fuzzy query; or a folder's, in the project, your config or Greed's own plugins |
+| `grep` | The lines matching a regex in the project, with open files searched as you have them, unsaved changes included; also in the folders you added to the project, your config and its plugins, and Greed's own plugins and types |
+| `files` | The project's files, or those whose paths match a fuzzy query; or a folder's, in the project, one you added to it, your config or Greed's own plugins |
 | `outline` | A file's functions and types with their lines, from its syntax tree |
 | `syntax_query` | Run a tree-sitter query over a file and get what it matched |
 | `open` | Open a file for you, at a line, here or in a split, a new tab or a float |
@@ -142,7 +142,7 @@ and which [tool groups](#tool-groups) it can switch on. The tools:
 | `rename` | Rename a name everywhere it's used, as the language server works it out, proposed for you to review |
 | `code_actions`, `code_action` | The language server's quick fixes and refactors for some lines, and proposing one; actions that would run a command in the server are refused, since they can't be shown first |
 | `ask` | Ask you questions, with choices or a typed answer, on a page you fill in and send; the answers come back to the agent |
-| `project` | The project's root folder |
+| `project` | The project's root folder, and the folders you added to it |
 | `status` | This session at a glance: what needs you (an agent waiting for an answer, a command that finished out of sight), oldest first with why and since when, and the agents at work with their state and the question they wait on; `greed ctl status` gives the same, as JSON |
 | `objects`, `inspect`, `act` | The objects of the running editor (buffers, views (panes, floats and panels like an agent's chat), tabs, terminals, shells and their blocks, language servers, proposals, agent sessions, plugins and what plugins add): list them by kind or by what they relate to, see one's state, relations, actions and what was done to it (by you or an agent), and run an action on it as you would from the inspector (`space h i`), like closing a view or a buffer by its id; `act` says back what each object was and the views after, when they changed. Actions run in the view you were in, as `run_command` does. Agents in Greed ask before `act`, which takes several ids at once; an action that deletes or stops something always goes to you to review first, all of them together, whatever the agent was allowed, and you may run some and not others. Deciding on proposed changes stays yours |
 | `commands`, `run_command` | Find the editor's commands by words in what they do (those matching the most words first), with how each is typed and what its arguments are, and run one with its arguments checked as the command line checks them (a wrong one gives back the usage and nothing runs). It runs in the view you were in (the one `focus` reports, never the agent's own chat), or in the view the agent names, and says back which view that was and, when views closed or opened, the views there are now. A command that may close, delete or stop something, or let someone in as you (pairing a phone, trusting a project), asks you every time |
@@ -1064,6 +1064,21 @@ unset                   as the model's role says
 
 That's Mistral Large 4, which takes `none` and `high`; GLM 5 takes `low`,
 `high` and `max`. `e` in `:models` lists them the same way for a role.
+
+### Folders you add to a project
+
+With `:project-add ../my-library` ([more in Using
+Greed](using.md#more-folders-in-a-project)), agents work in that folder as they
+do in the project: they can search it, and what you allowed always covers it.
+Its `.git` and `.jj` stay off limits.
+
+- Greed's own agent hears of it with your next message.
+- An ACP agent is given the folders when its session starts or is taken up
+  again, if it takes them. Until then, or if it doesn't, it may ask you more
+  often.
+- An agent in a workspace of its own can read the folder, but changes only its
+  workspace.
+- An agent that runs `:project-add` itself asks you every time.
 
 ### Working in the background
 

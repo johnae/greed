@@ -19,15 +19,13 @@ local M = {}
 -- Tags are kept this many seconds, unless a file is saved sooner.
 local FRESH = 60
 
-local cache: { root: string, at: number, files: { greed.FileTags } }? = nil
+local cache: { roots: string, at: number, files: { greed.FileTags } }? = nil
 
 greed.on("buffer.saved", function()
 	cache = nil
 end)
 
-local function root(): string
-	return core.project.root() or greed.fs.cwd()
-end
+local root = core.project.current
 
 --- Where an agent's tool results too long to give it whole are kept, to
 --- read on in and grep.
@@ -42,15 +40,25 @@ local function runtime_dir(): string?
 	return plugin_core and string.match(plugin_core, "^(.*)/[^/]+/[^/]+$")
 end
 
---- What each source file in the project defines and uses, kept a while.
+--- What each source file in the project, and in the folders added to it,
+--- defines and uses, kept a while. The folders' files are named in full.
 function M.tags(): { greed.FileTags }
-	local dir = root()
+	local roots = core.project.roots()
+	local key = table.concat(roots, "\n")
 	local now = os.time()
-	if cache and cache.root == dir and now - cache.at < FRESH then
+	if cache and cache.roots == key and now - cache.at < FRESH then
 		return cache.files
 	end
-	local files = greed.syntax.tags(dir)
-	cache = { root = dir, at = now, files = files }
+	local files: { greed.FileTags } = {}
+	for i, dir in roots do
+		for _, file in greed.syntax.tags(dir) do
+			if i > 1 then
+				file.path = `{dir}/{file.path}`
+			end
+			table.insert(files, file)
+		end
+	end
+	cache = { roots = key, at = now, files = files }
 	return files
 end
 
@@ -293,16 +301,25 @@ end
 
 type Hit = { path: string, line: number, text: string }
 
+-- How many lines a search gives by default.
+local LINES = 200
+
 -- Whether `path` is `folder` or in it.
 local function inside(path: string, folder: string?): boolean
 	return folder ~= nil and (path == folder or string.sub(path, 1, #folder + 1) == folder .. "/")
 end
 
--- Whether agents may search and list `dir` outside the project: Greed's
--- own plugins and types, the best examples for a plugin, tool results too
--- long to have been given whole, and your config with the plugins agents
--- write in it.
+-- Whether agents may search and list `dir` outside the project: a folder
+-- the user added to it, Greed's own plugins and types, the best examples
+-- for a plugin, tool results too long to have been given whole, and your
+-- config with the plugins agents write in it.
 local function reachable(dir: string): boolean
+	for _, added in core.project.folders() do
+		-- A link in it doesn't lead further than the user let agents.
+		if core.project.really_inside(dir, added) then
+			return true
+		end
+	end
 	return inside(dir, runtime_dir())
 		or inside(dir, M.output_dir())
 		or inside(dir, greed.fs.dirs().config)
@@ -316,36 +333,47 @@ local function out_of_reach(dir: string, does: string): string
 	local also = if runtime
 		then `, in your config, or in Greed's own plugins and types in {runtime}`
 		else ""
-	return `{dir} is outside the project; {does} in it{also}`
+	return `{dir} is outside the project; {does} in it{also}. `
+		.. "The user can add a folder to it with :project-add"
 end
 
---- The lines matching the regex `pattern` under `dir` (relative to the
---- project; all of it by default), with open files as you have them.
-function M.grep(pattern: string, dir: string?, limit: number?): ({ Hit }?, string?)
-	local base = root()
-	local where, prefix = base, ""
-	if dir and string.sub(dir, 1, 1) == "/" then
-		if inside(dir, base) then
-			dir = if dir == base then nil else string.sub(dir, #base + 2)
-		elseif reachable(dir) then
-			where, prefix = dir, dir .. "/"
-			dir = nil
-		else
-			return nil, out_of_reach(dir, "grep searches")
-		end
+-- `dir`, as an agent gave it (from the project's root, or in full), as a
+-- full path, or nil and why a tool that `does` in the project can't.
+local function reach(dir: string, does: string): (string?, string?)
+	local full = core.project.resolve(dir, root())
+	if inside(full, root()) or reachable(full) then
+		return full, nil
 	end
+	return nil, out_of_reach(full, does)
+end
+
+-- What goes before a path found in the folder `dir` for an agent to read
+-- it by: from the project's root, and outside it in full.
+local function prefix_of(dir: string): string
+	local shown = relative(dir)
+	return if shown == "." then "" else shown .. "/"
+end
+
+-- The lines matching the regex `pattern` under `dir`, relative to the
+-- project (nil for all of it) or in full, with open files as you have them.
+local function grep_in(pattern: string, dir: string?, limit: number?): ({ Hit }?, string?)
+	local where: string, prefix: string = root(), ""
 	if dir then
-		where, prefix = `{base}/{dir}`, `{dir}/`
-		if greed.fs.stat(where) == nil then
+		local found, why = reach(dir, "grep searches")
+		if found == nil then
+			return nil, why
+		elseif greed.fs.stat(found) == nil then
 			return nil, `there's no {dir} in the project`
 		end
+		where = found
+		prefix = prefix_of(found)
 	end
 	-- A file searched alone is found with an empty path inside it.
 	local info = greed.fs.stat(where)
 	if info and info.kind == "file" then
 		prefix = string.sub(prefix, 1, -2)
 	end
-	local max = limit or 200
+	local max = limit or LINES
 	local lines, err = greed.fs.grep(pattern, where, { limit = max })
 	if lines == nil then
 		return nil, err
@@ -366,7 +394,11 @@ function M.grep(pattern: string, dir: string?, limit: number?): ({ Hit }?, strin
 		end
 	end
 	for path, buffer in unsaved do
-		if string.sub(path, 1, #prefix) == prefix then
+		-- Outside the project, a file is named in full.
+		local here = if prefix == ""
+			then string.sub(path, 1, 1) ~= "/"
+			else string.sub(path, 1, #prefix) == prefix
+		if here then
 			local seen = {}
 			local matches: { { from: number, to: number } } = buffer:find_all(pattern) or {}
 			for _, m in matches do
@@ -384,6 +416,25 @@ function M.grep(pattern: string, dir: string?, limit: number?): ({ Hit }?, strin
 	end)
 	while #hits > max do
 		table.remove(hits)
+	end
+	return hits, nil
+end
+
+--- The lines matching the regex `pattern` under `dir` (relative to the
+--- project, or in full), or in the project and then the folders added to
+--- it, whose files are named in full. Open files are as you have them.
+function M.grep(pattern: string, dir: string?, limit: number?): ({ Hit }?, string?)
+	local hits, err = grep_in(pattern, dir, limit)
+	if hits == nil or dir then
+		return hits, err
+	end
+	local max = limit or LINES
+	for _, added in core.project.folders() do
+		if #hits >= max then
+			break
+		end
+		local more: { Hit } = grep_in(pattern, added, max - #hits) or {}
+		table.move(more, 1, #more, #hits + 1, hits)
 	end
 	return hits, nil
 end
@@ -437,9 +488,9 @@ registry.tool({
 		pattern = { type = "string" },
 		path = {
 			type = "string",
-			description = "A folder in the project to search in, or, given in full, your "
-				.. "config folder (and its plugins) or Greed's runtime folder (its own plugins "
-				.. "and their types)",
+			description = "A folder in the project to search in, or, given in full, one the "
+				.. "user added to it, your config folder (and its plugins) or Greed's runtime "
+				.. "folder (its own plugins and their types)",
 		},
 		limit = { type = "number", description = "200 lines by default" },
 	}, { "pattern" }),
@@ -476,27 +527,25 @@ registry.tool({
 		path = {
 			type = "string",
 			description = "A folder to list instead of the project: one in it, or, given in "
-				.. "full, your config folder (and its plugins) or Greed's runtime folder",
+				.. "full, one the user added to it, your config folder (and its plugins) or "
+				.. "Greed's runtime folder",
 		},
 		limit = { type = "number", description = "200 by default" },
 	}),
 	run = function(args)
-		local base = root()
-		local dir: string = args.path or base
-		if string.sub(dir, 1, 1) ~= "/" then
-			dir = `{base}/{dir}`
-		elseif not inside(dir, base) and not reachable(dir) then
-			error(out_of_reach(dir, "files lists"), 0)
+		local dirs = core.project.roots()
+		if args.path then
+			local dir, why = reach(args.path, "files lists")
+			if dir == nil then
+				error(why, 0)
+			end
+			dirs = { dir }
 		end
-		local all = greed.files(dir)
-		-- Paths from the project's root, and outside it in full, so they can be read.
-		local prefix = if dir == base
-			then ""
-			elseif inside(dir, base) then string.sub(dir, #base + 2) .. "/"
-			else dir .. "/"
-		if prefix ~= "" then
-			for i, path in all do
-				all[i] = prefix .. path
+		local all: { string } = {}
+		for _, dir in dirs do
+			local prefix = prefix_of(dir)
+			for _, path in greed.files(dir) do
+				table.insert(all, prefix .. path)
 			end
 		end
 		local found = {}

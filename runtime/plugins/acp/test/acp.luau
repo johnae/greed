@@ -746,14 +746,23 @@ test("a risky call through an agent's greed mcp is asked in its session, in full
 end)
 
 test("an agent in a worktree of its own is let edit only there", function(t)
-	local root = t:tempdir({ ["repo/a.txt"] = "a\n" })
+	local root = t:tempdir({ ["repo/a.txt"] = "a\n", ["lib/b.txt"] = "b\n" })
 	local dir = root .. "/repo"
 	local git = t:vcs("git", dir)
 	git("init", "-q")
 	git("add", ".")
 	git("commit", "-q", "-m", "first")
+	-- Not in a folder added to the project either.
+	assert(require("@core").project.add_folder(`{root}/lib`, dir))
 	local s = start(t, dir, true)
 	local ws = assert(s.workspace)
+	local _, deep = string.gsub(ws.path, "/", "")
+	send(t, s, `edit {string.rep("../", deep)}{string.sub(root, 2)}/lib/b.txt`)
+	asked(t, s).answer:send("yes")
+	t:wait_for(function()
+		return s.status == "idle"
+	end)
+	assert(greed.fs.read(`{root}/lib/b.txt`) == "b\n", "the added folder stays as it was")
 	local outside = `../{string.match(ws.path, "[^/]+$")}-escape.txt`
 	send(t, s, `edit {outside}`)
 	local q = asked(t, s)
@@ -1280,3 +1289,59 @@ test(
 		acp.close(s)
 	end
 )
+
+test("an agent works in the folders you added as in the project", function(t)
+	local root =
+		t:tempdir({ ["repo/a.txt"] = "a\n", ["lib/b.txt"] = "b\n", ["lib/.git/x"] = "x\n" })
+	local dir, lib = `{root}/repo`, greed.fs.real(`{root}/lib`)
+	local core = require("@core")
+	assert(core.project.add_folder(lib, dir))
+	acp.register({
+		name = "taking",
+		title = "Taking",
+		commands = { { "sh", `{greed.plugin.dirs().acp}/test/fake-agent.sh`, "folders" } },
+	})
+	-- One that takes folders gets them, and another isn't sent any.
+	local given: { [string]: string } = { taking = lib, fake = "none" }
+	for name, gets in given do
+		local s: any = assert(acp.start(assert(acp.installed(name)), dir))
+		acp.show(s)
+		t:wait_for(function()
+			return s.status == "idle"
+		end)
+		send(t, s, "folders")
+		local said = false
+		for _, entry in s.entries do
+			said = said or entry.text == `folders: {gets}`
+		end
+		assert(said, `{name} gets {gets}`)
+		acp.close(s)
+	end
+	local s = start(t, dir)
+	send(t, s, "edit ../lib/b.txt")
+	asked(t, s).answer:send("yes")
+	t:wait_for(function()
+		return s.status == "idle"
+	end)
+	assert(greed.fs.read(`{lib}/b.txt`) == "edited\n", "asked once, as in the project")
+	-- The repository's own files there aren't its to use.
+	send(t, s, "edit ../lib/.git/x")
+	asked(t, s).answer:send("yes")
+	local again = asked(t, s)
+	assert(string.find(again.title, "the repository's own files", 1, true), again.title)
+	again.answer:send("no")
+	t:wait_for(function()
+		return s.status == "idle"
+	end)
+	-- Taken out, it asks again.
+	assert(core.project.remove_folder(lib, dir))
+	send(t, s, "edit ../lib/b.txt")
+	asked(t, s).answer:send("yes")
+	again = asked(t, s)
+	assert(string.find(again.title, "outside the project", 1, true), again.title)
+	again.answer:send("no")
+	t:wait_for(function()
+		return s.status == "idle"
+	end)
+	acp.close(s)
+end)

@@ -370,3 +370,77 @@ test("a y you were typing when a project asks doesn't trust it", function(t)
 	greed.lsp.remove("trustlang")
 	greed.option.set("project-trust", "off")
 end)
+
+test("a folder is added to a project with links followed, and only a sensible one", function(t)
+	local dir = t:tempdir({
+		["app/.git/HEAD"] = "",
+		["app/src/a.txt"] = "",
+		["lib/deep/b.txt"] = "",
+		["file.txt"] = "",
+	})
+	t:run("project", { `{dir}/app` })
+	local real = greed.fs.real(dir)
+	assert(#project.folders() == 0 and #project.roots() == 1)
+	local refused = {
+		[`{dir}/none`] = "there's no folder",
+		[`{dir}/file.txt`] = "there's no folder",
+		[`{dir}/app/src`] = "in the project already",
+		[dir] = "has the project in it",
+		["/"] = "too much to add",
+		["~"] = "too much to add",
+		[assert(greed.fs.dirs().data)] = "",
+	}
+	for path, why in refused do
+		local added, said = project.add_folder(path)
+		assert(added == nil and said and string.find(said, why, 1, true), `{path}: {said}`)
+	end
+	-- One in it first, which the whole of it takes the place of.
+	assert(project.add_folder("../lib/deep") == `{real}/lib/deep`)
+	t:run("project-add", { `{dir}/lib` })
+	assert(
+		table.concat(project.folders(), " ") == `{real}/lib`,
+		table.concat(project.folders(), " ")
+	)
+	assert(project.roots()[1] == `{dir}/app` and project.roots()[2] == `{real}/lib`)
+	local _, again = project.add_folder(`{dir}/lib/deep`)
+	assert(again and string.find(again, "added already", 1, true), again)
+	-- They're this project's alone.
+	assert(#project.folders(`{dir}/other`) == 0)
+	t:run("project-remove", { "lib" })
+	assert(#project.folders() == 0)
+	local gone, why = project.remove_folder("lib")
+	assert(gone == nil and why == "lib isn't added to this project", why)
+end)
+
+test("a list of folders that can't be read isn't written over", function(t)
+	local dir = t:tempdir({ ["app/a.txt"] = "", ["lib/b.txt"] = "" })
+	t:run("project", { `{dir}/app` })
+	local file = `{greed.fs.dirs().data}/project-folders.json`
+	local before = greed.fs.read(file)
+	greed.fs.write(file, "{ broken")
+	assert(#project.folders() == 0)
+	local ok, why = pcall(project.add_folder, `{dir}/lib`, nil)
+	assert(not ok and string.find(tostring(why), "can't be read", 1, true), tostring(why))
+	assert(greed.fs.read(file) == "{ broken")
+	greed.fs.write(file, before or "{}")
+end)
+
+test("a repository can't add folders to itself", function(t)
+	local dir = t:tempdir({ ["lib/b.txt"] = "" })
+	local list = greed.json.encode({ [`{dir}/app`] = { `{dir}/lib` } })
+	for _, name in { "project-folders.json", ".greed/project-folders.json" } do
+		greed.fs.write(`{dir}/app/{name}`, list)
+	end
+	t:run("project", { `{dir}/app` })
+	assert(#project.folders() == 0)
+end)
+
+test("a folder that became a link since doesn't count", function(t)
+	local dir = t:tempdir({ ["app/a.txt"] = "", ["lib/b.txt"] = "", ["secret/c.txt"] = "" })
+	t:run("project", { `{dir}/app` })
+	assert(project.add_folder(`{dir}/lib`))
+	assert(
+		greed.process.run({ "sh", "-c", 'rm -r "$1/lib" && ln -s "$1/secret" "$1/lib"', "sh", dir })
+	)
+	assert(#project.folders() == 0, table.concat(project.folders(), " "))
+end)

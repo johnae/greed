@@ -11,7 +11,7 @@ local function project(t: any): string
 		["a.txt"] = "one\ntwo\nthree\n",
 		["b.txt"] = "four\n",
 	})
-	greed.open(`{dir}/a.txt`)
+	require("@core").project.open(`{dir}/a.txt`)
 	return dir
 end
 
@@ -43,7 +43,7 @@ test("what you did longer ago counts for less", function(t)
 	local dir = project(t)
 	t:keys("i x esc")
 	t:wait(30 * MINUTE)
-	greed.open(`{dir}/b.txt`)
+	require("@core").project.open(`{dir}/b.txt`)
 	t:keys("i y esc")
 	local list = agent.working.list()
 	assert(list[1].path == "b.txt" and list[2].path == "a.txt", list[1].path)

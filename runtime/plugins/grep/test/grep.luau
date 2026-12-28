@@ -1,5 +1,6 @@
 local test = require("@greed/test")
 local greed = require("@greed")
+local core = require("@core")
 
 local FILES = {
 	[".git/HEAD"] = "",
@@ -87,7 +88,7 @@ end)
 
 test("space / searches the project as you type and enter goes to the match", function(t)
 	local dir = t:tempdir(FILES)
-	greed.open(dir .. "/a.txt")
+	core.project.open(dir .. "/a.txt")
 	t:keys("space / = space 1")
 	t:wait(100)
 	t:keys("enter")
@@ -97,7 +98,7 @@ end)
 
 test("ctrl-e in the search picker puts what it found in the results panel", function(t)
 	local dir = t:tempdir(FILES)
-	greed.open(dir .. "/a.txt")
+	core.project.open(dir .. "/a.txt")
 	t:keys("space / 1 ;")
 	t:wait(100)
 	t:keys("ctrl-e")
@@ -162,4 +163,32 @@ test("a buffer without a file can be searched too", function(t)
 	t:wait(100)
 	t:keys("enter")
 	t:expect("one\n|two\nthree")
+end)
+
+test("searching covers the project and its added folders, whichever file you're in", function(t)
+	local dir = t:tempdir({
+		["app/.git/HEAD"] = "",
+		["app/a.txt"] = "needle here\n",
+		["lib/.git/HEAD"] = "",
+		["lib/b.txt"] = "a needle there\n",
+		["other/.git/HEAD"] = "",
+		["other/c.txt"] = "needle elsewhere\n",
+	})
+	core.project.open(`{dir}/app`)
+	assert(core.project.add_folder(`{dir}/lib`))
+	-- A file of another repository doesn't change what's searched.
+	greed.open(`{dir}/other/c.txt`)
+	t:run("grep", { "needle" })
+	assert(text() == "2 lines match needle\nneedle here\na needle there\n", text())
+	local shown = table.concat(headers(), " ")
+	local lib = greed.fs.real(`{dir}/lib`)
+	assert(string.find(shown, `{core.project.tilde(lib)}/b.txt`, 1, true), shown)
+	greed.run("grep-close")
+	t:keys("space / t h e r e")
+	t:wait(100)
+	t:keys("enter")
+	assert(greed.view():buffer():path() == `{lib}/b.txt`, greed.view():buffer():path())
+	assert(core.project.remove_folder("lib"))
+	t:run("grep", { "needle" })
+	assert(text() == "1 line matches needle\nneedle here\n", text())
 end)

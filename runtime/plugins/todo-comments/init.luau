@@ -101,8 +101,8 @@ greed.command({
 	name = "todo-comments",
 	doc = "List the TODO, FIXME and like comments in the project's files",
 	run = function()
-		local root = core.project.root()
-		local lines, err = greed.fs.grep(pattern(), root)
+		local root = core.project.current()
+		local lines, err = core.search.project_lines(pattern())
 		if lines == nil then
 			greed.echo(`todo-comments: {err}`)
 			return
@@ -113,7 +113,7 @@ greed.command({
 			table.insert(items, {
 				label = `{line.path}:{line.line + 1}`,
 				detail = text,
-				value = { path = `{root}/{line.path}`, line = line.line },
+				value = { path = core.project.resolve(line.path, root), line = line.line },
 			})
 		end
 		if #items == 0 then

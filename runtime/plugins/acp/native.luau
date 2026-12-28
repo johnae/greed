@@ -1171,6 +1171,22 @@ local function environment(root: string): string
 	return table.concat(lines, " ")
 end
 
+-- What the model is told about the folders added to the project of `s`, if
+-- any.
+local function folders_note(s: Session): string
+	local added = core.project.folders(s.root)
+	if #added == 0 then
+		return ""
+	end
+	return ` The user added these folders to it: {table.concat(added, ", ")}. grep, files and `
+		.. "symbols cover them, naming their files in full; "
+		.. (
+			if s.workspace
+				then "you can read them, but not change them from your workspace."
+				else "work in them as in the project, and read a folder's own AGENTS.md, if it has one, before changing it."
+		)
+end
+
 -- What the model is told about where it is and how to work.
 -- Where the user's config is and how settings change there, for asks like
 -- "make tabs 2 spaces in Lua".
@@ -1208,7 +1224,9 @@ local function system(
 			if s.workspace
 				then workspaces.note(s.workspace, s.root)
 				else `The project is at {s.root}; paths are relative to it.`
-		) .. (if env and env ~= "" then " " .. env else ""),
+		)
+			.. folders_note(s)
+			.. (if env and env ~= "" then " " .. env else ""),
 		"A user's message starts with a <time> tag, when they sent it, and may have an "
 			.. "<editor-context> block: what they had on screen as they wrote it, and a "
 			.. "<pinned-context> block: what they pinned for you, as it is now. They're left out "
@@ -1660,7 +1678,7 @@ local function call(
 			return if s.workspace
 				then core.project.within(s.cwd, function()
 					return spec.run(input, state.caller)
-				end)
+				end, s.root)
 				else spec.run(input, state.caller)
 		end)
 		calling[thread] = nil

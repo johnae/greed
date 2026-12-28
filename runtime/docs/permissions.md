@@ -113,6 +113,9 @@ asks about:
 - what may show passwords or keys: the environment, `git config`,
   Kubernetes secrets, `docker inspect`, `kubectl describe` or `-o yaml`.
 
+Folders you [added to the project](using.md#more-folders-in-a-project) count
+as the project here and below. Their `.git` and `.jj` don't.
+
 A link inside the project that points outside it is followed, as when the
 agent reads a file. Your [policies](#policies) go first, so one can still
 turn a command down. `:set agent-ask-looks true` asks about these too.
@@ -288,7 +291,8 @@ to hide what it runs may get past it, so read what you allow.
 
 It covers Greed's own agent's `run` and the tools Greed offers every agent:
 `shell_run`, `run_command` with a command that may close, delete or stop
-something or let someone in as you (pairing a phone, trusting a project),
+something, let someone in as you (pairing a phone, trusting a project) or
+let agents into another folder (`:project-add`),
 and any plugin tool that marks a call risky. Where such a call
 from another agent is asked depends on where the agent runs:
 

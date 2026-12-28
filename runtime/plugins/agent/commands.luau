@@ -21,6 +21,11 @@ local CLOSING = { "quit", "close", "delete", "remove", "kill", "detach", "forget
 -- pairing a phone: such a run asks the user every time too.
 local GRANTING = { "pair", "trust" }
 
+core.risk.editor_command(
+	"project-add",
+	"lets agents search and change a whole other folder as they do the project"
+)
+
 -- Words in a command's name that say it answers what an agent asked the
 -- user, which isn't an agent's to do.
 local ANSWERING = { "accept", "approve", "agent-choice", "agent-answer" }

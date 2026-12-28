@@ -301,9 +301,11 @@ agent.tool({
 
 agent.tool({
 	name = "project",
-	description = "The project's root folder",
+	description = "The project's root folder, and the folders the user added to it, if any: "
+		.. "those are the project's too, their files named in full",
 	run = function()
-		return core.project.root()
+		local root, added = core.project.current(), core.project.folders()
+		return if #added == 0 then root else `{root}\nadded to it: {table.concat(added, ", ")}`
 	end,
 })
 

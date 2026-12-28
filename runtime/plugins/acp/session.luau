@@ -679,18 +679,39 @@ local function in_repository(path: string, folder: string): boolean
 	return false
 end
 
---- Whether `path` is in the folder `session` works in, links followed, and
---- not one of the repository's own files (`.git`, `.jj`), which aren't the
+-- The folders you added to the project that `session` works in too: none for
+-- one in a workspace of its own, which changes only that.
+local function added_folders(session: Session): { string }
+	return if session.workspace then {} else core.project.folders(session.root)
+end
+
+-- The folder `session` works in that `path` is in, links followed: its own
+-- or an added one, if any.
+local function folder_holding(session: Session, path: string): string?
+	if core.project.really_inside(path, session.cwd) then
+		return core.project.clean(session.cwd)
+	end
+	for _, added in added_folders(session) do
+		if core.project.really_inside(path, added) then
+			return added
+		end
+	end
+	return nil
+end
+
+--- Whether `path` is in a folder `session` works in, links followed, and
+--- not one of a repository's own files (`.git`, `.jj`), which aren't the
 --- agent's to use.
 function M.within(session: Session, path: string): boolean
-	local full, folder = core.project.resolve(path, session.cwd), core.project.clean(session.cwd)
+	local full = core.project.resolve(path, session.cwd)
+	local folder = folder_holding(session, full)
 	-- By its name too: `.git` can be a link itself.
-	return core.project.really_inside(full, folder)
+	return folder ~= nil
 		and not in_repository(full, folder)
 		and not in_repository(greed.fs.real(full), greed.fs.real(folder))
 end
 
---- The first of `paths` outside the folder `session` works in, if any.
+--- The first of `paths` outside the folders `session` works in, if any.
 function M.outside(session: Session, paths: { string }): string?
 	for _, path in paths do
 		if not M.within(session, path) then
@@ -1574,7 +1595,7 @@ function M.may_write(
 	elseif session.workspace then
 		return `{outside} is outside the workspace ({session.cwd})`, nil
 	end
-	local where = if core.project.really_inside(outside, session.cwd)
+	local where = if folder_holding(session, outside)
 		then "in the repository's own files"
 		else "outside the project"
 	local chosen, note, by =
@@ -1744,6 +1765,12 @@ function M.start(
 		local can = init.agentCapabilities or {}
 		session.sees_images = can.promptCapabilities ~= nil and can.promptCapabilities.image == true
 		local params: any = { cwd = opts.cwd, mcpServers = greed.json.array(opts.servers) }
+		if can.sessionCapabilities and can.sessionCapabilities.additionalDirectories then
+			local added = added_folders(session)
+			if #added > 0 then
+				params.additionalDirectories = added
+			end
+		end
 		local method = "session/new"
 		if opts.load then
 			if not can.loadSession then

@@ -31,16 +31,20 @@ local function buffer_preview(item: picker.Item): picker.Preview?
 	return if buffer then { text = buffer:text(), language = buffer:language() } else nil
 end
 
--- Picks a file under `root`, skipping ignored files, and opens it.
-local function pick_file(title: string, root: string)
-	-- The walk gives clean paths relative to `root`, so joining them is
-	-- all it takes: working each one out (`project.resolve`) took most of
-	-- the time in a big project.
-	local base = project.resolve(root)
-	local prefix = if string.sub(base, -1) == "/" then base else base .. "/"
+-- Picks a file under any of `roots`, skipping ignored files, and opens it.
+-- Those of the first show from it, the others in full.
+local function pick_file(title: string, roots: { string })
 	local items = {}
-	for _, path in greed.files(root) do
-		table.insert(items, { label = path, value = prefix .. path, kind = "file" })
+	for i, root in roots do
+		-- The walk gives clean paths relative to `root`, so joining them is
+		-- all it takes: working each one out (`project.resolve`) took most of
+		-- the time in a big project.
+		local base = project.resolve(root)
+		local prefix = if string.sub(base, -1) == "/" then base else base .. "/"
+		local shown = if i == 1 then "" else project.tilde(prefix)
+		for _, path in greed.files(root) do
+			table.insert(items, { label = shown .. path, value = prefix .. path, kind = "file" })
+		end
 	end
 	picker.pick(title, items, function(item)
 		core.file.open(item.value)
@@ -51,7 +55,7 @@ greed.command({
 	name = "pick-file",
 	doc = "Open a file in the project, skipping ignored files",
 	run = function()
-		pick_file("Files", project.root())
+		pick_file("Files", project.roots())
 	end,
 })
 
@@ -59,7 +63,7 @@ greed.command({
 	name = "pick-file-here",
 	doc = "Open a file under the folder Greed was started in, skipping ignored files",
 	run = function()
-		pick_file("Files here", greed.fs.cwd())
+		pick_file("Files here", { greed.fs.cwd() })
 	end,
 })
 

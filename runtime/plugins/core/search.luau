@@ -4,6 +4,7 @@
 -- unless its kind has its own say, as notes and `:s` do (`kind`).
 
 local greed = require("@greed")
+local project = require("./project")
 local prompt = require("./prompt")
 local registers = require("./registers")
 local registry = require("./registry")
@@ -61,6 +62,30 @@ local function typed(pattern: string, kind: string?): string
 	local how = case(kind)
 	local ignore = how == "ignore" or (how == "smart" and not string.find(pattern, "%u"))
 	return if ignore then "(?i)" .. pattern else pattern
+end
+
+-- The lines matching the regex `pattern` in the project's files, then in
+-- the folders added to it, at most `limit`. Each path is as `project.short`
+-- shows it, and `project.resolve` gives it back in full.
+local function project_lines(pattern: string, limit: number?): ({ greed.GrepLine }?, string?)
+	local out: { greed.GrepLine } = {}
+	for i, root in project.roots() do
+		local left = if limit then limit - #out else nil
+		if left and left <= 0 then
+			break
+		end
+		local lines, err = greed.fs.grep(pattern, root, if left then { limit = left } else nil)
+		if lines == nil then
+			return nil, err
+		end
+		for _, line in lines do
+			if i > 1 then
+				line.path = `{project.tilde(root)}/{line.path}`
+			end
+			table.insert(out, line)
+		end
+	end
+	return out, nil
 end
 
 -- Where a search for the next match starts: after the selection, or after
@@ -513,6 +538,9 @@ return {
 	--- `pattern`, a regex someone typed, minding case as searches of `kind`
 	--- (made with `kind`) do, or else as `search-case` says.
 	pattern = typed,
+	--- The lines matching a regex in the project and the folders added to it:
+	--- `project_lines(pattern, limit?)`, waiting as `greed.fs.grep` does.
+	project_lines = project_lines,
 	--- How searches of `kind` mind case: "smart", "ignore" or "match", as
 	--- `greed.fuzzy` takes it; without a kind, as `search-case` says.
 	case = case,
