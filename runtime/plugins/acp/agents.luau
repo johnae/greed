@@ -22,6 +22,8 @@ export type Agent = {
 	--- Code does, so a message goes to it at once rather than waiting for
 	--- the turn to end.
 	mid_turn: boolean?,
+	--- How to sign in, for when it says it needs you to.
+	sign_in: string?,
 }
 
 --- Every agent registered, in the order they came.
@@ -78,6 +80,7 @@ M.register({
 		{ "npx", "-y", "@agentclientprotocol/claude-agent-acp" },
 	},
 	install = "npm install -g @agentclientprotocol/claude-agent-acp",
+	sign_in = "run claude in a terminal and type /login",
 	mid_turn = true,
 })
 M.register({
@@ -85,18 +88,21 @@ M.register({
 	title = "Gemini CLI",
 	commands = { { "gemini", "--experimental-acp" } },
 	install = "npm install -g @google/gemini-cli",
+	sign_in = "run gemini in a terminal and sign in",
 })
 M.register({
 	name = "codex",
 	title = "Codex",
 	commands = { { "codex-acp" } },
 	install = "npm install -g @zed-industries/codex-acp",
+	sign_in = "run codex login in a terminal",
 })
 M.register({
 	name = "opencode",
 	title = "OpenCode",
 	commands = { { "opencode", "acp" } },
 	install = "npm install -g opencode-ai",
+	sign_in = "run opencode auth login in a terminal",
 })
 M.register({ name = "greed", title = "Greed", commands = {}, native = true })
 
@@ -107,6 +113,18 @@ function M.missing(agent: Agent): string
 		then `install it with: {agent.install}`
 		else `it needs {table.concat(agent.commands[1] or {}, " ")}`
 	return `{agent.title or agent.name} isn't installed; {how}`
+end
+
+--- What to tell you when the agent called `name` says `err`: how to sign
+--- in when it's that it needs you to, else `err` as it is.
+function M.why_failed(name: string, err: string): string
+	if not string.find(string.lower(err), "authentication required", 1, true) then
+		return err
+	end
+	local agent = M.named(name)
+	local title = if agent then agent.title or agent.name else name
+	local how = if agent and agent.sign_in then agent.sign_in else "sign in to it"
+	return `{title} isn't signed in: {how}, then send again`
 end
 
 return M

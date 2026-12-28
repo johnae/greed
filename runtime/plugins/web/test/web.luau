@@ -754,6 +754,46 @@ test("the page hears which projects each machine has and what can start there", 
 	assert(ok, tostring(err))
 end)
 
+test("an agent whose turn failed shows as failed, with why, until the next", function()
+	local hub = require("@hub")
+	local sessions = hub.sessions
+	local function with(status: string): any
+		hub.sessions = function(): any
+			local said = {
+				id = "agent-session:1",
+				agent = "claude",
+				status = status,
+				failed = "the turn failed: not signed in",
+			}
+			return {
+				{
+					session = "calc",
+					machine = "eris",
+					via = "eris",
+					status = { root = "/src/calc", agents = { said } },
+				},
+			}
+		end
+		for _, machine in web.snapshot().machines do
+			for _, session in machine.sessions do
+				if session.name == "calc" then
+					return session.agents[1]
+				end
+			end
+		end
+		return nil
+	end
+	local ok, err = pcall(function()
+		local agent = assert(with("idle"))
+		assert(agent.status == "failed", tostring(agent.status))
+		assert(agent.failed == "the turn failed: not signed in", tostring(agent.failed))
+		local again = assert(with("working"))
+		assert(again.status == "working", "working again: " .. tostring(again.status))
+	end)
+	hub.sessions = sessions
+	assert(ok, tostring(err))
+end)
+
 test("the page gets the theme's colours, unless they're the terminal's", function()
 	local theme = require("@theme")
 	local before = theme.current()

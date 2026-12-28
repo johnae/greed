@@ -1369,3 +1369,16 @@ test("an agent works in the folders you added as in the project", function(t)
 	end)
 	acp.close(s)
 end)
+
+test("an agent that isn't signed in says how to sign in", function()
+	local agents = require("../agents")
+	local why = agents.why_failed("claude", "Authentication required")
+	assert(
+		why
+			== "Claude Code isn't signed in: run claude in a terminal and type /login, then send again",
+		why
+	)
+	assert(agents.why_failed("claude", "rate limited") == "rate limited")
+	local other = agents.why_failed("nobody", "Authentication required")
+	assert(other == "nobody isn't signed in: sign in to it, then send again", other)
+end)

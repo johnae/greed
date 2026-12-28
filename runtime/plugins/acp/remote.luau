@@ -211,6 +211,8 @@ function M.conversation(s: Session, send: (s: Session, text: string) -> string?)
 				name = s.name,
 				agent = s.agent,
 				status = s.status,
+				-- Why its last turn failed, until the next.
+				failed = s.failed,
 				stops = true,
 				unqueues = true,
 				images = true,

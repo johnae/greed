@@ -135,6 +135,8 @@ body:not([data-chat]) .chat { display: none; }
 .row.waiting, .ask { background: var(--raised); }
 .row.waiting .gutter { color: var(--waiting); }
 .row.waiting .says { color: var(--waiting); -webkit-line-clamp: 4; }
+.row.failed .gutter, .row.failed .says { color: var(--failed); }
+.row.failed .says { -webkit-line-clamp: 4; }
 .row[aria-current] { background: var(--high); }
 button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 
@@ -382,6 +384,7 @@ button.steps { width: 100%; border: 0; background: none; text-align: left; }
 .state { background: var(--idle); }
 .state.working { background: var(--working); }
 .state.waiting { background: var(--waiting); }
+.state.failed { background: var(--failed); }
 .doing { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.6; }
 .stop { min-height: 40px; border-radius: 20px; padding: 0 14px; margin-left: auto; background: var(--high); color: var(--failed); }
 .stop:not([hidden]) + .host { margin-left: 0; }

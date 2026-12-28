@@ -193,6 +193,7 @@ export type Agent = {
 	doing: string?,
 	said: string?,
 	since: number?,
+	failed: string?,
 }
 
 --- Questions an agent asks on a page, to answer with `key`.
@@ -252,7 +253,11 @@ local function session_of(
 						said.agent
 					) or "agent",
 					agent = text_or_nil(said.agent),
-					status = text_or_nil(said.status),
+					-- A turn that failed shows as failed, with why, until the next.
+					status = if text_or_nil(said.failed) and said.status == "idle"
+						then "failed"
+						else text_or_nil(said.status),
+					failed = text_or_nil(said.failed),
 					question = text_or_nil(said.question),
 					doing = text_or_nil(said.doing) or text_or_nil(said.tool),
 					said = text_or_nil(said.said),

@@ -286,7 +286,8 @@ function drawEntry(entry, index) {
 // Its state, on the status line: the mode pill, and what it does.
 function showState() {
   const session = chat && chat.session;
-  const state = (session && session.status) || "";
+  // A turn that failed shows as failed, as in the agents list, until the next.
+  const state = session && session.failed && session.status === "idle" ? "failed" : (session && session.status) || "";
   const pill = $("chat-state");
   pill.className = `pill state ${state}`;
   pill.textContent = state === "waiting" ? "for you" : state || "opening";

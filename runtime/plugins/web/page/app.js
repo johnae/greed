@@ -79,7 +79,7 @@ function recolor(colors) {
 
 // The list ----------------------------------------------------------------
 
-const GUTTER = { waiting: "◆", working: "●" };
+const GUTTER = { waiting: "◆", working: "●", failed: "✗" };
 const ORDER = { waiting: 0, working: 1 };
 
 // A line of Markdown as plain words.
@@ -99,6 +99,7 @@ function agentRow({ agent, about, state }) {
   top.append(el("span", "name", agent.label), el("span", "when", ago(agent.since)));
   const says = state === "waiting" ? agent.question || "Waits for you"
     : state === "working" ? agent.doing || "Working"
+    : state === "failed" ? agent.failed || "Failed"
     : agent.said ? plain(agent.said) : "";
   body.append(top);
   if (says) body.append(el("span", state === "working" ? "says wave" : "says", says));

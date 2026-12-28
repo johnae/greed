@@ -2145,7 +2145,8 @@ local function prompt_once(
 	end
 	session.tool = nil
 	if result == nil then
-		session.failed = `the turn failed: {err}`
+		session.failed =
+			`the turn failed: {require("./agents").why_failed(session.agent, err or "")}`
 		table.insert(session.entries, { kind = "note", text = session.failed })
 	elseif result.stopReason and result.stopReason ~= "end_turn" then
 		table.insert(
