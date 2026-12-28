@@ -554,8 +554,12 @@ fn put_row(
 
 /// `grapheme` as it can safely be shown: control characters, which a
 /// terminal would act on (an escape sequence in a file could set the
-/// clipboard or hide lines), become their Unicode pictures, like `␛`.
+/// clipboard or hide lines), become their Unicode pictures, like `␛`, and
+/// those that reorder text a `�`.
 fn visible(grapheme: &str) -> std::borrow::Cow<'_, str> {
+    if super::reorders(grapheme) {
+        return "�".into();
+    }
     if !grapheme.chars().any(char::is_control) {
         return std::borrow::Cow::Borrowed(grapheme);
     }
@@ -1151,6 +1155,21 @@ mod tests {
         );
         let shown: String = line[..used].iter().map(|c| c.text.as_str()).collect();
         assert_eq!(shown, "a␛]52;␇�␡é");
+    }
+
+    #[test]
+    fn characters_that_reorder_text_show_and_take_the_room_they_are_given() {
+        let text = "a\u{202e}b\u{2066}é";
+        let blank = Cell {
+            text: String::new(),
+            style: Style::default(),
+            scale: 1,
+        };
+        let mut line = vec![blank; 8];
+        let used = put(&mut line, 0, 8, text, Style::default(), 1);
+        let shown: String = line[..used].iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(shown, "a�b�é");
+        assert_eq!(crate::render::width(text, 4), used);
     }
 
     #[test]

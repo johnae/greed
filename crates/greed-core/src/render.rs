@@ -58,8 +58,22 @@ pub struct CellWidth;
 
 impl Measure for CellWidth {
     fn width(&self, grapheme: &str) -> usize {
-        grapheme.width()
+        if reorders(grapheme) {
+            1
+        } else {
+            grapheme.width()
+        }
     }
+}
+
+/// Whether `grapheme` is a character that changes the order the text after
+/// it shows in, which could make code read as other than it is. They have
+/// no width of their own; Greed shows them as a `�`.
+fn reorders(grapheme: &str) -> bool {
+    matches!(
+        grapheme.chars().next(),
+        Some('\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    )
 }
 
 /// How many columns apart tab stops are.
