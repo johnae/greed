@@ -250,6 +250,74 @@ test("several edits to a file are made in order as one, or none is", function(t)
 	assert(greed.fs.read(`{dir}/a.txt`) == "ONE\nTWO\n", (greed.fs.read(`{dir}/a.txt`)))
 end)
 
+test("an edit given both as old_text and in edits is made once", function(t)
+	local got, dir = results(t, {
+		{
+			"edit_file",
+			{
+				path = "a.txt",
+				old_text = "one",
+				new_text = "ONE",
+				edits = {
+					{ old_text = "one", new_text = "ONE" },
+					{ old_text = "two", new_text = "TWO" },
+				},
+			},
+		},
+	}, { ["a.txt"] = "one\ntwo\n" })
+	assert(not got[1].error, got[1].text)
+	assert(greed.fs.read(`{dir}/a.txt`) == "ONE\nTWO\n", (greed.fs.read(`{dir}/a.txt`)))
+end)
+
+test("an edit or write that can't be made fails before it asks", function(t)
+	local turns = {
+		{
+			text = "",
+			calls = {
+				{
+					id = "c1",
+					name = "edit_file",
+					input = { path = "a.txt", old_text = "nowhere", new_text = "x" },
+				},
+				{
+					id = "c2",
+					name = "write_file",
+					input = { path = "a.txt", text = "all new\n" } :: any,
+				},
+				{
+					id = "c3",
+					name = "edit_file",
+					input = { path = "b.txt", old_text = "a", new_text = "b" },
+				},
+			},
+			stop = "tools",
+		},
+		{ text = "Done.", calls = {}, stop = "done" },
+	}
+	local asked = script(turns)
+	local s, dir = ask(t, "go", { ["a.txt"] = "old\n" })
+	t:wait_for(function()
+		return s.status == "idle" or s.status == "waiting"
+	end)
+	assert(s.status == "idle", "nothing was asked")
+	local said = {}
+	for _, one in asked[#asked].said do
+		if one.role == "tool" then
+			table.insert(said, one)
+		end
+	end
+	assert(said[1].error and string.find(said[1].text, "old_text isn't in", 1, true), said[1].text)
+	assert(said[2].error and string.find(said[2].text, "haven't read it", 1, true), said[2].text)
+	assert(
+		said[3].error and string.find(said[3].text, "there's no file b.txt", 1, true),
+		said[3].text
+	)
+	for _, entry in s.entries do
+		assert(entry.kind ~= "permission", "no question")
+	end
+	assert(greed.fs.read(`{dir}/a.txt`) == "old\n", "unchanged")
+end)
+
 test("an edit without a path tells the model so, and the turn goes on", function(t)
 	local got = results(t, {
 		{ "edit_file", { old_text = "one", new_text = "ONE" } },
@@ -971,6 +1039,7 @@ test("a ui block you allowed is changed again without asking, unless it runs mor
 	script({
 		save("again-test", 'return Text("one")'),
 		save("again-test", 'return Text("two")'),
+		calling("read", { path = path }),
 		calling("write_file", { path = path, text = 'return Text("three")\n' }),
 		save("again-test", 'return Run({ id = "a", command = "touch /nope/a" })'),
 		save("other-test", 'return Text("x")'),
@@ -1065,8 +1134,9 @@ test(
 			{ text = "", calls = {}, stop = "done" },
 		})
 		local s = ask(t, "where are we")
-		waiting(s).answer:send("once")
-		t:wait(10)
+		t:wait_for(function()
+			return s.status == "idle"
+		end)
 		local results = asked[2].said
 		assert(results[3].text and not results[3].error, "the project tool ran")
 		assert(
@@ -2527,14 +2597,15 @@ test("writing over a file shows only what changes before you're asked", function
 		{
 			text = "",
 			calls = {
-				{ id = "c1", name = "write_file", input = { path = "a.txt", text = "one\nTWO\n" } },
+				{ id = "c1", name = "read", input = { path = "a.txt" } },
+				{ id = "c2", name = "write_file", input = { path = "a.txt", text = "one\nTWO\n" } },
 			},
 			stop = "tools",
 		},
 		{ text = "Done.", calls = {}, stop = "done" },
 	})
 	local s = ask(t, "shout two")
-	local tool = s.tools.c1
+	local tool = s.tools.c2
 	assert(#tool.output == 2, table.concat(tool.output, " | "))
 	assert(
 		tool.output[1] == "- two" and tool.output[2] == "+ TWO",

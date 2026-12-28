@@ -353,6 +353,9 @@ type Own = {
 	run: (s: Session, args: any) -> string,
 	--- What the call would let a plugin do that it couldn't (agent.widens).
 	widens: ((s: Session, args: any) -> string?)?,
+	--- Why the call would fail, found before you're asked, so you're never
+	--- asked to allow what can't happen.
+	check: ((s: Session, args: any) -> string?)?,
 	--- Why the call is risky (`kubectl delete`), as a tool's `danger` says.
 	danger: ((args: any) -> string?)?,
 	--- The change it would make, as lines starting "- " (gone) and "+ "
@@ -587,7 +590,17 @@ local function changes_of(args: any): { Change }
 	end
 	if args.edits ~= nil then
 		local more = edits_list(args.edits, '{"old_text": "...", "new_text": "..."}')
-		table.move(more, 1, #more, #changes + 1, changes)
+		local given = changes[1]
+		for _, change in more do
+			-- Some models send their one edit both ways; it's made once.
+			local again = given ~= nil
+				and type(change) == "table"
+				and change.old_text == given.old_text
+				and change.new_text == given.new_text
+			if not again then
+				table.insert(changes, change)
+			end
+		end
 	end
 	if #changes == 0 then
 		error("old_text and new_text are missing: the text to change, and what it becomes", 0)
@@ -725,6 +738,29 @@ local function numbered(text: string, first: number, last: number, anchors: bool
 		table.insert(out, `       (… to line {to})`)
 	end
 	return table.concat(out, "\n")
+end
+
+-- What `path` has now, which writing `text` over needs its agent to have
+-- seen as it is: the user may have changed it, and their change would go.
+-- Fails saying so otherwise.
+local function overwrites(s: Session, path: string, text: string): string?
+	local old = core.file.text(path, s.cwd)
+	if old and old ~= text then
+		if last_seen(s, path) == nil then
+			error(
+				`{path} is there already and you haven't read it: read it first, `
+					.. "or change it with edit_file",
+				0
+			)
+		elseif changed_since(s, path, old) then
+			error(
+				`{path} changed since you last read it (the user may be editing it): `
+					.. "read it again, then change it with edit_file",
+				0
+			)
+		end
+	end
+	return old
 end
 
 -- Writes `new` in place of `text`, the file at `path`, changing only the
@@ -910,6 +946,16 @@ local OWN: { Own } = {
 			end)
 			return if ok then agent.widens(args.path, text, new) else nil
 		end,
+		check = function(s, args)
+			local text = core.file.text(args.path, s.cwd)
+			if text == nil then
+				return `there's no file {args.path}`
+			end
+			local ok, err = pcall(function()
+				apply(args.path, text, changes_of(args), changed_since(s, args.path, text))
+			end)
+			return if ok then nil else tostring(err)
+		end,
 		run = function(s, args)
 			local text = core.file.text(args.path, s.cwd)
 			if text == nil then
@@ -976,6 +1022,14 @@ local OWN: { Own } = {
 			local ok, new = pcall(apply_lines, args.path, text, args.edits or {})
 			return if ok then agent.widens(args.path, text, new) else nil
 		end,
+		check = function(s, args)
+			local text = core.file.text(args.path, s.cwd)
+			if text == nil then
+				return `there's no file {args.path}`
+			end
+			local ok, err = pcall(apply_lines, args.path, text, args.edits)
+			return if ok then nil else tostring(err)
+		end,
 		run = function(s, args)
 			local text = core.file.text(args.path, s.cwd)
 			if text == nil then
@@ -1005,25 +1059,12 @@ local OWN: { Own } = {
 		widens = function(s, args)
 			return agent.widens(args.path, core.file.text(args.path, s.cwd), args.text)
 		end,
+		check = function(s, args)
+			local ok, err = pcall(overwrites, s, args.path, args.text)
+			return if ok then nil else tostring(err)
+		end,
 		run = function(s, args)
-			-- Writing over a file needs its agent to have seen it as it is
-			-- now: the user may have changed it, and their change would go.
-			local old = core.file.text(args.path, s.cwd)
-			if old and old ~= args.text then
-				if last_seen(s, args.path) == nil then
-					error(
-						`{args.path} is there already and you haven't read it: read it first, `
-							.. "or change it with edit_file",
-						0
-					)
-				elseif changed_since(s, args.path, old) then
-					error(
-						`{args.path} changed since you last read it (the user may be editing it): `
-							.. "read it again, then change it with edit_file",
-						0
-					)
-				end
-			end
+			local old = overwrites(s, args.path, args.text)
 			check_elision(args.path, args.text, old or "")
 			agent.memory.guard(args.path, s.cwd)
 			local buffer = core.file.write(args.path, args.text, { root = s.cwd, load = true })
@@ -1480,6 +1521,15 @@ local function like_rejected(
 	return nil
 end
 
+-- Counts how an edit went, by model and how it edits, to tell which way
+-- works.
+local function count_edit(state: State, ok: boolean)
+	local chosen = models.resolve(models.playing(state.role))
+	if chosen then
+		models.count_edit(chosen.provider, chosen.model, state.edits or "replace", ok)
+	end
+end
+
 -- Runs one call the model asked for and returns what it gets back, and
 -- whether that's an error.
 local function call(
@@ -1544,6 +1594,20 @@ local function call(
 		s.where = { path = locations[1] }
 	end
 	s.changed()
+	-- A call that would fail fails now, before you're asked to allow it.
+	local wrong = if own and own.check then own.check(s, c.input) else nil
+	if wrong then
+		if own and own.spec.name == "edit_file" then
+			count_edit(state, false)
+		end
+		local lines = string.split(wrong, "\n")
+		tool.status = "failed"
+		tool.detail = { lines[1] }
+		tool.output = lines
+		s.tool = nil
+		s.changed()
+		return wrong, true
+	end
 	-- Its own tools all change something; Greed's ask unless they only
 	-- read, put what they do in front of you themselves or you said yes ahead.
 	local asks = own ~= nil or (registered ~= nil and agent.asks(registered, c.input))
@@ -1698,12 +1762,8 @@ local function call(
 	if state.run ~= run then
 		return text, not ok
 	end
-	-- How edits go, by model and how they're made, to tell which way works.
 	if own and own.spec.name == "edit_file" then
-		local chosen = models.resolve(models.playing(state.role))
-		if chosen then
-			models.count_edit(chosen.provider, chosen.model, state.edits or "replace", ok)
-		end
+		count_edit(state, ok)
 	end
 	tool.status = if ok then "completed" else "failed"
 	local lines = string.split(text, "\n")
