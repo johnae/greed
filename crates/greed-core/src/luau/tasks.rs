@@ -19,8 +19,10 @@ use crate::registry::PluginId;
 
 type LuaResult<T> = mlua::Result<T>;
 
-/// How long a command or handler may work, across slices, before it is
-/// stopped: long enough for real work, short of a loop that never ends.
+/// How long a command or handler may work, across slices and without
+/// waiting, before it is stopped: long enough for real work, short of a loop
+/// that never ends. One that waits (a timer, a reply) starts counting again,
+/// so a loop that runs as long as an agent works isn't taken for one.
 const WORK_LIMIT: Duration = Duration::from_secs(60);
 
 /// Parked coroutines and the timers some of them wait on.
@@ -51,7 +53,8 @@ pub(crate) struct Tasks {
     /// What each running coroutine does, when it says, like "on buffer.changed"
     /// for an event handler: how the watchdog and the profile name it.
     labels: HashMap<usize, Arc<str>>,
-    /// How long each coroutine has worked across the slices it was cut into.
+    /// How long each coroutine has worked across the slices it was cut into
+    /// since it last waited.
     worked: HashMap<usize, Duration>,
     /// Tokens to resolve when a coroutine finishes, by its id.
     finished: HashMap<usize, Vec<u64>>,
@@ -134,6 +137,19 @@ impl Tasks {
         self.worked.remove(&id);
         self.clients.remove(&id);
         self.key_command.retain(|_, running| *running != id);
+    }
+
+    /// Counts `ran` more work for coroutine `id`, whose slice ran out, and
+    /// returns whether it has now worked past `WORK_LIMIT` without waiting.
+    fn add_work(&mut self, id: usize, ran: Duration) -> bool {
+        let worked = self.worked.get(&id).copied().unwrap_or_default() + ran;
+        self.worked.insert(id, worked);
+        worked > WORK_LIMIT
+    }
+
+    /// Coroutine `id` waits for something: its work counts from zero again.
+    fn waited(&mut self, id: usize) {
+        self.worked.remove(&id);
     }
 
     /// Stops keys of client `id`, which went, waiting for anything.
@@ -422,18 +438,15 @@ fn resume(lua: &Lua, thread: Thread, args: impl IntoLuaMulti) -> LuaResult<()> {
         return Ok(());
     }
     let token = match yielded? {
-        Value::Integer(n) => u64::try_from(n).ok(),
+        Value::Integer(n) => {
+            state_mut(lua).tasks.waited(id);
+            u64::try_from(n).ok()
+        }
         // Its slice ran out: it carries on once the editor had a turn,
-        // unless it has worked so long it looks like it never ends.
+        // unless it has worked so long without waiting that it looks like it
+        // never ends.
         Value::Nil => {
-            let worked = state(lua)
-                .tasks
-                .worked
-                .get(&id)
-                .copied()
-                .unwrap_or_default()
-                + ran;
-            if worked > WORK_LIMIT {
+            if state_mut(lua).tasks.add_work(id, ran) {
                 let who = owner.as_deref().unwrap_or("a plugin");
                 state_mut(lua).editor.echo(format!(
                     "stopped {what} ({who}) after {}s of work without finishing",
@@ -441,7 +454,6 @@ fn resume(lua: &Lua, thread: Thread, args: impl IntoLuaMulti) -> LuaResult<()> {
                 ));
                 return finish(lua, id);
             }
-            state_mut(lua).tasks.worked.insert(id, worked);
             let token = start_timer(lua, Duration::ZERO);
             state_mut(lua).tasks.sliced.insert(token);
             Some(token)
@@ -789,5 +801,20 @@ mod tests {
             .unwrap();
         resume(lua, lua.create_thread(waits).unwrap(), token).unwrap();
         assert_eq!(lua.globals().get::<i64>("result").unwrap(), 42);
+    }
+
+    #[test]
+    fn only_work_without_waiting_counts_toward_the_limit() {
+        let mut tasks = Tasks::default();
+        let half = WORK_LIMIT / 2 + Duration::from_secs(1);
+        // A loop that waits now and then, as a status clock does while an
+        // agent works for an hour, is never stopped.
+        for _ in 0..10 {
+            assert!(!tasks.add_work(1, half));
+            tasks.waited(1);
+        }
+        // One that never waits is.
+        assert!(!tasks.add_work(2, half));
+        assert!(tasks.add_work(2, half));
     }
 }
