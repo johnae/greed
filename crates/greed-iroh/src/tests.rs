@@ -58,7 +58,7 @@ async fn a_device_talks_to_the_page_through_any_of_the_relays() {
     let (_, second, _second) = iroh::test_utils::run_relay_server().await.unwrap();
     let key = SecretKey::generate();
     let address = page().await;
-    let room = Arc::new(Semaphore::new(CONNECTION_LIMIT));
+    let room = Room::default();
     let mut machine = Vec::new();
     for relay in [&first, &second] {
         let endpoint = at(key.clone(), relay).await;
@@ -75,6 +75,40 @@ async fn a_device_talks_to_the_page_through_any_of_the_relays() {
         out.write_all("hej\nåäö\nbye\n".as_bytes()).await.unwrap();
         // The page closes after "bye", and its last answer still arrives.
         assert_eq!(all(&mut from).await, "echo hej\necho åäö\necho bye\n");
+    }
+}
+
+#[tokio::test]
+async fn a_device_that_takes_nothing_is_let_go() {
+    let (_, relay, _relay) = iroh::test_utils::run_relay_server().await.unwrap();
+    let key = SecretKey::generate();
+    let machine = at(key.clone(), &relay).await;
+    machine.online().await;
+    tokio::spawn(accept(machine.clone(), page().await, Room::default()));
+
+    let taking_nothing = QuicTransportConfig::builder().receive_window(0u8.into());
+    let device = builder(SecretKey::generate(), relay.clone())
+        .transport_config(taking_nothing.build())
+        .ca_tls_config(CaTlsConfig::insecure_skip_verify())
+        .bind()
+        .await
+        .unwrap();
+    let to = EndpointAddr::new(key.public()).with_relay_url(relay.clone());
+    let connection = device.connect(to, PROTOCOL).await.unwrap();
+    let (mut out, _from) = connection.open_bi().await.unwrap();
+    out.write_all(b"hej\n").await.unwrap();
+    tokio::time::timeout(PATIENCE * 5, connection.closed())
+        .await
+        .expect("closed");
+}
+
+#[test]
+fn only_the_page_says_who_signed_in() {
+    for said in [r#"{"device":{},"type":"welcome"}"#, r#"{"type":"paired"}"#] {
+        assert!(lets_in(said), "{said}");
+    }
+    for said in [r#"{"type":"error","message":"welcome"}"#, "welcome", "[]"] {
+        assert!(!lets_in(said), "{said}");
     }
 }
 
