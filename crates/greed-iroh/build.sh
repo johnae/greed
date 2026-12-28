@@ -11,7 +11,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 target=${CARGO_TARGET_DIR:-$root/target}
 out=${1:-$target/web-page}
 
-cargo build --manifest-path "$root/Cargo.toml" -p greed-iroh --lib --profile web \
+cargo build --locked --manifest-path "$root/Cargo.toml" -p greed-iroh --lib --profile web \
   --target wasm32-unknown-unknown
 mkdir -p "$out"
 wasm-bindgen --target web --no-typescript --out-dir "$out" \
