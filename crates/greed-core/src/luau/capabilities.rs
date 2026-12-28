@@ -728,6 +728,12 @@ const SANDBOXED: &[(&str, &str, &[&str])] = &[
         &["sha256", "random", "es256_key", "es256_sign"],
     ),
     ("files", "read files", &[]),
+    ("index", "read files", &["refs"]),
+    (
+        "syntax",
+        "read files or change how languages are parsed",
+        &["query"],
+    ),
     ("image", "read files", &[]),
     ("pdf", "read files", &[]),
     (
@@ -1177,5 +1183,24 @@ mod tests {
         assert!(open.is_empty(), "neither gated nor named free: {open:?}");
         let missing: Vec<&str> = gated.difference(&found).copied().collect();
         assert!(missing.is_empty(), "gated but not in @greed: {missing:?}");
+    }
+
+    /// What reads files is all the sandbox's grant lets through, so each such
+    /// function must be refused by the sandbox itself. `load` and `open` stay,
+    /// for files in the project.
+    #[test]
+    fn the_sandbox_refuses_everything_that_reads_files() {
+        let host = Host::new(Editor::new(greed_text::ClientId(1))).unwrap();
+        let grant = super::sandbox_grant();
+        for (path, _) in GATED.iter().filter(|(path, capability)| {
+            grant.allows(capability) && !["load", "open"].contains(path)
+        }) {
+            let said = host
+                .eval(&format!(
+                    "require('@greed').eval([[require('@greed').{path}('/etc/hostname')]], {{ sandbox = true }})"
+                ))
+                .unwrap();
+            assert!(said.contains("needs approval: it would"), "{path}: {said}");
+        }
     }
 }

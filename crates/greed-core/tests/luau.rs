@@ -2889,6 +2889,11 @@ fn sandboxed_eval_reads_and_edits_buffers_and_needs_approval_for_the_rest() {
         ("greed.fs.read('/etc/hostname')", "read or write files"),
         ("greed.fs.remove('/tmp/x')", "read or write files"),
         ("greed.hash.sha256_file('/etc/hostname')", "read files"),
+        ("greed.syntax.tags('/etc')", "read files"),
+        (
+            "greed.syntax.set_query('rust', 'highlights', '')",
+            "change how languages are parsed",
+        ),
         ("greed.view():buffer():save()", "write a file"),
         ("require('@core')", "require @core"),
         (
