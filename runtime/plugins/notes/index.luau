@@ -719,10 +719,7 @@ local function refresh(first: boolean)
 	-- The notes to read again: their names, paths and files.
 	local stale: { { name: string, path: string, file: greed.ScannedFile } } = {}
 	slice_start = os.clock()
-	for _, place in notes.places() do
-		if greed.fs.stat(place.folder) == nil then
-			continue
-		end
+	for _, place in notes.searched() do
 		for _, file in greed.fs.scan(place.folder, { ext = "md", read = first }) do
 			local path = `{place.folder}/{file.path}`
 			seen[path] = true

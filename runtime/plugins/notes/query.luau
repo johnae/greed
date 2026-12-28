@@ -597,14 +597,12 @@ local function index_now(): greed.Index?
 			for name in notes_now do
 				names[name] = true
 			end
-			for _, place in notes.places() do
-				if greed.fs.stat(place.folder) then
-					for _, file in greed.fs.scan(place.folder, { ext = "md", read = true }) do
-						local path = `{place.folder}/{file.path}`
-						-- An open note's buffer may say more than its file.
-						if file.text and greed.buffer_for(path) == nil then
-							texts[notes.name(path)] = file.text
-						end
+			for _, place in notes.searched() do
+				for _, file in greed.fs.scan(place.folder, { ext = "md", read = true }) do
+					local path = `{place.folder}/{file.path}`
+					-- An open note's buffer may say more than its file.
+					if file.text and greed.buffer_for(path) == nil then
+						texts[notes.name(path)] = file.text
 					end
 				end
 			end

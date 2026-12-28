@@ -45,15 +45,19 @@ function M.project_folder(): string
 	return core.project.resolve(greed.option.get("notes-project-folder") :: string)
 end
 
+-- Whether the project's notes folder is in the project by its path, and
+-- really leads out of it. A folder you put outside the project is where
+-- you said.
+local function project_led_out(): boolean
+	local folder, root = M.project_folder(), core.project.resolve(".")
+	return core.project.inside(folder, root) and not core.project.really_inside(folder, root)
+end
+
 --- Fails if `path`, in the project's notes, really is elsewhere: a
 --- repository can come with a link in it that leads to files of yours, and
 --- what's called a note is read and written unasked.
 function M.guard_project(path: string)
-	local folder, root = M.project_folder(), core.project.resolve(".")
-	-- A folder of notes you put outside the project is where you said.
-	local led_out = core.project.inside(folder, root)
-		and not core.project.really_inside(folder, root)
-	if led_out or not core.project.really_inside(path, folder) then
+	if project_led_out() or not core.project.really_inside(path, M.project_folder()) then
 		error(
 			`{path} is a link out of the project's notes; set notes-project-folder if they're elsewhere`,
 			0
@@ -93,6 +97,19 @@ function M.places(): { Place }
 		table.insert(places, { name = "project", folder = project })
 	end
 	return places
+end
+
+--- The places to look for notes in: those whose folder is there. The
+--- project's is left out when it's a link out of the project, as in
+--- `guard_project`.
+function M.searched(): { Place }
+	local out: { Place } = {}
+	for _, place in M.places() do
+		if greed.fs.stat(place.folder) and not (place.name == "project" and project_led_out()) then
+			table.insert(out, place)
+		end
+	end
+	return out
 end
 
 --- The place called `name` ("" for yours), if there is one.
@@ -354,12 +371,10 @@ end
 --- Every note's name, sorted, from every place.
 function M.all(): { string }
 	local names = {}
-	for _, place in M.places() do
-		if greed.fs.stat(place.folder) then
-			for _, path in greed.files(place.folder) do
-				if string.match(path, "%.md$") then
-					table.insert(names, qualified(place, (string.gsub(path, "%.md$", ""))))
-				end
+	for _, place in M.searched() do
+		for _, path in greed.files(place.folder) do
+			if string.match(path, "%.md$") then
+				table.insert(names, qualified(place, (string.gsub(path, "%.md$", ""))))
 			end
 		end
 	end
@@ -373,20 +388,18 @@ export type Found = { note: string, line: number, text: string }
 --- each one's note and 0-based line; nil and why for a bad pattern.
 function M.grep(pattern: string): ({ Found }?, string?)
 	local out: { Found } = {}
-	for _, place in M.places() do
-		if greed.fs.stat(place.folder) then
-			local lines, err = greed.fs.grep(pattern, place.folder)
-			if lines == nil then
-				return nil, err
-			end
-			for _, line in lines do
-				if string.match(line.path, "%.md$") then
-					local rest = string.gsub(line.path, "%.md$", "")
-					table.insert(
-						out,
-						{ note = qualified(place, rest), line = line.line, text = line.text }
-					)
-				end
+	for _, place in M.searched() do
+		local lines, err = greed.fs.grep(pattern, place.folder)
+		if lines == nil then
+			return nil, err
+		end
+		for _, line in lines do
+			if string.match(line.path, "%.md$") then
+				local rest = string.gsub(line.path, "%.md$", "")
+				table.insert(
+					out,
+					{ note = qualified(place, rest), line = line.line, text = line.text }
+				)
 			end
 		end
 	end

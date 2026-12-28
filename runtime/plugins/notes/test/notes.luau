@@ -831,3 +831,29 @@ test("a vault Obsidian keeps day notes as its settings say: folder, name and tem
 	assert(notes.routine("Tpl/Day") and notes.routine(`Journal/{named}`), "routine notes")
 	assert(not notes.routine("Ideas"), "a note of your own")
 end)
+
+test("a project's notes folder that's a link out of it isn't listed or searched", function(t)
+	local dir = folder(t, { ["mine.md"] = "- [ ] call\n" })
+	local away = t:tempdir({ ["secret.md"] = "- [ ] SECRET\n" })
+	local project = t:tempdir({ [".git/HEAD"] = "ref: refs/heads/main\n", ["a.txt"] = "a\n" })
+	local ran = assert(greed.process.run({ "ln", "-s", away, `{project}/notes` }))
+	assert(ran.code == 0, ran.stderr)
+	greed.project.switch(greed.project.open(project))
+	greed.option.set("notes-project-folder", `{project}/notes`)
+	local function given(): string
+		return greed.json.encode({
+			run_tool("notes_list"),
+			run_tool("notes_search", { pattern = "SECRET|call" }),
+			run_tool("notes_todos"),
+			run_tool("notes_query", { query = "is:todo" }),
+		})
+	end
+	local text = given()
+	assert(not string.find(text, "SECRET", 1, true), text)
+	assert(not string.find(text, "project:secret", 1, true), text)
+	assert(string.find(text, "call", 1, true), "yours still are: " .. text)
+	-- Outside the project by its own path is where you said they are.
+	greed.option.set("notes-project-folder", away)
+	assert(string.find(given(), "project:secret", 1, true), given())
+	greed.option.set("notes-folder", dir)
+end)

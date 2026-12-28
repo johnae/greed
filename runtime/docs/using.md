@@ -2401,7 +2401,9 @@ to a note beside it first, so `[[design]]` there means `project:design`
 when there is one. The plan and decisions you share with
 agents (see [Agents](agents.md#a-plan-docs-and-decisions-you-share)) are notes
 there too. Commit the folder to share it, or leave it out of the
-repository to keep it yours.
+repository to keep it yours. A folder that's a link out of the project
+isn't searched, since a repository can come with one that leads to your
+files; set `notes-project-folder` to where the notes are instead.
 
 More folders of your own, each with a name for its notes:
 
