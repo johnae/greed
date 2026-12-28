@@ -1874,17 +1874,7 @@ local function compact_now(s: Session, state: State, tail: number?): (boolean, s
 	state.said = compact.replace(state.said, upto, summary)
 	state.reported = nil
 	s.tokens = compact.tokens(state.said)
-	local tool: session.Tool = {
-		id = `compact-{greed.now()}-{#s.entries}`,
-		title = `conversation compacted ({upto - 1} messages → summary)`,
-		kind = "other",
-		status = "completed",
-		detail = {},
-		output = string.split(summary, "\n"),
-		open = false,
-	}
-	s.tools[tool.id] = tool
-	table.insert(s.entries, { kind = "tool", tool = tool })
+	session.compacted(s, `conversation compacted ({upto - 1} messages → summary)`, summary)
 	keep(s, state)
 	s.changed()
 	return true, nil

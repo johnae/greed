@@ -97,6 +97,7 @@ while IFS= read -r line; do
 		update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"an earlier answer"}}'
 		update '{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"[Request interrupted by user]"}}'
 		update '{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"<editor-context>\nIn: a terminal\n</editor-context>\n\n<shell-run>\nThe user ran make\n</shell-run>"}}'
+		update '{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"This session is being continued from a previous conversation that ran out of context.\n\nSummary: a summary for the agent"}}'
 		update '{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"try again"}}'
 		send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{}}"
 		;;

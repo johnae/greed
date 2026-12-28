@@ -409,6 +409,11 @@ test("sessions are kept to take up again, until closed", function(t)
 	assert(not string.find(text, "editor-context", 1, true), text)
 	assert(not string.find(text, "shell-run", 1, true), text)
 	assert(not string.find(text, "Request interrupted", 1, true), text)
+	-- The summary Claude Code carries on from after compacting is a closed
+	-- row, and what you said next a message of its own.
+	assert(string.find(text, "conversation compacted", 1, true), text)
+	assert(not string.find(text, "a summary for the agent", 1, true), text)
+	assert(not string.find(text, "being continued", 1, true), text)
 	acp.close(again)
 	acp.close(s)
 	assert(#acp.saved(dir) == 0, "closing forgets it")

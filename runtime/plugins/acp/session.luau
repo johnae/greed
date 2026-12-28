@@ -433,6 +433,26 @@ local function pictures_in(session: Session, content: any): { Picture }?
 	return if #pictures > 0 then pictures else nil
 end
 
+--- Adds a closed row to `session` saying its conversation was compacted,
+--- with the summary that took its place as the row's output.
+function M.compacted(session: Session, title: string, summary: string)
+	local tool: Tool = {
+		id = `compact-{greed.now()}-{#session.entries}`,
+		title = title,
+		kind = "other",
+		status = "completed",
+		detail = {},
+		output = string.split(summary, "\n"),
+		open = false,
+	}
+	session.tools[tool.id] = tool
+	table.insert(session.entries, { kind = "tool", tool = tool })
+end
+
+-- How Claude Code starts the summary it carries on from after compacting a
+-- conversation, which it sends as a message of yours.
+local CONTINUED = "This session is being continued from a previous conversation"
+
 -- Adds a piece of a message to the transcript, as `M.append` does, with the
 -- image in `content` if it's one.
 local function append_content(session: Session, kind: string, text: string, content: any)
@@ -989,7 +1009,9 @@ local function update(session: Session, u: any)
 			table.insert(session.entries, { kind = "note", text = "stopped" })
 			said = rest or ""
 		end
-		if said ~= "" then
+		if string.sub(said, 1, #CONTINUED) == CONTINUED then
+			M.compacted(session, "conversation compacted", said)
+		elseif said ~= "" then
 			append_content(session, "user", said, u.content)
 		end
 	elseif kind == "available_commands_update" then
