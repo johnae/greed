@@ -518,6 +518,8 @@ test("kubectl that changes the cluster is risky for an agent; looking isn't", fu
 			"kubectl describe pod x",
 			"kubectl logs -f x",
 			"kubectl config get-contexts",
+			"kubectl -n staging rollout status deployment/worker",
+			"kubectl rollout history deploy/api",
 		}
 	do
 		assert(risk.of(line) == nil, line)
@@ -527,6 +529,8 @@ test("kubectl that changes the cluster is risky for an agent; looking isn't", fu
 		["kubectl -n x scale deploy/api --replicas 0"] = "(kubectl scale)",
 		["kubectl exec -it api -- sh"] = "inside the cluster",
 		["kubectl config use-context prod"] = "which cluster",
+		["kubectl rollout undo deploy/api"] = "(kubectl rollout)",
+		["kubectl rollout restart deploy/api"] = "(kubectl rollout)",
 	}
 	for line, says in cases do
 		local why = risk.of(line)
@@ -598,6 +602,7 @@ test("kubectl that only looks is safe to run unasked; the rest isn't", function(
 			"kubectl config view --minify -o json",
 			"kubectl auth can-i list pods",
 			"kubectl get pods -o json | jq '.items'",
+			"kubectl rollout status deployment/worker",
 		}
 	do
 		assert(risk.safe(line), line)
@@ -608,6 +613,7 @@ test("kubectl that only looks is safe to run unasked; the rest isn't", function(
 			"kubectl port-forward svc/api 8080",
 			"kubectl auth reconcile -f rbac.yaml",
 			"kubectl config use-context prod",
+			"kubectl rollout undo deploy/api",
 			"kubectl config view --raw",
 			"kubectl get secrets -o yaml",
 			"kubectl --kubeconfig=./x get pods",

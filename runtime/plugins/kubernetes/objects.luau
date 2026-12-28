@@ -735,23 +735,32 @@ local LOOKS: { [string]: boolean } = {
 	["port-forward"] = true,
 }
 
--- The `kubectl config` commands that only look.
-local CONFIG_LOOKS: { [string]: boolean } = {
-	view = true,
-	["current-context"] = true,
-	["get-contexts"] = true,
-	["get-clusters"] = true,
-	["get-users"] = true,
+-- Of the kubectl commands with commands of their own, those that only look.
+local SUB_LOOKS: { [string]: { [string]: boolean } } = {
+	config = {
+		view = true,
+		["current-context"] = true,
+		["get-contexts"] = true,
+		["get-clusters"] = true,
+		["get-users"] = true,
+	},
+	rollout = { status = true, history = true },
 }
+
+-- Whether `args` is one of those.
+local function sub_looks(args: { string }): boolean
+	local looks = SUB_LOOKS[args[1] or ""]
+	return looks ~= nil and looks[args[2] or ""] == true
+end
 
 -- What kubectl `words` does that's risky, when an agent runs it.
 core.risk.rule("kubectl", function(words: { string }): string?
 	local args = read_line(words).args
 	local command = args[1]
-	if command == nil or LOOKS[command] then
+	if command == nil or LOOKS[command] or sub_looks(args) then
 		return nil
 	elseif command == "config" then
-		return if CONFIG_LOOKS[args[2] or ""] then nil else "changes which cluster kubectl talks to"
+		return "changes which cluster kubectl talks to"
 	elseif
 		command == "exec"
 		or command == "attach"
@@ -784,8 +793,8 @@ core.risk.safe_when("kubectl", function(words: { string }): boolean
 			return false
 		end
 	end
-	if command == "config" then
-		return CONFIG_LOOKS[args[2] or ""] == true
+	if SUB_LOOKS[command] then
+		return sub_looks(args)
 	elseif command == "auth" then
 		return args[2] == "can-i" or args[2] == "whoami"
 	end
