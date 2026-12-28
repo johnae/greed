@@ -160,7 +160,8 @@ function fill(node, url) {
   node.classList.add("there");
 }
 
-function show(url) {
+/** Shows the image at `url` over the whole screen. */
+export function show(url) {
   $("picture-image").src = url;
   $("picture").showModal();
 }

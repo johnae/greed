@@ -632,8 +632,12 @@ local function marks(
 			continue
 		end
 		-- An image on a line of its own shows in place, reading.
-		local alt, path = M.image_on_line(buffer, text)
-		local shown = if read and path then M.picture(buffer, path, read.images) else nil
+		local shown: Picture?, alt: string? = nil, nil
+		if read then
+			local described, path = M.image_on_line(buffer, text)
+			alt = described
+			shown = if path then M.picture(buffer, path, read.images) else nil
+		end
 		if shown then
 			local room: { any } = table.create(shown.rows - 1, "")
 			table.insert(out, {

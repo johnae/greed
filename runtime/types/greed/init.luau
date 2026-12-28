@@ -1864,8 +1864,8 @@ export type Fs = {
 	list: (dir: string, opts: { hidden: boolean?, ignored: boolean? }?) -> ({ DirEntry }?, string?),
 	--- The file's text, or its first `limit` bytes; with `from`, starting that many bytes in, as for reading on in a file that grows.
 	read: (path: string, limit: number?, from: number?) -> (string?, string?),
-	--- The file's bytes as they are, for a file that isn't text, like an image.
-	read_bytes: (path: string) -> (string?, string?),
+	--- The file's bytes as they are, for a file that isn't text, like an image; `limit` and `from` as for `read`, to take a big one in pieces.
+	read_bytes: (path: string, limit: number?, from: number?) -> (string?, string?),
 	--- What's at `path`; nil if nothing is, and nil and why when it can't tell, as when a folder above it can't be read.
 	stat: (path: string) -> (FileInfo?, string?),
 	--- Where `path` really is: its full path with every link followed, as far as it exists (a file not made yet is taken as where it would be made).

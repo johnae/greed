@@ -1179,13 +1179,17 @@ test("the page reads the docs agents write", function(t)
 		if method == "doc/list" then
 			return { docs = { { name = "ways", title = "Ways", modified = 1 } } }, nil
 		elseif params.name == "ways" then
+			if method == "doc/file" then
+				return { data = "QUJD", kind = "video/mp4", size = params.from + 3, version = "1" },
+					nil
+			end
 			return { name = "ways", title = "Ways", text = "# Ways" }, nil
 		end
 		return nil, "no doc called gone"
 	end
 	local ok: boolean, err: any = pcall(captured, function(sent, _)
 		web.receive(1, message({ type = "pair", code = web.devices.code(), name = "phone" }))
-		assert(sent[1][1].docs == true, "the page hears that it can")
+		assert(sent[1][1].docs and sent[1][1].doc_files, "the page hears that it can")
 		local key = "eris/greed/agent-session:1"
 		web.places[key] = { place = { session = "greed" }, id = "agent-session:1" }
 		local function asked(what: { [string]: any }): any
@@ -1198,6 +1202,11 @@ test("the page reads the docs agents write", function(t)
 		assert(doc.name == "ways" and doc.doc.text == "# Ways", doc.type)
 		local gone = asked({ type = "doc", agent = key, name = "gone" })
 		assert(gone.doc == nil and gone.why == "no doc called gone", tostring(gone.why))
+		local piece =
+			asked({ type = "doc-file", agent = key, name = "ways", path = "a.mp4", from = 6 })
+		assert(piece.path == "a.mp4" and piece.from == 6 and piece.file.size == 9, piece.type)
+		piece = asked({ type = "doc-file", agent = key, name = "gone", path = "a.mp4", from = 0 })
+		assert(piece.file == nil and piece.why == "no doc called gone", tostring(piece.why))
 		local left = asked({ type = "doc", agent = "left", name = "ways" })
 		assert(left.type == "error" and left.of == "doc", left.type)
 	end)

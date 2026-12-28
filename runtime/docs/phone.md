@@ -48,6 +48,8 @@ it works:
 - A doc the agent wrote for you ([more](agents.md#a-plan-docs-and-decisions-you-share))
   shows as a card. Tap it to read it, and it follows along when the agent
   changes it. Docs, at the top of a chat, lists those in the project.
+- A doc can show images and videos from the project. A video loads when you
+  tap play, whole before it starts, so it's meant for clips: up to 50 MB.
 - Code blocks have a Copy button, in the chat and in docs. It needs the page
   over https, or on the machine itself.
 - A long chat opens at its end, and what came earlier loads as you scroll

@@ -3,12 +3,21 @@
 
 import { $, ago, button, el, tapRows, tell } from "./dom.js";
 import { markdown } from "./markdown.js";
+import * as media from "./media.js";
 
 let send = null;
 // The agent whose project the docs are in, the name of the one open (null
 // for the list), whether it was picked from the list, and whether it's there
 // yet.
 let reading = null;
+// Whether the hub hands out what docs show; an older one doesn't.
+let files = false;
+
+/** Takes what the hub says it can as this device signs in. */
+export function welcomed(message) {
+  files = message.doc_files === true;
+  media.again();
+}
 
 function ask() {
   const { agent, name } = reading;
@@ -24,6 +33,7 @@ function go(name, listed) {
   $("docs-list").replaceChildren();
   $("docs-list").hidden = name !== null;
   $("doc").replaceChildren();
+  media.reset((path, from) => send({ type: "doc-file", agent: reading.agent, name, path, from }));
   $("doc").hidden = name === null;
   tell("docs-note", "Opening…");
   ask();
@@ -60,6 +70,7 @@ function render(doc) {
   // Written again while you read, it stays where you were.
   const at = reading.here ? page.scrollTop : 0;
   page.replaceChildren(markdown(doc.text));
+  if (files) media.fill(page);
   if (doc.cut) page.append(el("p", "note", "The rest is too long to show here."));
   page.scrollTop = at;
   reading.here = true;
@@ -68,8 +79,13 @@ function render(doc) {
 /** Handles what the hub says about docs; false for anything else. */
 export function heard(message) {
   const of = message.type === "error" ? message.of : message.type;
-  if (of !== "doc" && of !== "docs") return false;
+  if (of !== "doc" && of !== "docs" && of !== "doc-file") return false;
   if (reading?.agent !== message.agent) return true;
+  if (of === "doc-file") {
+    if (message.type === "error") media.failed(message.message);
+    else if (message.name === reading.name) media.arrived(message);
+    return true;
+  }
   if (message.type === "error") {
     tell("docs-note", message.message);
     return true;
@@ -99,6 +115,8 @@ export function setup(sender) {
   $("docs-back").addEventListener("click", () => go(null, false));
   $("docs").addEventListener("close", () => {
     // It comes a moment later, when it may be open again.
-    if (!$("docs").open) reading = null;
+    if ($("docs").open) return;
+    reading = null;
+    media.reset(null);
   });
 }

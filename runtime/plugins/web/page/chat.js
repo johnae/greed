@@ -68,6 +68,7 @@ export function welcomed(message) {
   images = message.images === true;
   choices = message.choices === true;
   written = message.docs === true;
+  docs.welcomed(message);
   showState();
 }
 

@@ -1,7 +1,8 @@
 -- Docs agents write for you to read, like a comparison or a write-up: Markdown
 -- notes in the project's notes folder (`project:docs/*`). A call that
 -- writes one shows as a card in the agent's chat, which opens it, in the
--- editor and on the web page (`doc/list` and `doc/read` are for that).
+-- editor and on the web page (`doc/list` and `doc/read` are for that, and
+-- `doc/file` for the images and videos a doc shows).
 
 local greed = require("@greed")
 local core = require("@core")
@@ -124,7 +125,9 @@ agent.tool({
 		.. "longer than an answer should be, or that they asked for as a doc. It's Markdown in the "
 		.. "project's notes (project:docs/NAME), shown as a card in your chat that opens it, in the "
 		.. "editor and on their phone, so don't repeat it in your answer. Headings, lists, tables, "
-		.. "quotes and code show well; no HTML. To replace one, give the name and version you got; "
+		.. "quotes and code show well; no HTML. ![what it shows](path) on a line of its own shows "
+		.. "an image (png, jpg, gif, webp) or a video (mp4, webm, mov) of the project, by its path "
+		.. "from the project's root. To replace one, give the name and version you got; "
 		.. "if the user changed it since, it fails and nothing is written. For small changes use "
 		.. "doc_edit",
 	input = object({
@@ -232,6 +235,87 @@ agent.method("doc/read", function(request): { [string]: any }
 		title = title_of(text, name),
 		text = text,
 		cut = cut,
+	}
+end)
+
+--- What a doc may show, by the file's ending: its media type.
+M.MEDIA = {
+	png = "image/png",
+	jpg = "image/jpeg",
+	jpeg = "image/jpeg",
+	gif = "image/gif",
+	webp = "image/webp",
+	mp4 = "video/mp4",
+	m4v = "video/mp4",
+	webm = "video/webm",
+	mov = "video/quicktime",
+} :: { [string]: string? }
+
+--- The biggest file a doc shows on the web page, and how much of one goes
+--- at a time, in bytes.
+M.MOST_MEDIA = 50 * 1024 * 1024
+M.PIECE = 512 * 1024
+
+-- Whether `text` shows the file `target`, as `![...](target)`.
+local function shows(text: string, target: string): boolean
+	for found in string.gmatch(text, "!%[[^%]]*%]%(([^%s%)]+)%)") do
+		if found == target then
+			return true
+		end
+	end
+	return false
+end
+
+--- The file `target` that the doc `name` shows, its media type and what's
+--- there. Fails for anything but an image or a video that the doc shows
+--- and that's really in the project: a device may ask for any path.
+function M.media(name: string, target: string): (string, string, greed.FileInfo)
+	if not shows(read(name), target) then
+		error(`{name} doesn't show {target}`, 0)
+	end
+	local file = core.text.percent_decode(target)
+	local path = core.project.resolve(file, M.dir())
+	if greed.fs.stat(path) == nil then
+		path = core.project.resolve(file)
+	end
+	local info = greed.fs.stat(path)
+	if info == nil then
+		error(`there's no file {file}`, 0)
+	end
+	-- What it really is, not what a link to it is called.
+	local real = greed.fs.real(path)
+	local kind = M.MEDIA[string.lower(string.match(real, "%.(%w+)$") or "")]
+	if kind == nil or info.kind ~= "file" then
+		error(`{file} isn't an image or a video it can show`, 0)
+	end
+	local inside = core.project.really_inside(real, M.dir())
+	for _, root in core.project.roots() do
+		inside = inside or core.project.really_inside(real, root)
+	end
+	if not inside then
+		error(`{file} is outside the project`, 0)
+	end
+	if info.size > M.MOST_MEDIA then
+		error(`{file} is over {M.MOST_MEDIA // (1024 * 1024)} MB`, 0)
+	end
+	return real, kind, info
+end
+
+agent.method("doc/file", function(request): { [string]: any }
+	agent.conversations.yours(request)
+	local params = request.params or {}
+	local path, kind, info = M.media(named(params.name), tostring(params.path))
+	local from = math.max(0, math.floor(tonumber(params.from) or 0))
+	local bytes, why = greed.fs.read_bytes(path, M.PIECE, from)
+	if bytes == nil then
+		error(why or "it can't be read", 0)
+	end
+	return {
+		data = greed.base64.encode(bytes),
+		kind = kind,
+		size = info.size,
+		-- Pieces of one version belong together.
+		version = `{info.size}-{info.modified or 0}`,
 	}
 end)
 

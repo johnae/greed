@@ -52,9 +52,10 @@ const WAITING_LIMIT: usize = 64;
 /// closed as they come, so a flood can't take the editor's threads.
 pub const CONNECTION_LIMIT: usize = 64;
 
-/// Pages may load and connect to what this server serves, and nothing else.
-const CSP: &str = "default-src 'self'; connect-src 'self'; img-src 'self' data:; \
-                   base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/// Pages may load and connect to what this server serves, and show images
+/// and videos they got over that connection, and nothing else.
+const CSP: &str = "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; \
+                   media-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 

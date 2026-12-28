@@ -3,7 +3,7 @@
 
 import { visible } from "./dom.js";
 
-const INLINE = /(`+)(.+?)\1|\*\*(.+?)\*\*|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])|(?<!\w)_(?!\s)(.+?)(?<!\s)_(?!\w)|\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>)\]]*[^\s<>)\].,;:!?'"])/g;
+const INLINE = /(`+)(.+?)\1|\*\*(.+?)\*\*|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])|(?<!\w)_(?!\s)(.+?)(?<!\s)_(?!\w)|(!?)\[([^\]]*)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>)\]]*[^\s<>)\].,;:!?'"])/g;
 
 function made(tag, ...inside) {
   const node = document.createElement(tag);
@@ -20,6 +20,17 @@ function link(label, address) {
   return node;
 }
 
+/**
+ * What stands for an image or a video of the project: what it says it shows,
+ * until whoever can fetch the file (docs.js) puts it there.
+ */
+function embed(label, path) {
+  const node = made("span", label || path);
+  node.className = "embed";
+  node.dataset.path = path;
+  return node;
+}
+
 function inline(text) {
   const out = document.createDocumentFragment();
   let from = 0;
@@ -29,8 +40,8 @@ function inline(text) {
     if (m[1]) out.append(made("code", m[2]));
     else if (m[3]) out.append(made("strong", inline(m[3])));
     else if (m[4] ?? m[5]) out.append(made("em", inline(m[4] ?? m[5])));
-    else if (m[6]) out.append(link(m[6], m[7]));
-    else out.append(link(m[8], m[8]));
+    else if (m[8]) out.append(m[6] && !/^[a-z][a-z+.-]*:/i.test(m[8]) ? embed(m[7], m[8]) : link(m[7] || m[8], m[8]));
+    else out.append(link(m[9], m[9]));
   }
   out.append(text.slice(from));
   return out;

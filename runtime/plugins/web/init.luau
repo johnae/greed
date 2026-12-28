@@ -658,28 +658,38 @@ function M.choices(connection: number, message: { [string]: any })
 	})
 end
 
---- Sends `connection` a doc in the project of an agent: `{ type = "doc",
---- agent, name }` is answered with the same and `doc` (see the plan plugin's
---- docs.luau), or `why` not. `{ type = "docs", agent }` is answered with
---- `docs`, those there are.
+-- What answers each of the page's questions about docs, in the plan plugin's
+-- docs.luau.
+local DOC_METHODS = { doc = "doc/read", docs = "doc/list", ["doc-file"] = "doc/file" }
+
+--- Sends `connection` what it asks about the docs in the project of an
+--- agent, or `why` not, along with what it asked:
+---
+--- - `{ type = "doc", agent, name }`: `doc`, that one.
+--- - `{ type = "docs", agent }`: `docs`, those there are.
+--- - `{ type = "doc-file", agent, name, path, from }`: `file`, a piece of an
+---   image or a video the doc shows, `from` that many bytes in.
 function M.docs(connection: number, message: { [string]: any })
-	local where = place_of(connection, message.agent, message.type)
+	local kind = message.type
+	local where = place_of(connection, message.agent, kind)
 	if where == nil then
 		return
 	end
-	local one = message.type == "doc"
 	local got, why = hub.call(
 		where.place,
-		if one then "doc/read" else "doc/list",
-		if one then { name = message.name } else {}
+		DOC_METHODS[kind],
+		{ name = message.name, path = message.path, from = message.from }
 	)
 	local found: any = if type(got) == "table" then got else nil
 	send(connection, {
-		type = message.type,
+		type = kind,
 		agent = message.agent,
 		name = message.name,
-		doc = if one then found else nil,
-		docs = if found and not one then greed.json.array(found.docs or {}) else nil,
+		path = message.path,
+		from = message.from,
+		doc = if kind == "doc" then found else nil,
+		docs = if found and kind == "docs" then greed.json.array(found.docs or {}) else nil,
+		file = if kind == "doc-file" then found else nil,
 		why = if found then nil else why or "it didn't answer",
 	})
 end
@@ -911,6 +921,8 @@ local function greeting(type: string, device: devices.Device): { [string]: any }
 		choices = true,
 		-- And the docs agents write.
 		docs = true,
+		-- And the images and videos in them.
+		doc_files = true,
 	}
 end
 
@@ -988,7 +1000,7 @@ function M.receive(connection: number, text: string)
 		M.talk(connection, message)
 	elseif message.type == "choices" then
 		M.choices(connection, message)
-	elseif message.type == "doc" or message.type == "docs" then
+	elseif DOC_METHODS[message.type] then
 		M.docs(connection, message)
 	elseif message.type == "photo" then
 		M.photo(connection, message.data)

@@ -3,7 +3,7 @@
 //! clients send on to the terminal they draw in.
 
 use std::collections::HashMap;
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -61,6 +61,20 @@ const MAX_SIDE: u32 = 10_000;
 /// How well a JPEG keeps what it shows, of 100: high enough that the text
 /// in a screenshot stays sharp.
 const JPEG_QUALITY: u8 = 85;
+
+/// How much of a file tells what kind it is.
+const KIND_BYTES: u64 = 64;
+
+/// The bytes of an image file, or only its first few when it's something
+/// else: Markdown can name a big video where an image goes.
+pub fn file_bytes(mut file: impl Read) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    file.by_ref().take(KIND_BYTES).read_to_end(&mut bytes)?;
+    if image::guess_format(&bytes).is_ok() {
+        file.read_to_end(&mut bytes)?;
+    }
+    Ok(bytes)
+}
 
 impl Image {
     /// An image from the bytes of a PNG, JPEG or GIF file (a GIF's first
@@ -211,6 +225,15 @@ mod tests {
             "too few bytes"
         );
         assert!(Image::from_file_bytes(b"not an image").is_err());
+    }
+
+    #[test]
+    fn a_file_that_is_no_image_is_not_read_whole() {
+        let mut png = Image::from_pixels(2, 1, 3, &[0; 6]).unwrap().png.to_vec();
+        png.resize(5000, 0);
+        assert_eq!(file_bytes(&*png).unwrap(), png);
+        let video = [b"\0\0\0\x20ftypisom".as_slice(), &[0; 5000]].concat();
+        assert!(file_bytes(&*video).unwrap().len() < 100);
     }
 
     #[test]

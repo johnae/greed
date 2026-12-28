@@ -69,13 +69,15 @@ pub(super) fn module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
     )?;
     fs.set(
         "read_bytes",
-        lua.create_function(|lua, UserPath(path): UserPath| {
-            super::secrets::guard(lua, Path::new(&path))?;
-            match std::fs::read(&path) {
-                Ok(bytes) => lua.create_string(bytes)?.into_lua_multi(lua),
-                Err(err) => failure(lua, format!("can't read {path}: {err}")),
-            }
-        })?,
+        lua.create_function(
+            |lua, (UserPath(path), limit, from): (UserPath, Option<usize>, Option<u64>)| {
+                super::secrets::guard(lua, Path::new(&path))?;
+                match read_bytes(Path::new(&path), limit, from) {
+                    Ok(bytes) => lua.create_string(bytes)?.into_lua_multi(lua),
+                    Err(err) => failure(lua, format!("can't read {path}: {err}")),
+                }
+            },
+        )?,
     )?;
 
     fs.set(
@@ -470,11 +472,11 @@ fn compare_names(a: &str, b: &str) -> Ordering {
         .then_with(|| a.cmp(b))
 }
 
-/// The file's text, from byte `from` on if given, and at most `limit` bytes
-/// of it, cut back to a character boundary. Invalid UTF-8 is replaced.
-fn read(path: &Path, limit: Option<usize>, from: Option<u64>) -> std::io::Result<String> {
+/// The bytes of the file at `path`, or its first `limit`, starting `from`
+/// bytes in.
+fn read_bytes(path: &Path, limit: Option<usize>, from: Option<u64>) -> std::io::Result<Vec<u8>> {
     if limit.is_none() && from.is_none() {
-        return Ok(String::from_utf8_lossy(&std::fs::read(path)?).into_owned());
+        return std::fs::read(path);
     }
     let mut file = std::fs::File::open(path)?;
     if let Some(from) = from {
@@ -483,6 +485,13 @@ fn read(path: &Path, limit: Option<usize>, from: Option<u64>) -> std::io::Result
     let mut bytes = Vec::new();
     file.take(limit.map_or(u64::MAX, |limit| limit as u64))
         .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// The file's text, from byte `from` on if given, and at most `limit` bytes
+/// of it, cut back to a character boundary. Invalid UTF-8 is replaced.
+fn read(path: &Path, limit: Option<usize>, from: Option<u64>) -> std::io::Result<String> {
+    let mut bytes = read_bytes(path, limit, from)?;
     // Drop a character the limit cut in half.
     if limit.is_some()
         && let Err(err) = std::str::from_utf8(&bytes)

@@ -21,8 +21,9 @@ local function has_scheme(target: string): boolean
 	return string.match(target, "^%a[%w+.-]*:") ~= nil
 end
 
---- The path a link's `target` names, from `buffer`'s folder, without any
---- `#heading`; nil for web addresses and for targets with no path.
+--- The path a link's `target` names, without any `#heading`: from
+--- `buffer`'s folder, or from the project's root when only that is there, as
+--- agents write them. Nil for web addresses and for targets with no path.
 function M.path(buffer: greed.Buffer, target: string): string?
 	if has_scheme(target) then
 		return nil
@@ -34,7 +35,15 @@ function M.path(buffer: greed.Buffer, target: string): string?
 		return path
 	end
 	local dir = M.dir(buffer)
-	return if dir then `{dir}/{path}` else nil
+	if dir == nil then
+		return nil
+	end
+	local beside = `{dir}/{path}`
+	if greed.fs.stat(beside) then
+		return beside
+	end
+	local from_root = core.project.resolve(path)
+	return if greed.fs.stat(from_root) then from_root else beside
 end
 
 --- The target of the link `[text](target)` over `pos`, and where in the

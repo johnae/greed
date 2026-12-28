@@ -22,7 +22,7 @@ cp "$root"/runtime/plugins/web/page/* "$out"
 # What Greed's own server says in a header, plus running wasm and reaching
 # relays.
 csp="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https: wss:; \
-img-src 'self' data:; base-uri 'none'; form-action 'none'"
+img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'none'; form-action 'none'"
 sed -i.old "s|<meta charset=\"utf-8\">|&<meta http-equiv=\"Content-Security-Policy\" content=\"$csp\"><meta name=\"referrer\" content=\"no-referrer\">|" \
   "$out/index.html"
 rm "$out/index.html.old"

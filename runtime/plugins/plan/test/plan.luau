@@ -224,6 +224,51 @@ test("docs and the plan that are links out of the project are neither read nor w
 	assert(greed.fs.stat(`{away}/new.md`) == nil)
 end)
 
+test("a doc hands out the images and videos it shows, and nothing else", function(t)
+	local dir = project(t)
+	greed.project.set_root(dir)
+	local away = t:tempdir({ ["far.png"] = "far" })
+	assert(greed.fs.write(`{dir}/out/cut one.mp4`, "video"))
+	assert(greed.fs.write(`{dir}/out/other.mp4`, "other"))
+	assert(greed.fs.write(`{dir}/.greed/notes/docs/near.png`, "near"))
+	assert(greed.fs.write(`{dir}/keys.txt`, "keys"))
+	for to, at in { [`{away}/far.png`] = "far.png", [`{dir}/keys.txt`] = "keys.png" } do
+		local ran = assert(greed.process.run({ "ln", "-s", to, `{dir}/{at}` }))
+		assert(ran.code == 0, ran.stderr)
+	end
+	tool("doc_write", {
+		title = "Cuts",
+		text = "![one](out/cut%20one.mp4)\n![](near.png)\n![](far.png)\n![](keys.png)\n"
+			.. `![](keys.txt)\n![](gone.png)\n![]({away}/far.png)\n[a link](out/other.mp4)`,
+	})
+	local path, kind, info = plan.docs.media("cuts", "out/cut%20one.mp4")
+	assert(greed.fs.read(path) == "video" and kind == "video/mp4" and info.size == 5, path)
+	local near, its_kind = plan.docs.media("cuts", "near.png")
+	assert(greed.fs.read(near) == "near" and its_kind == "image/png", near)
+	local function refused(target: string, says: string)
+		local ok, why = pcall(function()
+			plan.docs.media("cuts", target)
+		end)
+		assert(not ok and string.find(tostring(why), says, 1, true), `{target}: {why}`)
+	end
+	for target, says in
+		{
+			["out/other.mp4"] = "doesn't show",
+			["far.png"] = "outside the project",
+			[`{away}/far.png`] = "outside the project",
+			["keys.png"] = "isn't an image",
+			["keys.txt"] = "isn't an image",
+			["gone.png"] = "no file",
+		}
+	do
+		refused(target, says)
+	end
+	local most = plan.docs.MOST_MEDIA
+	plan.docs.MOST_MEDIA = 4
+	refused("out/cut%20one.mp4", "is over")
+	plan.docs.MOST_MEDIA = most
+end)
+
 test("a doc's name stays in the docs folder, and its call says what it opens", function(t)
 	local dir = project(t)
 	local docs = `{dir}/.greed/notes/docs`

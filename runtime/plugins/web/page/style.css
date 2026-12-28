@@ -302,6 +302,12 @@ button.steps { width: 100%; border: 0; background: none; text-align: left; }
 .doc :is(pre, .table, blockquote) { margin-bottom: 16px; }
 .doc pre code { padding: 0; background: none; }
 .doc table { font-size: 15px; }
+.media { display: block; margin: 4px 0; border-radius: 8px; overflow: hidden; background: var(--raised); }
+.media :is(img, video) { display: block; max-width: 100%; max-height: 80dvh; margin: 0 auto; }
+.media .about { display: block; padding: 14px; color: var(--muted); font-size: 15px; }
+.media .larger { display: block; width: 100%; padding: 0; border: 0; background: none; }
+.media .play { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 10px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.media .sign { flex: none; color: var(--accent); }
 
 /* Images, as big as they are but no higher than 320px; tapped, one fills
    the screen. */

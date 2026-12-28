@@ -79,6 +79,7 @@ fn files_in_the_root_are_served_and_nothing_else() {
         page.contains("Content-Security-Policy: default-src 'self'"),
         "{page}"
     );
+    assert!(page.contains("media-src 'self' blob:;"), "{page}");
     assert!(page.ends_with("<p>hello</p>"), "{page}");
 
     let hidden = fetch(port, "GET /.devices HTTP/1.1");

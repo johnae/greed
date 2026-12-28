@@ -364,6 +364,11 @@ chat; `enter` or a click on it opens the doc beside it, and so does a tap on
 to change, and an agent can't write over what you changed without reading it
 first. `:agent-docs` lists them.
 
+A doc can show images and videos from the project, like
+`![the second cut](out/demo.mp4)`, by the path from the project's root. The
+phone page plays the video; in the editor, `enter` on it opens your video
+player.
+
 Decisions are notes too, in `.greed/notes/decisions/`, one each: what was
 decided and why, like "use SQLite" or "never edit the generated code".
 Agents read them in later sessions and follow the accepted ones.

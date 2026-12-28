@@ -55,7 +55,7 @@ pub(super) fn module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
         "load",
         lua.create_function(move |lua, path: String| {
             super::secrets::guard(lua, std::path::Path::new(&path))?;
-            match std::fs::read(&path) {
+            match std::fs::File::open(&path).and_then(crate::image::file_bytes) {
                 Ok(bytes) => keep(lua, &o, Image::from_file_bytes(&bytes)),
                 Err(err) => (Value::Nil, format!("can't read {path}: {err}")).into_lua_multi(lua),
             }
