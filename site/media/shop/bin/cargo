@@ -1,0 +1,11 @@
+#!/bin/sh
+# The worker's tests, for the demos.
+echo "   Compiling shop v1.8.2"
+sleep 5
+echo "running 3 tests"
+for name in retries_until_postgres_answers gives_up_after_the_last_attempt works_the_queue_in_order; do
+  sleep 1
+  echo "test worker::$name ... ok"
+done
+echo
+echo "test result: ok. 3 passed; 0 failed"

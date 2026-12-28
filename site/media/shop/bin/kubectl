@@ -34,5 +34,11 @@ JSON
       '{"time":"2026-10-14T09:12:11Z","level":"error","msg":"giving up on postgres","error":"dial tcp 10.0.4.12:5432: i/o timeout"}' \
       '{"time":"2026-10-14T09:12:11Z","level":"error","msg":"worker exited","code":1}'
     ;;
+  *"set image deployment/worker"*) echo "deployment.apps/worker image updated" ;;
+  *"get deployment worker"*)
+    sleep 1
+    echo 'NAME     READY   UP-TO-DATE   AVAILABLE   IMAGES'
+    echo 'worker   1/1     1            1           shop/worker:1.8.2'
+    ;;
   *) echo "kubectl $*" ;;
 esac

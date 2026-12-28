@@ -7,6 +7,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 media=$root/site/media
+. "$media/scratch.sh"
 cargo build -q -p greed-editor -p greed-mail -p greed-matrix --manifest-path "$root/Cargo.toml"
 
 # Starts a Dovecot in `$1` serving the sample mailbox, site/media/mail, as
@@ -188,16 +189,9 @@ cleanup() {
     kill "$server" 2>/dev/null || true
     wait "$server" 2>/dev/null || true
   done
-  # Sessions the demo started, like the chat service's, outlive it: they're
-  # the processes whose home is the scratch one (Linux's /proc says).
-  if [ -n "$scratch" ] && [ -d /proc ]; then
-    for pid in $(pgrep -f "$root/target/debug/greed" || true); do
-      if tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | grep -qx "HOME=$scratch/home"; then
-        kill "$pid" 2>/dev/null || true
-      fi
-    done
-  fi
+  # Sessions the demo started, like the chat service's, outlive it.
   if [ -n "$scratch" ]; then
+    scratch_stop "$scratch"
     rm -rf "$scratch"
   fi
   servers="" scratch=""
@@ -205,23 +199,10 @@ cleanup() {
 trap cleanup EXIT
 
 for name in "${names[@]}"; do
-  # A fresh Greed in a folder of its own: the demo profile's config, and
-  # the sample project to work on, shop, in the demo's home so paths show
-  # as ~/shop.
-  # Under /tmp, away from anything a folder above would load into the
+  # A fresh Greed in a folder of its own, under /tmp, away from anything a folder above would load into the
   # shell, as a project's environment.
   scratch=$(mktemp -d -p /tmp greed-demo.XXXXXX)
-  cp -r "$media/profile" "$scratch/profile"
-  cp -r "$media/home" "$scratch/home"
-  cp -r "$media/shop" "$scratch/home/shop"
-  cp -r "$media/infra" "$scratch/home/infra"
-  # Repositories, as real projects are: their root is the project's.
-  for project in shop infra; do
-    git -C "$scratch/home/$project" init -q -b main
-    git -C "$scratch/home/$project" add -A
-    git -C "$scratch/home/$project" -c user.name=demo -c user.email=demo@greed.rs \
-      commit -q -m "$project"
-  done
+  scratch_fill "$scratch" shop infra
   cp "$media/$name.demo" "$scratch/"
   # The sample notes, ~/notes, only for a demo saying `# needs: notes`: in
   # the others, their agenda would show on the status line.
@@ -239,16 +220,11 @@ for name in "${names[@]}"; do
     sed -i "s|{matrix}|$matrix|g" "$scratch/$name.demo"
   fi
   echo "recording $name"
-  # Nothing of this machine: a home of its own, and only the variables
-  # programs and the GPU need. Its programs come first, like a kubectl with
-  # a cluster of its own.
-  vars=(HOME="$scratch/home" USER=demo SHELL="$(command -v bash)" LANG=C.UTF-8
-    TERM=xterm-256color PATH="$scratch/home/shop/bin:$PATH")
-  for var in LD_LIBRARY_PATH XDG_RUNTIME_DIR VK_ICD_FILENAMES VK_DRIVER_FILES; do
-    if [ -n "${!var:-}" ]; then
-      vars+=("$var=${!var}")
-    fi
-  done
+  scratch_vars "$scratch"
+  vars+=(USER=demo)
+  if [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+    vars+=("XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR")
+  fi
   # What Greed is started with, from a demo's `# command: greed ARGS`
   # line, like `greed notes` for Hoard; nothing for the editor.
   read -ra args <<<"$(sed -n 's/^# command: greed //p' "$media/$name.demo")"

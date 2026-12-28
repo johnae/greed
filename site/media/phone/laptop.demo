@@ -1,0 +1,34 @@
+# The laptop's first half: an agent is asked to test and roll out, and you
+# leave while the tests run. The session goes on without you.
+size 1320 826
+scale 1.2
+fps 30
+typing 0.035
+wait-limit 8
+hide
+keys :
+type open src/worker.rs
+keys enter
+wait-for ATTEMPTS
+keys space i n
+wait 0.6
+type Greed
+keys enter
+wait 0.8
+type project
+keys enter
+wait 1.5
+show
+wait 0.8
+type Run the worker's tests, then roll 1.8.2 out to staging.
+wait 0.4
+keys alt-enter
+wait-for cargo test
+wait 1.5
+shot working
+keys esc
+keys :
+type detach
+wait 0.7
+keys enter
+wait 20

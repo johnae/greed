@@ -1,0 +1,9 @@
+# The laptop's second half: attached again, the same conversation, with
+# what was allowed from the phone.
+size 1320 826
+scale 1.2
+fps 30
+wait-limit 8
+wait-for the deployment
+wait 4
+shot back

@@ -177,8 +177,38 @@ local ALERT: { any } = {
 	},
 }
 
+-- The phone's story: the worker's tests run while you leave the laptop, and
+-- the command that changes staging waits for you, wherever you are.
+local STAGING: { any } = {
+	{
+		thinking = "The worker's tests first.",
+		calls = { call("s1", "run", { command = "cargo test worker" }) },
+	},
+	{
+		text = "The worker's tests pass. ",
+		calls = {
+			call("s2", "run", {
+				command = "kubectl -n staging set image deployment/worker worker=shop/worker:1.8.2",
+			}),
+		},
+	},
+	{
+		thinking = "Is the new one up?",
+		calls = {
+			call("s3", "run", { command = "kubectl -n staging get deployment worker -o wide" }),
+		},
+	},
+	{
+		text = "Staging runs worker **1.8.2** now, and it's up.\n\n"
+			.. "Checked: the worker's 3 tests, the deployment.",
+	},
+}
+
 -- How far along each script is; a conversation follows one by what was asked.
 local steps: { [any]: number } = {}
+-- Named so the status reads "waiting for the model".
+models.provider("the model", { kind = "openai", url = "http://localhost:9" })
+models.role("reasoning", { provider = "the model", model = "scripted" })
 models.check = function(): string?
 	return nil
 end
@@ -197,6 +227,7 @@ models.turn = function(_role, request, on_text, _on_open, on_thinking)
 		elseif string.find(asked, "plumber", 1, true) then PLUMBER
 		elseif string.find(asked, "answer from me", 1, true) then ANSWER
 		elseif string.find(asked, "alert", 1, true) then ALERT
+		elseif string.find(asked, "staging", 1, true) then STAGING
 		else CRASH
 	steps[script] = (steps[script] or 0) + 1
 	local turn = script[steps[script]] or { text = "Done." }

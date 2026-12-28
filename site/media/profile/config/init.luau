@@ -23,8 +23,8 @@ require("@hoard").home.RECENT = 5
 -- The agent demo's model, scripted.
 require("@self/model")
 
--- Reading the demo cluster needs no asking: kubectl get and kubectl logs,
--- with nothing else on the line.
+-- Reading the demo cluster needs no asking, nor do the tests: kubectl get
+-- and kubectl logs, and cargo test, with nothing else on the line.
 require("@acp").policy(function(_, permission): string?
 	local line = permission.command or ""
 	if permission.kind ~= "execute" or string.find(line, "[;&|`$<>\n]") then
@@ -33,6 +33,8 @@ require("@acp").policy(function(_, permission): string?
 	if
 		string.match(line, "^kubectl get ") == nil
 		and string.match(line, "^kubectl logs ") == nil
+		and string.match(line, "^kubectl %-n %l+ get ") == nil
+		and string.match(line, "^cargo test ") == nil
 	then
 		return nil
 	end
@@ -43,3 +45,8 @@ require("@acp").policy(function(_, permission): string?
 	end
 	return nil
 end)
+
+-- The phone's recording: the page served, and machines with made-up names.
+if greed.fs.stat(`{greed.fs.dirs().config}/phone.luau`) then
+	require("@self/phone")
+end
