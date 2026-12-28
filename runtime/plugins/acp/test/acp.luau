@@ -1,5 +1,6 @@
 local test = require("@greed/test")
 local greed = require("@greed")
+local agent = require("@agent")
 local acp = require("@acp")
 local core = require("@core")
 local session = require("../session")
@@ -121,6 +122,17 @@ test("the agent reads what's in an open file, unsaved edits included", function(
 	local s = start(t, dir)
 	send(t, s, "read a.txt")
 	assert(string.find(shown(), "It says unsaved", 1, true), shown())
+end)
+
+test("a file with Greed's own keys isn't read to the agent", function(t)
+	local dir = t:tempdir({ ["key.json"] = "SECRET" })
+	agent.private_file(function()
+		return `{dir}/key.json`
+	end)
+	local s = start(t, dir)
+	send(t, s, "read key.json")
+	assert(string.find(shown(), "It says", 1, true), shown())
+	assert(not string.find(shown(), "SECRET", 1, true), shown())
 end)
 
 test("the agent runs programs in terminals it asks for", function(t)

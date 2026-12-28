@@ -295,6 +295,8 @@ pub struct Buffer {
     /// hear of each save.
     saves: u64,
     readonly: bool,
+    /// Whether it's for the user's eyes only, so agents don't read it.
+    private: bool,
     /// Where the part of the text only plugins can change ends, when that's
     /// only its start, like a transcript above the box you write in. It
     /// moves with edits: what plugins insert there joins the read-only part,
@@ -517,6 +519,7 @@ impl Buffer {
             saved_place: Some(0),
             saves: 0,
             readonly: false,
+            private: false,
             readonly_before: None,
             lossy: false,
             line_numbers: true,
@@ -782,6 +785,15 @@ impl Buffer {
     /// Whether only plugins can change the text.
     pub fn is_readonly(&self) -> bool {
         self.readonly
+    }
+
+    /// Whether it's for the user's eyes only.
+    pub fn is_private(&self) -> bool {
+        self.private
+    }
+
+    pub(crate) fn set_private(&mut self) {
+        self.private = true;
     }
 
     pub(crate) fn set_readonly(&mut self, readonly: bool) {

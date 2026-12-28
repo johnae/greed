@@ -86,6 +86,8 @@ export type Buffer = {
 	--- are refused.
 	readonly: (self: Buffer) -> boolean,
 	set_readonly: (self: Buffer, readonly: boolean) -> (),
+	--- Whether it's for your eyes only (`greed.create_buffer`'s `private`).
+	private: (self: Buffer) -> boolean,
 	--- Where the read-only start of the text ends, when only its start is (`set_readonly_before`).
 	readonly_before: (self: Buffer) -> number?,
 	--- Makes the text before `pos` read-only, like `set_readonly`, and the rest writable, as a transcript above the box you write in; nil makes it all writable. The place moves with edits: what plugins insert there joins the read-only part, what you type there doesn't. Typing and pasting with a cursor in the read-only part go to the end (`core.writable`).
@@ -2256,8 +2258,9 @@ export type Greed = {
 	--- Sets the menus a window shows as its menu bar (on macOS, the system's), replacing those before; each item runs its command. The core plugin keeps them, so add to `require("@core").menus` rather than calling this.
 	set_menus: (menus: { { title: string, items: { { label: string, command: string } } } }) -> (),
 	--- A new buffer that isn't shown anywhere yet. It goes away when the last
-	--- view showing it closes.
-	create_buffer: (kind: string, text: string?, opts: { readonly: boolean?, language: string? }?) -> Buffer,
+	--- view showing it closes. With `private`, it's for your eyes only, like
+	--- a code that lets a device in: agents don't get to read it.
+	create_buffer: (kind: string, text: string?, opts: { readonly: boolean?, private: boolean?, language: string? }?) -> Buffer,
 	--- The language of the file at `path`, by its name or extension.
 	language_of: (path: string) -> string?,
 	--- Makes files with these extensions (without the dot) or exact names, like

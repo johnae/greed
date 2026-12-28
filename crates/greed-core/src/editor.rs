@@ -966,6 +966,13 @@ impl Editor {
         }
     }
 
+    /// Marks `buffer` as for the user's eyes only, for good.
+    pub fn set_private(&mut self, buffer: BufferId) {
+        if let Some(b) = self.buffers.get_mut(&buffer) {
+            b.set_private();
+        }
+    }
+
     /// Makes the text of `buffer` before `pos` read-only, so only plugins
     /// can change it, and the rest editable; `None` makes all of it editable.
     pub fn set_readonly_before(&mut self, buffer: BufferId, pos: Option<usize>) {

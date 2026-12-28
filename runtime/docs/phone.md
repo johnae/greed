@@ -204,7 +204,8 @@ tool calls, starts new ones and changes your todos. Let a lost phone go with
 - A pairing code works once, for ten minutes, and stops working when you
   close `:web-pair`. It's in the link's `#`, so it never reaches a server's
   logs, and the page takes it out of the address once read.
-- An agent in Greed asks you before running `:web-pair`.
+- An agent in Greed asks you before running `:web-pair`, and its tools
+  don't give it the code or the page's keys.
 
 ## Options
 

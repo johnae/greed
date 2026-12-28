@@ -32,7 +32,8 @@ M.CODE_LIFE = 600
 --- elsewhere.
 M.dirs = { data = greed.fs.dirs().data }
 
-local function file(): string?
+--- Where the devices and codes are kept, if there's a place.
+function M.file(): string?
 	local data = M.dirs.data
 	return if data then `{data}/web-devices.json` else nil
 end
@@ -40,7 +41,7 @@ end
 -- Fails when there's a file it can't read: taking that as no devices would
 -- let them all go.
 local function read(): Kept
-	local path = file()
+	local path = M.file()
 	if path == nil or greed.fs.stat(path) == nil then
 		return { devices = {}, codes = {} }
 	end
@@ -56,7 +57,7 @@ local function read(): Kept
 end
 
 local function write(kept: Kept)
-	local path = file()
+	local path = M.file()
 	if path == nil then
 		error("Greed has no data folder to keep paired devices in")
 	end

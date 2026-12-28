@@ -74,12 +74,14 @@ local problem: string? = nil
 -- by, once the program said it.
 type Kept = { secret: string, machine: string? }
 
-local function file(): string
+--- Where that's kept, if there's a place.
+function M.file(): string?
 	local data = devices.dirs.data
-	if data == nil then
-		error("Greed has no data folder to keep its iroh key in", 0)
-	end
-	return `{data}/web-iroh-key.json`
+	return if data then `{data}/web-iroh-key.json` else nil
+end
+
+local function file(): string
+	return M.file() or error("Greed has no data folder to keep its iroh key in", 0)
 end
 
 local function keep(kept: Kept)

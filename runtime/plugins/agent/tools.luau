@@ -6,6 +6,7 @@ local agent = require("./registry")
 local proposals = require("./proposals")
 local describe = require("@describe")
 local context = require("./context")
+local private = require("./private")
 local untrusted = require("./untrusted").wrap
 
 local object = agent.schema.object
@@ -60,8 +61,10 @@ local function object_text(id: string): (string?, greed.Buffer?)
 		local buffer: greed.Buffer = if found.kind == "view"
 			then found.value:buffer()
 			else found.value
+		private.check_buffer(buffer)
 		return buffer:text(), buffer
 	elseif found.kind == "file" then
+		private.check(found.value)
 		local text, err = core.file.text(found.value)
 		return text or error(err, 0), nil
 	end
@@ -91,6 +94,7 @@ agent.tool({
 		if of_object then
 			text = of_object
 		elseif path then
+			private.check(path)
 			local read, err = core.file.text(path)
 			if read == nil then
 				error(err, 0)
@@ -98,6 +102,7 @@ agent.tool({
 			text = read
 		else
 			local current = greed.view():buffer()
+			private.check_buffer(current)
 			buffer = current
 			text = current:text()
 		end
@@ -199,7 +204,7 @@ agent.tool({
 		local list = {}
 		for _, buffer in greed.buffers() do
 			local path = buffer:path()
-			if path and (args.path == nil or wanted == buffer) then
+			if path and (args.path == nil or wanted == buffer) and not private.hides(buffer) then
 				local entries = buffer:history(filter)
 				if #entries > 0 then
 					local edits = {}
@@ -306,6 +311,7 @@ agent.tool({
 -- showing it if it isn't open, and failing without a syntax tree.
 local function syntax_buffer(path: string?): greed.Buffer
 	local buffer = if path then greed.load(core.project.resolve(path)) else greed.view():buffer()
+	private.check_buffer(buffer)
 	if buffer:tree() == nil then
 		error(`no syntax tree for {buffer:path() or "this buffer"}: Greed has no grammar for it`, 0)
 	end

@@ -320,6 +320,9 @@ impl BufferRef {
             .editor
             .find_buffer(self.buffer)
             .ok_or_else(|| mlua::Error::runtime("this buffer was closed"))?;
+        if buffer.is_private() {
+            super::capabilities::unless_sandboxed(lua, "read what's for your eyes only")?;
+        }
         f(buffer)
     }
 
@@ -1138,6 +1141,13 @@ fn mark_scene_from_lua(t: &Table) -> LuaResult<MarkScene> {
 fn add_readonly_methods<M: UserDataMethods<BufferRef>>(methods: &mut M) {
     methods.add_method("readonly", |lua, this, NoArgs| {
         this.with_buffer(lua, |b| Ok(b.is_readonly()))
+    });
+    methods.add_method("private", |lua, this, NoArgs| {
+        // Anyone may ask: sandboxed code can leave these out.
+        Ok(state(lua)
+            .editor
+            .find_buffer(this.buffer)
+            .is_some_and(Buffer::is_private))
     });
     methods.add_method("set_readonly", |lua, this, readonly: bool| {
         super::capabilities::unless_sandboxed(lua, "make a buffer read-only or writable")?;

@@ -54,9 +54,9 @@ function M.services(): { string }
 	return out
 end
 
--- The key push requests are signed with, made the first time it's needed
--- and kept beside the devices, readable only by you.
-local function key_file(): string?
+--- Where the key push requests are signed with is kept, if there's a place:
+--- made the first time it's needed, beside the devices, readable only by you.
+function M.file(): string?
 	local data = devices.dirs.data
 	return if data then `{data}/web-push-key.json` else nil
 end
@@ -64,7 +64,7 @@ end
 --- The key Greed signs pushes with: `public` goes to the page, which gives
 --- it to the browser when it asks for push messages.
 function M.key(): { private: string, public: string }
-	local path = key_file()
+	local path = M.file()
 	local text = if path then greed.fs.read(path) else nil
 	local kept = if text then greed.json.decode(text) else nil
 	if

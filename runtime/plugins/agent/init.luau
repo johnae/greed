@@ -28,6 +28,7 @@ local ask = require("@self/ask")
 local eval = require("@self/eval")
 local extend = require("@self/extend")
 local context = require("@self/context")
+local private = require("@self/private")
 local untrusted = require("@self/untrusted")
 local memory = require("@self/memory")
 local manifest = require("@self/manifest")
@@ -149,6 +150,11 @@ return table.freeze({
 	building_note = registry.BUILDING,
 	--- `text` with the secrets it holds hidden, and how many (redact.luau).
 	redact = require("@self/redact").redact,
+	--- Files agents don't read, and whether a path is one or a command
+	--- names one (private.luau).
+	private_file = private.file,
+	is_private = private.is,
+	names_private = private.named_in,
 	propose = proposals.propose,
 	propose_files = proposals.propose_files,
 	propose_changes = proposals.propose_changes,

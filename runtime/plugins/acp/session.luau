@@ -137,6 +137,8 @@ export type Entry = {
 	items: { { text: string, status: string } }?,
 	permission: Permission?,
 	chosen: string?,
+	--- Whether that let the call run.
+	allowed: boolean?,
 	--- Your message's images ("user").
 	images: { Attachment }?,
 	--- The images the agent's messages have, and yours in a conversation
@@ -1212,6 +1214,9 @@ local function handlers(session: Session): Handlers
 	end
 
 	h["fs/read_text_file"] = function(params: any): (any, string?)
+		if agent.is_private(core.project.resolve(params.path, session.cwd)) then
+			return nil, `{params.path} holds keys of Greed's own: agents don't read it`
+		end
 		session.where = { path = params.path, line = params.line }
 		local text = core.file.text(params.path, session.cwd)
 		if text == nil then
@@ -1487,6 +1492,7 @@ function M.ask(
 		for _, option in options do
 			if option.id == id then
 				entry.chosen = option.name .. how
+				entry.allowed = string.sub(option.kind, 1, 5) == "allow"
 			end
 		end
 	end

@@ -13,6 +13,81 @@ local function run(name: string, args: { [string]: any }?, caller: agent.Caller?
 	error(`no tool {name}`)
 end
 
+test("what's for your eyes only isn't given to agents", function(t)
+	local dir = t:tempdir({ ["key.json"] = "SECRET", ["a.txt"] = "fine" })
+	agent.private_file(function()
+		return `{dir}/key.json`
+	end)
+	greed.open(dir .. "/a.txt")
+	local buffer = greed.create_buffer("test-code", "SECRET", { private = true })
+	local view = greed.float(buffer, { title = "x", width = 20, height = 3 })
+	view:set_selection({ ranges = { { anchor = 0, head = 6 } }, primary = 1 })
+	local function refused(args: { [string]: any })
+		local ok, why = pcall(run, "read", args, nil)
+		assert(not ok and not string.find(tostring(why), "SECRET", 1, true), tostring(why))
+		assert(string.find(tostring(why), "agents don't read it", 1, true), tostring(why))
+	end
+	refused({ path = `buffer:{buffer:id()}` })
+	refused({ path = `view:{view:id()}` })
+	refused({ path = `{dir}/key.json` })
+	refused({ path = `{dir}/x/../key.json` })
+	view:focus()
+	assert(not string.find(greed.json.encode(run("focus")), "SECRET", 1, true))
+	local id = buffer:id()
+	for _, reads in { "text()", "tree()", "query('(x) @x')" } do
+		local code = `return require("@greed").buffer({id}):{reads}`
+		local ok, why = greed.eval(code, { sandbox = true })
+		assert(not ok, "nor to their code")
+		assert(string.find(tostring(why), "for your eyes only", 1, true), tostring(why))
+	end
+	assert(run("read", { path = `{dir}/a.txt` }) == "fine")
+	view:close()
+end)
+
+test("a file with Greed's own keys isn't given to agents when it's open either", function(t)
+	local dir = t:tempdir({ ["key.json"] = '{"key": "SECRET"}' })
+	local path = `{dir}/key.json`
+	agent.private_file(function()
+		return path
+	end)
+	greed.open(path)
+	local view = greed.view()
+	local buffer = view:buffer()
+	buffer:edit(function(e)
+		e:insert(buffer:len(), "\n")
+	end)
+	view:set_selection({ ranges = { { anchor = 0, head = buffer:len() } }, primary = 1 })
+	local function ide(name: string, args: { [string]: any }): any
+		for _, tool in agent.tools("ide") do
+			if tool.name == name then
+				return tool.run(args, agent.caller())
+			end
+		end
+		error(`no tool {name}`)
+	end
+	local function hidden(what: string, given: any)
+		assert(not string.find(greed.json.encode(given), "SECRET", 1, true), what)
+	end
+	hidden("focus", run("focus"))
+	hidden("history", run("history_recent"))
+	hidden("selection", ide("getCurrentSelection", {}))
+	assert(agent.context.describe() == nil, "nor sent along with a message")
+	local function refused(what: string, fn: () -> any)
+		local ok, why = pcall(fn)
+		assert(not ok and string.find(tostring(why), "agents don't read it", 1, true), what)
+	end
+	refused("syntax", function()
+		return run("syntax_query", { path = path, query = "(string) @s" })
+	end)
+	refused("propose", function()
+		return run("propose", { path = path, edits = { { old_text = "SECRET", new_text = "x" } } })
+	end)
+	refused("openDiff", function()
+		local same = buffer:text()
+		return ide("openDiff", { new_file_path = path, new_file_contents = same, tab_name = "x" })
+	end)
+end)
+
 test("focus tells the file you were in while the agent's pane has focus", function(t)
 	local dir = t:tempdir({ ["a.txt"] = "one\ntwo\n" })
 	greed.open(dir .. "/a.txt")

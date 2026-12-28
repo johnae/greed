@@ -8,6 +8,7 @@
 
 local greed = require("@greed")
 local core = require("@core")
+local private = require("./private")
 local registry = require("./registry")
 local proposals = require("./proposals")
 
@@ -45,7 +46,7 @@ local function current_selection(): { [string]: any }?
 	local view = greed.view()
 	local buffer = view:buffer()
 	local path = buffer:path()
-	if path == nil then
+	if path == nil or private.hides(buffer) then
 		return nil
 	end
 	local from, to = primary_range(view)
@@ -99,6 +100,7 @@ end)
 
 tool("openDiff", function(args)
 	local path = args.new_file_path or args.old_file_path
+	private.check(path)
 	local buffer = greed.load(core.project.resolve(path))
 	local before = buffer:text()
 	local changes = greed.diff(before, args.new_file_contents)

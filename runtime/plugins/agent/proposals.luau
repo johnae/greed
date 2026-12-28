@@ -21,6 +21,7 @@ local greed = require("@greed")
 local core = require("@core")
 local picker = require("@picker")
 local operations = require("@operations")
+local private = require("./private")
 local problems = require("./problems")
 local registry = require("./registry")
 
@@ -765,6 +766,7 @@ end
 -- The hunks of `edits` to the file at `path`, checked as `place` does.
 local function prepare(path: string, edits: { Edit }): Prepared
 	local full = core.project.resolve(path)
+	private.check(full)
 	local buffer = greed.load(full)
 	local at, order = M.place(buffer:text(), edits, path)
 	local hunks: { Hunk } = {}

@@ -1865,18 +1865,22 @@ fn create_buffer_function(lua: &Lua, owner: &PluginId) -> LuaResult<Function> {
     let owner = owner.clone();
     lua.create_function(
         move |lua, (kind, text, opts): (String, Option<String>, Option<Table>)| {
-            let (readonly, language) = match opts {
+            let (readonly, private, language) = match opts {
                 Some(opts) => (
                     opts.get::<Option<bool>>("readonly")?.unwrap_or(false),
+                    opts.get::<Option<bool>>("private")?.unwrap_or(false),
                     opts.get::<Option<String>>("language")?,
                 ),
-                None => (false, None),
+                None => (false, false, None),
             };
             let mut state = state_mut(lua);
             let buffer = state
                 .editor
                 .create_buffer(&kind, text.as_deref().unwrap_or_default());
             state.editor.set_readonly(buffer, readonly);
+            if private {
+                state.editor.set_private(buffer);
+            }
             state.editor.set_language(buffer, language.map(Into::into));
             Ok(BufferRef {
                 buffer,

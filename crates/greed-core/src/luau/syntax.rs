@@ -202,6 +202,7 @@ fn tree_of(
     buffer: &BufferRef,
     parse: bool,
 ) -> LuaResult<Option<(Arc<Language>, Tree, usize)>> {
+    buffer.with_buffer(lua, |_| Ok(()))?;
     // Parsing here, when the worker hasn't caught up, is the editor's own
     // work, timed apart from the plugin code that asked.
     super::stalls::timed(lua, None, "parsing", || {

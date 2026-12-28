@@ -14,6 +14,7 @@
 
 local greed = require("@greed")
 local core = require("@core")
+local agent = require("@agent")
 local models: any = require("@models")
 local session = require("./session")
 
@@ -135,22 +136,30 @@ function M.host_of(url: string): string
 	)
 end
 
---- Whether `url` carries a long opaque value after its `?` or `#`, like a
---- token or a key: the shape of a secret sent out in an address. Words
---- joined by `+` are text, and so is a value without digits.
+-- Whether `text` is letters with digits among them, as a token is and a
+-- word isn't.
+local function opaque(text: string): boolean
+	return string.find(text, "%d") ~= nil and string.find(text, "%a") ~= nil
+end
+
+--- Whether `url` carries a long opaque value, like a token or a key: the
+--- shape of a secret sent out in an address. After its `?` or `#`, words
+--- joined by `+` are text, and so is a value without digits; in its host
+--- and path, so are words joined by `-`, `_` or `.`.
 function M.leaks(url: string): boolean
+	local place = string.match(url, "^https?://([^?#]*)") or ""
+	for word in string.gmatch(place, "[^/%-_%.:@]+") do
+		if #word >= 24 and opaque(word) then
+			return true
+		end
+	end
 	local rest = string.match(url, "[?#](.*)$")
 	if rest == nil then
 		return false
 	end
 	for value in string.gmatch(rest, "[^&=#;]+") do
 		for word in string.gmatch((string.gsub(value, "%%20", "+")), "[^+]+") do
-			if
-				#word >= 32
-				and not string.find(word, "[^%w%-_%.%%/~]")
-				and string.find(word, "%d")
-				and string.find(word, "%a")
-			then
+			if #word >= 32 and not string.find(word, "[^%w%-_%.%%/~]") and opaque(word) then
 				return true
 			end
 		end
@@ -190,10 +199,10 @@ local function read_outside(s: Session): boolean
 end
 
 -- The hosts the agent may fetch from after reading text from outside:
--- the ones in your messages, the ones it fetched from since your newest
--- message (other than in `asking`), and the ones in what it found, like a
--- search's results. Never ones a page names: a page could name any.
-local function known_hosts(s: Session, asking: session.Permission): { [string]: boolean }
+-- the ones in your messages, the ones it was let fetch from since your
+-- newest message, and the ones in what it found, like a search's results.
+-- Never ones a page names: a page could name any.
+local function known_hosts(s: Session): { [string]: boolean }
 	local hosts: { [string]: boolean } = {}
 	local function add(text: string)
 		for _, url in urls(text) do
@@ -207,7 +216,7 @@ local function known_hosts(s: Session, asking: session.Permission): { [string]: 
 	end
 	for _, e in turn(s) do
 		local permission, tool = e.permission, e.tool
-		if permission and permission ~= asking and permission.url then
+		if permission and e.allowed and permission.url then
 			add(permission.url)
 		elseif tool and (tool.kind == "read" or tool.kind == "search") then
 			add(table.concat(tool.output, "\n"))
@@ -398,6 +407,15 @@ function M.decide(s: Session, permission: session.Permission): ("allow" | "block
 	if not M.on(s) then
 		return nil, nil
 	end
+	local touched: { string } = permission.locations or {}
+	for _, path in touched do
+		if agent.is_private(path) then
+			return nil, nil
+		end
+	end
+	if permission.command and agent.names_private(permission.command) then
+		return nil, nil
+	end
 	local kind = permission.kind or ""
 	-- What goes to the decision model: a command, or a change to files in
 	-- the temporary folder, as the question names it ("Write /tmp/a.txt").
@@ -413,7 +431,7 @@ function M.decide(s: Session, permission: session.Permission): ("allow" | "block
 			else nil
 		if url ~= nil and M.leaks(url) then
 			return nil, nil
-		elseif url == nil or known_hosts(s, permission)[M.host_of(url)] then
+		elseif url == nil or known_hosts(s)[M.host_of(url)] then
 			return "allow", "auto: only looks"
 		end
 		action = `fetch {url}`

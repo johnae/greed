@@ -29,6 +29,10 @@ M.devices = devices
 M.push = push
 M.todos = todos
 
+agent.private_file(devices.file)
+agent.private_file(anywhere.file)
+agent.private_file(push.file)
+
 --- How long, in milliseconds, a new connection has to sign in.
 M.SIGN_IN_WITHIN = 10000
 
@@ -1458,7 +1462,7 @@ greed.command({
 		for _, device in devices.list() do
 			known[device.id] = true
 		end
-		local buffer = greed.create_buffer("web-pair", "", { readonly = true })
+		local buffer = greed.create_buffer("web-pair", "", { readonly = true, private = true })
 		buffer:set_line_numbers(false)
 		local view = greed.float(buffer, { title = "Pair a device", width = 76, height = "90%" })
 		local drawn = ui.mount(buffer, function()

@@ -4,6 +4,7 @@
 
 local greed = require("@greed")
 local core = require("@core")
+local private = require("./private")
 local untrusted = require("./untrusted").wrap
 
 local M = {}
@@ -80,9 +81,10 @@ function M.focus(view: greed.View): { [string]: any }
 	local selection = view:selection()
 	local selections = {}
 	local outside = core.outside.source(buffer)
+	local hidden = private.hides(buffer)
 	for i, range in selection.ranges do
 		local from, to = core.text.span(range)
-		local text = buffer:slice(from, to)
+		local text = if hidden then "" else buffer:slice(from, to)
 		table.insert(selections, {
 			primary = i == selection.primary,
 			from = position(buffer, from),
@@ -140,7 +142,7 @@ function M.describe(root: string?): string?
 	local buffer = view:buffer()
 	local path = buffer:path()
 	-- An empty buffer that isn't a file has nothing to tell.
-	if path == nil and buffer:len() == 0 then
+	if private.hides(buffer) or (path == nil and buffer:len() == 0) then
 		return nil
 	end
 	local selection = view:selection()
