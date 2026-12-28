@@ -923,9 +923,10 @@ new line's indent.
 
 The editor can have several projects open. `greed.project.current()` is
 the one shown, with its `root`; `greed.project.open`, `switch` and `close`
-manage them, and `buffer:project()` says which one a buffer belongs to.
-Panels belong to the project they were opened in, so a plugin that keeps
-one (like a results panel) should keep one per project.
+manage them, and `buffer:project()` and `view:project()` say which one a
+buffer or view belongs to. Panels belong to the project they were opened in,
+so a plugin that keeps one (like a results panel) should keep one per
+project.
 
 Each project has tabs (`greed.tab.list`, `new`, `switch`, `close`,
 `rename`), and each tab has panes laid out side by side and one above

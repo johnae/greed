@@ -616,6 +616,10 @@ fn add_pane_methods<M: UserDataMethods<ViewRef>>(methods: &mut M) {
     methods.add_method("is_pane", |lua, this, NoArgs| {
         Ok(state(lua).editor.is_pane(this.id))
     });
+    methods.add_method("project", |lua, this, NoArgs| {
+        this.with_view(lua, |_| Ok(()))?;
+        Ok(state(lua).editor.view_project(this.id).map(|id| id.0))
+    });
     methods.add_method("area", |lua, this, NoArgs| {
         let Some(area) = this.with_view(lua, |v| Ok(v.area))? else {
             return Ok(None);

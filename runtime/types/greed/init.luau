@@ -412,6 +412,8 @@ export type View = {
 	float_spec: (self: View) -> FloatSpec?,
 	--- Whether it's a pane of a tab, rather than a panel or a floating view.
 	is_pane: (self: View) -> boolean,
+	--- The id of the project it's a pane or panel of; nil for a floating view.
+	project: (self: View) -> number?,
 	--- Opens a pane beside this one on its `dir` side, showing `buffer`, or
 	--- this view's buffer as it shows it, and focuses it. Fails if this
 	--- view isn't a pane.

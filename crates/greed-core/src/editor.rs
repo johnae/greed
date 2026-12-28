@@ -959,6 +959,12 @@ impl Editor {
         self.buffer_projects.get(&buffer).copied()
     }
 
+    /// The project `view` is a pane or panel of; none for a floating view.
+    pub fn view_project(&self, view: ViewId) -> Option<ProjectId> {
+        let project = self.projects.iter().find(|p| p.views().any(|v| v == view));
+        project.map(|p| p.id)
+    }
+
     /// Makes `buffer` read-only, so only plugins can change it, or editable.
     pub fn set_readonly(&mut self, buffer: BufferId, readonly: bool) {
         if let Some(b) = self.buffers.get_mut(&buffer) {

@@ -2407,6 +2407,14 @@ fn plugins_open_switch_and_close_projects() {
         "the new project's empty buffer is its own"
     );
     assert_eq!(
+        eval(
+            "local here = greed.view() local float = greed.float(here:buffer()) \
+              return here:project() == greed.project.current().id, float:project(), float:close()"
+        ),
+        "true\tnil\ttrue",
+        "so is its view, while a float is of none"
+    );
+    assert_eq!(
         eval(&format!("return greed.project.switch({first})")),
         "true"
     );
