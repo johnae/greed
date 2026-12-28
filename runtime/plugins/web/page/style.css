@@ -121,7 +121,17 @@ body:not([data-chat]) .chat { display: none; }
 }
 .row .body, .project .body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .row .top, .project .top { display: flex; gap: 12px; align-items: baseline; }
-.row .name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.row .name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  /* A title that's your whole first message stays two lines. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
 .row .when, .project .when { flex: none; font-size: 13px; color: var(--muted); }
 .row .says {
   display: -webkit-box;

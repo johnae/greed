@@ -62,6 +62,7 @@ export function follow() {
   // Its answer went with the connection it was asked on.
   chat.asked = null;
   send({ type: "open", agent: chat.key, tail: true });
+  if (written) docs.count(chat.key);
   photos.again();
 }
 
@@ -72,6 +73,7 @@ export function welcomed(message) {
   written = message.docs === true;
   unqueues = message.unqueue === true;
   docs.welcomed(message);
+  if (chat && written) docs.count(chat.key);
   showState();
 }
 
@@ -303,7 +305,8 @@ function showState() {
   const queued = session && session.queued && session.queued.length ? `${session.queued.length} queued` : "";
   $("chat-doing").textContent = [doing, queued].filter(Boolean).join(", ");
   if ($("background").open) showBackground();
-  $("docs-open").hidden = !written || !chat;
+  // Only once its project has docs to show.
+  $("docs-open").hidden = !written || !chat || !docs.has(chat.key);
   $("photo").hidden = !images || !session || !session.images;
   $("stop").hidden = !/^(working|waiting)$/.test(state) || !session.stops;
   showQueued();
@@ -605,7 +608,7 @@ export function setup(sender, opened) {
   send = sender;
   photos.setup();
   choose.setup(sender, (key, label) => opened(key, { ...chat.about, label }));
-  docs.setup(sender);
+  docs.setup(sender, showState);
   $("docs-open").addEventListener("click", () => chat && docs.list(chat.key));
   $("earlier").addEventListener("click", askEarlier);
   // Reached by scrolling up, it's as good as tapped.

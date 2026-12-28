@@ -12,6 +12,18 @@ let send = null;
 let reading = null;
 // Whether the hub hands out what docs show; an older one doesn't.
 let files = false;
+// How many docs each agent's project has, once asked, and what hears it
+// change.
+const counts = new Map();
+let counted = () => {};
+
+/** Whether the project `agent` works in has docs, as last heard. */
+export const has = (agent) => (counts.get(agent) || 0) > 0;
+
+/** Asks how many docs the project `agent` works in has. */
+export function count(agent) {
+  send({ type: "docs", agent });
+}
 
 /** Takes what the hub says it can as this device signs in. */
 export function welcomed(message) {
@@ -55,6 +67,8 @@ export function close() {
 
 /** Reads the doc open again when `agent` just wrote it. */
 export function wrote(agent, name) {
+  counts.set(agent, Math.max(1, counts.get(agent) || 0));
+  counted();
   if (reading?.agent === agent && reading.name === name) ask();
 }
 
@@ -80,6 +94,10 @@ function render(doc) {
 export function heard(message) {
   const of = message.type === "error" ? message.of : message.type;
   if (of !== "doc" && of !== "docs" && of !== "doc-file") return false;
+  if (message.type === "docs" && message.docs) {
+    counts.set(message.agent, message.docs.length);
+    counted();
+  }
   if (reading?.agent !== message.agent) return true;
   if (of === "doc-file") {
     if (message.type === "error") media.failed(message.message);
@@ -108,9 +126,10 @@ export function heard(message) {
   return true;
 }
 
-/** Asks with `sender`. */
-export function setup(sender) {
+/** Asks with `sender`, and tells `changed` when a project's docs come or go. */
+export function setup(sender, changed) {
   send = sender;
+  counted = changed;
   $("docs-close").addEventListener("click", close);
   $("docs-back").addEventListener("click", () => go(null, false));
   $("docs").addEventListener("close", () => {
