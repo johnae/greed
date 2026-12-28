@@ -672,13 +672,16 @@ export type Question = {
 	--- ("Remember for this project: ..."); without it the user is asked
 	--- whether to allow `title`.
 	answers: { yes: string, no: string }?,
+	--- Whether a yes may hold for the rest of the agent's session too.
+	lasting: boolean?,
 }
 
 --- Asks the user about `question` in the agent session `agent_session` of
 --- the editor: true or false for their answer, nil when it isn't one it
 --- knows. What they wrote with a no comes second, unless the agent gets it
---- as their next message.
-export type Asker = (agent_session: string, question: Question) -> (boolean?, string?)
+--- as their next message, and third whether their yes holds for the rest
+--- of the agent's session (only when the question is `lasting`).
+export type Asker = (agent_session: string, question: Question) -> (boolean?, string?, boolean?)
 
 local askers: { Asker } = {}
 
@@ -723,20 +726,21 @@ end
 --- editor runs it: their answer, and what they wrote with a no, as an
 --- `Asker` gives them; a yes to a call taken back meanwhile counts as a no.
 --- Nil when it has no session here to ask in.
-function M.ask_in_session(caller: Caller, question: Question): (boolean?, string?)
+function M.ask_in_session(caller: Caller, question: Question): (boolean?, string?, boolean?)
 	local agent_session = caller.agent_session
 	if agent_session then
 		if M.taken_back() then
-			return false, nil
+			return false, nil, nil
 		end
 		for _, asker in askers do
-			local answer, note = asker(agent_session, question)
+			local answer, note, lasting = asker(agent_session, question)
 			if answer ~= nil then
-				return answer and not M.taken_back(), note
+				local yes = answer and not M.taken_back()
+				return yes, note, yes and lasting
 			end
 		end
 	end
-	return nil, nil
+	return nil, nil, nil
 end
 
 -- Asks the user about `question` where `caller`'s agent works: in its

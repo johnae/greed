@@ -4457,19 +4457,19 @@ local function calls_once(tool: string, input: any): { any }
 	end)
 end
 
-test("while a page asks for the agent, it shows as waiting for you, and for what", function(t)
+test("code it wants to run is asked in its chat, and it waits for you meanwhile", function(t)
 	greed.option.set("agent-eval", "ask")
 	local asked = calls_once("eval", { code = "return 1" })
 	local s = beside(t:tempdir({ ["a.txt"] = "one\n" }), "a.txt", 0, 0)
 	send(t, "go")
 	t:wait_for(function()
-		return #t:floats() > 0
+		return status_of(s) == "waiting"
 	end)
-	assert(status_of(s) == "waiting", status_of(s))
+	assert(#t:floats() == 0, "no page of its own")
 	assert(acp.status() == "◆ 1 waiting for you", tostring(acp.status()))
-	local wait = assert(acp.waits_on(s))
-	assert(wait.what == "code to approve", wait.what)
-	t:keys("r")
+	local question = waiting(s)
+	assert(string.find(question.preview, "return 1", 1, true), question.preview)
+	question.answer:send("once")
 	t:wait_for(function()
 		return status_of(s) == "idle"
 	end)
@@ -4477,29 +4477,32 @@ test("while a page asks for the agent, it shows as waiting for you, and for what
 	greed.option.set("agent-eval", "auto")
 end)
 
-test("stopping the agent closes the page it waits on, and it hears you didn't answer", function(t)
-	greed.option.set("agent-eval", "ask")
-	local runs = #agent.eval_log()
-	local asked = calls_once("eval", { code = "return 1" })
-	local s = beside(t:tempdir({ ["a.txt"] = "one\n" }), "a.txt", 0, 0)
-	send(t, "go")
-	t:wait_for(function()
-		return #t:floats() > 0
-	end)
-	acp.cancel(s)
-	t:wait_for(function()
-		return status_of(s) == "idle"
-	end)
-	t:wait(30)
-	assert(#t:floats() == 0, "the page went")
-	assert(#agent.eval_log() == runs, "it didn't run")
-	assert(status_of(s) == "idle", status_of(s))
-	acp.prompt(s, "again")
-	local result = asked[2].said[3].text
-	assert(string.find(result, "instead of answering", 1, true), result)
-	assert(not string.find(result, "may have done part", 1, true), result)
-	greed.option.set("agent-eval", "auto")
-end)
+test(
+	"stopping the agent takes back the code it asked to run, and it hears you didn't answer",
+	function(t)
+		greed.option.set("agent-eval", "ask")
+		local runs = #agent.eval_log()
+		local asked = calls_once("eval", { code = "return 1" })
+		local s = beside(t:tempdir({ ["a.txt"] = "one\n" }), "a.txt", 0, 0)
+		send(t, "go")
+		t:wait_for(function()
+			return status_of(s) == "waiting"
+		end)
+		acp.cancel(s)
+		t:wait_for(function()
+			return status_of(s) == "idle"
+		end)
+		t:wait(30)
+		assert(not pcall(waiting, s), "nothing waits")
+		assert(#agent.eval_log() == runs, "it didn't run")
+		assert(status_of(s) == "idle", status_of(s))
+		acp.prompt(s, "again")
+		local result = asked[2].said[3].text
+		assert(string.find(result, "instead of answering", 1, true), result)
+		assert(not string.find(result, "may have done part", 1, true), result)
+		greed.option.set("agent-eval", "auto")
+	end
+)
 
 test(
 	"the model hears of the folders you added, and changes files there as in the project",

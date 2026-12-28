@@ -1411,6 +1411,10 @@ M.ONCE = {
 	{ id = "no", name = "Reject", kind = "reject_once" },
 }
 
+--- The choice that lets what an agent's tool asks about for the rest of
+--- the agent's session.
+M.FOR_THE_SESSION = { id = "always", name = "Allow for this session", kind = "allow_always" }
+
 --- What an agent hears when you don't let it widen what a plugin may do.
 M.NOT_WIDENED = "the user didn't allow letting a plugin do more; tell them what you needed it for"
 
@@ -2485,11 +2489,13 @@ function M.cancel(session: Session, by: string?)
 	session.cancelled = session.cancelled or by or "by you"
 	-- Stopping it again doesn't undo that it waited.
 	session.unanswered = session.unanswered or session.status == "waiting"
-	for _, permission in M.pending(session) do
-		permission.answer:send(nil)
-	end
+	-- Greed's own agent stops first, so a call its question was for counts
+	-- as stopped, not as refused.
 	if session.driver then
 		session.driver.cancel(session)
+	end
+	for _, permission in M.pending(session) do
+		permission.answer:send(nil)
 	end
 	take_back(session)
 	local conn = session.conn

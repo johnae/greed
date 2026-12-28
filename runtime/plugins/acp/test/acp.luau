@@ -1177,6 +1177,37 @@ test("a memory an agent proposes through its greed mcp is asked in its session",
 	acp.close(s)
 end)
 
+test("code an agent's greed mcp wants to run is asked in its session", function(t)
+	local agent = require("@agent")
+	local s = start(t, t:tempdir({}))
+	-- Its connection is what a run may be allowed for.
+	local caller: any =
+		{ kind = "socket", groups = {}, agent_session = s.asks_key, connection = 4242 }
+	local mode = greed.option.get("agent-eval")
+	greed.option.set("agent-eval", "ask")
+	for _, answer in { "no", "once", "always", "skipped" } do
+		local result: any = nil
+		greed.spawn(function()
+			result = agent.call("eval", { code = "return 1 + 1" }, caller)
+		end)
+		if answer ~= "skipped" then
+			local q = asked(t, s)
+			assert(string.find(q.title, "this code to run", 1, true), q.title)
+			assert(string.find(q.preview, "return 1 + 1", 1, true), q.preview)
+			assert(#q.options == 3 and q.options[2].id == "always", "it may hold for the session")
+			assert(#t:floats() == 0, "no popup")
+			q.answer:send(answer)
+		end
+		t:wait_for(function()
+			return result ~= nil
+		end)
+		-- After "always", it runs without asking.
+		assert(result.isError == (answer == "no"), agent.as_text(result))
+	end
+	greed.option.set("agent-eval", mode)
+	acp.close(s)
+end)
+
 test("an agent whose greed mcp call waits on a page waits for you; stopping closes it", function(t)
 	local agent = require("@agent")
 	local s = start(t, t:tempdir({}))

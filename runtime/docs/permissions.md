@@ -484,13 +484,20 @@ hears what you rejected in the current prompt, and leaves code doing the
 same to you. A model can still be fooled; set `agent-eval` to `"ask"` to
 see every run past the sandbox yourself.
 
-When you're asked, a page shows the code, what it would do and the
-reviewer's reason:
+When you're asked about an agent running in Greed (Greed's own or one
+over ACP), the question shows in its chat like its other questions, with
+the code, what it would do and the reviewer's reason, so the phone page
+can answer it too. **Allow for this session** lets its later runs through
+until the session ends.
+
+Any other agent, like Claude Code in a terminal, gets a page of its own.
+The cursor starts on **Run**; move to a button and press `enter` or
+`space`, or use its key:
 
 | Key | |
 |---|---|
 | `r` (**Run**) | Run it once |
-| `s` (**Allow for this session**) | Let the asking agent's later runs through until its session ends: Greed's own agent until you stop or close it, an ACP agent or other MCP client until its connection closes. Other agents are still asked. Not offered to Claude Code over `/ide`, since Greed can't tell its sessions apart |
+| `s` (**Allow for this session**) | Let the asking agent's later runs through until its session ends: an MCP client until its connection closes. Other agents are still asked. Not offered to Claude Code over `/ide`, since Greed can't tell its sessions apart |
 | `d` (**Deny**) | Don't run it; closing the page, or leaving it five minutes, does the same |
 
 Pages like this show one at a time; a second waits until you've answered

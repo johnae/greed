@@ -94,6 +94,30 @@ test("in auto, code that needs more asks you when there's no reviewer, and runs 
 	restore()
 end)
 
+test("the page's buttons are text the cursor is on and enter presses", function(t)
+	reset("auto")
+	t:buffer("hi|")
+	local result = call(NEEDS_MORE)
+	t:wait(10)
+	local view = greed.view()
+	local page = view:buffer()
+	local last = page:line_text(page:line_count() - 1)
+	assert(string.find(last, "Run it?  Run  Allow for this session  Deny", 1, true), last)
+	local at = view:cursor()
+	assert(page:slice(at, at + 3) == "Run", "starts on Run: " .. page:slice(at, at + 3))
+	-- Onto Deny and pressed.
+	local deny = page:line_start(page:line_count() - 1) + #"Run it?  Run  Allow for this session  "
+	view:set_selection({ ranges = { { anchor = deny, head = deny } }, primary = 1 })
+	t:keys("enter")
+	assert(settle(t, result) == "error: the user didn't let this run", tostring(result()))
+	result = call(NEEDS_MORE)
+	t:wait(10)
+	t:keys("enter")
+	assert(settle(t, result) == "done", tostring(result()))
+	greed.option.set("indent", "    ")
+	restore()
+end)
+
 test("a reviewer can let code run, or leave it to you with its reason", function(t)
 	local asked = reset("auto", "ALLOW: only sets an option")
 	t:buffer("hi|")
@@ -367,8 +391,9 @@ test("the page reads as a page: out of typing, read-only, its fences hidden", fu
 		end
 	end
 	assert(hidden["```luau"] and hidden["```"], "both fences are hidden")
-	t:keys("j j")
-	assert(page:line_of(view:cursor()) == 2, "the cursor moves")
+	assert(page:line_of(view:cursor()) == page:line_count() - 1, "it starts on the buttons")
+	t:keys("k k")
+	assert(page:line_of(view:cursor()) == page:line_count() - 3, "the cursor moves")
 	t:keys("r")
 	assert(settle(t, result) == "1", tostring(result()))
 	restore()

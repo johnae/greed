@@ -198,6 +198,29 @@ type Asking = {
 }
 local asking: { Asking } = {}
 
+-- The buttons at the bottom of the page, as text and what each runs.
+local function buttons(lasting: boolean): { { label: string, action: string } }
+	local out = { { label = "Run", action = "eval-run" } }
+	if lasting then
+		table.insert(out, { label = "Allow for this session", action = "eval-allow-session" })
+	end
+	table.insert(out, { label = "Deny", action = "eval-deny" })
+	return out
+end
+
+-- What the last line starts with, and what goes between its buttons.
+local PROMPT = "Run it?  "
+local GAP = "  "
+
+-- A Markdown fence longer than any run of backticks in `code`.
+local function fence_for(code: string): string
+	local longest = 2
+	for ticks in string.gmatch(code, "`+") do
+		longest = math.max(longest, #ticks)
+	end
+	return string.rep("`", longest + 1)
+end
+
 -- The page's text, and the lines (0-based) of the code's two fences, which
 -- show as blank lines around it.
 local function page(
@@ -206,12 +229,12 @@ local function page(
 	why: string?,
 	lasting: boolean
 ): (string, number, number)
-	local longest = 2
-	for ticks in string.gmatch(code, "`+") do
-		longest = math.max(longest, #ticks)
-	end
-	local fence = string.rep("`", longest + 1)
+	local fence = fence_for(code)
 	local _, breaks = string.gsub(code, "\n", "")
+	local labels = {}
+	for _, b in buttons(lasting) do
+		table.insert(labels, b.label)
+	end
 	local text = table.concat({
 		"# An agent wants to run code",
 		"",
@@ -225,7 +248,7 @@ local function page(
 			then "r runs it · s runs it and every run of this agent's session · d denies it"
 			else "r runs it · d denies it",
 		"",
-		"Run it?",
+		PROMPT .. table.concat(labels, GAP),
 	}, "\n")
 	return text, 5, 5 + breaks + 2
 end
@@ -249,27 +272,27 @@ local function ask_you(code: string, needs: string, why: string?, lasting: boole
 			reveal = "never",
 		}
 	end
-	local last = buffer:line_start(buffer:line_count() - 1)
-	local function button(label: string, action: string): greed.Mark
-		return {
-			from = last,
-			to = last,
-			style = "ui.button",
-			text = label,
-			eol = true,
-			action = action,
-		}
+	-- The buttons are text of the last line, so the cursor goes onto one
+	-- and enter or space presses it.
+	local marks = { fence(open), fence(close) }
+	local at = buffer:line_start(buffer:line_count() - 1) + #PROMPT
+	local first = at
+	for _, b in buttons(lasting) do
+		table.insert(
+			marks,
+			{ from = at, to = at + #b.label, style = "ui.button", action = b.action }
+		)
+		at += #b.label + #GAP
 	end
-	local marks = { fence(open), fence(close), button("Run", "eval-run") }
-	local keys = { r = "eval-run", d = "eval-deny" }
+	buffer:decorate("eval", marks)
+	local keys = { r = "eval-run", d = "eval-deny", enter = "press-button", space = "press-button" }
 	if lasting then
-		table.insert(marks, button("Allow for this session", "eval-allow-session"))
 		keys.s = "eval-allow-session"
 	end
-	table.insert(marks, button("Deny", "eval-deny"))
-	buffer:decorate("eval", marks)
 	core.keys.hold(buffer, keys)
-	a.view = greed.float(buffer, { title = "Run this?", width = "80%", height = "70%" })
+	local view = greed.float(buffer, { title = "Run this?", width = "80%", height = "70%" })
+	a.view = view
+	view:set_selection({ ranges = { { anchor = first, head = first } }, primary = 1 })
 	-- Out of typing, as you may have been in the agent's chat, so the
 	-- cursor moves and r, s and d answer.
 	greed.mode.set(core.style.home())
@@ -357,13 +380,44 @@ local function run_fully(code: string, needs: string, by: string): string
 	return run_unsandboxed(code)
 end
 
+-- Asks you whether `code` may run in the chat of `caller`'s agent, when
+-- the editor runs it, where the phone page sees it too: "run", "session"
+-- or "deny", or nil when it has no chat here.
+local function asked_in_chat(
+	code: string,
+	needs: string,
+	why: string?,
+	caller: registry.Caller,
+	lasting: boolean
+): string?
+	local yes, _, for_session = registry.ask_in_session(caller, {
+		title = "this code to run",
+		why = `it would {needs}; reviewer: {why or "none set up (see :models)"}`,
+		preview = code,
+		kind = "execute",
+		lasting = lasting,
+	})
+	if yes == nil then
+		return nil
+	end
+	return if for_session then "session" elseif yes then "run" else "deny"
+end
+
 -- Asks you about `code` and runs it if you let it, offering to allow the
--- rest of `session` (session_of) when there is one.
-local function with_you(code: string, needs: string, why: string?, session: any): string
-	-- After any other page asking you, so it shows, and waits, where you see it.
-	local choice = pages.one_at_a_time("code to approve", function()
-		return ask_you(code, needs, why, session ~= nil)
-	end)
+-- rest of `session` (session_of) when there is one: in its agent's chat,
+-- else on a page of its own.
+local function with_you(
+	code: string,
+	needs: string,
+	why: string?,
+	session: any,
+	caller: registry.Caller
+): string
+	local choice = asked_in_chat(code, needs, why, caller, session ~= nil)
+		-- After any other page asking you, so it shows, and waits, where you see it.
+		or pages.one_at_a_time("code to approve", function()
+			return ask_you(code, needs, why, session ~= nil)
+		end)
 	if choice == "deny" then
 		error("the user didn't let this run", 0)
 	end
@@ -393,7 +447,7 @@ local function eval(code: string, caller: registry.Caller): string
 			if mode == "allow" then "agent-eval allow" else "you, for the session"
 		)
 	elseif mode == "ask" then
-		return with_you(code, "run Luau with every capability", nil, session)
+		return with_you(code, "run Luau with every capability", nil, session, caller)
 	end
 	local ok, result, op = run(code, true)
 	if ok then
@@ -417,7 +471,7 @@ local function eval(code: string, caller: registry.Caller): string
 	if verdict == "allow" then
 		return run_fully(code, needs, `the reviewer: {why}`)
 	end
-	return with_you(code, needs, why, session)
+	return with_you(code, needs, why, session, caller)
 end
 
 registry.tool({

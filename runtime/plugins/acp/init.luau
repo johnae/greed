@@ -358,7 +358,7 @@ end
 -- What agents' tools ask you (risky calls through their `greed mcp`, a
 -- memory to keep) is asked in their session, found by the key it was
 -- started with (`GREED_AGENT_SESSION`; Greed's own agent's caller has it).
-agent_api.asker(function(key: string, question: agent_api.Question): (boolean?, string?)
+agent_api.asker(function(key: string, question: agent_api.Question): (boolean?, string?, boolean?)
 	for _, s in sessions do
 		if s.asks_key == key and s.status ~= "exited" then
 			local title = if question.why
@@ -371,6 +371,8 @@ agent_api.asker(function(key: string, question: agent_api.Question): (boolean?, 
 					options[i] = table.clone(options[i])
 					options[i].name = name
 				end
+			elseif question.lasting then
+				options = { options[1], session.FOR_THE_SESSION, options[2] }
 			end
 			-- session.ask adds the question's entry first thing. It stops
 			-- waiting when the call is taken back, as when its `greed mcp` goes.
@@ -395,10 +397,12 @@ agent_api.asker(function(key: string, question: agent_api.Question): (boolean?, 
 			)
 			stop()
 			-- An ACP agent gets your note as the next prompt instead.
-			return chosen == "once", if s.driver then note else nil
+			return chosen == "once" or chosen == "always",
+				if s.driver then note else nil,
+				chosen == "always"
 		end
 	end
-	return nil, nil
+	return nil, nil, nil
 end)
 
 -- What an agent's tools put in front of you outside its chat (code to
