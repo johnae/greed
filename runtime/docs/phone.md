@@ -107,6 +107,26 @@ it.
 In Chrome on Android, "Add to Home screen" from the menu installs the page
 as an app.
 
+## Who sees what
+
+The page is served by the hub session on your machine. Everything it shows
+(agents, transcripts, todos, docs, images) comes from there, and only to
+devices you paired.
+
+- From anywhere, it's encrypted end to end between the phone and your
+  machine, and relays pass on bytes they can't read. On your own network,
+  `tailscale serve` or an ssh tunnel does the encrypting.
+- [app.greed.rs](https://app.greed.rs) only hands out the page's code. It
+  never sees what the page shows, and you can host the page yourself.
+- A notification says only "Something waits for you". The push service
+  learns that Greed sent something and nothing more.
+
+What isn't in Greed's hands: an agent sends its model provider what you
+write and what it reads, a web search provider sees what agents search for,
+and your mail and chat servers see your mail and chat, as they would
+anyway. Pick providers you trust, or run the model yourself.
+[From anywhere](#from-anywhere) and [Safety](#safety) have the details.
+
 ## Over your own network
 
 Without `web-anywhere`, your own Greed serves the page and nothing else is

@@ -1,11 +1,12 @@
-Greed is code, notes, mail and chat in one editor. It's built around a modal editor
-(Vim, Helix or VS Code keys), and the shell, todos, Matrix and Mattermost, charts and
-agents all live in it and work the same way. It runs in a terminal or its own
-window, locally or over ssh.
+Greed is an extensible modal editor, and more if you want it. At its core is a
+small Rust program that holds the text, draws the screen and talks to the system.
+Everything else, from keys and modes to the agent, is a Luau plugin you can read and
+change while it runs, with the same API your own plugins get.
 
-A small Rust core keeps it fast. Everything else (keys, modes, commands, pickers,
-themes, agents) is a Luau plugin you can read and change while it runs. You can
-shape it as far as Emacs lets you, and a busy plugin never freezes it.
+Each project gets a session that keeps running when you leave, and you come back to
+it from a terminal, a window or another machine over ssh. Agents can work next to
+you, and your phone can follow and answer them from anywhere. Most of it is
+optional: agents, mail, chat and the phone page don't run until you set them up.
 
 [![A Rust file with the file tree beside it and a terminal below running kubectl get pods](https://github.com/johnae/greed/releases/download/media/hero.png)](https://github.com/johnae/greed/releases/download/media/hero.mp4)
 
@@ -124,6 +125,13 @@ Inside Greed:
 In auto mode, commands that only look, build or test just run, and a model you pick
 judges the rest or asks you. Agents can write plugins too - Greed type checks and
 tests them, and you read the code before it loads.
+
+Agents keep working when you walk away. With `:web-pair` your phone gets a page
+listing them on every machine, the ones waiting for you first, where you can read
+along, answer and allow. It's encrypted end to end between the phone and your
+machines, and the relays and app.greed.rs never see what it shows. What an agent
+sends its model provider is another matter, and out of Greed's hands. [On your
+phone](runtime/docs/phone.md) has the rest.
 
 ## Install
 

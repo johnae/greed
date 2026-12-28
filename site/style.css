@@ -202,6 +202,7 @@ h2 {
 .opening { padding-top: 64px; gap: 32px 56px; }
 
 .opening .text { gap: 22px; }
+.opening .features { margin: -10px 0 0; padding-left: 20px; display: grid; gap: 6px; }
 
 .actions {
   display: flex;

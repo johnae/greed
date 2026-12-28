@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Greed: code, notes, mail and chat, in one editor</title>
-<meta name="description" content="Code, notes, mail and chat in one modal editor - you pick the keys (Vim, Helix or VS Code) - with a shell, todos, charts and agents that all work the same way. Everything outside a small Rust core is a Luau plugin. It runs in a terminal or a window, locally or over ssh.">
-<meta property="og:title" content="Greed: code, notes, mail and chat, in one editor">
-<meta property="og:description" content="Code, notes, mail and chat in one modal editor - you pick the keys (Vim, Helix or VS Code) - with a shell, todos, charts and agents that all work the same way. Everything outside a small Rust core is a Luau plugin. It runs in a terminal or a window, locally or over ssh.">
+<title>Greed: an extensible modal editor, and more if you want it</title>
+<meta name="description" content="An extensible modal editor with Vim, Helix or VS Code keys. Everything outside a small Rust core is a Luau plugin you can change while it runs. Sessions keep running, locally or over ssh, and agents, a phone page, a shell, notes, mail and chat are there if you want them.">
+<meta property="og:title" content="Greed: an extensible modal editor, and more if you want it">
+<meta property="og:description" content="An extensible modal editor with Vim, Helix or VS Code keys. Everything outside a small Rust core is a Luau plugin you can change while it runs. Sessions keep running, locally or over ssh, and agents, a phone page, a shell, notes, mail and chat are there if you want them.">
 <meta property="og:image" content="https://greed.rs/assets/social.jpg">
 <meta property="og:url" content="https://greed.rs/">
 <meta name="twitter:card" content="summary_large_image">
@@ -36,17 +36,41 @@
 <main>
   <section class="opening">
     <div class="text">
-      <h1>Code, notes, mail and chat, in one editor.</h1>
-      <p class="lead">Greed is built around a modal editor (Vim, Helix or VS Code
-      keys). The shell, todos, mail, Matrix and Mattermost, charts and agents all
-      live in it and work the same way. It runs in a terminal or its own window,
-      locally or over ssh.</p>
-      <p>A small Rust core keeps it fast. Everything else (keys, modes, commands,
-      themes, agents) is a <a href="https://luau.org">Luau</a> plugin you can read
-      and change while it runs. You can shape it as far as Emacs lets you, and a
-      busy plugin never freezes it.</p>
-      <p>It's early, so expect rough edges.
-      <a href="https://github.com/johnae/greed/issues">Issues</a> are welcome.</p>
+      <h1>An extensible modal editor, and more if you want it.</h1>
+      <p class="lead">At its core is a small Rust program that holds the text,
+      draws the screen and talks to the system. Everything else, from keys and
+      modes to the agent, is a <a href="https://luau.org">Luau</a> plugin you
+      can read and change while it runs, with the same API your own plugins
+      get.</p>
+      <p>Each project gets a session that keeps running when you leave. You come
+      back to it from a terminal, a window or another machine, and it's where
+      you left it.</p>
+      <p>Greed has:</p>
+      <ul class="features">
+        <li>Vim, Helix or VS Code keys, each down to text objects, registers,
+        macros and counts.</li>
+        <li>Language servers and tree-sitter, started on their own when they're
+        installed.</li>
+        <li>Plugins that are typed and tested, can't freeze the editor, and touch
+        only the files, programs and network you allow.</li>
+        <li>Sessions in a terminal or a window drawn on the GPU, on your machine
+        or on another one over ssh, with your own config.</li>
+        <li>Agents working next to you (Claude Code, Codex, Gemini CLI, opencode
+        or Greed's own), with edits you accept in the buffer, and a page on
+        your phone to follow and answer them, encrypted end to end.</li>
+        <li>A shell that keeps each command's output, notes and todos, mail,
+        Matrix and Mattermost, and Markdown that computes as you type.</li>
+        <li>Docs inside the editor (<code>:docs</code>) and a tutorial
+        (<code>:tutor</code>).</li>
+      </ul>
+      <p>Most of it is optional. Agents, mail, chat and the phone page don't run
+      until you set them up, but when you do, they're part of the rest: a mail
+      can become a todo, a table in the shell a chart, and an agent can search
+      your notes and mail with you.</p>
+      <p>Greed is free software (MPL-2.0) for Linux and macOS. It's early, so
+      expect rough edges, and
+      <a href="https://github.com/johnae/greed/issues">issues</a> are
+      welcome.</p>
       <p class="actions">
         <a class="button" href="#install">Install Greed</a>
         <a href="docs/using.html">Read the guide</a>
@@ -56,14 +80,15 @@
       <p id="contents" class="label">On this page</p>
       <ol>
         <li><a href="#keys">Choosing your keys</a></li>
+        <li><a href="#plugin">Writing a plugin</a></li>
+        <li><a href="#sessions">Sessions and ssh</a></li>
+        <li><a href="#agents">Agents</a></li>
+        <li><a href="#phone">On your phone</a></li>
+        <li><a href="#shell">The shell</a></li>
+        <li><a href="#markdown">Live Markdown</a></li>
         <li><a href="#notes">Notes and todos</a></li>
         <li><a href="#mail">Mail</a></li>
         <li><a href="#chat">Chat</a></li>
-        <li><a href="#shell">The shell</a></li>
-        <li><a href="#markdown">Live Markdown</a></li>
-        <li><a href="#agents">Agents</a></li>
-        <li><a href="#sessions">Sessions and ssh</a></li>
-        <li><a href="#plugin">Writing a plugin</a></li>
         <li><a href="#install">Installing</a></li>
       </ol>
     </nav>
@@ -107,114 +132,9 @@
     <code>:health</code> tells you which ones it found.</aside>
   </section>
 
-  <section id="notes">
-    <div class="text">
-      <p class="num">2.</p>
-      <h2>Notes and todos</h2>
-      <p><code>greed notes</code> opens Hoard: what's due, today's note, and a
-      search across everything you've written. Write a todo the way you'd say it,
-      like <code>call the bank tomorrow 18:00</code>, and it gets its date and
-      reminder.</p>
-      <p>Your notes are plain Markdown files in a folder, so an Obsidian vault
-      works as it is. If you ask your notes a question, the agent answers with
-      links to the notes it read.</p>
-      <video class="shot" src="https://github.com/johnae/greed/releases/download/media/hoard.mp4" poster="https://github.com/johnae/greed/releases/download/media/hoard.png" autoplay muted loop playsinline preload="metadata" aria-label="Hoard's home page with the agenda and today's note, a todo written in plain words added for tomorrow, the notes searched as words are typed, then a question about when the plumber comes answered by the agent with links to the notes it read"></video>
-      <p><a href="docs/hoard.html">Hoard</a></p>
-    </div>
-    <aside class="note">Nothing is stored anywhere but your folder. Delete Greed
-    tomorrow and your notes are still just files.</aside>
-  </section>
-
-  <section id="mail">
-    <div class="text">
-      <p class="num">3.</p>
-      <h2>Mail</h2>
-      <p><code>greed mail</code> keeps a copy of your IMAP accounts in one list
-      that you can search as you type, offline too. HTML mail is laid out as text
-      and nothing is fetched from anywhere, so tracking pixels never load.</p>
-      <p>Any message can become a todo in your notes, and the agent can tell you
-      which mail still needs an answer this week.</p>
-      <video class="shot" src="https://github.com/johnae/greed/releases/download/media/mail.mp4" poster="https://github.com/johnae/greed/releases/download/media/mail.png" autoplay muted loop playsinline preload="metadata" aria-label="The mail list, searched for deploy, a thread read, turned into a todo due Thursday, then the agent asked which mail needs an answer this week, naming three messages"></video>
-      <p><a href="docs/mail.html">Mail</a></p>
-    </div>
-  </section>
-
-  <section id="chat">
-    <div class="text">
-      <p class="num">4.</p>
-      <h2>Chat</h2>
-      <p><code>greed chat</code> has your Matrix and Mattermost rooms side by side,
-      with the same keys as everything else. You can answer with a quote and search
-      every room at once, and the agent can catch you up on a busy channel.</p>
-      <video class="shot" src="https://github.com/johnae/greed/releases/download/media/chat.mp4" poster="https://github.com/johnae/greed/releases/download/media/chat.png" autoplay muted loop playsinline preload="metadata" aria-label="The rooms in the sidebar, the garden club's messages, a message from Jonas answered with a quote of it above the answer, then every room searched for deploy and the message found opened in Ops"></video>
-      <p><a href="docs/chat.html">Chat</a></p>
-    </div>
-  </section>
-
-  <section id="shell">
-    <div class="text">
-      <p class="num">5.</p>
-      <h2>The shell</h2>
-      <p>In <code>:shell</code>, each command's output stays on the page as a
-      block you can search, filter and run again. Tables from
-      <code>kubectl</code>, <code>docker</code> or <code>ps</code> can be filtered
-      with something like <code>where STATUS != Running</code>, and charted
-      too.</p>
-      <video class="shot" src="https://github.com/johnae/greed/releases/download/media/kubectl.mp4" poster="https://github.com/johnae/greed/releases/download/media/kubectl.png" autoplay muted loop playsinline preload="metadata" aria-label="kubectl get pods in the Greed shell, then only the pods not running, the failing pod's logs opened from its row, then a chart of block 1's restarts"></video>
-      <p><a href="docs/shell.html">The shell</a></p>
-    </div>
-  </section>
-
-  <section id="markdown">
-    <div class="text">
-      <p class="num">6.</p>
-      <h2>Live Markdown</h2>
-      <p>Fields, formulas and computed columns update as you type, and a table can
-      have a chart under it. Data blocks read from CSV, SQLite or PostgreSQL. Code
-      blocks run when you ask and keep their output below them.</p>
-      <video class="shot" src="https://github.com/johnae/greed/releases/download/media/markdown.mp4" poster="https://github.com/johnae/greed/releases/download/media/markdown.png" autoplay muted loop playsinline preload="metadata" aria-label="A Markdown budget: the rent field changes and the per-person share follows, then an amount in the table changes and its computed columns, the yearly total and the bar chart follow"></video>
-      <p><a href="docs/using.html#live-values">Live values</a> ·
-      <a href="docs/using.html#runnable-code-blocks">Runnable blocks</a> ·
-      <a href="docs/boards.html">Boards</a></p>
-    </div>
-    <aside class="note">The file stays plain Markdown, so it reads fine in any
-    other editor.</aside>
-  </section>
-
-  <section id="agents">
-    <div class="text">
-      <p class="num">7.</p>
-      <h2>Agents</h2>
-      <p>Claude Code, Codex, Gemini CLI and opencode run in a pane, and so does
-      Greed's own agent, with whichever model you set up. When an agent proposes
-      an edit, it shows up in the buffer and you accept or reject it there.</p>
-      <video class="shot" src="https://github.com/johnae/greed/releases/download/media/agent.mp4" poster="https://github.com/johnae/greed/releases/download/media/agent.png" autoplay muted loop playsinline preload="metadata" aria-label="Greed's own agent, asked why the worker pod keeps crashing, searches and reads the project, proposes a change that is allowed, and says what it checked"></video>
-      <p><a href="docs/agents.html">Agents</a></p>
-    </div>
-  </section>
-
-  <section id="sessions">
-    <div class="text">
-      <p class="num">8.</p>
-      <h2>Sessions and ssh</h2>
-      <p><code>:detach</code> leaves your session running, and <code>greed
-      attach</code> brings you back to it, in the terminal or in a window.
-      <code>greed ssh HOST</code> runs Greed on the other machine with your local
-      config, which is lovely on a build box.</p>
-      <pre><code><span class="prompt">$</span> greed src/main.rs    <span class="c"># a session starts</span>
-<span class="prompt">:</span>detach                <span class="c"># it keeps running</span>
-<span class="prompt">$</span> greed attach         <span class="c"># back where you were</span>
-<span class="prompt">$</span> greed --gui          <span class="c"># the same, in a window</span>
-<span class="prompt">$</span> greed ssh build-box  <span class="c"># on another machine</span></code></pre>
-      <p><a href="docs/using.html#editing-on-another-machine">Editing on another machine</a></p>
-    </div>
-    <aside class="note">The window is drawn on the GPU, with ligatures, images and
-    PDFs. Terminal and window show the same session.</aside>
-  </section>
-
   <section id="plugin">
     <div class="text">
-      <p class="num">9.</p>
+      <p class="num">2.</p>
       <h2>Writing a plugin</h2>
       <p>A plugin is a folder with an <code>init.luau</code> in it. This one adds a
       command that puts today's date at the cursor, on <kbd>space</kbd>
@@ -241,9 +161,142 @@ greed.keymap.<span class="f">bind</span>({ layer <span class="o">=</span> <span 
     </div>
   </section>
 
-  <section id="install">
+  <section id="sessions">
+    <div class="text">
+      <p class="num">3.</p>
+      <h2>Sessions and ssh</h2>
+      <p>Each project has its own session. <code>greed</code> in a folder starts
+      it or takes you back to it, <code>:detach</code> leaves it running, agents
+      and all, and <code>greed attach</code> brings you back, in the terminal or
+      in a window. A stuck plugin or a hungry language server only takes that
+      one project down.</p>
+      <p><code>greed ssh HOST</code> runs Greed on the other machine with your
+      local config, which is lovely on a build box.</p>
+      <pre><code><span class="prompt">$</span> greed src/main.rs    <span class="c"># the project's session starts</span>
+<span class="prompt">:</span>detach                <span class="c"># it keeps running</span>
+<span class="prompt">$</span> greed attach         <span class="c"># back where you were</span>
+<span class="prompt">$</span> greed --gui          <span class="c"># the same, in a window</span>
+<span class="prompt">$</span> greed ssh build-box  <span class="c"># on another machine</span></code></pre>
+      <p><a href="docs/using.html#editing-on-another-machine">Editing on another machine</a></p>
+    </div>
+    <aside class="note">The window is drawn on the GPU, with ligatures, images and
+    PDFs. Terminal and window show the same session.</aside>
+  </section>
+
+  <section id="agents">
+    <div class="text">
+      <p class="num">4.</p>
+      <h2>Agents</h2>
+      <p>Claude Code, Codex, Gemini CLI and opencode run in a pane, and so does
+      Greed's own agent, with whichever model you set up. They see the project
+      the way you do, unsaved changes included. An edit an agent proposes shows
+      up in the buffer for you to accept or reject, and before it runs something
+      that changes things, it asks.</p>
+      <p>Greed's agent can also write plugins and small tools for you while you
+      watch, and leave docs with images and videos for you to read later.</p>
+      <video class="shot" src="https://github.com/johnae/greed/releases/download/media/agent.mp4" poster="https://github.com/johnae/greed/releases/download/media/agent.png" autoplay muted loop playsinline preload="metadata" aria-label="Greed's own agent, asked why the worker pod keeps crashing, searches and reads the project, proposes a change that is allowed, and says what it checked"></video>
+      <p><a href="docs/agents.html">Agents</a></p>
+    </div>
+  </section>
+
+  <section id="phone">
+    <div class="text">
+      <p class="num">5.</p>
+      <h2>On your phone</h2>
+      <p>Agents keep working when you walk away, and your phone can follow them.
+      The page lists your agents on every machine, the ones waiting for you
+      first. You can read along, answer their questions, allow what they ask
+      for and start new ones. Run <code>:web-pair</code> and scan the code: there's
+      no app to install and no port to open.</p>
+      <p>What the page shows comes straight from your own machines, encrypted
+      the whole way between them and the phone. The relays in between pass on
+      bytes they can't read, <a href="https://app.greed.rs">app.greed.rs</a>
+      only hands out the page's code (you can host it yourself), and a
+      notification says only that something waits for you.</p>
+      <p><a href="docs/phone.html">On your phone</a></p>
+    </div>
+    <aside class="note">What an agent sends its model provider is between you
+    and that provider. Greed can't change what they see, so pick one you
+    trust, or run the model yourself.</aside>
+  </section>
+
+  <section id="shell">
+    <div class="text">
+      <p class="num">6.</p>
+      <h2>The shell</h2>
+      <p>In <code>:shell</code>, each command's output stays on the page as a
+      block you can search, filter and run again. Tables from
+      <code>kubectl</code>, <code>docker</code> or <code>ps</code> can be filtered
+      with something like <code>where STATUS != Running</code>, and charted
+      too.</p>
+      <video class="shot" src="https://github.com/johnae/greed/releases/download/media/kubectl.mp4" poster="https://github.com/johnae/greed/releases/download/media/kubectl.png" autoplay muted loop playsinline preload="metadata" aria-label="kubectl get pods in the Greed shell, then only the pods not running, the failing pod's logs opened from its row, then a chart of block 1's restarts"></video>
+      <p><a href="docs/shell.html">The shell</a></p>
+    </div>
+  </section>
+
+  <section id="markdown">
+    <div class="text">
+      <p class="num">7.</p>
+      <h2>Live Markdown</h2>
+      <p>Fields, formulas and computed columns update as you type, and a table can
+      have a chart under it. Data blocks read from CSV, SQLite or PostgreSQL. Code
+      blocks run when you ask and keep their output below them.</p>
+      <video class="shot" src="https://github.com/johnae/greed/releases/download/media/markdown.mp4" poster="https://github.com/johnae/greed/releases/download/media/markdown.png" autoplay muted loop playsinline preload="metadata" aria-label="A Markdown budget: the rent field changes and the per-person share follows, then an amount in the table changes and its computed columns, the yearly total and the bar chart follow"></video>
+      <p><a href="docs/using.html#live-values">Live values</a> ·
+      <a href="docs/using.html#runnable-code-blocks">Runnable blocks</a> ·
+      <a href="docs/boards.html">Boards</a></p>
+    </div>
+    <aside class="note">The file stays plain Markdown, so it reads fine in any
+    other editor.</aside>
+  </section>
+
+  <section id="notes">
+    <div class="text">
+      <p class="num">8.</p>
+      <h2>Notes and todos</h2>
+      <p><code>greed notes</code> opens Hoard: what's due, today's note, and a
+      search across everything you've written. Write a todo the way you'd say it,
+      like <code>call the bank tomorrow 18:00</code>, and it gets its date and
+      reminder.</p>
+      <p>Your notes are plain Markdown files in a folder, so an Obsidian vault
+      works as it is. If you ask your notes a question, the agent answers with
+      links to the notes it read.</p>
+      <video class="shot" src="https://github.com/johnae/greed/releases/download/media/hoard.mp4" poster="https://github.com/johnae/greed/releases/download/media/hoard.png" autoplay muted loop playsinline preload="metadata" aria-label="Hoard's home page with the agenda and today's note, a todo written in plain words added for tomorrow, the notes searched as words are typed, then a question about when the plumber comes answered by the agent with links to the notes it read"></video>
+      <p><a href="docs/hoard.html">Hoard</a></p>
+    </div>
+    <aside class="note">Nothing is stored anywhere but your folder. Delete Greed
+    tomorrow and your notes are still just files.</aside>
+  </section>
+
+  <section id="mail">
+    <div class="text">
+      <p class="num">9.</p>
+      <h2>Mail</h2>
+      <p><code>greed mail</code> keeps a copy of your IMAP accounts in one list
+      that you can search as you type, offline too. HTML mail is laid out as text
+      and nothing is fetched from anywhere, so tracking pixels never load.</p>
+      <p>Any message can become a todo in your notes, and the agent can tell you
+      which mail still needs an answer this week.</p>
+      <video class="shot" src="https://github.com/johnae/greed/releases/download/media/mail.mp4" poster="https://github.com/johnae/greed/releases/download/media/mail.png" autoplay muted loop playsinline preload="metadata" aria-label="The mail list, searched for deploy, a thread read, turned into a todo due Thursday, then the agent asked which mail needs an answer this week, naming three messages"></video>
+      <p><a href="docs/mail.html">Mail</a></p>
+    </div>
+  </section>
+
+  <section id="chat">
     <div class="text">
       <p class="num">10.</p>
+      <h2>Chat</h2>
+      <p><code>greed chat</code> has your Matrix and Mattermost rooms side by side,
+      with the same keys as everything else. You can answer with a quote and search
+      every room at once, and the agent can catch you up on a busy channel.</p>
+      <video class="shot" src="https://github.com/johnae/greed/releases/download/media/chat.mp4" poster="https://github.com/johnae/greed/releases/download/media/chat.png" autoplay muted loop playsinline preload="metadata" aria-label="The rooms in the sidebar, the garden club's messages, a message from Jonas answered with a quote of it above the answer, then every room searched for deploy and the message found opened in Ops"></video>
+      <p><a href="docs/chat.html">Chat</a></p>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="text">
+      <p class="num">11.</p>
       <h2>Installing</h2>
       <p>There's a macOS app and builds for Linux on x86_64 and arm64. If you'd
       rather use a package manager:</p>
