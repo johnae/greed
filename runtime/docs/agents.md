@@ -1208,8 +1208,8 @@ last did something, its tokens when the agent reports them, and where it
 works: `in NAME` for another workspace, project, session or machine,
 `workspace NAME` for one of its own.
 
-Picking an agent takes you to its project too. One in another session opens
-there: `enter` takes you to that session and shows its transcript or terminal. `space B` brings you back. `ctrl-a`
+An agent in another session opens there: `enter` takes you to that session
+and shows its transcript or terminal. `space B` brings you back. `ctrl-a`
 answers or stops one without going.
 
 The title is the first line of your first message until the agent has

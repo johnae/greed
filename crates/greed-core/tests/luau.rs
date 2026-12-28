@@ -1504,10 +1504,7 @@ fn file_and_folder_arguments_exist_and_resolve_from_the_project() {
     std::fs::write(dir.join("src/main.rs"), "").unwrap();
     let h = host("");
     h.load_str("typed", TYPED).unwrap();
-    h.with_editor_mut(|ed| {
-        let id = ed.open_project(dir.clone());
-        assert!(ed.switch_project(id));
-    });
+    h.with_editor_mut(|ed| ed.set_project_root(dir.clone()));
     let root = dir.to_string_lossy();
     assert_eq!(
         run_with(&h, "paths", &["src/../src/main.rs", "src"]).unwrap(),
@@ -2389,45 +2386,21 @@ fn diffs_come_back_as_line_changes() {
 }
 
 #[test]
-fn plugins_open_switch_and_close_projects() {
+fn plugins_ask_for_the_project_and_may_set_its_folder() {
     let h = host("first");
     let eval = |code: &str| {
         h.eval(&format!("local greed = require('@greed')\n{code}"))
             .unwrap()
     };
-    let first = eval("return greed.project.current().id");
-    let second = eval("return greed.project.open('/work/other')");
     assert_eq!(
-        eval("local p = greed.project.current() return p.root, p.current, #greed.project.list()"),
-        "/work/other\ttrue\t2"
-    );
-    assert_eq!(
-        eval("return greed.view():buffer():project() == greed.project.current().id"),
-        "true",
-        "the new project's empty buffer is its own"
-    );
-    assert_eq!(
-        eval(
-            "local here = greed.view() local float = greed.float(here:buffer()) \
-              return here:project() == greed.project.current().id, float:project(), float:close()"
-        ),
-        "true\tnil\ttrue",
-        "so is its view, while a float is of none"
-    );
-    assert_eq!(
-        eval(&format!("return greed.project.switch({first})")),
+        eval("return greed.project.current().root == greed.fs.cwd()"),
         "true"
+    );
+    assert_eq!(
+        eval("greed.project.set_root('/work/other') return greed.project.current().root"),
+        "/work/other"
     );
     assert_eq!(eval("return greed.view():buffer():text()"), "first");
-    assert_eq!(
-        eval(&format!("return greed.project.close({second})")),
-        "true"
-    );
-    assert_eq!(
-        eval(&format!("return greed.project.close({first})")),
-        "false",
-        "the last one stays"
-    );
 }
 
 #[test]
@@ -2904,10 +2877,7 @@ fn sandboxed_eval_reads_and_edits_buffers_and_needs_approval_for_the_rest() {
         ),
         ("greed.view():buffer():save()", "write a file"),
         ("require('@core')", "require @core"),
-        (
-            "greed.project.switch(greed.project.open('/'))",
-            "open, switch or close projects",
-        ),
+        ("greed.project.set_root('/')", "change the project"),
         (
             "greed.view():buffer():set_keys({ y = 'quit' })",
             "change a buffer's keys",

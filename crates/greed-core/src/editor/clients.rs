@@ -207,7 +207,7 @@ impl ClientState {
 pub const PEER_COLORS: u8 = 6;
 
 /// How a client's layout relates to the others': following them, with the
-/// same project, tab and panes shown (each client with its own focus and
+/// same tab and panes shown (each client with its own focus and
 /// zoom), or laid out on its own.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ClientLayout {

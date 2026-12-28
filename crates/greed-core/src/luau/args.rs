@@ -230,14 +230,14 @@ pub(super) fn check(
 }
 
 /// `word` as a full path: `~` is the home folder, and a relative path is
-/// from the shown project's root.
+/// from the project's root.
 fn resolve(lua: &Lua, word: &str) -> PathBuf {
     let expanded = super::fs::expand_home(lua, word.to_owned());
     let path = Path::new(&expanded);
     let full = if path.is_absolute() {
         path.to_path_buf()
     } else {
-        state(lua).editor.current_project().root().join(path)
+        state(lua).editor.project_root().join(path)
     };
     super::modules::normalize(&full)
 }

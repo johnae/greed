@@ -1,11 +1,11 @@
 -- Session restore: a session remembers the files open and where the cursor
--- was, and its tabs: their panes, what those show, and the terminals in them (run again, unless what they
--- ran is risky; then a shell). It opens them again when it starts, unless
--- it was quit: then it starts clean, except with `restore-after-quit` or
--- after an upgrade. Written down when it starts and quits and when a file
--- is opened, closed or saved, per session name in the cache, so it only
--- works for editors running as a session (which `greed` is, unless
--- GREED_NO_SESSION is set).
+-- was, and its tabs: their panes, what those show, and the terminals in
+-- them (run again, unless what they ran is risky; then a shell). It opens
+-- them again when it starts, unless it was quit: then it starts clean,
+-- except with `restore-after-quit` or after an upgrade. Written down when
+-- it starts and quits and when a file is opened, closed or saved, per
+-- session name in the cache, so it only works for editors running as a
+-- session (which `greed` is, unless GREED_NO_SESSION is set).
 
 local greed = require("@greed")
 local core = require("@core")

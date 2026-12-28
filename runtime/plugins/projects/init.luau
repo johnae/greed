@@ -170,7 +170,7 @@ function M.refresh()
 	save_cache()
 end
 
---- Sets where projects are found besides those open, running and recent.
+--- Sets where projects are found besides those running and recent.
 --- Their commands run within the limit of the plugin that set them.
 function M.sources(list: { Source })
 	sources = list
@@ -202,16 +202,18 @@ function M.known(): { Found }
 	return list
 end
 
--- Every project the picker lists: this one, those running in a session,
--- recent, then found by sources, each once.
+--- The sessions running on this machine.
+function M.sessions(): { greed.SessionInfo }
+	return greed.session.list()
+end
+
+-- Every project the picker lists: this one, every other session running,
+-- then those without one, recent and found by sources, each once.
 local function items(): { picker.Item }
 	local list = {}
 	local listed: { [string]: boolean } = {}
 	local function add(root: string?, label: string, detail: string, value: any)
 		if root then
-			if listed[root] then
-				return
-			end
 			listed[root] = true
 		end
 		table.insert(list, { label = label, detail = detail, value = value })
@@ -219,7 +221,8 @@ local function items(): { picker.Item }
 	-- Each says what enter does with it.
 	local here = greed.project.current().root
 	add(here, core.project.tilde(here), "this one", { here = true, root = here })
-	for _, s in greed.session.list() do
+	-- A project can have several sessions (`greed --new`).
+	for _, s in M.sessions() do
 		if not s.current then
 			local value = { session = s.name, root = s.root }
 			-- A service's folder is its own, nothing you'd look for.
@@ -232,8 +235,10 @@ local function items(): { picker.Item }
 		end
 	end
 	for _, f in M.known() do
-		local where = core.project.tilde(f.path)
-		add(f.path, where, `{f.from}, starts a session`, { path = f.path, root = f.path })
+		if not listed[f.path] then
+			local where = core.project.tilde(f.path)
+			add(f.path, where, `{f.from}, starts a session`, { path = f.path, root = f.path })
+		end
 	end
 	return list
 end

@@ -24,7 +24,7 @@ machines, is in [Sessions, machines and the hub](sessions.md).
 | `greed attach [NAME]` | Attach to a session; the only one if there's one |
 | `greed ls` | List running sessions, their projects and how their agents are doing (`◆ 1 waiting for you`), marking those running another build than this greed |
 | `greed serve [PATH]` | Run a project's session with no terminal |
-| `:q` | Close the pane, as Vim closes a window, when the tab has others; the tab, when it's the last pane and there are other tabs. Otherwise close the shown project and leave; on the last one, end the session unless something is running in it (see below). In a panel or a float (an agent's transcript, help) it closes only that |
+| `:q` | Close the pane, as Vim closes a window, when the tab has others; the tab, when it's the last pane and there are other tabs. Otherwise end the session, unless something is running in it (see below). In a panel or a float (an agent's transcript, help) it closes only that |
 | `:quit-session`, `:qa` | End the session, whatever runs in it. With unsaved files it lists them and stops; `:wa` saves them, `:wqa` saves them and ends it, `:qa!` ends it anyway |
 | `greed edit [--wait] FILE...` | Open files in the running editor; with `--wait`, return once each is closed with `:q` or `:wq` (`:cq` fails it), as `$EDITOR` for `git commit`. Greed's own shells set this up already |
 | `greed ctl quit [--force] [NAME]` | End a session from a shell, unless it has unsaved changes (`--force` ends it anyway) |
@@ -59,9 +59,9 @@ its cursors, focus and mode back; a new one starts where the one used last
 is. Copies go to the clipboard of the terminal that copied, desktop
 notifications to the one used last.
 
-Attached terminals follow each other: same project, tab and panes, each
-with its own focus and pane zoom. `:client-independent` lays one out on its
-own, `:client-follow` has it follow again. Pickers, prompts and the command
+Attached terminals follow each other: same tab and panes, each with its own
+focus and pane zoom. `:client-independent` lays one out on its own,
+`:client-follow` has it follow again. Pickers, prompts and the command
 line show only on the terminal that opened them, and a program in a
 terminal pane is sized for the client that last typed into it. [Several
 clients](clients.md) has the details.
@@ -86,10 +86,10 @@ terminal and `$GREED_BIN` which greed runs the session.
 If a session can't start in the background, `GREED_NO_SESSION=1 greed FILE`
 runs the editor directly in the terminal.
 
-A session remembers its projects, their open files and cursors, and the
-tabs of the project you were in: panes, what each showed, and their
-terminals, which run what they ran again (one that ran something risky,
-like `rm -rf` or `kubectl delete`, comes back as a plain shell). When it
+A session remembers its open files, where the cursor was, and its tabs:
+their panes, what each showed, and their terminals, which run what they ran
+again (one that ran something risky, like `rm -rf` or `kubectl delete`,
+comes back as a plain shell). When it
 ends without being quit, as in a crash, a reboot or a logout, the next
 start opens all that again. A session you quit (`:quit-session`, `:qa`)
 starts clean next time. Ending one to start it again with a newer greed,
@@ -114,8 +114,8 @@ others. The file stays open, so this never asks about unsaved changes.
 `ctrl-q` in the vscode style asks to save, quit without saving or cancel,
 as VS Code does.
 
-`:q` on the last project ends the session, unless that would stop a
-command in one of its terminals, a program like a task, or an agent at
+`:q` in the last pane of the last tab ends the session, unless that would
+stop a command in one of its terminals, a program like a task, or an agent at
 work. Then it detaches and the session keeps going, so `greed` comes back
 to it. A shell waiting at its prompt doesn't count. Over `greed ssh`, `:q`
 keeps the session by default, since reattaching is quicker than starting
@@ -313,8 +313,8 @@ path. Going to another project means going to its session.
 `enter` in `space P` goes to the session running for a project, and starts
 one for a recent project or a folder you typed, like `greed FOLDER` from a
 terminal. Each entry says which: `(this one)`, `(goes to session greed)`,
-`(recent, starts a session)`. Like every `space` key here, `space P` is on the leader: in the
-vscode style, where space types, it's `ctrl-space P`.
+`(recent, starts a session)`. Like every `space` key here, `space P` is on
+the leader: in the vscode style, where space types, it's `ctrl-space P`.
 
 ### More folders in a project
 
@@ -331,7 +331,7 @@ it show with their whole path, like `~/src/my-library/src/lib.rs`.
 
 | Command | |
 |---|---|
-| `:project-add PATH` | Add a folder to the shown project |
+| `:project-add PATH` | Add a folder to the project |
 | `:project-folders` | List the added ones: `enter` opens one, `alt-r` takes it out |
 | `:project-remove PATH` | Take one out, by its path or its name |
 

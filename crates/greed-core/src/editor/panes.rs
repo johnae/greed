@@ -1,7 +1,7 @@
-//! Tabs and panes: each project has tabs in each layout, each tab a tree of
-//! panes (see [`crate::layout`]), and the shown tab's active pane is the
-//! main view. The clients that follow share the trees; which pane is
-//! active, and whether only it shows, is each client's own.
+//! Tabs and panes: each layout has tabs, each tab a tree of panes (see
+//! [`crate::layout`]), and the shown tab's active pane is the main view.
+//! The clients that follow share the trees; which pane is active, and
+//! whether only it shows, is each client's own.
 
 use std::collections::HashMap;
 use std::ops::Deref;
@@ -10,7 +10,7 @@ use std::sync::Arc;
 use greed_text::Selection;
 
 use super::clients::TabState;
-use super::layouts::{Arrangement, LayoutId};
+use super::layouts::LayoutId;
 use super::{Editor, Extent, Side, ViewId};
 use crate::layout::{Direction, Line, Node};
 use crate::render::Rect;
@@ -126,22 +126,15 @@ fn beside(a: Rect, b: Rect, dir: Direction) -> bool {
     }
 }
 
-/// Where a tab is: its layout, its project's index, and its own index in
-/// that project's arrangement.
-pub(super) type TabPosition = (LayoutId, usize, usize);
+/// Where a tab is: its layout, and its index in that.
+pub(super) type TabPosition = (LayoutId, usize);
 
 impl Editor {
-    /// Where the first tab that `matches` is, in whichever layout and
-    /// project.
+    /// Where the first tab that `matches` is, in whichever layout.
     fn find_tab(&self, matches: impl Fn(&Tab) -> bool) -> Option<TabPosition> {
-        self.projects.iter().enumerate().find_map(|(p, project)| {
-            project
-                .arrangements
-                .iter()
-                .find_map(|(layout, arrangement)| {
-                    let t = arrangement.tabs.iter().position(&matches)?;
-                    Some((*layout, p, t))
-                })
+        self.arrangements.iter().find_map(|(layout, arrangement)| {
+            let t = arrangement.tabs.iter().position(&matches)?;
+            Some((*layout, t))
         })
     }
 
@@ -160,16 +153,12 @@ impl Editor {
         self.find_tab(|t| t.id == id)
     }
 
-    fn arrangement_at_mut(&mut self, (layout, p, _): TabPosition) -> &mut Arrangement {
-        self.arrangement_mut(layout, p)
+    fn tab_at(&self, (layout, t): TabPosition) -> &Tab {
+        &self.arrangements[&layout].tabs[t]
     }
 
-    fn tab_at(&self, (layout, p, t): TabPosition) -> &Tab {
-        &self.projects[p].arrangements[&layout].tabs[t]
-    }
-
-    fn tab_at_mut(&mut self, at: TabPosition) -> &mut Tab {
-        &mut self.arrangement_at_mut(at).tabs[at.2]
+    fn tab_at_mut(&mut self, (layout, t): TabPosition) -> &mut Tab {
+        &mut self.arrangement_of_mut(layout).tabs[t]
     }
 
     fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {
@@ -203,39 +192,30 @@ impl Editor {
             .or_insert_with(|| TabState::new(first))
     }
 
-    /// Makes `view` its tab's active pane and shows its tab, and the project
-    /// it's a pane or panel of, in the acting client's layout.
+    /// Makes `view` its tab's active pane, and shows its tab in the acting
+    /// client's layout.
     pub(super) fn activate(&mut self, view: ViewId) {
-        let layout = self.layout_id();
-        let before = self.shown_place();
-        if let Some(at @ (l, p, t)) = self.pane_position(view) {
-            if l == layout {
-                self.shown.insert(layout, p);
-                self.arrangement_at_mut(at).tab = t;
+        let before = self.shown_tab();
+        if let Some(at @ (layout, t)) = self.pane_position(view) {
+            if layout == self.layout_id() {
+                self.arrangement_mut().tab = t;
             }
             let id = self.tab_at(at).id;
             self.tab_state_mut(id).activate(view);
-        } else if let Some(p) = self.projects.iter().position(|project| {
-            project.arrangements[&layout]
-                .panels
-                .iter()
-                .any(|panel| panel.view == view)
-        }) {
-            self.shown.insert(layout, p);
         }
-        if self.shown_place() != before {
+        if self.shown_tab() != before {
             self.settle_others();
         }
     }
 
-    /// The shown project's tabs.
+    /// The acting client's tabs.
     pub fn tabs(&self) -> Vec<TabView<'_>> {
-        let arrangement = self.shown_arrangement();
+        let arrangement = self.arrangement();
         arrangement.tabs.iter().map(|t| self.tab_view(t)).collect()
     }
 
     pub fn current_tab(&self) -> TabView<'_> {
-        let arrangement = self.shown_arrangement();
+        let arrangement = self.arrangement();
         self.tab_view(&arrangement.tabs[arrangement.tab])
     }
 
@@ -243,13 +223,6 @@ impl Editor {
     fn current_tab_state_mut(&mut self) -> &mut TabState {
         let id = self.current_tab().id;
         self.tab_state_mut(id)
-    }
-
-    /// The active pane of project `p`'s shown tab, as the acting client has
-    /// it.
-    pub(super) fn main_of(&self, p: usize) -> ViewId {
-        let arrangement = self.arrangement(p);
-        self.tab_view(&arrangement.tabs[arrangement.tab]).active
     }
 
     /// Remembers where the shown tab's panes were drawn, for resizing.
@@ -280,19 +253,19 @@ impl Editor {
     }
 
     /// Takes pane `view` out of its tab, closing the tab if it was the last
-    /// pane. False for the project's last pane. Not a pane: true, nothing
+    /// pane. False for the layout's last pane. Not a pane: true, nothing
     /// to do.
     pub(super) fn remove_pane(&mut self, view: ViewId) -> bool {
         let Some(at) = self.pane_position(view) else {
             return true;
         };
-        let arrangement = self.arrangement_at_mut(at);
-        let tab = &mut arrangement.tabs[at.2];
+        let arrangement = self.arrangement_of_mut(at.0);
+        let tab = &mut arrangement.tabs[at.1];
         if tab.layout == Node::Pane(view) {
             if arrangement.tabs.len() == 1 {
                 return false;
             }
-            let gone = arrangement.remove_tab(at.2).id;
+            let gone = arrangement.remove_tab(at.1).id;
             self.forget_tab(gone);
             return true;
         }
@@ -325,7 +298,7 @@ impl Editor {
         let tab = match self.pane_position(view) {
             Some(at) => self.tab_at(at),
             None if panels.contains(&view) => {
-                let shown = self.shown_arrangement();
+                let shown = self.arrangement();
                 &shown.tabs[shown.tab]
             }
             None => return None,
@@ -370,7 +343,7 @@ impl Editor {
         let Some(width) = self.find_view(view).and_then(|v| v.rect.map(|r| r.width)) else {
             return false;
         };
-        let arrangement = self.shown_arrangement_mut();
+        let arrangement = self.arrangement_mut();
         let Some(panel) = arrangement.panels.iter().find(|p| p.view == view) else {
             return false;
         };
@@ -407,12 +380,12 @@ impl Editor {
     pub fn new_tab(&mut self, buffer: Option<BufferId>) -> TabId {
         let buffer = buffer.unwrap_or_else(|| {
             let id = BufferId(self.next_id());
-            self.insert_buffer(Buffer::new(id, "file", ""));
+            self.buffers.insert(id, Buffer::new(id, "file", ""));
             id
         });
         let view = self.add_view(buffer, Selection::point(0));
         let id = TabId(self.next_id());
-        let arrangement = self.shown_arrangement_mut();
+        let arrangement = self.arrangement_mut();
         arrangement.tab += 1;
         arrangement.tabs.insert(arrangement.tab, Tab::new(id, view));
         self.acting_client_mut()
@@ -422,31 +395,30 @@ impl Editor {
         id
     }
 
-    /// Shows tab `id`, and the project it's in. False if there's no such
-    /// tab in the acting client's layout.
+    /// Shows tab `id`. False if there's no such tab in the acting client's
+    /// layout.
     pub fn switch_tab(&mut self, id: TabId) -> bool {
-        let Some(at @ (layout, p, t)) = self.tab_position(id) else {
+        let Some((layout, t)) = self.tab_position(id) else {
             return false;
         };
         if layout != self.layout_id() {
             return false;
         }
-        self.shown.insert(layout, p);
-        self.arrangement_at_mut(at).tab = t;
+        self.arrangement_mut().tab = t;
         self.focus_main();
         self.settle_others();
         true
     }
 
     /// Closes tab `id` and its panes, returning the views that closed. `None`
-    /// for its project's last tab, or no such tab.
+    /// for its layout's last tab, or no such tab.
     pub fn close_tab(&mut self, id: TabId) -> Option<Vec<ViewId>> {
         let at = self.tab_position(id)?;
-        let arrangement = self.arrangement_at_mut(at);
+        let arrangement = self.arrangement_of_mut(at.0);
         if arrangement.tabs.len() == 1 {
             return None;
         }
-        let mut panes = arrangement.remove_tab(at.2).panes();
+        let mut panes = arrangement.remove_tab(at.1).panes();
         self.forget_tab(id);
         // Its floats go with it.
         panes.extend(

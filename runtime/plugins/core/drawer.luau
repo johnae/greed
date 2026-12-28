@@ -16,10 +16,10 @@ greed.option.define({
 
 --- A part of the drawer, from the plugin that has it.
 export type Section = {
-	--- Opens it with `drawer.panel` if it isn't open in this project, or
-	--- brings it up to date if it is.
+	--- Opens it with `drawer.panel` if it isn't open, or brings it up to
+	--- date if it is.
 	open: () -> (),
-	--- Its view in this project, if it's open.
+	--- Its view, if it's open.
 	view: () -> greed.View?,
 }
 

@@ -93,12 +93,11 @@ function M.current(): string
 	local standing = standing_in[coroutine.running()]
 	return if standing then standing.dir else greed.project.current().root
 end
-local base = M.current
 
 --- Runs `f` with the folder `dir` standing for the project in this thread:
 --- `root()` without a path, `resolve` and `relative` go from it. For an
 --- agent in a workspace of its own, whose tools should see the workspace.
---- The folders added to the project at `of` (default: the shown one) go
+--- The folders added to the project at `of` (default: the session's) go
 --- with it.
 function M.within<T>(dir: string, f: () -> T, of: string?): T
 	local thread = coroutine.running()
@@ -117,7 +116,7 @@ end
 --- Without a path, the session's project (`current`).
 function M.root(path: string?): string
 	if path == nil then
-		return base()
+		return M.current()
 	end
 	local first = M.clean(path)
 	local info = greed.fs.stat(first)
@@ -131,7 +130,7 @@ function M.root(path: string?): string
 		end
 		dir = parent(dir)
 	end
-	return folder or base()
+	return folder or M.current()
 end
 
 -- The first line of the file at `path`, trimmed, if there's one.
@@ -328,21 +327,21 @@ function M.expand(path: string): string
 end
 
 --- `path` as a full path: "~/x" from the home folder, a relative one from
---- `root` (default: the shown project's root), with `.`, `..` and doubled
---- slashes worked out. Agents and tools take paths relative to the project
---- this way, wherever Greed was started.
+--- `root` (default: the project's root), with `.`, `..` and doubled slashes
+--- worked out. Agents and tools take paths relative to the project this
+--- way, wherever Greed was started.
 function M.resolve(path: string, root: string?): string
 	local full = from_home(path) or path
 	if string.sub(full, 1, 1) ~= "/" then
-		full = `{root or base()}/{full}`
+		full = `{root or M.current()}/{full}`
 	end
 	return M.clean(full)
 end
 
---- `path` as shown in the project at `root` (default: the shown one):
+--- `path` as shown in the project at `root` (default: the session's):
 --- relative to its root when inside it, otherwise in full.
 function M.relative(path: string, root: string?): string
-	local from = M.clean(root or base())
+	local from = M.clean(root or M.current())
 	local full = M.resolve(path, from)
 	if full == from then
 		return "."
@@ -369,7 +368,7 @@ function M.tilde(path: string): string
 end
 
 --- `path` short enough to show: relative inside the project at `root`
---- (default: the shown one), from "~" under the home folder, otherwise in
+--- (default: the session's), from "~" under the home folder, otherwise in
 --- full.
 function M.short(path: string, root: string?): string
 	local shown = M.relative(path, root)
@@ -438,7 +437,7 @@ local function keep_folders(root: string, list: { string })
 	end
 end
 
---- The folders you added to the project at `root` (default: the shown one)
+--- The folders you added to the project at `root` (default: the session's)
 --- that are there, as full paths with links followed.
 function M.folders(root: string?): { string }
 	-- As core, which keeps the list; the plugin asking may not read files.
@@ -456,7 +455,7 @@ function M.folders(root: string?): { string }
 	end)
 end
 
---- The shown project's root (`current`), then the folders added to it: what
+--- The project's root (`current`), then the folders added to it: what
 --- searching and listing "the project" covers.
 function M.roots(): { string }
 	local out = { M.current() }
@@ -490,9 +489,9 @@ local function not_a_folder(full: string, root: string): string?
 	return nil
 end
 
---- Adds the folder at `path` to the project at `root` (default: the shown
---- one), so searching, picking files and agents cover it too. It returns
---- the folder as added, links followed, or nil and why it can't.
+--- Adds the folder at `path` to the project at `root` (default: the
+--- session's), so searching, picking files and agents cover it too. It
+--- returns the folder as added, links followed, or nil and why it can't.
 function M.add_folder(path: string, root: string?): (string?, string?)
 	local of = folders_of(root)
 	local full = greed.fs.real(M.resolve(path))
@@ -515,7 +514,7 @@ function M.add_folder(path: string, root: string?): (string?, string?)
 end
 
 --- Takes the folder at `path` out of the project at `root` (default: the
---- shown one) again: its path, or its name if only one has it. It returns
+--- session's) again: its path, or its name if only one has it. It returns
 --- the folder, or nil and why not.
 function M.remove_folder(path: string, root: string?): (string?, string?)
 	local of = folders_of(root)
@@ -678,7 +677,7 @@ end
 
 greed.command({
 	name = "trust",
-	doc = "Trust the shown project to run its own code: its config in .greed/, language "
+	doc = "Trust this project to run its own code: its config in .greed/, language "
 		.. "servers and formatting on save",
 	run = function(ctx)
 		local root = greed.project.current().root
@@ -757,25 +756,28 @@ end)
 
 greed.command({
 	name = "project-config",
-	doc = "Run the shown project's own config in .greed/, if you trusted it",
+	doc = "Run this project's own config in .greed/, if you trusted it",
 	run = function()
 		run_config(greed.project.current().root)
 	end,
 })
 
--- `greed FILE` or `greed FOLDER`, which came to this session: the file
--- opens, there yet or not.
+-- Coming to this session makes its project the most recent one. With
+-- `greed FILE` or `greed FOLDER`, the file opens, there yet or not.
 greed.on("client.attached", function(event: greed.ClientAttached)
+	local root = greed.project.current().root
+	-- A service's folder is its own, no project you'd go back to.
+	if not string.match(greed.session.current() or "", "%.service$") then
+		remember(root)
+	end
 	local path = event.path
 	if path == nil then
 		return
 	end
-	local root = greed.project.current().root
-	remember(root)
 	local info = greed.fs.stat(path)
 	if info == nil or info.kind ~= "dir" then
 		greed.open(path)
-	elseif not M.inside(path, root) then
+	elseif not M.really_inside(path, root) then
 		-- As with `greed --session NAME FOLDER`.
 		greed.echo(`this session is for {M.tilde(root)}: :project goes to {M.tilde(path)}`)
 	end

@@ -158,7 +158,7 @@ local function save()
 	greed.fs.write(path, greed.json.encode(all))
 end
 
---- Pins `item` to the shown project's context.
+--- Pins `item` to the project's context.
 function M.add(item: Item)
 	next_id += 1
 	item.id = next_id

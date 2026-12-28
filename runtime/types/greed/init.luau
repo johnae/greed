@@ -13,7 +13,7 @@
 ---   capability the plugin doesn't have, a write that's refused.
 --- - What lives on and is acted on (buffers, views, terminals, programs,
 ---   connections) is a handle with methods; what a module keeps for you
----   (images, scenes, tabs, projects) is a number its functions take.
+---   (images, scenes, tabs) is a number its functions take.
 --- - A range is `from, to` with `to` exclusive. Spans of whole lines, given
 ---   as a first and last line, include both and say so. Indexes into a
 ---   Luau list, and what mirrors `string.find`, are 1-based.
@@ -80,8 +80,6 @@ export type Buffer = {
 	--- What the buffer is: "file", "terminal", ...
 	kind: (self: Buffer) -> string,
 	path: (self: Buffer) -> string?,
-	--- The id of the project it was opened in.
-	project: (self: Buffer) -> number?,
 	--- True if only plugins can change the text: edits from keys and undo
 	--- are refused.
 	readonly: (self: Buffer) -> boolean,
@@ -390,10 +388,10 @@ export type View = {
 	--- Shows another buffer in this view, where the view left it if it
 	--- showed it before, otherwise at the top.
 	show: (self: View, buffer: Buffer) -> (),
-	--- Focuses this view, so keys go to it, showing its tab and project if it's a pane or panel.
+	--- Focuses this view, so keys go to it, showing its tab if it's a pane.
 	focus: (self: View) -> (),
 	--- Closes the view. Closing a tab's last pane closes the tab; the
-	--- project's last pane can't be closed, and returns false.
+	--- last tab's last pane can't be closed, and returns false.
 	close: (self: View) -> boolean,
 	--- Changes how a floating view is shown; fields left out stay as they
 	--- are. False, changing nothing, if it isn't floating; fails if it was closed.
@@ -412,8 +410,6 @@ export type View = {
 	float_spec: (self: View) -> FloatSpec?,
 	--- Whether it's a pane of a tab, rather than a panel or a floating view.
 	is_pane: (self: View) -> boolean,
-	--- The id of the project it's a pane or panel of; nil for a floating view.
-	project: (self: View) -> number?,
 	--- Opens a pane beside this one on its `dir` side, showing `buffer`, or
 	--- this view's buffer as it shows it, and focuses it. Fails if this
 	--- view isn't a pane.
@@ -1066,28 +1062,15 @@ export type Signal = {
 	send: (self: Signal, value: any) -> (),
 }
 
---- A project: a folder with its own main view and panels.
+--- The project a session is for: the folder being worked on.
 export type ProjectInfo = {
-	id: number,
 	root: string,
-	--- Whether it's the one shown.
-	current: boolean,
 }
 
 export type Projects = {
-	--- Every open project, in the order they were opened.
-	list: () -> { ProjectInfo },
 	current: () -> ProjectInfo,
 	--- Makes `root` the folder of the session's project, keeping what's open: for an app whose session works in a folder of its own, as it starts.
 	set_root: (root: string) -> (),
-	--- Opens a project rooted at `root`, with an empty main view, and shows
-	--- it. Returns its id.
-	open: (root: string) -> number,
-	--- Shows project `id`. False if there is none.
-	switch: (id: number) -> boolean,
-	--- Closes project `id` with its views and the buffers opened in it. The
-	--- last project can't be closed; false then.
-	close: (id: number) -> boolean,
 }
 
 --- Images for marks to show. Each is kept until forgotten.
@@ -1156,7 +1139,7 @@ export type HtmlPage = {
 	article: boolean,
 }
 
---- A tab of the shown project: panes laid out side by side and one above
+--- A tab: panes laid out side by side and one above
 --- another.
 export type TabInfo = {
 	id: number,
@@ -1173,13 +1156,13 @@ export type TabInfo = {
 }
 
 export type Tabs = {
-	--- The shown project's tabs, in order.
+	--- The tabs, in order.
 	list: () -> { TabInfo },
 	current: () -> TabInfo,
 	--- Opens a tab after the shown one, with a pane showing `buffer` (or an
 	--- empty buffer), and shows it. Returns its id.
 	new: (buffer: Buffer?) -> number,
-	--- Shows tab `id`, of whichever project, and its project. False if there's no such tab.
+	--- Shows tab `id`. False if there's no such tab.
 	switch: (id: number) -> boolean,
 	--- Closes tab `id` and its panes. The last tab can't be closed; false
 	--- then.
@@ -1481,7 +1464,7 @@ export type ViewFocused = {
 	client: number,
 	view: View,
 	from: View?,
-	--- The focus was moved under the client rather than by it: what it had focused went out of sight by another client's doing (another tab or project shown, a pane closed), or it followed the others again. Its half-typed keys were dropped.
+	--- The focus was moved under the client rather than by it: what it had focused went out of sight by another client's doing (another tab shown, a pane closed), or it followed the others again. Its half-typed keys were dropped.
 	moved: boolean,
 }
 
@@ -1579,7 +1562,7 @@ export type ClientInfo = {
 	remote: boolean,
 	--- Its screen in cells, once it has said.
 	size: { width: number, height: number }?,
-	--- "follow": it shows the project, tab and panes the other followers do, with its own focus and zoom. "independent": a layout of its own.
+	--- "follow": it shows the tab and panes the other followers do, with its own focus and zoom. "independent": a layout of its own.
 	layout: "follow" | "independent",
 	--- Whether it shows the status line (`set_status_line`).
 	status_line: boolean,
@@ -1873,7 +1856,7 @@ export type Text = {
 }
 
 --- Reading and writing the file system. Failures return nil and a message.
---- A relative path goes from the shown project's root, and `~` is your home
+--- A relative path goes from the project's root, and `~` is your home
 --- folder.
 export type Fs = {
 	--- The entries directly in `dir`, folders first, then by name. Hidden

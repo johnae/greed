@@ -1,5 +1,5 @@
-//! `greed.tab`: the shown project's tabs, each a layout of panes. Splitting
-//! and moving between panes is on views (`view:split`, `view:neighbor`).
+//! `greed.tab`: the tabs, each a layout of panes. Splitting and moving
+//! between panes is on views (`view:split`, `view:neighbor`).
 
 use greed_text::Author;
 use mlua::{Function, Lua, Table, UserDataRef, Value};

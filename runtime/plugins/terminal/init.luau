@@ -1880,7 +1880,7 @@ M.tasks = tasks.tasks
 function M.run_task(name: string): (boolean, string?)
 	return tasks.run(M, name)
 end
---- Every task for the project at `root` (the shown one by default).
+--- Every task for the project at `root` (the session's by default).
 M.all_tasks = tasks.all
 
 -- A command running in a terminal, or a program other than your shell,

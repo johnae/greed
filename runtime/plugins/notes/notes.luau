@@ -40,7 +40,7 @@ function M.folder(): string
 	return core.project.resolve(greed.option.get("notes-folder") :: string)
 end
 
---- The project's notes folder: `notes-project-folder` in the project shown.
+--- The project's notes folder: `notes-project-folder` in it.
 function M.project_folder(): string
 	return core.project.resolve(greed.option.get("notes-project-folder") :: string)
 end

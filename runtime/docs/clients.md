@@ -27,25 +27,23 @@ Each client keeps these to itself:
   every window again;
 - copies, which go to the system clipboard of the client that copied.
 
-Buffers, their undo history, the clipboard history, projects and options
-are shared. Desktop notifications go to the client you used last.
+Buffers, their undo history, the clipboard history and options are shared. Desktop notifications go to the client you used last.
 
 ## Following, or laid out on its own
 
-A client that attaches follows the others: it shows the same project, the
-same tab and the same panes, with its own focus and zoom. When one opens a
-tab, switches project or splits a pane, the others show that too.
+A client that attaches follows the others: it shows the same tab and the
+same panes, with its own focus and zoom. When one opens a tab or splits a
+pane, the others show that too.
 
 Another client never moves you while what you're in still shows: you can
 go on typing in a file or a terminal while someone splits a pane or opens
-a panel. When what you had focused goes out of sight (another tab or
-project is shown, or the pane closes), you move to the shown tab's active
-pane, what you had typed halfway is dropped, and you're back in normal
-mode there, so keys meant for a terminal never land in a file.
+a panel. When what you had focused goes out of sight (another tab is
+shown, or the pane closes), you move to the shown tab's active pane, what
+you had typed halfway is dropped, and you're back in normal mode there, so keys meant for a terminal never land in a file.
 
 | Command | |
 |---|---|
-| `:client-independent` | Give this client a layout of its own. It starts from a copy of what it showed (the same tabs, panes, panels and the tab's floating terminals, as new views of the same buffers, scrolled and selected the same); from then on its tabs, panes and project change apart from the others' |
+| `:client-independent` | Give this client a layout of its own. It starts from a copy of what it showed (the same tabs, panes, panels and the tab's floating terminals, as new views of the same buffers, scrolled and selected the same); from then on its tabs and panes change apart from the others' |
 | `:client-follow` | Follow the others again. The panes it had on its own close, their buffers stay open, and you go on in the file you were in, in the pane the others show it in |
 
 Both say what they did at the bottom.

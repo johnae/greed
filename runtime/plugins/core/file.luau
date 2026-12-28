@@ -172,7 +172,7 @@ local function names(buffers: { greed.Buffer }): string
 	return table.concat(list, ", ")
 end
 
--- Every file with unsaved changes, in any project.
+-- Every file with unsaved changes.
 local function all_unsaved(): { greed.Buffer }
 	local found = {}
 	for _, buffer in greed.buffers() do
@@ -250,7 +250,7 @@ end
 
 greed.option.define({
 	name = "on-quit",
-	doc = 'What :q on the last project does to the session: "auto" ends it unless something '
+	doc = 'What :q in the last pane does to the session: "auto" ends it unless something '
 		.. 'is running (a command in a terminal, an agent at work) and keeps it then, "end" always '
 		.. 'ends it, "keep" always leaves it running to attach to again',
 	default = "auto",
@@ -259,7 +259,7 @@ greed.option.define({
 
 greed.option.define({
 	name = "on-quit-remote",
-	doc = "What :q on the last project does to the session when you're attached over greed ssh: "
+	doc = "What :q in the last pane does to the session when you're attached over greed ssh: "
 		.. '"auto", "end" or "keep", as for on-quit; "keep" by default, so the session goes on '
 		.. "running on that machine",
 	default = "keep",
@@ -298,8 +298,8 @@ function M.busy(): { string }
 	return found
 end
 
---- Whether :q on the last project keeps the session, attached over ssh
---- or not (`remote`), and what's running.
+--- Whether :q in the last pane keeps the session, attached over ssh or
+--- not (`remote`), and what's running.
 function M.keeps(remote: boolean): (boolean, { string })
 	local how = greed.option.get(if remote then "on-quit-remote" else "on-quit")
 	local busy = M.busy()
@@ -461,9 +461,10 @@ greed.on("view.closed", function()
 end)
 
 -- Closes the window `:q` is in, if there's one to close, or else ends the
--- session or leaves it running, as on-quit says. With `ask`, as VS Code's ctrl-q, it leaves whatever window
--- it's in, and unsaved files ask rather than refuse. In a buffer a program
--- waits on, it ends the wait instead.
+-- session or leaves it running, as on-quit says. With `ask`, as VS Code's
+-- ctrl-q, it does that whatever window it's in, and unsaved files ask
+-- rather than refuse. In a buffer a program waits on, it ends the wait
+-- instead.
 local function quit(force: boolean, ask: boolean?)
 	local buffer = greed.view():buffer()
 	if not ask and M.waited(buffer) then
@@ -611,7 +612,7 @@ end)
 
 greed.command({
 	name = "quit-all",
-	doc = "End the session and every project in it, whatever runs, unless files have unsaved changes (force ends it anyway)",
+	doc = "End the session, whatever runs in it, unless files have unsaved changes (force ends it anyway)",
 	run = function(ctx)
 		end_session(ctx.force)
 	end,
@@ -1074,8 +1075,9 @@ greed.command({
 	end,
 })
 
--- What views showing `closing` show instead: the file you were in last, as editors go back to the one before, else the one
--- opened last, or an empty buffer.
+-- What views showing `closing` show instead: the file you were in last, as
+-- editors go back to the one before, else the one opened last, or an empty
+-- buffer.
 local function replacement(closing: greed.Buffer): greed.Buffer
 	for _, buffer in recent.buffers() do
 		if buffer ~= closing and buffer:path() then
@@ -1152,7 +1154,7 @@ greed.command({
 })
 
 --- The open buffer for the file at `path`, or nil if it isn't open. A
---- relative path is from `root`, the shown project's root by default (see
+--- relative path is from `root`, the project's root by default (see
 --- `project.resolve`).
 function M.buffer(path: string, root: string?): greed.Buffer?
 	return greed.buffer_for(project.resolve(path, root))

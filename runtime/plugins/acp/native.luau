@@ -1362,7 +1362,7 @@ local function runs_plainly(s: Session, c: models.Call): boolean
 	if c.input.env ~= nil or (cwd ~= nil and type(cwd) ~= "string") then
 		return false
 	end
-	-- Its own `run` is always there; shell_run goes from the project shown,
+	-- Its own `run` is always there; shell_run goes from the session's project,
 	-- which may be another.
 	return c.name == "run"
 		or session.within(s, core.project.resolve(cwd or ".", greed.project.current().root))
@@ -1659,7 +1659,7 @@ local function call(
 			error(wrong, 0)
 		end
 		-- A path from where it works, as its own tools take them: Greed's
-		-- shared ones go from the project shown, which may be another. An
+		-- shared ones go from the session's project, which may be another. An
 		-- object's id (buffer:12) stays as it is.
 		local input = c.input
 		local path = input.path

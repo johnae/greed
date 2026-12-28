@@ -716,12 +716,8 @@ const SANDBOXED: &[(&str, &str, &[&str])] = &[
     ("http", "use the network", &[]),
     ("secrets", "read or keep secrets", &[]),
     ("fs", "read or write files", &["cwd", "dirs"]),
-    // Switching to a project elsewhere would move what counts as in it.
-    (
-        "project",
-        "open, switch or close projects",
-        &["list", "current"],
-    ),
+    // Another folder for it would move what counts as in it.
+    ("project", "change the project", &["current"]),
     (
         "hash",
         "read files",
@@ -849,15 +845,15 @@ pub(super) fn sandbox(lua: &Lua, greed: &Table, globals: &Table) -> LuaResult<()
     Ok(())
 }
 
-/// Whether `path` is in the current project's folder, without `..` to
-/// climb out of it.
+/// Whether `path` is in the project's folder, without `..` to climb out
+/// of it.
 fn in_project(lua: &Lua, path: &str) -> bool {
     let path = Path::new(path);
     if path.components().any(|c| c == Component::ParentDir) {
         return false;
     }
     let state = state(lua);
-    let root = state.editor.current_project().root();
+    let root = state.editor.project_root();
     // A relative path is read from the editor's folder.
     let full = if path.is_absolute() {
         path.to_owned()

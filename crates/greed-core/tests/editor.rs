@@ -915,181 +915,45 @@ fn panel_options() -> greed_core::PanelOptions {
 }
 
 #[test]
-fn the_first_view_starts_a_project() {
-    let ed = editor("text");
-    assert_eq!(ed.projects().len(), 1);
-    assert_eq!(ed.current_project().main(), ed.main());
-}
-
-#[test]
-fn projects_each_have_a_main_view_and_panels() {
-    let mut ed = editor("first");
-    let first = ed.current_project().id();
-    let first_main = ed.main();
-    let tree = ed.create_buffer("tree", "");
-    ed.panel(tree, panel_options());
-
-    let second = ed.open_project("/elsewhere".into());
-    assert_eq!(ed.current_project().id(), second);
+fn the_project_is_the_folder_started_in_until_told_otherwise() {
+    let mut ed = editor("text");
+    assert_eq!(ed.project_root(), std::env::current_dir().unwrap());
+    let (main, tabs) = (ed.main(), ed.tabs().len());
+    ed.set_project_root("/elsewhere".into());
+    assert_eq!(ed.project_root(), std::path::Path::new("/elsewhere"));
     assert_eq!(
-        ed.current_project().root(),
-        std::path::Path::new("/elsewhere")
-    );
-    assert_ne!(ed.main(), first_main, "a project has its own main view");
-    assert_eq!(ed.focus(), ed.main());
-    assert!(ed.panels().is_empty(), "panels stay with their project");
-
-    assert!(ed.switch_project(first));
-    assert_eq!(ed.main(), first_main);
-    assert_eq!(ed.focus(), first_main);
-    assert_eq!(ed.panels().len(), 1);
-    assert!(!ed.switch_project(greed_core::ProjectId(999)));
-}
-
-#[test]
-fn buffers_belong_to_the_project_they_were_opened_in() {
-    let mut ed = editor("first");
-    let first = ed.current_project().id();
-    let in_first = ed.create_buffer("file", "a");
-    let second = ed.open_project("/other".into());
-    let in_second = ed.create_buffer("file", "b");
-    assert_eq!(ed.buffer_project(in_first), Some(first));
-    assert_eq!(ed.buffer_project(in_second), Some(second));
-}
-
-#[test]
-fn closing_a_project_takes_its_views_and_buffers_but_not_the_last_one() {
-    let mut ed = editor("first");
-    let first = ed.current_project().id();
-    let second = ed.open_project("/other".into());
-    let second_main = ed.main();
-    let buffer = ed.create_buffer("file", "only here");
-    ed.show(second_main, buffer);
-    let tree = ed.create_buffer("tree", "");
-    let panel = ed.panel(tree, panel_options());
-
-    assert!(ed.close_project(second));
-    assert_eq!(
-        ed.current_project().id(),
-        first,
-        "another project takes over"
-    );
-    assert!(ed.find_view(second_main).is_none() && ed.find_view(panel).is_none());
-    assert!(
-        !ed.buffers().any(|b| b.id() == buffer),
-        "its buffers go too"
-    );
-    assert!(!ed.close_project(first), "the last project stays");
-}
-
-#[test]
-fn the_main_view_of_any_project_can_not_be_closed() {
-    let mut ed = editor("first");
-    let first_main = ed.main();
-    ed.open_project("/other".into());
-    assert!(
-        !ed.close(first_main),
-        "even when it isn't the current project's"
+        (ed.main(), ed.tabs().len()),
+        (main, tabs),
+        "what's open stays"
     );
 }
 
 #[test]
-fn closing_the_shown_project_shows_the_next_one_or_else_the_one_before() {
+fn the_last_tabs_last_pane_stays() {
     let mut ed = editor("first");
-    let first = ed.current_project().id();
-    let second = ed.open_project("/b".into());
-    let third = ed.open_project("/c".into());
-    assert!(ed.switch_project(second));
-    assert!(ed.close_project(second));
-    assert_eq!(ed.current_project().id(), third, "the next one");
-    assert!(ed.close_project(third));
-    assert_eq!(
-        ed.current_project().id(),
-        first,
-        "the one before, at the end"
-    );
-    assert_eq!(ed.focus(), ed.main());
-}
-
-#[test]
-fn closing_a_project_that_isnt_shown_keeps_the_shown_one() {
-    let mut ed = editor("first");
-    let first = ed.current_project().id();
-    let second = ed.open_project("/b".into());
-    assert!(ed.close_project(first));
-    assert_eq!(ed.current_project().id(), second);
-}
-
-#[test]
-fn tabs_of_a_project_that_isnt_shown_work_by_id() {
-    let mut ed = editor("first");
-    let first = ed.current_project().id();
-    let kept = ed.tabs()[0].id();
+    let (main, kept) = (ed.main(), ed.tabs()[0].id());
     let tab = ed.new_tab(None);
     let pane = ed.current_tab().active();
-    let second = ed.open_project("/b".into());
-    let second_main = ed.main();
-
+    assert!(ed.switch_tab(kept));
+    // One that isn't shown works by its id.
     assert!(ed.rename_tab(tab, Some("logs".into())));
-    assert_eq!(ed.project_tabs(first).unwrap()[1].name(), Some("logs"));
+    assert_eq!(ed.tabs()[1].name(), Some("logs"));
     let layout = ed.tab_layout(tab).cloned().unwrap();
     assert_eq!(layout.panes(), [pane]);
     ed.set_tab_layout(tab, layout).unwrap();
-    assert_eq!(ed.current_project().id(), second, "none of those switch");
-
+    assert_eq!(ed.current_tab().id(), kept, "none of those switch");
+    // Focusing its pane shows it.
+    ed.set_focus(pane);
+    assert_eq!(ed.current_tab().id(), tab);
     assert!(ed.switch_tab(kept));
-    assert_eq!(ed.current_project().id(), first);
-    assert_eq!(ed.current_tab().id(), kept);
-    assert_eq!(ed.focus(), ed.main());
 
-    assert!(ed.switch_project(second));
     assert_eq!(ed.close_tab(tab), Some(vec![pane]));
     assert!(ed.find_view(pane).is_none());
-    assert_eq!(ed.focus(), second_main, "the shown project keeps focus");
-    assert_eq!(ed.close_tab(kept), None, "a project's last tab stays");
+    assert_eq!(ed.focus(), main, "the shown tab keeps focus");
+    assert_eq!(ed.close_tab(kept), None, "the last tab stays");
+    assert!(!ed.close(main), "and its last pane");
     assert!(!ed.switch_tab(tab) && !ed.rename_tab(tab, None));
     assert!(ed.tab_layout(tab).is_none());
-}
-
-#[test]
-fn focusing_a_view_of_another_project_shows_that_project() {
-    let mut ed = editor("first");
-    let first = ed.current_project().id();
-    let first_main = ed.main();
-    let tree = ed.create_buffer("tree", "");
-    let panel = ed.panel(tree, panel_options());
-    let other_tab = ed.new_tab(None);
-    let pane = ed.current_tab().active();
-    assert!(ed.switch_tab(ed.tabs()[0].id()));
-    let second = ed.open_project("/b".into());
-
-    ed.set_focus(pane);
-    assert_eq!(ed.current_project().id(), first);
-    assert_eq!(ed.current_tab().id(), other_tab);
-    assert_eq!(ed.focus(), pane);
-
-    assert!(ed.switch_project(second));
-    ed.set_focus(panel);
-    assert_eq!(ed.current_project().id(), first);
-    assert_eq!(ed.focus(), panel);
-
-    assert!(ed.switch_project(second));
-    let float = ed.float(tree, float_options());
-    ed.set_focus(float);
-    assert_eq!(ed.current_project().id(), second, "floats show over any");
-    assert_ne!(first_main, ed.main());
-}
-
-#[test]
-fn files_opened_belong_to_the_shown_project() {
-    let dir = std::env::temp_dir().join(format!("greed-project-file-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("a.txt"), "a").unwrap();
-    let mut ed = editor("");
-    let project = ed.open_project(dir.clone());
-    let buffer = ed.open_file(&dir.join("a.txt")).unwrap();
-    assert_eq!(ed.buffer_project(buffer), Some(project));
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -1720,19 +1584,6 @@ mod clients {
         ed.set_acting(FIRST_CLIENT);
         assert_eq!(ed.current_tab().id(), first_tab);
         assert_eq!(ed.focus(), pane, "the first's");
-    }
-
-    #[test]
-    fn followers_share_the_shown_project() {
-        let mut ed = two_clients("hello");
-        let first = ed.current_project().id();
-        let second = ed.open_project("/elsewhere".into());
-        ed.set_acting(SECOND);
-        assert_eq!(ed.current_project().id(), second);
-        assert_eq!(ed.focus(), ed.main());
-        assert!(ed.switch_project(first));
-        ed.set_acting(FIRST_CLIENT);
-        assert_eq!(ed.current_project().id(), first);
     }
 
     #[test]

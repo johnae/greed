@@ -170,9 +170,9 @@ function M.render(members: Members?, trouble: string?): core.UiNode
 	return ui.column(parts)
 end
 
--- The view showing `p`'s members, if one does.
-local function panel(p: Panel): greed.View?
-	local b = p.buffer
+-- The panel's view, if it's open.
+local function panel(): greed.View?
+	local b = state.buffer
 	if b == nil or not b:valid() then
 		return nil
 	end
@@ -184,24 +184,24 @@ local function panel(p: Panel): greed.View?
 	return nil
 end
 
-local function made(p: Panel): (greed.Buffer, core.UiView)
-	local b, v = p.buffer, p.view
+local function made(): (greed.Buffer, core.UiView)
+	local b, v = state.buffer, state.view
 	if b and b:valid() and v then
 		return b, v
 	end
 	local new = greed.create_buffer("chat-members", "", { readonly = true })
 	new:set_line_numbers(false)
 	local mounted = ui.mount(new, function()
-		return M.render(p.members, p.trouble)
+		return M.render(state.members, state.trouble)
 	end, {}, { draw = false })
 	new:set_kept(true)
-	p.buffer, p.view = new, mounted
+	state.buffer, state.view = new, mounted
 	return new, mounted
 end
 
 -- The members' count by the panel's title, once the service said it.
-local function label(p: Panel)
-	local shown, got = panel(p), p.members
+local function label()
+	local shown, got = panel(), state.members
 	if shown then
 		shown:set_label(if got then tostring(got.total) else nil)
 	end
@@ -209,74 +209,67 @@ end
 
 -- Asks the room's service who's in it and redraws, unless another room
 -- was shown meanwhile.
-local function fetch(p: Panel, key: string, room: string)
+local function fetch(key: string, room: string)
 	local can = backend.can[backend.split(key)]
 	local got: any, why: string? = nil, "Its service doesn't list members."
 	if can and can.members then
 		got, why = accounts.ask(key, "members", { room = room })
 	end
-	if p.key ~= key or p.room ~= room then
+	if state.key ~= key or state.room ~= room then
 		return
 	end
-	p.members, p.trouble = got, if got then nil else why or "can't list members"
-	label(p)
-	if p.view then
-		p.view:redraw()
+	state.members, state.trouble = got, if got then nil else why or "can't list members"
+	label()
+	if state.view then
+		state.view:redraw()
 	end
 end
 
 --- Shows room `room` of account `key` in the panel, opening it.
 --- It asks the service again when it opens.
 function M.show(key: string, room: string)
-	local p = state
-	local b, mounted = made(p)
-	local opened = panel(p) == nil
+	local b, mounted = made()
+	local opened = panel() == nil
 	if opened then
-		p.shown_id =
+		state.shown_id =
 			greed.panel(b, { side = "right", width = WIDTH, title = M.TITLE, focus = false }):id()
-		label(p)
+		label()
 	end
-	local moved = p.key ~= key or p.room ~= room
+	local moved = state.key ~= key or state.room ~= room
 	if moved then
-		p.key, p.room, p.members = key, room, nil
-		label(p)
+		state.key, state.room, state.members = key, room, nil
+		label()
 	end
 	if moved or opened then
-		p.trouble = nil
+		state.trouble = nil
 		mounted:redraw()
-		greed.spawn(fetch, p, key, room)
+		greed.spawn(fetch, key, room)
 	end
 end
 
-local function close(p: Panel)
-	local shown = panel(p)
-	if shown then
-		p.closing = true
-		shown:close()
-		p.closing = false
-	end
-end
-
---- Closes the panel. Closed this way it comes back with the
---- next room focused; closed by hand (`alt-m`, closing its view) it stays
---- away.
+--- Closes the panel. Closed this way it comes back with the next room
+--- focused; closed by hand (`alt-m`, closing its view) it stays away.
 function M.close()
-	close(state)
+	local shown = panel()
+	if shown then
+		state.closing = true
+		shown:close()
+		state.closing = false
+	end
 end
 
 --- Shows the panel for the room in `window`, or closes it there; it stays
 --- as asked until asked again.
 function M.toggle(window: greed.View)
-	local p = state
 	local r = room.of(window:buffer())
 	if r == nil then
 		greed.echo("the Members panel is for a room")
-	elseif panel(p) then
-		p.hidden = true
-		close(p)
+	elseif panel() then
+		state.hidden = true
+		M.close()
 	else
-		p.hidden = false
-		p.room_pane = window:id()
+		state.hidden = false
+		state.room_pane = window:id()
 		M.show(r.account, r.room)
 	end
 end
@@ -284,19 +277,19 @@ end
 -- Whether there's room for the panel by itself: the window is 120 columns
 -- or more (or, before the client said its size, the room's pane and the
 -- panel together are).
-local function wide(p: Panel, window: greed.View): boolean
+local function wide(window: greed.View): boolean
 	local size = greed.client.current().size
 	if size then
 		return size.width >= 120
 	end
 	local _, cols = window:size()
-	return (cols or 0) + (if panel(p) then WIDTH else 0) >= 120
+	return (cols or 0) + (if panel() then WIDTH else 0) >= 120
 end
 
 -- Whether the room's pane is in the tab shown.
-local function room_shown(p: Panel): boolean
+local function room_shown(): boolean
 	for _, pane in greed.tab.current().panes do
-		if pane:id() == p.room_pane then
+		if pane:id() == state.room_pane then
 			return true
 		end
 	end
@@ -310,19 +303,18 @@ local function follow(window: greed.View)
 	if not window:is_pane() then
 		return
 	end
-	local p = state
 	local r = room.of(window:buffer())
 	if r == nil then
-		if window:id() == p.room_pane or not room_shown(p) then
-			close(p)
+		if window:id() == state.room_pane or not room_shown() then
+			M.close()
 		end
 		return
 	end
 	if r.thread then
 		return
 	end
-	if panel(p) or (greed.option.get("chat-members") and wide(p, window) and not p.hidden) then
-		p.room_pane = window:id()
+	if panel() or (greed.option.get("chat-members") and wide(window) and not state.hidden) then
+		state.room_pane = window:id()
 		M.show(r.account, r.room)
 	end
 end
@@ -342,23 +334,21 @@ greed.on("selection.changed", function(event: greed.SelectionChanged)
 	end
 end)
 greed.on("view.closed", function(event: greed.ViewClosed)
-	local p = state
-	if event.view == p.shown_id then
-		p.shown_id = nil
-		p.hidden = p.hidden or not p.closing
-	elseif event.view == p.room_pane then
-		p.room_pane = nil
-		close(p)
+	if event.view == state.shown_id then
+		state.shown_id = nil
+		state.hidden = state.hidden or not state.closing
+	elseif event.view == state.room_pane then
+		state.room_pane = nil
+		M.close()
 	end
 end)
 -- An account that couldn't say who's in a room may be able to once its
 -- rooms come.
 backend.on_rooms(function(key: string)
-	local p = state
-	local r = p.room
-	if key == p.key and r and p.trouble and panel(p) then
-		p.trouble = nil
-		greed.spawn(fetch, p, key, r)
+	local r = state.room
+	if key == state.key and r and state.trouble and panel() then
+		state.trouble = nil
+		greed.spawn(fetch, key, r)
 	end
 end)
 

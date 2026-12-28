@@ -893,7 +893,7 @@ test("a command that only looks at the project runs unasked, unless you say othe
 		{
 			run("cat /etc/hostname"),
 			run("ls", "shell_run", { cwd = "/etc" }),
-			-- It would run in the project shown, which is another.
+			-- It would run in the session's project, which is another.
 			run("ls", "shell_run"),
 			run("ls", "shell_run", { env = { PATH = "." } }),
 			run("cat a.txt > b.txt"),

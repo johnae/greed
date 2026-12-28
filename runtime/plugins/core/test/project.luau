@@ -24,7 +24,7 @@ test("without a marker, the root is the starting directory", function(t)
 	assert(root == greed.fs.cwd() or string.sub(dir, 1, #root) == root, root)
 end)
 
-test("paths resolve from the shown project's root, wherever Greed started", function(t)
+test("paths resolve from the project's root, wherever Greed started", function(t)
 	local dir = t:tempdir({ [".git/HEAD"] = "", ["src/a.rs"] = "" })
 	greed.project.set_root(dir)
 	assert(greed.fs.cwd() ~= dir, "the project isn't where Greed started")
@@ -317,7 +317,7 @@ test("outside a repository, the folder trusted is the one the language server ru
 	greed.option.set("project-trust", "off")
 end)
 
-test("greed.fs takes a relative path from the shown project's root", function(t)
+test("greed.fs takes a relative path from the project's root", function(t)
 	local dir = t:tempdir({ [".git/HEAD"] = "", ["notes/a.md"] = "from the project\n" })
 	greed.project.set_root(dir)
 	assert(greed.fs.cwd() ~= dir, "not where Greed started")

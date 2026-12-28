@@ -62,10 +62,9 @@ frame for each. A client says which protocol it speaks when it attaches,
 and the session refuses clients it can't talk to.
 
 The editor acts for one client at a time, and every command, key and event
-handler knows which. Clients that follow share one layout of projects,
-tabs and panes, each with its own focus and zoom; an independent client
-has a layout of its own, a copy of the shared one with views of its own.
-Floats are placed in shares of the screen, so they keep their proportions
+handler knows which. Clients that follow share one layout of tabs and
+panes, each with its own focus and zoom; an independent client has a
+layout of its own, a copy of the shared one with views of its own. Floats are placed in shares of the screen, so they keep their proportions
 on screens of other sizes, and the ones a client opens, like a picker, are
 drawn for it alone. A view can be laid out at one size for every client,
 as a terminal is for the client typing into it; the others crop or scale

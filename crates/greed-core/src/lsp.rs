@@ -547,11 +547,11 @@ impl Lsp {
 
     /// Where `config`'s server runs for the file at `path`: `None` when it
     /// only runs where one of its `when` files is and there's none.
-    fn root_of(config: &ServerConfig, path: &Path, projects: &[PathBuf]) -> Option<PathBuf> {
+    fn root_of(config: &ServerConfig, path: &Path, project: &Path) -> Option<PathBuf> {
         if config.when.is_empty() {
-            Some(server_root(path, &config.root_markers, projects))
+            Some(server_root(path, &config.root_markers, project))
         } else {
-            marked_root(path, &config.when, projects)
+            marked_root(path, &config.when, project)
         }
     }
 
@@ -596,11 +596,11 @@ impl Lsp {
     /// first use. Returns an error for each server that couldn't be reached
     /// or was given up on.
     pub fn sync(&mut self, editor: &Editor) -> Vec<LspError> {
-        let projects = project_roots(editor);
+        let project = editor.project_root();
         let mut errors = std::mem::take(&mut self.given_up);
         let mut sent: HashMap<BufferId, Vec<ServerId>> = HashMap::new();
         for buffer in editor.buffers() {
-            let servers = self.sync_buffer(buffer, &projects, &mut errors);
+            let servers = self.sync_buffer(buffer, project, &mut errors);
             sent.insert(buffer.id(), servers);
         }
         self.placed
@@ -626,14 +626,14 @@ impl Lsp {
     fn sync_buffer(
         &mut self,
         buffer: &Buffer,
-        projects: &[PathBuf],
+        project: &Path,
         errors: &mut Vec<LspError>,
     ) -> Vec<ServerId> {
         let (Some(path), Some(language)) = (buffer.path(), buffer.language()) else {
             return Vec::new();
         };
         let mut servers = Vec::new();
-        for (name, root) in self.place(buffer.id(), path, language, projects) {
+        for (name, root) in self.place(buffer.id(), path, language, project) {
             match self.server_for(language, &name, &root) {
                 Ok(Some(server)) => servers.push(server),
                 Ok(None) => {}
@@ -661,13 +661,13 @@ impl Lsp {
         buffer: BufferId,
         path: &Path,
         language: &str,
-        projects: &[PathBuf],
+        project: &Path,
     ) -> Vec<(String, PathBuf)> {
         if let Some(placed) = self.placed_of(buffer, path, language) {
             return placed.roots.clone();
         }
         let roots: Vec<(String, PathBuf)> = (self.configs_of(language).into_iter())
-            .filter_map(|c| Some((c.name.clone(), Self::root_of(c, path, projects)?)))
+            .filter_map(|c| Some((c.name.clone(), Self::root_of(c, path, project)?)))
             .collect();
         self.placed.insert(
             buffer,
@@ -932,8 +932,8 @@ impl Lsp {
         if let Some(placed) = self.placed_of(buffer.id(), path, language) {
             return placed.roots.first().map(|(_, root)| root.clone());
         }
-        let projects = project_roots(editor);
-        (self.configs_of(language).into_iter()).find_map(|c| Self::root_of(c, path, &projects))
+        let project = editor.project_root();
+        (self.configs_of(language).into_iter()).find_map(|c| Self::root_of(c, path, project))
     }
 
     /// Whether one of `buffer`'s servers is held back until its folder is
@@ -943,11 +943,11 @@ impl Lsp {
         let (Some(path), Some(language)) = (buffer.path(), buffer.language()) else {
             return false;
         };
-        let projects = project_roots(editor);
+        let project = editor.project_root();
         self.configs_of(language).into_iter().any(|config| {
             !config.reads_only
                 && config.installed_command().is_some()
-                && Self::root_of(config, path, &projects).is_some_and(|root| !self.may_start(&root))
+                && Self::root_of(config, path, project).is_some_and(|root| !self.may_start(&root))
         })
     }
 
@@ -1498,14 +1498,14 @@ pub fn uri_path(uri: &str) -> Option<PathBuf> {
 
 /// Where a server for the file at `path` runs, as editors decide it.
 ///
-/// Inside a project, the deepest of `projects` or of the version control
+/// Inside a project, the deepest of `project` and the version control
 /// roots that holds the file, it's the topmost folder from the file up to
 /// the project's root that has one of `markers`, so a Cargo or npm
 /// workspace gets one server for all its members; without one, the
 /// project's root. Outside any project it's [`project_root`].
-pub fn server_root(path: &Path, markers: &[String], projects: &[PathBuf]) -> PathBuf {
+pub fn server_root(path: &Path, markers: &[String], project: &Path) -> PathBuf {
     let dir = existing_folder(path);
-    let Some(project) = project_of(&dir, projects) else {
+    let Some(project) = project_of(&dir, project) else {
         return project_root(path, markers);
     };
     dir.ancestors()
@@ -1519,23 +1519,21 @@ pub fn server_root(path: &Path, markers: &[String], projects: &[PathBuf]) -> Pat
 /// Where a server that only runs where one of `markers` is runs for the
 /// file at `path`: the nearest folder from the file up that has one, within
 /// the file's project when it's in one. `None` without one.
-pub fn marked_root(path: &Path, markers: &[String], projects: &[PathBuf]) -> Option<PathBuf> {
+pub fn marked_root(path: &Path, markers: &[String], project: &Path) -> Option<PathBuf> {
     let dir = existing_folder(path);
-    let project = project_of(&dir, projects);
+    let project = project_of(&dir, project);
     dir.ancestors()
         .take_while(|d| project.as_ref().is_none_or(|p| d.starts_with(p)))
         .find(|d| has_marker(d, markers))
         .map(Path::to_owned)
 }
 
-/// The innermost of `projects`, or else the repository, that holds `dir`.
-fn project_of(dir: &Path, projects: &[PathBuf]) -> Option<PathBuf> {
+/// The innermost of `project` and the repository that hold `dir`.
+fn project_of(dir: &Path, project: &Path) -> Option<PathBuf> {
     let repository = dir
         .ancestors()
         .find(|d| has_marker(d, &crate::project::MARKERS));
-    projects
-        .iter()
-        .map(PathBuf::as_path)
+    std::iter::once(project)
         .chain(repository)
         .filter(|p| dir.starts_with(p))
         .max_by_key(|p| p.components().count())
@@ -1545,14 +1543,6 @@ fn project_of(dir: &Path, projects: &[PathBuf]) -> Option<PathBuf> {
 /// What a server is called: its name, or its language's for the main one.
 fn shown_name<'a>(language: &'a str, name: &'a str) -> &'a str {
     if name.is_empty() { language } else { name }
-}
-
-fn project_roots(editor: &Editor) -> Vec<PathBuf> {
-    editor
-        .projects()
-        .iter()
-        .map(|p| p.root().to_owned())
-        .collect()
 }
 
 /// Where a server for the file at `path` runs outside a project: the

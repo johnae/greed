@@ -834,9 +834,9 @@ end
 
 -- Shows `shown` as `where` says, moving it there from wherever else it
 -- shows, or where it shows already (if nowhere, a terminal in a pane, a
--- transcript in a panel). In a pane or panel, it takes the
--- place of an agent shown there; several placed together (`sizes`) each get
--- their own.
+-- transcript as `agent-opens-in` says). In a pane or panel, it takes the
+-- place of an agent shown there; several placed together (`sizes`) each
+-- get their own.
 local function place(shown: Shown, where: Placement?, sizes: Sizes?): greed.View
 	local buffer = shown.buffer
 	local before = buffer:views()
@@ -859,8 +859,8 @@ local function place(shown: Shown, where: Placement?, sizes: Sizes?): greed.View
 	end
 	local view = found or swap or open_in(buffer, shown.name, target, sizes or {})
 	if found == nil then
-		-- Closing a view leaves the session running; the project's last
-		-- pane can't close, and goes on showing it.
+		-- Closing a view leaves the session running; the last pane can't
+		-- close, and goes on showing it.
 		for _, old in before do
 			old:close()
 		end
@@ -1097,7 +1097,7 @@ local function drop(s: Session)
 	end
 end
 
--- The sessions kept for the project shown, as the list last read them.
+-- The sessions kept for the project, as the list last read them.
 local kept: { root: string, entries: { Saved } }? = nil
 
 --- Stops `s` and, if it had a workspace, removes it.

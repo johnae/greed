@@ -576,7 +576,7 @@ for it, Greed asks in a box in the middle of the screen:
 
 `y` trusts it: its language servers start, it formats on save and its
 config runs, now and whenever it opens again. `n` or `esc` leaves it
-untrusted for this session; `:trust` trusts the shown project later. The
+untrusted for this session; `:trust` trusts the project later. The
 box stays until you answer, and other keys do nothing meanwhile. The
 folder is the project's, or the one its language server runs in when
 that's above it, like a `Cargo.toml` above a folder that isn't in a

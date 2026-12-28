@@ -57,8 +57,6 @@ test("a proposed memory is private to you, and written only once you accept it",
 	local info = assert(greed.fs.stat(path))
 	assert(string.format("%o", info.mode % 512) == "600", "only yours")
 	assert(greed.fs.stat(`{dir}/.greed/memory.md`) == nil, "nothing in the repository")
-	-- Back in the project, so it's the current one again.
-	greed.open(`{dir}/a.txt`)
 	local listed = tool("memory_list")
 	assert(listed.project[1] == `Use jj, not git ({TODAY})`, "and listed")
 	assert(#listed.shared == 0, "as a private one")
@@ -222,9 +220,6 @@ end)
 
 test("the memory-edit commands open each file, made if need be", function(t)
 	local dir = project(t)
-	greed.project.set_root(dir)
-	-- Each opens while the one before is shown: those are in no project,
-	-- so it's the shown project's.
 	local commands = {
 		{ "memory-edit", memory.personal_path() },
 		{ "memory-edit-project", memory.project_path(dir) },

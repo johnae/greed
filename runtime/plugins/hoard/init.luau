@@ -86,8 +86,8 @@ greed.on("buffer.opened", function(event: greed.BufferChanged)
 	end
 end)
 
---- Makes the notes folder the session's project, making it if there isn't
---- one, and shows the home there.
+--- Makes the notes folder, created if it isn't there, the session's
+--- project, and shows the home.
 function M.open()
 	local folder = notes.folder()
 	if greed.fs.stat(folder) == nil then

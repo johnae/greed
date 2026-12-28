@@ -506,17 +506,14 @@ impl FromLua for UserPath {
     }
 }
 
-/// `path` from the shown project's root when it's relative, as `:e` and
-/// the rest go from there, rather than from the folder Greed started in,
-/// which is another project's once a session has several.
+/// `path` from the project's root when it's relative, as `:e` and the rest
+/// go from there.
 fn from_project(lua: &Lua, path: String) -> String {
     if path.is_empty() || Path::new(&path).is_absolute() {
         return path;
     }
-    match state(lua).editor.shown_root() {
-        Some(root) => root.join(&path).to_string_lossy().into_owned(),
-        None => path,
-    }
+    let root = state(lua).editor.project_root().join(path);
+    root.to_string_lossy().into_owned()
 }
 
 /// `path` with a leading `~` as the home folder (a test's own, in tests), as

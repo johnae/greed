@@ -1,4 +1,4 @@
-//! Layouts: the projects, tabs, panes and panels a client is shown. The
+//! Layouts: the tabs, panes and panels a client is shown. The
 //! clients that follow share one layout, each with its own focus and zoom.
 //! A client can be independent instead, with a layout of its own: a copy
 //! of the one it had, with views of its own, laid out apart from then on.
@@ -24,7 +24,7 @@ impl LayoutId {
     }
 }
 
-/// A project's tabs and panels in one layout.
+/// The tabs and panels of one layout.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Arrangement {
     /// Never empty.
@@ -80,40 +80,26 @@ impl Editor {
         self.acting_client().layout
     }
 
-    /// Which project the acting client is shown, as an index.
-    pub(super) fn shown_index(&self) -> usize {
-        self.shown.get(&self.layout_id()).copied().unwrap_or(0)
+    /// The acting client's tabs and panels.
+    pub(super) fn arrangement(&self) -> &Arrangement {
+        &self.arrangements[&self.layout_id()]
     }
 
-    /// Project `p`'s tabs and panels in the acting client's layout.
-    pub(super) fn arrangement(&self, p: usize) -> &Arrangement {
-        &self.projects[p].arrangements[&self.layout_id()]
+    pub(super) fn arrangement_mut(&mut self) -> &mut Arrangement {
+        self.arrangement_of_mut(self.layout_id())
     }
 
-    /// The shown project's tabs and panels, as the acting client has them.
-    pub(super) fn shown_arrangement(&self) -> &Arrangement {
-        self.arrangement(self.shown_index())
-    }
-
-    pub(super) fn shown_arrangement_mut(&mut self) -> &mut Arrangement {
-        let (layout, p) = (self.layout_id(), self.shown_index());
-        self.arrangement_mut(layout, p)
-    }
-
-    /// Project `p`'s tabs and panels in `layout`.
-    pub(super) fn arrangement_mut(&mut self, layout: LayoutId, p: usize) -> &mut Arrangement {
-        self.projects[p]
-            .arrangements
+    /// The tabs and panels in `layout`.
+    pub(super) fn arrangement_of_mut(&mut self, layout: LayoutId) -> &mut Arrangement {
+        self.arrangements
             .get_mut(&layout)
-            .expect("every project is arranged in every layout")
+            .expect("every layout is arranged once a view opened")
     }
 
-    /// The project and tab the acting client is shown, as indices; `None`
-    /// before the first view opens.
-    pub(super) fn shown_place(&self) -> Option<(usize, usize)> {
-        let p = self.shown_index();
-        let project = self.projects.get(p)?;
-        Some((p, project.arrangements[&self.layout_id()].tab))
+    /// Which tab the acting client is shown, as an index; `None` before the
+    /// first view opens.
+    pub(super) fn shown_tab(&self) -> Option<usize> {
+        Some(self.arrangements.get(&self.layout_id())?.tab)
     }
 
     /// The layout `view` is in: the one it's a pane or panel of, or that
@@ -126,9 +112,8 @@ impl Editor {
         if let Some(float) = self.floats.iter().find(|f| f.view == view) {
             return self.tab_position(float.tab?).map(|(layout, ..)| layout);
         }
-        self.projects
+        self.arrangements
             .iter()
-            .flat_map(|p| &p.arrangements)
             .find(|(_, a)| a.panels.iter().any(|p| p.view == view))
             .map(|(layout, _)| *layout)
     }
@@ -146,7 +131,7 @@ impl Editor {
     /// what it has focused, as when another tab is shown.
     pub(super) fn settle_focus_of(&mut self, id: ClientId) {
         let acting = std::mem::replace(&mut self.acting, id);
-        if !self.projects.is_empty() && !self.is_shown(self.focus()) {
+        if !self.arrangements.is_empty() && !self.is_shown(self.focus()) {
             self.focus_main();
         }
         self.acting = acting;
@@ -190,8 +175,7 @@ impl Editor {
         let (from, to) = (self.layout_id(), LayoutId::own(self.acting));
         let mut copies = HashMap::new();
         let mut tabs = HashMap::new();
-        for p in 0..self.projects.len() {
-            let original = self.projects[p].arrangements[&from].clone();
+        if let Some(original) = self.arrangements.get(&from).cloned() {
             for view in original.views() {
                 let copy = self.copy_view(view);
                 copies.insert(view, copy);
@@ -209,7 +193,7 @@ impl Editor {
             for panel in &mut arrangement.panels {
                 panel.view = copies[&panel.view];
             }
-            self.projects[p].arrangements.insert(to, arrangement);
+            self.arrangements.insert(to, arrangement);
         }
         // The floats that belong to a tab go with its copy.
         let floats: Vec<Float> = self
@@ -246,8 +230,6 @@ impl Editor {
         }
         client.focus = renamed(client.focus);
         client.layout = to;
-        let shown = self.shown.get(&from).copied().unwrap_or(0);
-        self.shown.insert(to, shown);
         let mut opened: Vec<(ViewId, ViewId)> = copies.into_iter().collect();
         opened.sort_unstable();
         LayoutChange {
@@ -274,11 +256,9 @@ impl Editor {
         let was_in = self.views().get(&self.focus()).map(|v| v.buffer);
         let mut closed = Vec::new();
         let mut tabs = Vec::new();
-        for project in &mut self.projects {
-            if let Some(arrangement) = project.arrangements.remove(&own) {
-                closed.extend(arrangement.views());
-                tabs.extend(arrangement.tabs.iter().map(Tab::id));
-            }
+        if let Some(arrangement) = self.arrangements.remove(&own) {
+            closed.extend(arrangement.views());
+            tabs.extend(arrangement.tabs.iter().map(Tab::id));
         }
         closed.extend(
             self.floats
@@ -291,7 +271,6 @@ impl Editor {
         for view in &closed {
             self.remove_view(*view);
         }
-        self.shown.remove(&own);
         self.acting_client_mut().layout = LayoutId::SHARED;
         if !self.views().contains_key(&self.focus()) {
             // It goes on in what it was in, where the others show that.

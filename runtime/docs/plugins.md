@@ -119,8 +119,8 @@ plugin to another:
 - Event handlers run with their own plugin's capabilities, whatever caused
   the event: they're that plugin reacting to what happened. Plugins can't
   send events of their own.
-- Calling what another plugin offers (`require("@core").project.open(dir)`)
-  works with what both plugins may: if `open` writes a file, the caller
+- Calling what another plugin offers (`require("@core").file.write(path, text)`)
+  works with what both plugins may: as `write` writes a file, the caller
   needs `fs.write` too. The same goes for a function one plugin hands
   another, like a picker callback or a hook, and for coroutines a plugin
   makes: every plugin whose code is running counts. So the plugins Greed
@@ -690,14 +690,14 @@ Buffers know their files by full path, with `.` and `..` worked out, so
 written (or gives nil, without opening it), and `greed.buffer(id)` finds one
 by its id, as events give it. Paths an agent or a user gives a plugin are
 relative to the project, and so are relative paths `greed.fs` takes:
-`greed.fs.read("notes.md")` reads the shown project's `notes.md`, wherever
+`greed.fs.read("notes.md")` reads the project's `notes.md`, wherever
 Greed started. `core.project` turns them into full paths and back:
 
 ```luau
 local core = require("@core")
-core.project.resolve("src/main.rs")    -- the shown project's root/src/main.rs; ~ is home
+core.project.resolve("src/main.rs")    -- the project's root/src/main.rs; ~ is home
 core.project.resolve("a.rs", "/tmp/x") -- from another folder
-core.project.current()                 -- the shown project's root, whichever file you're in
+core.project.current()                 -- the project's root, whichever file you're in
 core.project.roots()                   -- that, then the folders added to it: what to search
 core.project.relative(path)            -- "src/main.rs", or the full path outside the project
 core.project.short(path)               -- like relative, but "~/..." under your home folder
@@ -923,22 +923,18 @@ with the `indents` query and `require("@core").indent.provider`, whose
 functions get the buffer and the place a line break goes in and return the
 new line's indent.
 
-The editor can have several projects open. `greed.project.current()` is
-the one shown, with its `root`; `greed.project.open`, `switch` and `close`
-manage them, and `buffer:project()` and `view:project()` say which one a
-buffer or view belongs to. Panels belong to the project they were opened in,
-so a plugin that keeps one (like a results panel) should keep one per
-project.
+A session is for one project: `greed.project.current().root` is its folder.
+`greed.project.set_root` makes it another one, for an app whose session
+works in a folder of its own, like Hoard in your notes. To go to another
+project, go to its session: `greed.session.switch({ path = folder })`.
 
-Each project has tabs (`greed.tab.list`, `new`, `switch`, `close`,
-`rename`), and each tab has panes laid out side by side and one above
-another. `view:split("right", buffer)` opens a pane, `view:neighbor("left")`
-finds the one beside it, `view:resize("down", 2)` moves its edge, and
+There are tabs (`greed.tab.list`, `new`, `switch`, `close`, `rename`), and
+each has panes laid out side by side and one above another.
+`view:split("right", buffer)` opens a pane, `view:neighbor("left")` finds
+the one beside it, `view:resize("down", 2)` moves its edge, and
 `view:close()` closes it. `greed.view()` is the focused view, `greed.view(id)`
 the view with that id (nil once it's closed), and the shown tab's active
-pane is where `greed.open` opens files. Tab ids work whichever project the
-tab is in: `greed.tab.switch` and `view:focus()` on a tab or view of
-another project show that project.
+pane is where `greed.open` opens files.
 
 With more than one tab the tab line lists them. With one, it shows what
 `greed.tab.set_line(pieces)` set, if anything: each piece is `{ text,

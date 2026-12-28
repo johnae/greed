@@ -7,8 +7,8 @@ follows them on each machine, and how machines follow each other.
 
 ## Sessions and clients
 
-A session is a Greed running in the background, normally one per project,
-named after its folder. What you look at is a client attached to it: a
+A session is a Greed running in the background for one project, named after
+its folder. What you look at is a client attached to it: a
 terminal, a window (`greed --gui`), or a terminal on another machine over
 `greed ssh`. A client always attaches to one session.
 

@@ -427,7 +427,7 @@ function M.busy_node(): core.UiNode?
 end
 
 -- Drawn again as what greed-mail is busy with changes, the list and the
--- drawers' accounts.
+-- drawer's accounts.
 backend.on_busy(function()
 	counted()
 end)

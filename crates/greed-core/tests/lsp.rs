@@ -848,32 +848,29 @@ fn servers_run_in_the_topmost_root_inside_a_project_or_the_project_itself() {
     }
     let cargo = vec!["Cargo.toml".to_owned()];
     let file = repo.join("crates/a/src/lib.rs");
+    let elsewhere = dir.join("elsewhere");
     // In a repository: the workspace at its top, not the member crate, and
     // nothing above the repository.
-    assert_eq!(server_root(&file, &cargo, &[]), repo);
+    assert_eq!(server_root(&file, &cargo, &elsewhere), repo);
     // Without markers, the repository's root.
-    assert_eq!(server_root(&file, &[], &[]), repo);
+    assert_eq!(server_root(&file, &[], &elsewhere), repo);
     let none = vec!["none.toml".to_owned()];
-    assert_eq!(server_root(&file, &none, &[]), repo);
-    // An open project inside it bounds it too: the deepest one counts.
+    assert_eq!(server_root(&file, &none, &elsewhere), repo);
+    // A project around the repository doesn't widen that, one inside it
+    // bounds it too.
+    assert_eq!(server_root(&file, &cargo, &dir), repo);
     let crates = repo.join("crates");
-    assert_eq!(
-        server_root(&file, &cargo, &[dir.clone(), crates.clone()]),
-        repo.join("crates/a")
-    );
-    assert_eq!(
-        server_root(&file, &[], std::slice::from_ref(&crates)),
-        crates
-    );
-    // An open project around a folder with no repository.
+    assert_eq!(server_root(&file, &cargo, &crates), repo.join("crates/a"));
+    assert_eq!(server_root(&file, &[], &crates), crates);
+    // A project around a folder with no repository.
     let loose = dir.join("loose/src/main.rs");
     assert_eq!(
-        server_root(&loose, &cargo, &[dir.join("loose")]),
+        server_root(&loose, &cargo, &dir.join("loose")),
         dir.join("loose")
     );
     // Outside any project: the nearest marker, or the file's folder.
-    assert_eq!(server_root(&loose, &cargo, &[]), dir.join("loose"));
-    assert_eq!(server_root(&loose, &[], &[]), dir.join("loose/src"));
+    assert_eq!(server_root(&loose, &cargo, &elsewhere), dir.join("loose"));
+    assert_eq!(server_root(&loose, &[], &elsewhere), dir.join("loose/src"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

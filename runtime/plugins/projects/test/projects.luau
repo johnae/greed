@@ -160,3 +160,26 @@ test("a failing command says so and the rest still count", function(t)
 	)
 	projects.sources({})
 end)
+
+test("every session of a project is listed, this one's too", function(t)
+	local root = greed.project.current().root
+	local other = t:tempdir({ [".git/HEAD"] = "" })
+	remember(other)
+	local running = projects.sessions
+	projects.sessions = function(): { greed.SessionInfo }
+		return {
+			{ name = "app", root = root, current = true },
+			{ name = "app-2", root = root, current = false },
+			{ name = "other", root = other, current = false },
+			{ name = "other-2", root = other, current = false },
+		}
+	end
+	t:buffer("|x")
+	t:keys("space P")
+	projects.sessions = running
+	local text = picker_text()
+	for _, name in { "app%-2", "other", "other%-2" } do
+		assert(string.find(text, `goes to session {name}%f[^%w-]`), text)
+	end
+	assert(not string.find(text, "starts a session", 1, true), "it has one: " .. text)
+end)

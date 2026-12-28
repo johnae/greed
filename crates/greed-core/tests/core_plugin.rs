@@ -413,6 +413,65 @@ fn every_style_name_the_plugins_use_is_in_the_theme() {
     assert!(missing.is_empty(), "no theme entry for {missing:?}");
 }
 
+/// What `greed PATH` does in a session that's running: a file opens, there
+/// yet or not, and only a folder outside the project says where to go.
+#[test]
+fn attaching_with_a_path_opens_a_file_and_stays_in_the_project() {
+    let temp = std::env::temp_dir().canonicalize().unwrap();
+    let dir = temp.join(format!("greed-attach-path-{}", std::process::id()));
+    let app = dir.join("app");
+    std::fs::create_dir_all(app.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join("other")).unwrap();
+    std::fs::write(app.join("a.txt"), "a").unwrap();
+    std::os::unix::fs::symlink(&app, dir.join("link")).unwrap();
+    sessions::private();
+    let mut editor = greed_core::Editor::new(greed_text::ClientId(1));
+    editor.open("file", "", None);
+    editor.set_project_root(app.clone());
+    let host = greed_core::luau::Host::new(editor).unwrap();
+    host.use_test_home(dir.join("home"));
+    host.load_dirs(&[core()]).unwrap();
+    let attach = |path: &Path| {
+        host.with_editor_mut(greed_core::Editor::take_messages);
+        let opening = greed_core::control::Opening::Nothing;
+        host.client_attached(greed_core::FIRST_CLIENT, path.to_str(), opening, false)
+            .unwrap();
+        host.with_editor_mut(greed_core::Editor::take_messages)
+            .join("\n")
+    };
+    let shown = || {
+        host.eval("return require('@greed').view():buffer():path()")
+            .unwrap()
+    };
+
+    // Coming to it, with a path or without, puts it in the recent projects.
+    let recent = "return table.concat(require('@core').project.recent(), ' ')";
+    assert_eq!(host.eval(recent).unwrap(), "");
+    host.client_attached(
+        greed_core::FIRST_CLIENT,
+        None,
+        greed_core::control::Opening::Nothing,
+        false,
+    )
+    .unwrap();
+    assert_eq!(host.eval(recent).unwrap(), app.to_str().unwrap());
+
+    for file in [app.join("a.txt"), app.join("new.txt")] {
+        attach(&file);
+        assert_eq!(shown(), file.to_str().unwrap());
+    }
+    let before = shown();
+    for inside in [app.clone(), app.join("src"), dir.join("link")] {
+        assert_eq!(attach(&inside), "", "{}", inside.display());
+    }
+    let said = attach(&dir.join("other"));
+    assert!(said.contains(":project goes to"), "{said}");
+    assert_eq!(shown(), before);
+    let root = host.eval("return require('@greed').project.current().root");
+    assert_eq!(root.unwrap(), app.to_str().unwrap());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// No default plugin replaces another's command or hides another's keys,
 /// and every key runs a command that exists.
 #[test]

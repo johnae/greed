@@ -2221,7 +2221,7 @@ impl<M: Measure> Renderer<M> {
         let line = text.byte_to_line(head);
         let column = text.byte_to_char(head) - text.line_to_char(line) + 1;
         // Files in the project show from its root.
-        let root = editor.current_project().root();
+        let root = editor.project_root();
         let middle = match message {
             Some(message) => span(&status_message(message), Tag::MESSAGE),
             None => span(

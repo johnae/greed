@@ -1,7 +1,7 @@
 //! The editor's authoritative state: buffers, views, the current mode and
 //! the keymap. Everything here is plain Rust; the Luau host drives it.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -327,67 +327,6 @@ pub struct Panel {
     pub options: PanelOptions,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ProjectId(pub u32);
-
-/// A folder being worked on: its tabs of panes, and panels, in each layout.
-/// Buffers opened while it's current belong to it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Project {
-    id: ProjectId,
-    root: PathBuf,
-    /// Its tabs and panels in the shared layout and in each independent
-    /// client's.
-    arrangements: BTreeMap<LayoutId, Arrangement>,
-}
-
-impl Project {
-    pub fn id(&self) -> ProjectId {
-        self.id
-    }
-
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
-    /// Every pane of every tab, then the panels, in every layout.
-    pub fn views(&self) -> impl Iterator<Item = ViewId> + '_ {
-        self.arrangements.values().flat_map(Arrangement::views)
-    }
-}
-
-/// The project the acting client is shown.
-#[derive(Debug, Clone, Copy)]
-pub struct CurrentProject<'a> {
-    project: &'a Project,
-    main: ViewId,
-}
-
-impl std::ops::Deref for CurrentProject<'_> {
-    type Target = Project;
-
-    fn deref(&self) -> &Project {
-        self.project
-    }
-}
-
-impl<'a> CurrentProject<'a> {
-    /// The active pane of the shown tab: where files open, and what the
-    /// status line describes.
-    pub fn main(&self) -> ViewId {
-        self.main
-    }
-
-    /// The project, borrowed from the editor rather than from this.
-    pub fn project(&self) -> &'a Project {
-        self.project
-    }
-
-    pub fn root(&self) -> &'a Path {
-        &self.project.root
-    }
-}
-
 /// Another session for a client to go to: a session by name, or the session
 /// of the project a path is in (opening the path), started if it isn't
 /// running; on another machine, over `greed ssh`, with `host`. With
@@ -494,14 +433,11 @@ pub struct Editor {
     asks: HashMap<u64, (ClientId, crossbeam_channel::Sender<Option<Answer>>)>,
     asked: u64,
     fake_clipboard_image: Option<Vec<u8>>,
-    /// Open projects, each with its own main view and panels. Empty until the
-    /// first view opens.
-    projects: Vec<Project>,
-    /// Every layout, the shared one and each independent client's, with the
-    /// project it shows: an index into `projects`.
-    shown: BTreeMap<LayoutId, usize>,
-    /// The project each buffer was opened in.
-    buffer_projects: HashMap<BufferId, ProjectId>,
+    /// The folder of the project being worked on.
+    project_root: PathBuf,
+    /// The tabs and panels of every layout, the shared one and each
+    /// independent client's. Empty until the first view opens.
+    arrangements: BTreeMap<LayoutId, Arrangement>,
     /// Floating views, bottom first.
     floats: Vec<Float>,
     next_id: u32,
@@ -553,9 +489,8 @@ impl Editor {
             asks: HashMap::new(),
             asked: 0,
             fake_clipboard_image: None,
-            projects: Vec::new(),
-            shown: BTreeMap::from([(LayoutId::SHARED, 0)]),
-            buffer_projects: HashMap::new(),
+            project_root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            arrangements: BTreeMap::new(),
             floats: Vec::new(),
             next_id: 1,
             keymap: Keymap::default(),
@@ -795,8 +730,7 @@ impl Editor {
     }
 
     /// Opens a buffer in a new view and focuses it. The first view opened
-    /// becomes the main view of the first project, rooted in the current
-    /// directory.
+    /// becomes the main view.
     pub fn open(&mut self, kind: &str, text: &str, path: Option<PathBuf>) -> (BufferId, ViewId) {
         let id = BufferId(self.next_id());
         let mut buffer = Buffer::new(id, kind, text);
@@ -806,38 +740,28 @@ impl Editor {
             buffer = buffer.with_path(path);
         }
         let view = self.add_view(id, Selection::point(0));
-        if self.projects.is_empty() {
-            let root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-            self.add_project(root, view);
+        if self.arrangements.is_empty() {
+            self.arrange_first(view);
         }
-        self.insert_buffer(buffer);
+        self.buffers.insert(id, buffer);
         (id, view)
     }
 
     /// Creates a buffer without showing it.
     pub fn create_buffer(&mut self, kind: &str, text: &str) -> BufferId {
         let id = BufferId(self.next_id());
-        self.insert_buffer(Buffer::new(id, kind, text));
+        self.buffers.insert(id, Buffer::new(id, kind, text));
         id
     }
 
-    /// Adds `buffer`, belonging to the current project.
-    fn insert_buffer(&mut self, buffer: Buffer) {
-        if let Some(project) = self.projects.get(self.shown_index()) {
-            self.buffer_projects.insert(buffer.id(), project.id);
-        }
-        self.buffers.insert(buffer.id(), buffer);
-    }
-
-    /// Adds a project at `root` with `main` as the main view of its one tab
-    /// in the acting client's layout, and shows it there. Every other
-    /// layout gets a tab of its own showing the same buffer.
-    fn add_project(&mut self, root: PathBuf, main: ViewId) -> ProjectId {
-        let id = ProjectId(self.next_id());
+    /// Makes `main` the main view of the one tab of the acting client's
+    /// layout. Every other layout gets a tab of its own showing the same
+    /// buffer.
+    fn arrange_first(&mut self, main: ViewId) {
         let buffer = self.view(main).buffer;
         let acting = self.layout_id();
-        let layouts: Vec<LayoutId> = self.shown.keys().copied().collect();
-        let mut arrangements = BTreeMap::new();
+        let mut layouts: BTreeSet<LayoutId> = self.clients.values().map(|c| c.layout).collect();
+        layouts.insert(LayoutId::SHARED);
         for layout in layouts {
             let pane = if layout == acting {
                 main
@@ -850,127 +774,20 @@ impl Editor {
                     .tabs
                     .insert(tab.id(), TabState::new(main));
             }
-            arrangements.insert(layout, Arrangement::new(tab));
+            self.arrangements.insert(layout, Arrangement::new(tab));
         }
-        self.projects.push(Project {
-            id,
-            root,
-            arrangements,
-        });
-        let index = self.projects.len() - 1;
-        self.shown.insert(acting, index);
         self.settle_others();
-        id
     }
 
-    /// Opens a project at `root` with an empty main view, and shows it.
-    pub fn open_project(&mut self, root: PathBuf) -> ProjectId {
-        let id = BufferId(self.next_id());
-        self.buffers.insert(id, Buffer::new(id, "file", ""));
-        let view = self.add_view(id, Selection::point(0));
-        let project = self.add_project(root, view);
-        self.buffer_projects.insert(id, project);
-        project
+    /// The folder of the project being worked on: where the editor started,
+    /// unless [`Editor::set_project_root`] said otherwise.
+    pub fn project_root(&self) -> &Path {
+        &self.project_root
     }
 
-    /// Shows the project `id`. Returns false if there is no such project.
-    pub fn switch_project(&mut self, id: ProjectId) -> bool {
-        let Some(index) = self.projects.iter().position(|p| p.id == id) else {
-            return false;
-        };
-        let layout = self.layout_id();
-        self.shown.insert(layout, index);
-        self.focus_main();
-        self.settle_others();
-        true
-    }
-
-    /// Closes project `id`: its views, and the buffers opened in it. The
-    /// last project can't be closed; returns false for it.
-    pub fn close_project(&mut self, id: ProjectId) -> bool {
-        let Some(index) = self.projects.iter().position(|p| p.id == id) else {
-            return false;
-        };
-        if self.projects.len() == 1 {
-            return false;
-        }
-        let project = self.projects.remove(index);
-        for view in project.views() {
-            self.remove_view(view);
-        }
-        for arrangement in project.arrangements.values() {
-            for tab in &arrangement.tabs {
-                self.forget_tab(tab.id());
-            }
-        }
-        let owned: Vec<BufferId> = self
-            .buffer_projects
-            .iter()
-            .filter(|(_, owner)| **owner == id)
-            .map(|(buffer, _)| *buffer)
-            .collect();
-        for buffer in owned {
-            if !self.shown(buffer) {
-                self.remove_buffer(buffer);
-            }
-        }
-        // The same project stays current unless it was the one closed; then
-        // the one after it takes over, or the one before at the end.
-        let last = self.projects.len() - 1;
-        for shown in self.shown.values_mut() {
-            if index < *shown {
-                *shown -= 1;
-            }
-            *shown = (*shown).min(last);
-        }
-        self.as_each_client(Self::focus_main);
-        true
-    }
-
-    /// Open projects, in the order they were opened.
-    pub fn projects(&self) -> &[Project] {
-        &self.projects
-    }
-
-    /// The root of the project shown, if there's one yet.
-    pub fn shown_root(&self) -> Option<&Path> {
-        self.projects.get(self.shown_index()).map(Project::root)
-    }
-
-    /// Makes `root` the folder of the project shown, which keeps what's open.
+    /// Makes `root` the project's folder, keeping what's open.
     pub fn set_project_root(&mut self, root: PathBuf) {
-        let shown = self.shown_index();
-        if let Some(project) = self.projects.get_mut(shown) {
-            project.root = root;
-        }
-    }
-
-    /// The project shown. Panics before the first view opens.
-    pub fn current_project(&self) -> CurrentProject<'_> {
-        let current = self.shown_index();
-        CurrentProject {
-            project: &self.projects[current],
-            main: self.main_of(current),
-        }
-    }
-
-    /// The tabs of project `id` as the acting client has them, in its
-    /// layout; `None` without such a project.
-    pub fn project_tabs(&self, id: ProjectId) -> Option<Vec<TabView<'_>>> {
-        let p = self.projects.iter().position(|p| p.id == id)?;
-        let tabs = &self.arrangement(p).tabs;
-        Some(tabs.iter().map(|t| self.tab_view(t)).collect())
-    }
-
-    /// The project `buffer` was opened in.
-    pub fn buffer_project(&self, buffer: BufferId) -> Option<ProjectId> {
-        self.buffer_projects.get(&buffer).copied()
-    }
-
-    /// The project `view` is a pane or panel of; none for a floating view.
-    pub fn view_project(&self, view: ViewId) -> Option<ProjectId> {
-        let project = self.projects.iter().find(|p| p.views().any(|v| v == view));
-        project.map(|p| p.id)
+        self.project_root = root;
     }
 
     /// Makes `buffer` read-only, so only plugins can change it, or editable.
@@ -1214,7 +1031,7 @@ impl Editor {
         }
         let buffer = self.file_buffer(path)?;
         let id = buffer.id();
-        self.insert_buffer(buffer);
+        self.buffers.insert(id, buffer);
         Ok(id)
     }
 
@@ -1226,11 +1043,10 @@ impl Editor {
         let buffer = self.file_buffer(path)?;
         let id = buffer.id();
         let view = self.add_view(id, Selection::point(0));
-        if self.projects.is_empty() {
-            let root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-            self.add_project(root, view);
+        if self.arrangements.is_empty() {
+            self.arrange_first(view);
         }
-        self.insert_buffer(buffer);
+        self.buffers.insert(id, buffer);
         Ok((id, view))
     }
 
@@ -1415,9 +1231,7 @@ impl Editor {
         if !options.focus {
             self.acting_client_mut().focus = previous;
         }
-        self.shown_arrangement_mut()
-            .panels
-            .push(Panel { view, options });
+        self.arrangement_mut().panels.push(Panel { view, options });
         view
     }
 
@@ -1447,11 +1261,10 @@ impl Editor {
         found
     }
 
-    /// Every panel showing `view`, in any project's arrangement.
+    /// Every panel showing `view`, in any layout.
     fn panels_of_mut(&mut self, view: ViewId) -> impl Iterator<Item = &mut Panel> {
-        self.projects
-            .iter_mut()
-            .flat_map(|p| p.arrangements.values_mut())
+        self.arrangements
+            .values_mut()
             .flat_map(|a| a.panels.iter_mut())
             .filter(move |p| p.view == view)
     }
@@ -1460,7 +1273,7 @@ impl Editor {
     /// panel, or to fold the last one open in its column, which would leave
     /// the column's rows to none.
     pub fn set_folded(&mut self, view: ViewId, folded: bool) -> bool {
-        let panels = &mut self.shown_arrangement_mut().panels;
+        let panels = &mut self.arrangement_mut().panels;
         let Some(i) = panels.iter().position(|p| p.view == view) else {
             return false;
         };
@@ -1482,7 +1295,7 @@ impl Editor {
 
     /// Panels, outermost first on each side.
     pub fn panels(&self) -> &[Panel] {
-        &self.shown_arrangement().panels
+        &self.arrangement().panels
     }
 
     /// How `view` is shown, if it's a floating view.
@@ -1559,7 +1372,8 @@ impl Editor {
     }
 
     pub fn main(&self) -> ViewId {
-        self.main_of(self.shown_index())
+        let arrangement = self.arrangement();
+        self.tab_view(&arrangement.tabs[arrangement.tab]).active()
     }
 
     /// The view the status line is about: the focused one when it's a
@@ -1604,7 +1418,7 @@ impl Editor {
 
     /// Closes a view. Focus moves to the top floating view, or the main view.
     /// A buffer without a file goes away with its last view. Closing a tab's
-    /// last pane closes the tab. Returns false for the project's last pane,
+    /// last pane closes the tab. Returns false for a layout's last pane,
     /// which can't be closed.
     pub fn close(&mut self, view: ViewId) -> bool {
         if !self.views().contains_key(&view) || !self.remove_pane(view) {
@@ -1619,11 +1433,7 @@ impl Editor {
             .find(|f| f.view == view)
             .map(|f| f.return_to);
         self.floats.retain(|f| f.view != view);
-        for arrangement in self
-            .projects
-            .iter_mut()
-            .flat_map(|p| p.arrangements.values_mut())
-        {
+        for arrangement in self.arrangements.values_mut() {
             arrangement.panels.retain(|p| p.view != view);
         }
         self.refocus_from(view, return_to);
@@ -2555,7 +2365,6 @@ impl Editor {
     /// Forgets `buffer`, which no view shows, and every view's place in it.
     fn remove_buffer(&mut self, buffer: BufferId) {
         self.buffers.remove(&buffer);
-        self.buffer_projects.remove(&buffer);
         for client in self.clients.values_mut() {
             for view in client.views.values_mut() {
                 view.left.remove(&buffer);

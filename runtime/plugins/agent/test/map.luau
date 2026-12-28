@@ -13,7 +13,7 @@ local PROJECT = {
 	["src/unused.rs"] = "pub fn lonely() {}\n",
 }
 
--- Opens a file in the project, so the project is the shown one.
+-- A project, the session's, with a file open.
 local function project(t: any, files: { [string]: string }?): string
 	local dir = t:tempdir(files or PROJECT)
 	greed.project.set_root(dir)
