@@ -299,13 +299,19 @@ test("an edit or write that can't be made fails before it asks", function(t)
 					name = "edit_file",
 					input = { path = "b.txt", old_text = "a", new_text = "b" },
 				},
+				{
+					id = "c4",
+					name = "write_file",
+					input = { path = "logo.png", text = "" } :: any,
+				},
 			},
 			stop = "tools",
 		},
 		{ text = "Done.", calls = {}, stop = "done" },
 	}
 	local asked = script(turns)
-	local s, dir = ask(t, "go", { ["a.txt"] = "old\n" })
+	local png = "\137PNG\r\n\26\n\0\0\0\rIHDR" .. string.rep("x", 2000)
+	local s, dir = ask(t, "go", { ["a.txt"] = "old\n", ["logo.png"] = png })
 	t:wait_for(function()
 		return s.status == "idle" or s.status == "waiting"
 	end)
@@ -322,10 +328,16 @@ test("an edit or write that can't be made fails before it asks", function(t)
 		said[3].error and string.find(said[3].text, "there's no file b.txt", 1, true),
 		said[3].text
 	)
+	assert(
+		said[4].error and string.find(said[4].text, "logo.png is a binary file (2.0 kB)", 1, true),
+		said[4].text
+	)
 	for _, entry in s.entries do
 		assert(entry.kind ~= "permission", "no question")
 	end
 	assert(greed.fs.read(`{dir}/a.txt`) == "old\n", "unchanged")
+	local kept = greed.fs.read(`{dir}/logo.png`) or ""
+	assert(string.find(kept, "IHDR" .. string.rep("x", 2000), 1, true), "the picture too")
 end)
 
 test("an edit without a path tells the model so, and the turn goes on", function(t)

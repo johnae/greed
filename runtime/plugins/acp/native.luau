@@ -745,7 +745,13 @@ end
 -- Fails saying so otherwise.
 local function overwrites(s: Session, path: string, text: string): string?
 	local old = core.file.text(path, s.cwd)
-	if old and old ~= text then
+	if old and core.text.binary(old) then
+		error(
+			`{path} is a binary file ({core.text.bytes(#old)}): write_file writes text, `
+				.. "so leave it as it is",
+			0
+		)
+	elseif old and old ~= text then
 		if last_seen(s, path) == nil then
 			error(
 				`{path} is there already and you haven't read it: read it first, `

@@ -901,7 +901,7 @@ function M.opening(
 		end
 		-- One that isn't there yet is a new file, written as text.
 		local head = greed.fs.read(path, 8192)
-		return head == nil or not string.find(head, "\0", 1, true)
+		return head == nil or not text.binary(head)
 	end
 	local out = type(way) == "table" or way == "outside" or (way == nil and DOCUMENTS[ext] == true)
 	if out and not program then

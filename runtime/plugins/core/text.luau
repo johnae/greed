@@ -536,6 +536,12 @@ function M.unquote(text: string): string
 	return string.match(text, '^"(.*)"$') or string.match(text, "^'(.*)'$") or text
 end
 
+--- Whether `text` is a binary file's bytes rather than text: a NUL in its
+--- first 8 kB, as git judges it.
+function M.binary(text: string): boolean
+	return string.find(string.sub(text, 1, 8192), "\0", 1, true) ~= nil
+end
+
 --- A size in bytes as people read it: "899 B", "142.6 kB".
 function M.bytes(n: number): string
 	if n < 1000 then
