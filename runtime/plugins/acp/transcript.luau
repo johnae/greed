@@ -784,7 +784,12 @@ local function history(buffer: greed.Buffer, s: Session): { core.UiNode }
 				gap(out)
 				out.speaker = "user"
 				out.opening = true
-				add(out, "  queued", "comment")
+				-- Up in the box takes yours back, Greed's stay.
+				add(
+					out,
+					if session.queued_by_you(s) then "  queued · up takes it back" else "  queued",
+					"comment"
+				)
 				if #queued > 0 then
 					body(out, table.concat(queued, "\n\n"), "comment")
 				end

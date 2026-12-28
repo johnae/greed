@@ -3149,7 +3149,7 @@ test(
 		assert(status_of(s) == "working", status_of(s))
 		send(t, "and this")
 		local text = greed.view():buffer():text()
-		assert(string.find(text, "  queued\n  and this\n", 1, true), text)
+		assert(string.find(text, "  queued · up takes it back\n  and this\n", 1, true), text)
 		assert(
 			string.find(bottom_line(), "waiting for anthropic · 1 queued", 1, true),
 			bottom_line()

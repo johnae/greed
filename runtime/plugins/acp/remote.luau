@@ -212,6 +212,7 @@ function M.conversation(s: Session, send: (s: Session, text: string) -> string?)
 				agent = s.agent,
 				status = s.status,
 				stops = true,
+				unqueues = true,
 				images = true,
 				-- How many finished tool calls in a row fold, as in the editor.
 				fold_steps = tonumber(greed.option.get("agent-fold-steps")),
@@ -264,6 +265,11 @@ function M.conversation(s: Session, send: (s: Session, text: string) -> string?)
 		end,
 		stop = function()
 			session.cancel(s)
+		end,
+		unqueue = function()
+			local words = session.unqueue(s)
+			s.changed()
+			return words
 		end,
 		choices = function(name: string, path: { string })
 			return offered(s, name, path) :: any

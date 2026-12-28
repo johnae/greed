@@ -711,9 +711,10 @@ end
 --- a slash command takes, as you, for `connection`: `{ type = "send", agent,
 --- text }`, which takes the photos sent before it along, `{ type = "answer",
 --- agent, option, note? }`, `{ type = "stop", agent }` or `{ type =
---- "choose", agent, name, path }`. It hears `{ type = "done", agent, of }`,
---- with `opens`, the key of the agent to go on in, when that's another now,
---- or an error saying why not.
+--- "choose", agent, name, path }` or `{ type = "unqueue", agent }`. It hears
+--- `{ type = "done", agent, of }`, with `opens`, the key of the agent to go
+--- on in, when that's another now, and `text`, the messages taken back, or
+--- an error saying why not.
 function M.talk(connection: number, message: { [string]: any })
 	local key = message.agent
 	local images: { string }? = nil
@@ -736,8 +737,8 @@ function M.talk(connection: number, message: { [string]: any })
 	if message.type == "send" then
 		method = "agent/send"
 		params = { id = where.id, text = tostring(message.text or ""), images = images }
-	elseif message.type == "stop" then
-		method = "agent/stop"
+	elseif message.type == "stop" or message.type == "unqueue" then
+		method = `agent/{message.type}`
 		params = { id = where.id }
 	elseif message.type == "choose" then
 		method = "agent/choose"
@@ -763,6 +764,7 @@ function M.talk(connection: number, message: { [string]: any })
 		agent = key,
 		of = message.type,
 		opens = if id then begin(where.place, tostring(id)) else nil,
+		text = if message.type == "unqueue" and type(got) == "table" then got.text else nil,
 	})
 end
 
@@ -926,6 +928,7 @@ local function greeting(type: string, device: devices.Device): { [string]: any }
 		docs = true,
 		-- And the images and videos in them.
 		doc_files = true,
+		unqueue = true,
 	}
 end
 
@@ -998,6 +1001,7 @@ function M.receive(connection: number, text: string)
 		message.type == "send"
 		or message.type == "answer"
 		or message.type == "stop"
+		or message.type == "unqueue"
 		or message.type == "choose"
 	then
 		M.talk(connection, message)

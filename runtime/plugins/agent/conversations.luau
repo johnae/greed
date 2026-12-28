@@ -17,6 +17,8 @@
 --                                      `question` being its id; allowing a
 --                                      `firm` one takes `confirmed`
 --   agent/stop {id}                    ends what it's doing
+--   agent/unqueue {id}                 takes back your messages it hasn't
+--                                      got yet: their `text`, as one
 --   agent/choices {id, name, path?}    what its slash command `name` takes:
 --                                      `choices` ({ { value, label, doc,
 --                                      now, more, when } }), `about`, `typed`
@@ -73,6 +75,7 @@ export type Conversation = {
 	send: (text: string, images: { string }?) -> string?,
 	answer: (answer: Answer) -> string?,
 	stop: (() -> ())?,
+	unqueue: (() -> string?)?,
 	image: ((id: string) -> (string?, string?))?,
 	choices: ((name: string, path: { string }) -> { [string]: any }?)?,
 	choose: ((name: string, path: { string }) -> (string?, string?))?,
@@ -384,6 +387,17 @@ function M.stop(request: greed.ControlRequest): { [string]: any }
 	return { stopped = true }
 end
 
+--- `agent/unqueue`: takes back the messages of yours it hasn't got yet, to
+--- change or delete; `text` is nil when none were yours.
+function M.unqueue(request: greed.ControlRequest): { [string]: any }
+	M.yours(request)
+	local unqueue = M.find((request.params or {}).id).unqueue
+	if unqueue == nil then
+		error("it doesn't queue messages", 0)
+	end
+	return { text = unqueue() }
+end
+
 -- The choices picked on the way that `path` lists.
 local function steps(path: any): { string }
 	local out: { string } = {}
@@ -428,6 +442,7 @@ registry.method("agent/send", M.send)
 registry.method("agent/image", M.image)
 registry.method("agent/answer", M.answer)
 registry.method("agent/stop", M.stop)
+registry.method("agent/unqueue", M.unqueue)
 registry.method("agent/choices", M.choices)
 registry.method("agent/choose", M.choose)
 

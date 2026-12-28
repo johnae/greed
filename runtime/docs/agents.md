@@ -86,8 +86,9 @@ before, last}` gives the ones before. `greed ctl call` reaches the session's
 methods: `agent/send {id, text}` sends a message as the transcript's box
 does, `agent/answer {id, question, option, note}` answers the question it
 waits on (`question` is the `id` in the entry's `permission`, and allowing a
-`firm` one takes `confirmed: true`), and `agent/stop {id}` ends what it's
-doing. `agent/choices {id, name}` lists what its `/model`, `/mode` or
+`firm` one takes `confirmed: true`), `agent/stop {id}` ends what it's
+doing, and `agent/unqueue {id}` takes back the messages of yours it hasn't
+got yet, as `text`. `agent/choices {id, name}` lists what its `/model`, `/mode` or
 `/effort` takes, and `agent/choose {id, name, path}` picks one (a choice with
 `more` leads to more of them: list those with it in `path`); its `/resume`
 works that way too, and answers with the `id` of the session to go on in. For
@@ -816,9 +817,9 @@ its own app. Greed's own agent reads it at its next step too, with the
 result of the tool it ran last. Other agents queue it: `› queued` at the end
 of the transcript, `thinking · 1 queued` under the box, and they get it as
 the next message once their turn ends, several together.
-It then shows where the agent got it. Stop the agent with `ctrl-c` and
-messages still queued go back in the box, before what you've typed there:
-`alt-enter` sends them, or change your mind and edit.
+It then shows where the agent got it. Until then `up` in the box takes them
+back, before what you've typed there, to change or delete; `alt-enter` sends
+them again. Stopping the agent with `ctrl-c` takes them back too.
 
 The line under the box says what the agent is doing in a word (`running`,
 `reading`, `editing` or `searching` while a tool runs, `waiting for

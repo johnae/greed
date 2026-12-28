@@ -2219,6 +2219,22 @@ local function attach_first(session: Session, images: { Attachment }?)
 	end
 end
 
+--- Whether `unqueue` has something to take back: a message of yours, or
+--- images queued with one.
+function M.queued_by_you(session: Session): boolean
+	if session.queued_images then
+		return true
+	end
+	local own: { [string]: boolean } = session.queued_by_greed or {}
+	local queued: { string } = session.queued or {}
+	for _, text in queued do
+		if not own[text] then
+			return true
+		end
+	end
+	return false
+end
+
 --- Takes your messages back out of the queue, as one, to put in the box
 --- again; their images are attached for the next message. What Greed queued
 --- for the agent stays. Nil when none of the messages are yours.

@@ -1755,7 +1755,7 @@ test("an image sent while the agent works is queued with the message, and shown 
 	assert(s.queued_images and #s.queued_images == 1, "queued")
 	t:wait(30)
 	local text = greed.view():buffer():text()
-	assert(string.find(text, "  queued\n  🖼 image 1", 1, true), text)
+	assert(string.find(text, "  queued · up takes it back\n  🖼 image 1", 1, true), text)
 	local words, images = session.take_queued(s)
 	assert(words == "" and images and #images == 1, "taken out together")
 	s.status = "idle"

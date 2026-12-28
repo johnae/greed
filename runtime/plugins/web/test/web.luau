@@ -406,6 +406,9 @@ test(
 		end
 		hub.call = function(place: any, method: string, params: any): (any, string?)
 			table.insert(called, { place = place, method = method, params = params })
+			if method == "agent/unqueue" then
+				return { text = "hello" }, nil
+			end
 			return {}, if params.text == "fail" then "it isn't running" else nil
 		end
 		local ok, err = pcall(function()
@@ -471,6 +474,12 @@ test(
 						and answered.params.confirmed == false
 						and answered.params.note == "not that"
 				)
+
+				-- What's queued comes back, to go in the page's box.
+				web.receive(1, message({ type = "unqueue", agent = "eris/greed/agent-session:1" }))
+				local taken = sent[1][#sent[1]]
+				assert(called[#called].method == "agent/unqueue", called[#called].method)
+				assert(taken.type == "done" and taken.of == "unqueue" and taken.text == "hello")
 			end)
 		end)
 		hub.stream, hub.call = stream, call

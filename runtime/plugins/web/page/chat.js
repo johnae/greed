@@ -18,6 +18,8 @@ let images = false;
 let choices = false;
 // Whether it hands out the docs agents write.
 let written = false;
+// Whether it takes back messages queued for an agent.
+let unqueues = false;
 
 /** The key of the agent open, or null. */
 export const current = () => chat && chat.key;
@@ -68,6 +70,7 @@ export function welcomed(message) {
   images = message.images === true;
   choices = message.choices === true;
   written = message.docs === true;
+  unqueues = message.unqueue === true;
   docs.welcomed(message);
   showState();
 }
@@ -302,6 +305,29 @@ function showState() {
   $("docs-open").hidden = !written || !chat;
   $("photo").hidden = !images || !session || !session.images;
   $("stop").hidden = !/^(working|waiting)$/.test(state) || !session.stops;
+  showQueued();
+}
+
+// What you sent while it worked, at the end until it goes, to take back.
+function showQueued() {
+  const session = chat?.session;
+  const queued = session?.queued || [];
+  $("queued").hidden = queued.length === 0;
+  $("queued-text").textContent = queued.join("\n\n");
+  $("unqueue").hidden = !unqueues || !session?.unqueues;
+}
+
+// Puts the messages taken back in the box, before what's typed there.
+function takenBack(text) {
+  if (!text) {
+    note("Nothing of yours is queued any more.");
+    return;
+  }
+  const box = $("message");
+  box.value = box.value.trim() ? `${text}\n\n${box.value}` : text;
+  grow();
+  showSlash();
+  box.focus();
 }
 
 // What a kind of tool call adds up to, as words for how many, as the
@@ -510,6 +536,8 @@ export function heard(message) {
       $("message").value = "";
       grow();
       showSlash();
+    } else if (message.of === "unqueue") {
+      takenBack(message.text);
     }
     $("send").disabled = false;
   } else if (message.type === "error") {
@@ -591,6 +619,7 @@ export function setup(sender, opened) {
     addPhotos(files);
   });
   $("stop").addEventListener("click", () => chat && send({ type: "stop", agent: chat.key }));
+  $("unqueue").addEventListener("click", () => chat && send({ type: "unqueue", agent: chat.key }));
   $("chat-background").addEventListener("click", () => {
     showBackground();
     $("background").showModal();

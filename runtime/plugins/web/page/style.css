@@ -203,6 +203,12 @@ button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 .entry.user { display: flex; padding: 10px 12px; background: var(--high); border-radius: 8px; }
 .entry.user::before { content: "›"; flex: none; width: 18px; color: var(--you); font-weight: 700; }
 .entry.user p { white-space: pre-wrap; }
+/* What you sent while it worked, dimmed until it goes; Edit takes it back. */
+.entry.queued { margin-top: 12px; align-items: start; gap: 8px; }
+.entry.queued[hidden] { display: none; }
+.entry.queued p { flex: 1; opacity: 0.6; }
+.entry.queued p::after { content: " · queued"; color: var(--muted); }
+.entry.queued button { flex: none; padding: 0 4px; }
 
 pre {
   margin: 0 0 8px;

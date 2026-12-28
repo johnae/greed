@@ -569,6 +569,11 @@ test("an agent is started from elsewhere, and stopped", function(t)
 		local last = s.entries[#s.entries]
 		return s.status == "working" and last ~= nil and last.text == "wait"
 	end)
+	assert(conversations.send(request({ id = id, text = "and this" })))
+	assert(s.queued and s.queued[1] == "and this", "queued")
+	local taken = conversations.unqueue(request({ id = id }))
+	assert(taken.text == "and this" and s.queued == nil, tostring(taken.text))
+	assert(conversations.unqueue(request({ id = id })).text == nil, "nothing left of yours")
 	assert(conversations.stop(request({ id = id })).stopped)
 	settled(t, s)
 	greed.project.set_root(before)
@@ -584,6 +589,7 @@ test("only greed ctl from your shell may follow, talk to or start agents", funct
 			conversations.send,
 			conversations.answer,
 			conversations.stop,
+			conversations.unqueue,
 			acp.remote.kinds,
 		}
 	do

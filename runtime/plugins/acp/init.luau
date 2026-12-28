@@ -2368,6 +2368,22 @@ greed.command({
 	end,
 })
 
+-- Takes your messages still queued for `s` back into its box, before what's
+-- typed there; false when none are yours.
+local function take_back(s: Session, ctx: greed.Context): boolean
+	local buffer = buffers[s.id]
+	local words = if buffer and buffer:valid() then session.unqueue(s) else nil
+	if buffer and words then
+		local typed = transcript.prompt(buffer)
+		transcript.set_prompt(
+			buffer,
+			if string.find(typed, "%S") then `{words}\n\n{typed}` else words,
+			if ctx.buffer == buffer then ctx.view else nil
+		)
+	end
+	return words ~= nil
+end
+
 greed.command({
 	name = "agent-stop",
 	doc = "Stop the agent's turn; messages of yours it hasn't got yet go back in the box",
@@ -2381,17 +2397,8 @@ greed.command({
 		if s == nil then
 			return
 		end
-		local buffer = buffers[s.id]
-		local words = if buffer and buffer:valid() then session.unqueue(s) else nil
+		take_back(s, ctx)
 		session.cancel(s)
-		if buffer and words then
-			local typed = transcript.prompt(buffer)
-			transcript.set_prompt(
-				buffer,
-				if string.find(typed, "%S") then `{words}\n\n{typed}` else words,
-				if ctx.buffer == buffer then ctx.view else nil
-			)
-		end
 		s.changed()
 	end,
 })
@@ -2864,6 +2871,12 @@ local function recall(ctx: greed.Context, step: number)
 	local typed = transcript.prompt(buffer)
 	local walk = recalls[buffer:id()]
 	if walk == nil or walk.shown ~= typed then
+		-- What you queued comes back first, to change or delete before it goes.
+		if step > 0 and session.queued_by_you(s) then
+			take_back(s, ctx)
+			s.changed()
+			return
+		end
 		walk = core.recall.walk(typed, sent(s))
 		recalls[buffer:id()] = walk
 	end
@@ -2877,8 +2890,8 @@ end
 
 greed.command({
 	name = "agent-history-back",
-	doc = "In a transcript's box, put the message you sent before it there, one starting with "
-		.. "what's typed; elsewhere move up",
+	doc = "In a transcript's box, take back what you queued to change or delete it, or put the "
+		.. "message you sent before it there, one starting with what's typed; elsewhere move up",
 	run = function(ctx)
 		recall(ctx, 1)
 	end,
