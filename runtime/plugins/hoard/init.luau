@@ -86,40 +86,14 @@ greed.on("buffer.opened", function(event: greed.BufferChanged)
 	end
 end)
 
---- Opens the notes folder as the project shown, making it if there isn't
---- one, and shows the home there. Other projects this session started
---- with that hold nothing go, so Hoard is only your notes.
+--- Makes the notes folder the session's project, making it if there isn't
+--- one, and shows the home there.
 function M.open()
 	local folder = notes.folder()
 	if greed.fs.stat(folder) == nil then
 		greed.fs.mkdir(folder)
 	end
-	local id: number? = nil
-	for _, project in greed.project.list() do
-		if project.root == folder then
-			id = project.id
-		end
-	end
-	if id then
-		greed.project.switch(id)
-	else
-		id = greed.project.open(folder)
-	end
-	for _, project in greed.project.list() do
-		if project.id ~= id and #core.project.unsaved_buffers() == 0 then
-			local empty = true
-			for _, buffer in greed.buffers() do
-				local path = buffer:path()
-				if path and core.project.inside(path, project.root) then
-					empty = false
-					break
-				end
-			end
-			if empty then
-				greed.project.close(project.id)
-			end
-		end
-	end
+	greed.project.set_root(folder)
 	home.show()
 end
 

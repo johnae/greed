@@ -200,7 +200,7 @@ test("space f lists the project's files, leaving ignored ones out, and opens one
 		["bin.dat"] = "\0\1\2",
 		["skip.txt"] = "",
 	})
-	greed.run("project", { args = { dir } })
+	greed.project.set_root(dir)
 	t:buffer("|x")
 	t:keys("space f")
 	local listed = items()
@@ -554,7 +554,7 @@ test(
 	"the buffer picker names files from the project's root, the last one you were in first",
 	function(t)
 		local dir = t:tempdir({ [".git/HEAD"] = "", ["src/a.rs"] = "a", ["b.md"] = "b" })
-		greed.run("project", { args = { dir } })
+		greed.project.set_root(dir)
 		greed.open(dir .. "/src/a.rs")
 		t:keys("i x esc")
 		greed.open(dir .. "/b.md")

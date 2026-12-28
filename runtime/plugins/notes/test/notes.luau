@@ -838,7 +838,7 @@ test("a project's notes folder that's a link out of it isn't listed or searched"
 	local project = t:tempdir({ [".git/HEAD"] = "ref: refs/heads/main\n", ["a.txt"] = "a\n" })
 	local ran = assert(greed.process.run({ "ln", "-s", away, `{project}/notes` }))
 	assert(ran.code == 0, ran.stderr)
-	greed.project.switch(greed.project.open(project))
+	greed.project.set_root(project)
 	greed.option.set("notes-project-folder", `{project}/notes`)
 	local function given(): string
 		return greed.json.encode({

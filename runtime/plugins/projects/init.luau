@@ -1,11 +1,10 @@
--- Projects: `space P` lists, in one picker, the projects open here, the
+-- Projects: `space P` lists, in one picker, this session's project, the
 -- sessions running on this machine, recent projects, and the projects your
 -- sources find, each saying what enter does with it. A project gets a
--- session of its own: enter switches to one open here or to its session,
--- and starts a session for one that has none. alt-o opens it here
--- instead, in this session, for work across projects; alt-enter starts a
--- new session even when one is running for it, and alt-w goes to it in
--- another window, this one staying where it is. A typed folder opens too.
+-- session of its own: enter goes to it, starting it for a project that has
+-- none. alt-enter starts a new session even when one is running for it, and
+-- alt-w goes to it in another window, this one staying where it is. A typed
+-- folder opens too.
 --
 -- Sources are folders to look in and commands that print paths:
 --
@@ -203,8 +202,8 @@ function M.known(): { Found }
 	return list
 end
 
--- Every project the picker lists: open here, running in a session, recent,
--- then found by sources, each once.
+-- Every project the picker lists: this one, those running in a session,
+-- recent, then found by sources, each once.
 local function items(): { picker.Item }
 	local list = {}
 	local listed: { [string]: boolean } = {}
@@ -218,10 +217,8 @@ local function items(): { picker.Item }
 		table.insert(list, { label = label, detail = detail, value = value })
 	end
 	-- Each says what enter does with it.
-	for _, p in greed.project.list() do
-		local detail = if p.current then "shown" else "open here"
-		add(p.root, core.project.tilde(p.root), detail, { project = p.id, root = p.root })
-	end
+	local here = greed.project.current().root
+	add(here, core.project.tilde(here), "this one", { here = true, root = here })
 	for _, s in greed.session.list() do
 		if not s.current then
 			local value = { session = s.name, root = s.root }
@@ -257,18 +254,16 @@ end
 
 greed.command({
 	name = "pick-project",
-	doc = "Go to a project: one open here, a running session, a recent one or one "
+	doc = "Go to a project: a running session, a recent one or one "
 		.. "your sources find; or type a folder to open",
 	run = function()
 		picker.pick(
-			"Projects (alt-o: open here, alt-enter: a new session, alt-w: another window)",
+			"Projects (alt-enter: a new session, alt-w: another window)",
 			items(),
 			function(item)
-				if item.value.project then
-					greed.project.switch(item.value.project)
-				elseif item.value.session then
+				if item.value.session then
 					greed.session.switch({ name = item.value.session })
-				else
+				elseif not item.value.here then
 					greed.session.switch({ path = item.value.path })
 				end
 			end,
@@ -289,11 +284,6 @@ greed.command({
 					greed.session.switch({ path = path })
 				end,
 				keys = {
-					-- In this session, beside what's open here, for work
-					-- across projects.
-					["alt-o"] = with_root(function(root)
-						core.project.open(root)
-					end),
 					["alt-enter"] = with_root(function(root)
 						greed.session.switch({ path = root, new = true })
 					end),

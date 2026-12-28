@@ -44,6 +44,15 @@ pub(super) fn module(lua: &Lua) -> LuaResult<Table> {
         })?,
     )?;
     project.set(
+        "set_root",
+        lua.create_function(|lua, root: String| {
+            state_mut(lua)
+                .editor
+                .set_project_root(PathBuf::from(root));
+            Ok(())
+        })?,
+    )?;
+    project.set(
         "open",
         lua.create_function(|lua, root: String| {
             Ok(state_mut(lua).editor.open_project(PathBuf::from(root)).0)

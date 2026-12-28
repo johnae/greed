@@ -3020,7 +3020,7 @@ test("a command the agent runs is a block of the project's shell", function(t)
 	assert(string.find(result, '"status"', 1, true), "as shell_run gives it")
 	local shell = require("@shell")
 	local found = false
-	for _, sh in shell.list(greed.project.current().id) do
+	for _, sh in shell.list() do
 		for _, block in sh.blocks do
 			found = found or (block.by == "agent" and block.command == "echo from-the-agent")
 		end

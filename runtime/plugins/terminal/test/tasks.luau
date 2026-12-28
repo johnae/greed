@@ -52,7 +52,7 @@ test("tasks come from the project's files, and space o t picks one, the last run
 		["package.json"] = '{ "scripts": { "lint": "eslint ." } }',
 		["Makefile"] = "all: build\nbuild:\n\techo building\nVAR := 1\n.PHONY: all\n",
 	})
-	greed.project.open(dir)
+	greed.project.set_root(dir)
 	local all = terminal.all_tasks(dir)
 	assert(all.lint and all.build and all.all, "npm scripts and make targets")
 	assert(all.VAR == nil and all[".PHONY"] == nil, "not variables or special targets")

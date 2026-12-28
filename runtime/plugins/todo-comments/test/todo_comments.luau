@@ -36,7 +36,8 @@ test(":todo-comments lists them across the project", function(t)
 		["src/a.rs"] = "fn a() {}\n// TODO: one\n",
 		["b.py"] = "# FIXME two\n",
 	})
-	require("@core").project.open(dir .. "/src/a.rs")
+	greed.project.set_root(dir)
+	greed.open(dir .. "/src/a.rs")
 	t:run("todo-comments")
 	local shown = table.concat(t:floats(), "\n")
 	assert(string.find(shown, "src/a.rs:2", 1, true), shown)

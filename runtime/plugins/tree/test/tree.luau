@@ -16,7 +16,7 @@ local function project(t: any): string
 		["src/lib.rs"] = "",
 		["notes.md"] = "",
 	})
-	greed.run("project", { args = { dir } })
+	greed.project.set_root(dir)
 	t:buffer("|x")
 	return dir
 end
@@ -136,23 +136,6 @@ test(
 		t:keys("space e")
 	end
 )
-
-test("each project has its own tree, rooted in the project", function(t)
-	local dir = t:tempdir({ [".git/HEAD"] = "", ["inside.txt"] = "" })
-	t:buffer("|x")
-	t:keys("space e")
-	local first = greed.view():buffer():text()
-	greed.run("project", { args = { dir } })
-	t:keys("space e")
-	assert(greed.view():buffer():kind() == "tree", "a tree of its own")
-	assert(
-		string.find(greed.view():buffer():text(), "inside.txt", 1, true) ~= nil,
-		greed.view():buffer():text()
-	)
-	greed.project.switch(greed.project.list()[1].id)
-	t:keys("space e")
-	assert(greed.view():buffer():text() == first, "the first project's tree is as it was")
-end)
 
 test("a tree closed some other way opens again", function(t)
 	t:buffer("|x")

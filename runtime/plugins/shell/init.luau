@@ -214,7 +214,7 @@ M.builtin = builtins.add
 --- The shell shown in `buffer`, if it's one.
 M.of = state.of
 
---- Every shell, or those of project `project`, oldest first.
+--- Every shell, oldest first.
 M.list = state.list
 
 --- Block `number` of `shell`, if it's still there.
@@ -226,10 +226,10 @@ function M.record(block: Block): { [string]: any }
 	return state.record(block)
 end
 
--- A name for a new shell in project `project`: "shell", "shell 2", ...
-local function new_name(project: number?): string
+-- A name for a new shell: "shell", "shell 2", ...
+local function new_name(): string
 	local taken: { [string]: boolean } = {}
-	for _, shell in state.list(project) do
+	for _, shell in state.list() do
 		taken[shell.name] = true
 	end
 	if not taken.shell then
@@ -272,12 +272,10 @@ function M.open(options: OpenOptions?): Shell
 	buffer:set_kept(true)
 	-- What's typed and printed here is nothing to save.
 	core.file.scratch(buffer)
-	local project = buffer:project() or greed.project.current().id
 	local shell: Shell = {
 		id = state.new_id(),
-		name = opts.name or new_name(project),
+		name = opts.name or new_name(),
 		buffer = buffer,
-		project = project,
 		cwd = core.project.clean(opts.cwd or here(view)),
 		oldpwd = nil,
 		env = {},
@@ -304,12 +302,11 @@ function M.open(options: OpenOptions?): Shell
 	return shell
 end
 
---- The current project's shell: its first, or a new one in its root,
+--- The project's shell: its first, or a new one in its root,
 --- opened without showing it, as tools and plugins that run programs in
 --- the project's environment want.
 function M.project(): Shell
-	local project = greed.project.current()
-	return state.list(project.id)[1] or M.open({ cwd = project.root, show = false })
+	return state.list()[1] or M.open({ cwd = greed.project.current().root, show = false })
 end
 
 --- Shows `shell` in `view` (the focused one by default) with the cursor at
@@ -753,7 +750,7 @@ greed.command({
 		if string.match(line, "^%s*$") then
 			error("shell-line needs something to run, e.g. :!cargo test", 0)
 		end
-		local shell = state.list(greed.project.current().id)[1]
+		local shell = state.list()[1]
 		if shell then
 			M.show(shell, ctx.view)
 		else
@@ -767,7 +764,7 @@ greed.command({
 	name = "pick-shell",
 	doc = "Switch to a shell of this project, or open a new one",
 	run = function(ctx)
-		local shells = state.list(greed.project.current().id)
+		local shells = state.list()
 		if #shells == 0 then
 			M.open({ view = ctx.view })
 			return
@@ -1158,14 +1155,7 @@ greed.command({
 	doc = "Pick among what runs in every shell, its output beside: enter opens it in a float, ctrl-o goes to it, ctrl-x stops it",
 	run = function()
 		local items: { picker.Item } = {}
-		local here = greed.project.current().id
-		local shells = state.list(here)
 		for _, shell in state.list() do
-			if shell.project ~= here then
-				table.insert(shells, shell)
-			end
-		end
-		for _, shell in shells do
 			for _, block in state.running(shell) do
 				local command = string.match(block.command, "^[^\n]*") or block.command
 				table.insert(items, {
@@ -1428,7 +1418,7 @@ greed.on("client.attached", function(event: greed.ClientAttached)
 	if not event.shell then
 		return
 	end
-	local shells = state.list(greed.project.current().id)
+	local shells = state.list()
 	local shell = shells[#shells]
 	if shell then
 		M.show(shell)

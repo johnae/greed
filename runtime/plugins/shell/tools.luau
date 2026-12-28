@@ -304,7 +304,7 @@ return function(shells: Shells)
 			if args.id ~= nil then
 				block = named(args)
 			elseif args.last then
-				for _, shell in state.list(greed.project.current().id) do
+				for _, shell in state.list() do
 					for _, b in shell.blocks do
 						if block == nil or b.uid > (block :: Block).uid then
 							block = b

@@ -130,7 +130,7 @@ end
 
 -- The shell to switch in: the one in view, or the project's.
 local function here(): Shell?
-	return shell.of(greed.view():buffer()) or shell.list(greed.project.current().id)[1]
+	return shell.of(greed.view():buffer()) or shell.list()[1]
 end
 
 -- Shows the context as it is now on every shell's prompt.

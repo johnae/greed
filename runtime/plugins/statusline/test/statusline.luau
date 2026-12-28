@@ -23,7 +23,7 @@ end)
 
 test("files in the project show from its root", function(t)
 	local dir = t:tempdir({ [".git/HEAD"] = "", ["src/main.rs"] = "fn main() {}" })
-	greed.project.open(dir)
+	greed.project.set_root(dir)
 	greed.open(dir .. "/src/main.rs")
 	local left = t:status()
 	assert(left and string.find(left, " src/main.rs ", 1, true), left)

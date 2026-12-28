@@ -370,7 +370,7 @@ end)
 
 test("the message says how many, where in the project, and the keys", function(t)
 	local dir = t:tempdir({ ["src/a.txt"] = "one two\n" })
-	greed.project.open(dir)
+	greed.project.set_root(dir)
 	local path = dir .. "/src/a.txt"
 	greed.open(path)
 	propose(t, path, { { old_text = "one", new_text = "1" } })
@@ -384,7 +384,7 @@ end)
 
 test("space o o lists each proposal once, with its files and changes", function(t)
 	local dir = t:tempdir({ ["a.txt"] = "one two\n", ["b.txt"] = "three\n" })
-	greed.project.open(dir)
+	greed.project.set_root(dir)
 	greed.command({
 		name = "test-propose-two",
 		run = function()

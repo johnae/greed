@@ -240,7 +240,7 @@ end)
 
 test(":w only takes a path after a space; names typed on are names", function(t)
 	local dir = t:tempdir({ [".git/HEAD"] = "", ["a.txt"] = "a", ["b.txt"] = "b" })
-	greed.run("project", { args = { dir } })
+	greed.project.set_root(dir)
 	greed.open(dir .. "/a.txt")
 	t:keys("i 1 esc")
 	greed.open(dir .. "/b.txt")
@@ -265,7 +265,7 @@ test("Vim's and Helix's buffer commands go through the open files", function(t)
 		["src/two.rs"] = "2",
 		["three.md"] = "3",
 	})
-	greed.run("project", { args = { dir } })
+	greed.project.set_root(dir)
 	for _, name in { "src/one.rs", "src/two.rs", "three.md" } do
 		greed.open(dir .. "/" .. name)
 	end

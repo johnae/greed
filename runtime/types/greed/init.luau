@@ -1078,6 +1078,8 @@ export type Projects = {
 	--- Every open project, in the order they were opened.
 	list: () -> { ProjectInfo },
 	current: () -> ProjectInfo,
+	--- Makes `root` the folder of the session's project, keeping what's open: for an app whose session works in a folder of its own, as it starts.
+	set_root: (root: string) -> (),
 	--- Opens a project rooted at `root`, with an empty main view, and shows
 	--- it. Returns its id.
 	open: (root: string) -> number,

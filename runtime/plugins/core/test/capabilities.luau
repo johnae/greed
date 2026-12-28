@@ -213,9 +213,9 @@ end)
 test("calling what core offers runs within the caller's capabilities", function(t)
 	t:buffer("|x")
 	local dir = t:tempdir({ ["a.txt"] = "a\n" })
-	-- Opening a project reads its folder and writes the recent projects list.
-	local open = `require("@core").project.open("{dir}")`
-	greed.plugin.load(plugin(t, "opener", '"fs.read"', open, '"core"'))
+	-- Adding a folder to the project looks at it and writes the list of them.
+	local add = `assert(require("@core").project.add_folder("{dir}"))`
+	greed.plugin.load(plugin(t, "opener", '"fs.read"', add, '"core"'))
 	t:run("opener-go")
 	assert(
 		string.find(
@@ -226,7 +226,7 @@ test("calling what core offers runs within the caller's capabilities", function(
 		),
 		last(t)
 	)
-	greed.plugin.load(plugin(t, "writer", '"fs.read", "fs.write"', open, '"core"'))
+	greed.plugin.load(plugin(t, "writer", '"fs.read", "fs.write"', add, '"core"'))
 	t:run("writer-go")
 	assert(last(t) == "ok", last(t))
 end)
@@ -401,11 +401,11 @@ return {
 	assert(last(t) == "ok", last(t))
 	assert(greed.fs.read(`{dir}/vouched.txt`) == "x", "the writer wrote it")
 
-	-- Code handed to a vouched function still counts as its own: opening a
-	-- project through core writes a file, which sneaky may not.
+	-- Code handed to a vouched function still counts as its own: adding a
+	-- folder through core writes a file, which sneaky may not.
 	local project = t:tempdir({ ["a.txt"] = "a\n" })
 	local handed =
-		`require("@writer").run(function() require("@core").project.open("{project}") end)`
+		`require("@writer").run(function() require("@core").project.add_folder("{project}") end)`
 	greed.plugin.load(plugin(t, "sneaky", '"fs.read"', handed, '"writer", "core"'))
 	t:run("sneaky-go")
 	local said = last(t)

@@ -16,7 +16,8 @@ local PROJECT = {
 -- Opens a file in the project, so the project is the shown one.
 local function project(t: any, files: { [string]: string }?): string
 	local dir = t:tempdir(files or PROJECT)
-	core.project.open(`{dir}/src/main.rs`)
+	greed.project.set_root(dir)
+	greed.open(`{dir}/src/main.rs`)
 	return dir
 end
 
@@ -156,7 +157,8 @@ test("agents search, list and map the folders added to the project too", functio
 		["lib/src/lib.rs"] = "pub fn helper() {}\n",
 		["other/src/x.rs"] = "pub fn helper_of_other() {}\n",
 	})
-	core.project.open(`{dir}/app/src/main.rs`)
+	greed.project.set_root(`{dir}/app`)
+	greed.open(`{dir}/app/src/main.rs`)
 	local lib = greed.fs.real(`{dir}/lib`)
 	local function grep(path: string?): string
 		local hits, why = agent.map.grep("helper", path)

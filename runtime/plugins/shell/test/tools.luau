@@ -39,7 +39,7 @@ test("shell_run runs a command in the project's shell, and gives it back as data
 	assert(type(result.duration_ms) == "number" and result.truncated == false)
 	-- It ran in a shell opened for it, which isn't shown.
 	assert(greed.view() == before and greed.view():buffer():kind() ~= "shell")
-	local shells = shell.list(greed.project.current().id)
+	local shells = shell.list()
 	assert(#shells == 1, tostring(#shells))
 	local block = assert(shells[1].blocks[1])
 	assert(block.uid == result.id and block.by == "agent" and block.runner == "pipe")
@@ -50,7 +50,7 @@ test("shell_run runs a command in the project's shell, and gives it back as data
 	assert(agent_glyph, "shown as an agent's")
 	-- The next one runs in the same shell.
 	tool("shell_run", { command = "true", cwd = dir })
-	assert(#shell.list(greed.project.current().id) == 1 and #shells[1].blocks == 2)
+	assert(#shell.list() == 1 and #shells[1].blocks == 2)
 end)
 
 test("an agent's cd and export stay in its block; env sets variables for one run", function(t)

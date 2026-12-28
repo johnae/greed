@@ -12,7 +12,7 @@ local function repo(t: test.TestContext): Jj
 		greed.fs.write(`{dir}/{name}.txt`, name .. "\n")
 		jj("commit", "-m", name)
 	end
-	greed.project.open(dir)
+	greed.project.set_root(dir)
 	return jj
 end
 
@@ -164,7 +164,7 @@ end)
 
 test("in a git repository it lists commits and shows them", function(t)
 	local dir = t:repo("git", { ["a.txt"] = "a\n" })
-	greed.project.open(dir)
+	greed.project.set_root(dir)
 	t:keys("space g l")
 	assert(string.match(rows()[1], "^@ %x+ .*first$"), rows()[1])
 	t:keys("s")

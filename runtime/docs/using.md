@@ -292,34 +292,28 @@ greed.theme.set({ ["ui.float"] = { tui = { rounded = true } } })
 ## Projects
 
 A project is the nearest folder above a file that holds `.jj` or `.git`,
-or the folder itself if none does. A session can hold several projects:
-each has its own files, main view and panels (file tree, search results),
-and the file picker, project search and tree work within the shown one,
-whichever file you're in.
+or the folder itself if none does. A session is for one project: the file
+picker, project search, tree, shells and agents all work in it, whichever
+file you're in. You can still open a file from anywhere, with `:e` and its
+path. Going to another project means going to its session.
 
 | Keys | |
 |---|---|
-| `:project PATH` | Open the project `PATH` is in here, in this session, or switch to it |
-| `space P` | Go to a project: one open here, another running session, a recent one, or one your sources find; each says what `enter` does with it. Type a folder path (`~/src/`) to list the folders in it, `tab` to go into one |
-| `alt-o` in `space P` | Open the project here, in this session, beside what's open |
+| `:project PATH` | Go to the session of the project `PATH` is in, starting it if needed |
+| `space P` | Go to a project: a running session, a recent one, or one your sources find; each says what `enter` does with it. Type a folder path (`~/src/`) to list the folders in it, `tab` to go into one |
 | `alt-enter` in `space P` | Open the project in a new session, even if one is running for it |
 | `alt-w` in `space P` | In a window, open the project in another window and keep this one; in a terminal, go to it as `enter` does |
 | `space C` or `:connect HOST` | Show a session on another machine here, as `greed ssh` does: pick from the hosts you connected to lately and those in `~/.ssh/config`, or type one |
 | `:session NAME` or `:session PATH` | Go to a running session, or to the session for a project (starting it) |
 | `space B` or `:session-back` | Go back to the session you were in before, on whichever machine; again to return |
 | `:session-home` | Go back to this machine from another: the session here you were in last |
-| `:project-close` | Close the shown project |
-| `:q` | In the last pane of the last tab, close the shown project and leave; on the last project, end the session unless something runs in it |
-| `:qa` | End the session and every project in it |
+| `:q` | In the last pane of the last tab, end the session unless something runs in it |
+| `:qa` | End the session |
 
-A project gets a session of its own by default. `enter` in `space P` goes
-to a project open here, or to the session running for it, and starts a
-session for a recent project or a folder you typed, like `greed FOLDER`
-from a terminal. Each entry says which: `(open here)`, `(goes to session
-greed)`, `(recent, starts a session)`. To work across projects in one
-session, like a library and the app using it with one buffer list and one
-grep, open the second one here with `alt-o` in `space P` or `:project
-PATH`. Like every `space` key here, `space P` is on the leader: in the
+`enter` in `space P` goes to the session running for a project, and starts
+one for a recent project or a folder you typed, like `greed FOLDER` from a
+terminal. Each entry says which: `(this one)`, `(goes to session greed)`,
+`(recent, starts a session)`. Like every `space` key here, `space P` is on the leader: in the
 vscode style, where space types, it's `ctrl-space P`.
 
 ### More folders in a project

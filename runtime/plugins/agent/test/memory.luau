@@ -6,9 +6,10 @@ local models: any = require("@models")
 
 local memory = agent.memory
 
--- A fresh project with a file open, so it's the current project.
+-- A fresh project, the session's, with a file open.
 local function project(t: any): string
 	local dir = t:tempdir({ [".git/HEAD"] = "ref: refs/heads/main\n", ["a.txt"] = "a\n" })
+	greed.project.set_root(dir)
 	greed.open(`{dir}/a.txt`)
 	return dir
 end
@@ -221,7 +222,7 @@ end)
 
 test("the memory-edit commands open each file, made if need be", function(t)
 	local dir = project(t)
-	greed.project.open(dir)
+	greed.project.set_root(dir)
 	-- Each opens while the one before is shown: those are in no project,
 	-- so it's the shown project's.
 	local commands = {

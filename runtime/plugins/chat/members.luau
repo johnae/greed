@@ -41,8 +41,7 @@ greed.option.define({
 	default = true,
 })
 
--- A project's Members panel: the room it shows and what its service said
--- of it. Each project has its own, as each has its own panels.
+-- The Members panel: the room it shows and what its service said of it.
 type Panel = {
 	key: string?,
 	room: string?,
@@ -59,30 +58,18 @@ type Panel = {
 	room_pane: number?,
 }
 
-local panels: { [number]: Panel } = {}
-
--- The current project's.
-local function here(): Panel
-	local id = greed.project.current().id
-	local p = panels[id]
-	if p == nil then
-		local made: Panel = {
-			key = nil,
-			room = nil,
-			members = nil,
-			trouble = nil,
-			buffer = nil,
-			view = nil,
-			hidden = false,
-			shown_id = nil,
-			closing = false,
-			room_pane = nil,
-		}
-		panels[id] = made
-		p = made
-	end
-	return p
-end
+local state: Panel = {
+	key = nil,
+	room = nil,
+	members = nil,
+	trouble = nil,
+	buffer = nil,
+	view = nil,
+	hidden = false,
+	shown_id = nil,
+	closing = false,
+	room_pane = nil,
+}
 
 --- A dot for whether someone's around: green online, amber away or busy,
 --- faint when offline or not known.
@@ -238,10 +225,10 @@ local function fetch(p: Panel, key: string, room: string)
 	end
 end
 
---- Shows room `room` of account `key` in the project's panel, opening it.
+--- Shows room `room` of account `key` in the panel, opening it.
 --- It asks the service again when it opens.
 function M.show(key: string, room: string)
-	local p = here()
+	local p = state
 	local b, mounted = made(p)
 	local opened = panel(p) == nil
 	if opened then
@@ -270,17 +257,17 @@ local function close(p: Panel)
 	end
 end
 
---- Closes the project's panel. Closed this way it comes back with the
+--- Closes the panel. Closed this way it comes back with the
 --- next room focused; closed by hand (`alt-m`, closing its view) it stays
 --- away.
 function M.close()
-	close(here())
+	close(state)
 end
 
 --- Shows the panel for the room in `window`, or closes it there; it stays
 --- as asked until asked again.
 function M.toggle(window: greed.View)
-	local p = here()
+	local p = state
 	local r = room.of(window:buffer())
 	if r == nil then
 		greed.echo("the Members panel is for a room")
@@ -323,7 +310,7 @@ local function follow(window: greed.View)
 	if not window:is_pane() then
 		return
 	end
-	local p = here()
+	local p = state
 	local r = room.of(window:buffer())
 	if r == nil then
 		if window:id() == p.room_pane or not room_shown(p) then
@@ -350,30 +337,28 @@ greed.on("view.resized", function(event: greed.ViewResized)
 	end
 end)
 greed.on("selection.changed", function(event: greed.SelectionChanged)
-	if event.view == greed.view() or event.view:id() == here().room_pane then
+	if event.view == greed.view() or event.view:id() == state.room_pane then
 		follow(event.view)
 	end
 end)
 greed.on("view.closed", function(event: greed.ViewClosed)
-	for _, p in panels do
-		if event.view == p.shown_id then
-			p.shown_id = nil
-			p.hidden = p.hidden or not p.closing
-		elseif event.view == p.room_pane then
-			p.room_pane = nil
-			close(p)
-		end
+	local p = state
+	if event.view == p.shown_id then
+		p.shown_id = nil
+		p.hidden = p.hidden or not p.closing
+	elseif event.view == p.room_pane then
+		p.room_pane = nil
+		close(p)
 	end
 end)
 -- An account that couldn't say who's in a room may be able to once its
 -- rooms come.
 backend.on_rooms(function(key: string)
-	for _, p in panels do
-		local r = p.room
-		if key == p.key and r and p.trouble and panel(p) then
-			p.trouble = nil
-			greed.spawn(fetch, p, key, r)
-		end
+	local p = state
+	local r = p.room
+	if key == p.key and r and p.trouble and panel(p) then
+		p.trouble = nil
+		greed.spawn(fetch, p, key, r)
 	end
 end)
 

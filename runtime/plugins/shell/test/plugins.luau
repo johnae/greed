@@ -68,13 +68,10 @@ end)
 test(
 	"shell.project gives the project's shell, opening one out of sight when there's none",
 	function(t)
-		local before = #shell.list(greed.project.current().id)
+		local before = #shell.list()
 		local first = shell.project()
 		assert(first.cwd == greed.project.current().root, first.cwd)
-		assert(
-			#shell.list(greed.project.current().id) == before + (if before == 0 then 1 else 0),
-			"one at most"
-		)
+		assert(#shell.list() == before + (if before == 0 then 1 else 0), "one at most")
 		assert(shell.project() == first, "the same one again")
 		assert(greed.view():buffer() ~= first.buffer or before > 0, "not shown when it was opened")
 	end

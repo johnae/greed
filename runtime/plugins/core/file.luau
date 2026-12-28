@@ -460,10 +460,8 @@ greed.on("view.closed", function()
 	end
 end)
 
--- Closes the window `:q` is in, if there's one to close, or else leaves
--- the shown project: with others open it closes and the terminal lets go,
--- leaving the rest running. The last one ends the session or keeps it, as
--- on-quit says. With `ask`, as VS Code's ctrl-q, it leaves whatever window
+-- Closes the window `:q` is in, if there's one to close, or else ends the
+-- session or leaves it running, as on-quit says. With `ask`, as VS Code's ctrl-q, it leaves whatever window
 -- it's in, and unsaved files ask rather than refuse. In a buffer a program
 -- waits on, it ends the wait instead.
 local function quit(force: boolean, ask: boolean?)
@@ -476,20 +474,13 @@ local function quit(force: boolean, ask: boolean?)
 	if not ask and close_window() then
 		return
 	end
-	if #greed.project.list() == 1 then
-		-- Only a session can be left running; unsaved changes are safe in it.
-		if greed.session.current() and M.keeps(greed.session.remote()) then
-			greed.detach()
-			return
-		end
-		if go_on(all_unsaved(), force, { forced = ":q!", ask = ask }) then
-			greed.quit()
-		end
+	-- Only a session can be left running; unsaved changes are safe in it.
+	if greed.session.current() and M.keeps(greed.session.remote()) then
+		greed.detach()
 		return
 	end
-	if go_on(project.unsaved_buffers(), force, { forced = ":q!", ask = ask }) then
-		greed.project.close(greed.project.current().id)
-		greed.detach()
+	if go_on(all_unsaved(), force, { forced = ":q!", ask = ask }) then
+		greed.quit()
 	end
 end
 
@@ -1083,23 +1074,17 @@ greed.command({
 	end,
 })
 
--- What views showing `closing` show instead: the file in the same project
--- you were in last, as editors go back to the one before, else the one
+-- What views showing `closing` show instead: the file you were in last, as editors go back to the one before, else the one
 -- opened last, or an empty buffer.
 local function replacement(closing: greed.Buffer): greed.Buffer
 	for _, buffer in recent.buffers() do
-		if buffer ~= closing and buffer:path() and buffer:project() == closing:project() then
+		if buffer ~= closing and buffer:path() then
 			return buffer
 		end
 	end
 	local best: greed.Buffer? = nil
 	for _, buffer in greed.buffers() do
-		if
-			buffer ~= closing
-			and buffer:path()
-			and buffer:project() == closing:project()
-			and (best == nil or buffer:id() > best:id())
-		then
+		if buffer ~= closing and buffer:path() and (best == nil or buffer:id() > best:id()) then
 			best = buffer
 		end
 	end

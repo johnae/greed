@@ -41,8 +41,8 @@ type Tree = {
 	asked: number,
 }
 
--- Each project has its own tree, in its own panel.
-local trees: { [number]: Tree } = {}
+-- The tree shown, if it is.
+local tree: Tree? = nil
 
 local function join(dir: string, name: string): string
 	return if dir == "/" then "/" .. name else dir .. "/" .. name
@@ -148,7 +148,7 @@ local function remark(t: Tree)
 			end
 		end
 		t.marks = marks
-		if trees[greed.project.current().id] == t then
+		if tree == t then
 			t.drawn:redraw()
 		end
 	end)
@@ -174,25 +174,17 @@ local function render(t: Tree, keep: string?)
 	t.buffer:decorate("tree-hover", {})
 end
 
--- The tree shown in the current project, if it has one.
-local function shown(): Tree?
-	return trees[greed.project.current().id]
-end
-
 greed.on("view.closed", function(event)
-	for project, t in trees do
-		if t.view:id() == event.view then
-			trees[project] = nil
-		end
+	if tree and tree.view:id() == event.view then
+		tree = nil
 	end
 end)
 
 function M.close()
-	local project = greed.project.current().id
-	local t = trees[project]
+	local t = tree
 	if t then
 		t.view:close()
-		trees[project] = nil
+		tree = nil
 	end
 end
 
@@ -206,7 +198,7 @@ function M.open(root: string?)
 	if core.text.width(where) > 20 then
 		where = core.project.basename(dir) or where
 	end
-	local was = shown()
+	local was = tree
 	if was and was.view:valid() then
 		was.root, was.expanded, was.nodes, was.marks = dir, {}, {}, {}
 		was.open = open
@@ -244,7 +236,7 @@ function M.open(root: string?)
 			}
 		),
 	}
-	trees[greed.project.current().id] = t
+	tree = t
 	render(t)
 	remark(t)
 end
@@ -252,10 +244,10 @@ end
 --- Opens the tree on the project, if it isn't open, with the folders
 --- `path` is in unfolded and the cursor on it.
 function M.reveal(path: string)
-	local t = shown()
+	local t = tree
 	if t == nil or not core.project.inside(path, t.root) then
 		M.open()
-		t = shown()
+		t = tree
 	end
 	if t == nil or not core.project.inside(path, t.root) then
 		greed.echo(`{core.project.short(path)} isn't in the project`)
@@ -285,7 +277,7 @@ greed.command({
 	name = "tree",
 	doc = "Open the file tree, move to it, or close it if you're in it",
 	run = function()
-		local t = shown()
+		local t = tree
 		if t == nil then
 			M.open()
 		elseif greed.view() == t.view then
@@ -301,7 +293,7 @@ greed.command({
 	name = "tree-open",
 	doc = "Open the file on the cursor, or fold or unfold the folder",
 	run = function()
-		local t = shown()
+		local t = tree
 		local node = t and current(t)
 		if t == nil or node == nil then
 			return
@@ -323,7 +315,7 @@ greed.command({
 	name = "tree-fold",
 	doc = "Fold the folder on the cursor, or the one it's in",
 	run = function()
-		local t = shown()
+		local t = tree
 		local node = t and current(t)
 		if t == nil or node == nil then
 			return
@@ -345,7 +337,7 @@ greed.command({
 	name = "tree-refresh",
 	doc = "Read the tree from the disk again",
 	run = function()
-		local t = shown()
+		local t = tree
 		if t then
 			render(t)
 			remark(t)
@@ -371,7 +363,7 @@ greed.command({
 	name = "tree-add",
 	doc = "Make a file in the folder on the cursor, or a folder with a / at the end",
 	run = function()
-		local t = shown()
+		local t = tree
 		if t == nil then
 			return
 		end
@@ -404,7 +396,7 @@ greed.command({
 	name = "tree-rename",
 	doc = "Rename or move the file or folder on the cursor; open files go along",
 	run = function()
-		local t = shown()
+		local t = tree
 		local node = t and current(t)
 		if t == nil or node == nil then
 			return
@@ -433,7 +425,7 @@ greed.command({
 	name = "tree-edit",
 	doc = "Show the folder on the cursor, or the one its file is in, as a buffer to edit its files' names",
 	run = function()
-		local t = shown()
+		local t = tree
 		if t == nil then
 			return
 		end
@@ -445,7 +437,7 @@ greed.command({
 	name = "tree-delete",
 	doc = "Delete the file or folder on the cursor, after you press y",
 	run = function()
-		local t = shown()
+		local t = tree
 		local node = t and current(t)
 		if t == nil or node == nil then
 			return
@@ -480,7 +472,7 @@ greed.on("buffer.saved", function()
 			greed.sleep(SAVES_SETTLE_MS)
 		until greed.now() - (saved_at or 0) >= SAVES_SETTLE_MS
 		saved_at = nil
-		local t = shown()
+		local t = tree
 		if t then
 			remark(t)
 		end
@@ -489,8 +481,8 @@ end)
 
 greed.on("option.changed", function(event)
 	if event.name == "tree-icons" then
-		for _, t in trees do
-			render(t)
+		if tree then
+			render(tree)
 		end
 	end
 end)
@@ -512,7 +504,7 @@ end
 -- In the tree, a click opens a file or folds a folder, and the row under
 -- the mouse lights up.
 core.mouse.claim("tree", function(event)
-	local t = shown()
+	local t = tree
 	if t == nil or event.view ~= t.view then
 		return false
 	end
@@ -529,15 +521,15 @@ end)
 -- Once the mouse is off the tree, nothing in it is lit up.
 greed.on("mouse", function(event: greed.MouseEvent)
 	if event.kind == "move" and (event.view == nil or event.view:buffer():kind() ~= "tree") then
-		for _, t in trees do
-			hover(t, nil)
+		if tree then
+			hover(tree, nil)
 		end
 	end
 end)
 
 core.drawer.section("files", {
 	open = function()
-		local t = shown()
+		local t = tree
 		if t then
 			render(t)
 		else
@@ -545,7 +537,7 @@ core.drawer.section("files", {
 		end
 	end,
 	view = function(): greed.View?
-		local t = shown()
+		local t = tree
 		return t and t.view
 	end,
 })

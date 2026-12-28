@@ -1,6 +1,5 @@
--- Session restore: a session remembers its projects, the files open in
--- each and where the cursor was, and each project's tabs: their panes,
--- what those show, and the terminals in them (run again, unless what they
+-- Session restore: a session remembers the files open and where the cursor
+-- was, and its tabs: their panes, what those show, and the terminals in them (run again, unless what they
 -- ran is risky; then a shell). It opens them again when it starts, unless
 -- it was quit: then it starts clean, except with `restore-after-quit` or
 -- after an upgrade. Written down when it starts and quits and when a file
@@ -24,19 +23,12 @@ greed.option.define({
 	default = false,
 })
 
-type Project = {
-	root: string,
+type Saved = {
 	files: { string },
 	shown: string?,
 	cursor: number?,
-	--- Its tabs, as `panes.saved` describes one, when it last was the shown
-	--- project.
+	--- Its tabs, as `panes.saved` describes one.
 	tabs: { any }?,
-}
-
-type Saved = {
-	current: string?,
-	projects: { Project },
 	--- Whether the session was quit, rather than ending some other way.
 	quit: boolean?,
 }
@@ -73,15 +65,7 @@ local function file(): string?
 	return `{cache}/sessions/{name}.json`
 end
 
--- What each project's main view showed when it was last the shown one, by
--- root: only the shown project's main view can be asked.
-local shown: { [string]: { path: string, cursor: number } } = {}
-
--- Each project's tabs when it was last the shown one, by root, as the
--- shown project's are the only ones that can be asked.
-local tabs: { [string]: { any } } = {}
-
--- The shown project's tabs, described to open again.
+-- The tabs, described to open again.
 local function shown_tabs(): { any }
 	local out = {}
 	for _, tab in greed.tab.list() do
@@ -90,52 +74,60 @@ local function shown_tabs(): { any }
 	return out
 end
 
---- Writes down the open projects and files, and with `quit` that the
---- session was quit.
+--- Writes down the open files and tabs, and with `quit` that the session
+--- was quit.
 function M.save(quit: boolean?)
 	local path = file()
 	if path == nil or greed.option.get("restore-session") ~= true then
 		return
 	end
-	local current = greed.project.current()
-	local view = greed.view()
-	local main = view:buffer():path()
-	if main then
-		shown[current.root] = { path = main, cursor = view:cursor() }
-	end
-	tabs[current.root] = shown_tabs()
-	local projects: { Project } = {}
-	local by_id: { [number]: Project } = {}
-	for _, info in greed.project.list() do
-		local last = shown[info.root]
-		local project: Project = {
-			root = info.root,
-			files = greed.json.array({} :: { string }),
-			shown = last and last.path,
-			cursor = last and last.cursor,
-			tabs = tabs[info.root],
-		}
-		table.insert(projects, project)
-		by_id[info.id] = project
-	end
+	local files: { string } = {}
 	for _, buffer in greed.buffers() do
 		local p = buffer:path()
-		local project = by_id[buffer:project() or current.id]
-		if p and project and buffer:kind() == "file" then
-			table.insert(project.files, p)
+		if p and buffer:kind() == "file" then
+			table.insert(files, p)
 		end
 	end
-	for _, project in projects do
-		table.sort(project.files)
-	end
+	table.sort(files)
+	local view = greed.view()
+	local main = view:buffer():path()
 	greed.fs.write(
 		path,
 		greed.json.encode({
-			current = current.root,
-			projects = greed.json.array(projects),
+			files = greed.json.array(files),
+			shown = main,
+			cursor = main and view:cursor(),
+			tabs = shown_tabs(),
 			quit = quit or nil,
 		})
 	)
+end
+
+-- What a Greed that held several projects in a session wrote down (before
+-- 0.6), as this one does: the project the session is for. The others are
+-- named once, to go to.
+local function from_several(saved: any): Saved?
+	local root = greed.project.current().root
+	local own: any = nil
+	local others: { string } = {}
+	for _, project in saved.projects do
+		if project.root == root then
+			own = project
+		elseif #project.files > 0 then
+			table.insert(others, core.project.tilde(project.root))
+		end
+	end
+	if #others > 0 then
+		greed.echo(`a session is for one project now: space P goes to {table.concat(others, ", ")}`)
+	end
+	return own
+		and {
+			files = own.files,
+			shown = own.shown,
+			cursor = own.cursor,
+			tabs = own.tabs,
+			quit = saved.quit,
+		}
 end
 
 local function read(): Saved?
@@ -145,35 +137,29 @@ local function read(): Saved?
 		return nil
 	end
 	local saved = greed.json.decode(text)
-	return if type(saved) == "table" and type(saved.projects) == "table" then saved else nil
-end
-
-local function project_id(root: string): number?
-	for _, info in greed.project.list() do
-		if info.root == root then
-			return info.id
-		end
+	if type(saved) ~= "table" then
+		return nil
+	elseif type(saved.projects) == "table" then
+		return from_several(saved)
 	end
-	return nil
+	return if type(saved.files) == "table" then saved else nil
 end
 
--- Opens `project`'s files in it, and shows the one it showed if its main
--- view has nothing else to show.
-local function reopen(project: Project)
+-- Opens the files, and shows the one shown if the session wasn't started
+-- with another.
+local function reopen(saved: Saved)
 	local before = greed.view():buffer():path()
-	for _, path in project.files do
+	for _, path in saved.files do
 		if greed.fs.stat(path) then
 			greed.open(path)
 		end
 	end
 	if before then
 		greed.open(before)
-	elseif project.shown and greed.fs.stat(project.shown) then
+	elseif saved.shown and greed.fs.stat(saved.shown) then
 		local view = greed.view()
-		greed.open(project.shown)
-		local pos = math.min(project.cursor or 0, view:buffer():len())
-		view:set_cursor(pos)
-		shown[project.root] = { path = project.shown, cursor = pos }
+		greed.open(saved.shown)
+		view:set_cursor(math.min(saved.cursor or 0, view:buffer():len()))
 	end
 end
 
@@ -190,11 +176,11 @@ local function safe(tree: any): any
 	return tree
 end
 
--- Opens `project`'s tabs again, the shown project being it: the first in
--- the tab shown, unless that shows a file the session was started with.
--- A single tab showing one file is what `reopen` did already.
-local function reopen_tabs(project: Project, keep_shown: boolean)
-	local list = project.tabs
+-- Opens the tabs again: the first in the tab shown, unless that shows a
+-- file the session was started with (`keep_shown`). A single tab showing
+-- one file is what `reopen` did already.
+local function reopen_tabs(saved: Saved, keep_shown: boolean)
+	local list = saved.tabs
 	if list == nil or #list == 0 then
 		return
 	end
@@ -212,28 +198,12 @@ local function reopen_tabs(project: Project, keep_shown: boolean)
 	greed.tab.switch(start)
 end
 
--- Opens `saved`'s projects, files and tabs. A file the session was
--- started with stays shown, and its project stays the shown one.
+-- Opens the files and tabs. A file the session was started with stays
+-- shown.
 local function reopen_all(saved: Saved)
-	local start = greed.project.current().id
 	local started_with_file = greed.view():buffer():path() ~= nil
-	for _, project in saved.projects do
-		local id = project_id(project.root)
-		if id then
-			greed.project.switch(id)
-		elseif greed.fs.stat(project.root) then
-			greed.project.open(project.root)
-		else
-			continue
-		end
-		reopen(project)
-		if project.tabs then
-			tabs[project.root] = project.tabs
-			reopen_tabs(project, started_with_file and id == start)
-		end
-	end
-	local current = saved.current and project_id(saved.current)
-	greed.project.switch(if current and not started_with_file then current else start)
+	reopen(saved)
+	reopen_tabs(saved, started_with_file)
 end
 
 --- Opens what `save` wrote down, unless the session was quit (see

@@ -937,6 +937,14 @@ impl Editor {
         self.projects.get(self.shown_index()).map(Project::root)
     }
 
+    /// Makes `root` the folder of the project shown, which keeps what's open.
+    pub fn set_project_root(&mut self, root: PathBuf) {
+        let shown = self.shown_index();
+        if let Some(project) = self.projects.get_mut(shown) {
+            project.root = root;
+        }
+    }
+
     /// The project shown. Panics before the first view opens.
     pub fn current_project(&self) -> CurrentProject<'_> {
         let current = self.shown_index();

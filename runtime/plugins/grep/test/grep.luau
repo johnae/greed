@@ -88,7 +88,8 @@ end)
 
 test("space / searches the project as you type and enter goes to the match", function(t)
 	local dir = t:tempdir(FILES)
-	core.project.open(dir .. "/a.txt")
+	greed.project.set_root(dir)
+	greed.open(dir .. "/a.txt")
 	t:keys("space / = space 1")
 	t:wait(100)
 	t:keys("enter")
@@ -98,7 +99,8 @@ end)
 
 test("ctrl-e in the search picker puts what it found in the results panel", function(t)
 	local dir = t:tempdir(FILES)
-	core.project.open(dir .. "/a.txt")
+	greed.project.set_root(dir)
+	greed.open(dir .. "/a.txt")
 	t:keys("space / 1 ;")
 	t:wait(100)
 	t:keys("ctrl-e")
@@ -174,7 +176,7 @@ test("searching covers the project and its added folders, whichever file you're 
 		["other/.git/HEAD"] = "",
 		["other/c.txt"] = "needle elsewhere\n",
 	})
-	core.project.open(`{dir}/app`)
+	greed.project.set_root(`{dir}/app`)
 	assert(core.project.add_folder(`{dir}/lib`))
 	-- A file of another repository doesn't change what's searched.
 	greed.open(`{dir}/other/c.txt`)

@@ -796,22 +796,16 @@ local function open_in(
 end
 
 -- What a row of the list shows: a session's transcript, or the terminal an
--- agent runs in, called `name`, and the open project it's of.
-type Shown = { buffer: greed.Buffer, name: string, terminal: boolean, project: number? }
+-- agent runs in, called `name`.
+type Shown = { buffer: greed.Buffer, name: string, terminal: boolean }
 
 local function shown_of(s: Session): Shown
-	local of: number? = nil
-	for _, project in greed.project.list() do
-		if project.root == s.root then
-			of = project.id
-		end
-	end
-	return { buffer = buffer_of(s), name = s.name, terminal = terms[s.id] ~= nil, project = of }
+	return { buffer = buffer_of(s), name = s.name, terminal = terms[s.id] ~= nil }
 end
 
 -- A pane or panel showing another agent, as `where` says, for one to take
 -- its place as files do: the pane you're in, else one in the tab, or the
--- project's panel.
+-- panel.
 local function agent_view(where: Placement): greed.View?
 	if where ~= "pane" and where ~= "panel" then
 		return nil
@@ -824,15 +818,12 @@ local function agent_view(where: Placement): greed.View?
 		return here
 	end
 	local panes = greed.tab.current().panes
-	local project = greed.project.current().id
 	for _, buffer in greed.buffers() do
 		if by_buffer[buffer:id()] == nil then
 			continue
 		end
 		for _, view in buffer:views() do
-			local near = if where == "panel"
-				then view:project() == project
-				else table.find(panes, view) ~= nil
+			local near = where == "panel" or table.find(panes, view) ~= nil
 			if near and agent(view) then
 				return view
 			end
@@ -842,16 +833,13 @@ local function agent_view(where: Placement): greed.View?
 end
 
 -- Shows `shown` as `where` says, moving it there from wherever else it
--- shows, or where it shows already (if nowhere, in its project: a terminal
--- in a pane, a transcript in a panel). In a pane or panel, it takes the
+-- shows, or where it shows already (if nowhere, a terminal in a pane, a
+-- transcript in a panel). In a pane or panel, it takes the
 -- place of an agent shown there; several placed together (`sizes`) each get
 -- their own.
 local function place(shown: Shown, where: Placement?, sizes: Sizes?): greed.View
 	local buffer = shown.buffer
 	local before = buffer:views()
-	if where == nil and #before == 0 and shown.project then
-		greed.project.switch(shown.project)
-	end
 	local found: greed.View? = nil
 	for _, old in before do
 		if where == nil or shown_as(old, where) then
@@ -1394,7 +1382,6 @@ local function chosen_shown(ctx: greed.Context): { Shown }
 				buffer = term.buffer,
 				name = row.agent,
 				terminal = true,
-				project = term.buffer:project(),
 			})
 			continue
 		end
@@ -1554,12 +1541,11 @@ local function toggle_list(ctx: greed.Context)
 	end
 end
 
--- The narrow list in each project's drawer.
-local drawers: { [number]: greed.View } = {}
+-- The narrow list in the drawer.
+local drawer: greed.View? = nil
 
 local function drawer_view(): greed.View?
-	local view = drawers[greed.project.current().id]
-	return if view and view:valid() then view else nil
+	return if drawer and drawer:valid() then drawer else nil
 end
 
 core.drawer.section("agents", {
@@ -1567,7 +1553,7 @@ core.drawer.section("agents", {
 		if drawer_view() then
 			list.render()
 		else
-			drawers[greed.project.current().id] = list.open_drawer(core.project.root())
+			drawer = list.open_drawer(core.project.root())
 		end
 	end,
 	view = drawer_view,

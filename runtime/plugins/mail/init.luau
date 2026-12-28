@@ -273,23 +273,22 @@ local unread: { [string]: number } = {}
 -- Which count is the latest; an older one finishing late is dropped.
 local counts = 0
 
--- The saved searches in each project's drawer, by project.
-local drawers: { [number]: { window: greed.View, view: core.UiView } } = {}
+-- The saved searches in the drawer.
+local drawer: { window: greed.View, view: core.UiView }? = nil
 
 -- Draws again what shows the counts: the list's tabs (`made`'s too, a
--- list being made) and the drawers.
+-- list being made) and the drawer.
 local function counted(made: Open?)
 	for _, o in { open, made } do
 		if o and o.buffer:valid() then
 			o.view:redraw()
 		end
 	end
-	for id, d in drawers do
-		if d.window:valid() then
-			d.view:redraw()
-		else
-			drawers[id] = nil
-		end
+	local d = drawer
+	if d and d.window:valid() then
+		d.view:redraw()
+	else
+		drawer = nil
 	end
 end
 
@@ -1128,7 +1127,7 @@ backend.on_changed(function()
 	local o = open
 	if o and o.buffer:valid() then
 		refresh(o)
-	elseif greed.option.get("mail-status") == true or next(drawers) then
+	elseif greed.option.get("mail-status") == true or drawer then
 		count()
 	end
 	local r = reading
@@ -2663,8 +2662,7 @@ end
 
 core.drawer.section("mail", {
 	open = function()
-		local project = greed.project.current().id
-		local d = drawers[project]
+		local d = drawer
 		if d and d.window:valid() then
 			count()
 			return
@@ -2672,7 +2670,7 @@ core.drawer.section("mail", {
 		local buffer = greed.create_buffer("mail-searches", "", { readonly = true })
 		buffer:set_line_numbers(false)
 		local window = core.drawer.panel(buffer, { title = "Mail", fit = true, focus = false })
-		drawers[project] = { window = window, view = ui.mount(buffer, searches_node) }
+		drawer = { window = window, view = ui.mount(buffer, searches_node) }
 		greed.spawn(function()
 			local names: { string } = {}
 			for _, account in backend.get().accounts() do
@@ -2684,7 +2682,7 @@ core.drawer.section("mail", {
 		count()
 	end,
 	view = function(): greed.View?
-		local d = drawers[greed.project.current().id]
+		local d = drawer
 		return if d and d.window:valid() then d.window else nil
 	end,
 })
@@ -2716,7 +2714,7 @@ greed.command({
 	name = "mail-search-open",
 	doc = "Show what the saved search under the cursor in the drawer finds",
 	run = function(ctx)
-		local d = drawers[greed.project.current().id]
+		local d = drawer
 		-- A saved search's query; an account's line has a table.
 		local query = d and d.view:value_at(ctx.view:cursor())
 		if type(query) == "string" then

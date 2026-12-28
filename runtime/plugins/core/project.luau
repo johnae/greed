@@ -1,8 +1,7 @@
--- Projects: the folders being worked on. The editor can have several open,
--- each with its own main view and panels; `:project PATH` opens one (or
--- switches to it), `:project-close` closes the shown one, `:session` goes to
--- another session (each runs in its own process), and `space P` picks
--- between projects and sessions.
+-- Projects: the folder being worked on. A session is for one project, the
+-- folder it was started in: `:project PATH` goes to another project's
+-- session (each runs in its own process), `:session` to one by name too,
+-- and `space P` picks between them.
 --
 -- Other folders can be added to a project (`:project-add PATH`), like the
 -- library an app uses: searching, picking files and agents then cover them
@@ -16,7 +15,6 @@
 
 local greed = require("@greed")
 local keys = require("./keys")
-local unsaved = require("./unsaved")
 local text_width = require("./text").width
 
 local M = {}
@@ -89,8 +87,8 @@ end
 type Standing = { dir: string, of: string }
 local standing_in: { [thread]: Standing } = setmetatable({}, { __mode = "k" }) :: any
 
---- The root of the shown project, whichever file you're in, which paths go
---- from by default; inside `within`, its folder.
+--- The root of the session's project, whichever file you're in, which paths
+--- go from by default; inside `within`, its folder.
 function M.current(): string
 	local standing = standing_in[coroutine.running()]
 	return if standing then standing.dir else greed.project.current().root
@@ -116,18 +114,12 @@ end
 
 --- The root of the project `path` (a file or folder) is in: the nearest
 --- folder up holding a marker, or the folder itself when none does.
---- Without a path, the current buffer's file is used, or else the shown
---- project's root; inside `within`, its folder.
+--- Without a path, the session's project (`current`).
 function M.root(path: string?): string
-	local within = if path == nil then standing_in[coroutine.running()] else nil
-	if within then
-		return within.dir
-	end
-	local start = path or greed.view():buffer():path()
-	if start == nil then
+	if path == nil then
 		return base()
 	end
-	local first = M.clean(start)
+	local first = M.clean(path)
 	local info = greed.fs.stat(first)
 	local folder = if info and info.kind == "dir" then first else parent(first)
 	local dir = folder
@@ -303,53 +295,21 @@ local function run_config(root: string)
 	end
 end
 
---- Shows the project `path` (a file or folder; `~/x`, or relative to the
---- shown project's root) is in, opening it if it isn't open yet, and the
---- file if it's one. Returns its id.
-function M.open(path: string): number
-	-- "~/infra" and paths from the shown project's root, as typed.
+--- Goes to the project `path` (a file or folder; `~/x`, or relative to
+--- this project's root) is in: to its session, started if it isn't
+--- running. A file named opens there, or here when it's in this project.
+function M.open(path: string)
 	local full = M.resolve(path)
-	local root = M.root(full)
-	remember(root)
-	local id: number? = nil
-	for _, project in greed.project.list() do
-		if project.root == root then
-			greed.project.switch(project.id)
-			id = project.id
-		end
-	end
-	if id == nil then
-		id = greed.project.open(root)
-		run_config(root)
-	end
-	-- A file named opens there.
 	local info = greed.fs.stat(full)
-	if info and info.kind == "file" then
+	if info == nil then
+		error(`there's nothing at {M.tilde(full)}`, 0)
+	elseif M.root(full) ~= greed.project.current().root then
+		greed.session.switch({ path = full })
+	elseif info.kind == "file" then
 		greed.open(full)
+	else
+		greed.echo(`this is {M.tilde(full)}'s session already`)
 	end
-	return id :: number
-end
-
---- The buffers in the shown project that have unsaved changes.
-function M.unsaved_buffers(): { greed.Buffer }
-	local current = greed.project.current().id
-	local found = {}
-	for _, buffer in greed.buffers() do
-		if buffer:project() == current and unsaved.unsaved(buffer) then
-			table.insert(found, buffer)
-		end
-	end
-	return found
-end
-
---- The files in the shown project that have unsaved changes, named as
---- `name` names them.
-function M.unsaved(): { string }
-	local found = {}
-	for _, buffer in M.unsaved_buffers() do
-		table.insert(found, M.name(buffer))
-	end
-	return found
 end
 
 -- `path` with a leading `~` as the home folder, or nil if it has none.
@@ -613,7 +573,7 @@ greed.command({
 
 greed.command({
 	name = "project",
-	doc = "Open a project, or switch to it if it's open",
+	doc = "Go to the project a folder or file is in: its session, started if needed",
 	args = {
 		{
 			name = "path",
@@ -624,20 +584,6 @@ greed.command({
 	},
 	run = function(ctx)
 		M.open(ctx.values.path)
-	end,
-})
-
-greed.command({
-	name = "project-close",
-	doc = "Close the shown project, unless it has unsaved changes (force closes anyway)",
-	run = function(ctx)
-		local unsaved = M.unsaved()
-		if #unsaved > 0 and not ctx.force then
-			error("unsaved changes in " .. table.concat(unsaved, ", "), 0)
-		end
-		if not greed.project.close(greed.project.current().id) then
-			error("this is the only project open; :q quits", 0)
-		end
 	end,
 })
 
@@ -817,18 +763,21 @@ greed.command({
 	end,
 })
 
--- `greed FILE` or `greed FOLDER` in a session that's already running: show
--- that project, and the file if it's one.
+-- `greed FILE` or `greed FOLDER`, which came to this session: the file
+-- opens, there yet or not.
 greed.on("client.attached", function(event: greed.ClientAttached)
 	local path = event.path
 	if path == nil then
 		return
 	end
-	M.open(path)
-	-- A file that isn't there yet opens to be written; one that is opened
-	-- with its project.
-	if greed.fs.stat(path) == nil then
+	local root = greed.project.current().root
+	remember(root)
+	local info = greed.fs.stat(path)
+	if info == nil or info.kind ~= "dir" then
 		greed.open(path)
+	elseif not M.inside(path, root) then
+		-- As with `greed --session NAME FOLDER`.
+		greed.echo(`this session is for {M.tilde(root)}: :project goes to {M.tilde(path)}`)
 	end
 end)
 

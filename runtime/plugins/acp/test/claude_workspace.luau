@@ -22,6 +22,7 @@ test("Claude Code in a workspace runs in a terminal there, listed with the sessi
 	local fake = t:tempdir({ ["claude.sh"] = FAKE })
 	greed.option.set("claude-command", `sh {fake}/claude.sh`)
 	local dir = t:repo("jj", { ["a.txt"] = "a\n" })
+	greed.project.set_root(dir)
 	greed.open(`{dir}/a.txt`)
 	t:run("claude-workspace", { "fix", "the", "parser" })
 	local s = acp.sessions()[1]
@@ -61,6 +62,7 @@ end)
 
 test("Claude Code in a workspace needs a repository", function(t)
 	local dir = t:tempdir({ ["a.txt"] = "a\n" })
+	greed.project.set_root(dir)
 	greed.open(`{dir}/a.txt`)
 	t:run("claude-workspace")
 	assert(#acp.sessions() == 0, "nothing started")

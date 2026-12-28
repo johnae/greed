@@ -1237,7 +1237,7 @@ test("shell code in a transcript has run, prompt, agent and copy buttons", funct
 	chat:set_cursor(fence - 1)
 	t:run("agent-code-run")
 	local shell = require("@shell")
-	local sh = assert(shell.list(greed.project.current().id)[1], "a shell")
+	local sh = assert(shell.list()[1], "a shell")
 	local block = assert(sh.blocks[#sh.blocks])
 	t:wait_for(function()
 		return block.status ~= "running"

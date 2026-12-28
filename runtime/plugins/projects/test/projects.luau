@@ -24,6 +24,11 @@ local function refresh(t: test.TestContext)
 	t:run("test-refresh")
 end
 
+-- Puts `dir` in the recent projects.
+local function remember(dir: string)
+	assert(greed.fs.write(`{greed.fs.dirs().cache}/recent-projects`, `{dir}\n`))
+end
+
 local function found_paths(): { [string]: string }
 	local paths = {}
 	for _, f in projects.found() do
@@ -32,23 +37,9 @@ local function found_paths(): { [string]: string }
 	return paths
 end
 
-test("space P switches between the projects open here", function(t)
-	local dir = t:tempdir({ [".git/HEAD"] = "" })
-	t:buffer("|x")
-	local first = greed.project.current().id
-	greed.project.open(dir)
-	t:keys("space P")
-	-- Projects come first, in the order they were opened.
-	t:keys("enter")
-	assert(greed.project.current().id == first, "back in the first project")
-end)
-
 test("space P offers recent projects, which open in their own session", function(t)
-	local core = require("@core")
 	local dir = t:tempdir({ [".git/HEAD"] = "" })
-	core.project.open(dir)
-	greed.project.close(greed.project.current().id)
-	assert(table.find(core.project.recent(), dir), "remembered")
+	remember(dir)
 	t:buffer("|x")
 	t:keys("space P")
 	assert(string.find(picker_text(), "  +recent, starts a session"), picker_text())
@@ -59,10 +50,8 @@ test("space P offers recent projects, which open in their own session", function
 end)
 
 test("alt-enter opens the project in a new session of its own", function(t)
-	local core = require("@core")
 	local dir = t:tempdir({ [".git/HEAD"] = "" })
-	core.project.open(dir)
-	greed.project.close(greed.project.current().id)
+	remember(dir)
 	t:buffer("|x")
 	t:keys("space P")
 	type_text(t, string.match(dir, "[^/]+$") :: string)
@@ -75,31 +64,19 @@ end)
 test("each entry says what enter does with it", function(t)
 	local dir = t:tempdir({ [".git/HEAD"] = "" })
 	t:buffer("|x")
-	greed.project.open(dir)
+	remember(dir)
 	t:keys("space P")
 	local text = picker_text()
-	assert(string.find(text, "  +shown\n") or string.find(text, "  +shown$"), text)
-	assert(string.find(text, "  +open here\n") or string.find(text, "  +open here$"), text)
-end)
-
-test("alt-o opens the project here, in this session", function(t)
-	local core = require("@core")
-	local dir = t:tempdir({ [".git/HEAD"] = "" })
-	core.project.open(dir)
-	greed.project.close(greed.project.current().id)
-	t:buffer("|x")
-	t:keys("space P")
-	type_text(t, string.match(dir, "[^/]+$") :: string)
-	t:keys("alt-o")
-	assert(t:switched() == nil, "no other session")
-	assert(greed.project.current().root == dir, greed.project.current().root)
+	assert(string.find(text, "  +this one\n"), text)
+	assert(string.find(text, "  +recent, starts a session"), text)
+	-- This one comes first, and choosing it stays.
+	t:keys("enter")
+	assert(t:switched() == nil, "still here")
 end)
 
 test("alt-w opens the project in another window, this one staying", function(t)
-	local core = require("@core")
 	local dir = t:tempdir({ [".git/HEAD"] = "" })
-	core.project.open(dir)
-	greed.project.close(greed.project.current().id)
+	remember(dir)
 	t:buffer("|x")
 	t:keys("space P")
 	type_text(t, string.match(dir, "[^/]+$") :: string)

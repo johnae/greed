@@ -878,7 +878,7 @@ function M.command(
 				return
 			end
 			local view = greed.view()
-			local shell = state.of(view:buffer()) or state.list(greed.project.current().id)[1]
+			local shell = state.of(view:buffer()) or state.list()[1]
 			local runs = runner
 			if shell == nil or runs == nil then
 				greed.echo("no shell to run it in: space o s opens one")

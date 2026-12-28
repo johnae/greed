@@ -677,14 +677,13 @@ function M.change_at(buffer: greed.Buffer, pos: number): (string?, string?)
 		string.sub(base, 1, hunk.at) .. new .. string.sub(base, hunk.at + #hunk.old + 1)
 end
 
--- Each project's results panel, while it's open.
-local panels: { [number]: greed.View } = {}
+-- The results panel, while it's open.
+local panel: greed.View? = nil
 
---- Shows `buffer` in the project's results panel on the right, in place of
+--- Shows `buffer` in the results panel on the right, in place of
 --- what it showed, or in a new one titled `title`, and focuses it.
 function M.show(buffer: greed.Buffer, title: string): greed.View
-	local project = greed.project.current().id
-	local current = panels[project]
+	local current = panel
 	if current and current:valid() then
 		current:show(buffer)
 		current:focus()
@@ -693,15 +692,14 @@ function M.show(buffer: greed.Buffer, title: string): greed.View
 	-- About a third of the screen, so the file you came from keeps most of
 	-- it; long notes end in an ellipsis and the text wraps.
 	local view = greed.panel(buffer, { side = "right", width = "35%", title = title })
-	panels[project] = view
+	panel = view
 	return view
 end
 
---- Closes the project's results panel, if it's open.
+--- Closes the results panel, if it's open.
 function M.close()
-	local project = greed.project.current().id
-	local view = panels[project]
-	panels[project] = nil
+	local view = panel
+	panel = nil
 	if view then
 		view:close()
 	end

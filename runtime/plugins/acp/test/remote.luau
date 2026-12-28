@@ -544,8 +544,8 @@ test("an answer from elsewhere goes to the question it names, or to none", funct
 end)
 
 test("an agent is started from elsewhere, and stopped", function(t)
-	local before = greed.project.current().id
-	greed.project.switch(greed.project.open(t:tempdir({})))
+	local before = greed.project.current().root
+	greed.project.set_root(t:tempdir({}))
 	local remote = acp.remote
 	local names = {}
 	for _, kind in remote.kinds(request({})).agents do
@@ -571,7 +571,7 @@ test("an agent is started from elsewhere, and stopped", function(t)
 	end)
 	assert(conversations.stop(request({ id = id })).stopped)
 	settled(t, s)
-	greed.project.switch(before)
+	greed.project.set_root(before)
 	assert(s.status == "idle", s.status)
 end)
 

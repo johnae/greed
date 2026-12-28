@@ -43,17 +43,9 @@ function M.folder(): string
 	return `{data}/memory`
 end
 
--- `root`, or the current project's: the current file's, unless that's
--- your personal or a private memory file, which are in no project.
+-- `root`, or the session's project's.
 local function project_root(root: string?): string
-	if root then
-		return root
-	end
-	local path = greed.view():buffer():path()
-	if path and (path == M.personal_path() or core.project.inside(path, M.folder())) then
-		return greed.project.current().root
-	end
-	return core.project.root()
+	return root or core.project.root()
 end
 
 --- Where your private memories of the project at `root` (by default the

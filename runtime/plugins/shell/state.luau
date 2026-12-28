@@ -176,7 +176,6 @@ export type Shell = {
 	id: number,
 	name: string,
 	buffer: greed.Buffer,
-	project: number?,
 	cwd: string,
 	--- The folder before the last cd, for `cd -`.
 	oldpwd: string?,
@@ -288,13 +287,11 @@ function M.of(buffer: greed.Buffer): Shell?
 	return M.shells[buffer:id()]
 end
 
---- The shells of project `project` (every one with nil), oldest first.
-function M.list(project: number?): { Shell }
+--- Every shell, oldest first.
+function M.list(): { Shell }
 	local list: { Shell } = {}
 	for _, shell in M.shells do
-		if project == nil or shell.project == project then
-			table.insert(list, shell)
-		end
+		table.insert(list, shell)
 	end
 	table.sort(list, function(a: Shell, b: Shell)
 		return a.id < b.id

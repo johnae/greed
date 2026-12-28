@@ -329,6 +329,11 @@ fn fresh_host(plugins: &[PathBuf], approved: Option<&BTreeSet<String>>) -> Resul
     let temp = std::env::temp_dir();
     let temp = temp.canonicalize().unwrap_or(temp);
     let dirs = temp.join(format!("greed-home-{}-{n}", std::process::id()));
+    // The project is an empty folder in there, so a test that doesn't set
+    // one never acts on the repository it runs in.
+    let project = dirs.join(".project");
+    std::fs::create_dir_all(&project).map_err(mlua::Error::external)?;
+    host.with_editor_mut(|ed| ed.set_project_root(project));
     host.use_test_home(dirs);
     host.quiet_stalls();
     let (Some(approved), Some((checked, others))) = (approved, plugins.split_last()) else {

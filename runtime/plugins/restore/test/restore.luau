@@ -35,7 +35,7 @@ local function cursor(): number
 	return greed.view():selection().ranges[1].head
 end
 
-test("quitting writes down each project's open files and the cursor", function(t)
+test("quitting writes down the open files and the cursor", function(t)
 	local file = session()
 	local dir = t:tempdir({ ["a.txt"] = "one\ntwo\n", ["b.txt"] = "three\n" })
 	greed.open(dir .. "/b.txt")
@@ -44,12 +44,10 @@ test("quitting writes down each project's open files and the cursor", function(t
 	t:run("quit")
 	assert(t:quitting())
 	local state = saved(file)
-	local project = state.projects[1]
-	assert(state.current == greed.project.current().root, state.current)
-	assert(#project.files == 2, tostring(#project.files))
-	assert(project.files[1] == dir .. "/a.txt" and project.files[2] == dir .. "/b.txt")
-	assert(project.shown == dir .. "/a.txt", project.shown)
-	assert(project.cursor == 4, tostring(project.cursor))
+	assert(#state.files == 2, tostring(#state.files))
+	assert(state.files[1] == dir .. "/a.txt" and state.files[2] == dir .. "/b.txt")
+	assert(state.shown == dir .. "/a.txt", state.shown)
+	assert(state.cursor == 4, tostring(state.cursor))
 end)
 
 test("saving a file writes it down too", function(t)
@@ -57,7 +55,7 @@ test("saving a file writes it down too", function(t)
 	local dir = t:tempdir({ ["a.txt"] = "one\n" })
 	greed.open(dir .. "/a.txt")
 	t:run("save")
-	assert(saved(file).projects[1].shown == dir .. "/a.txt")
+	assert(saved(file).shown == dir .. "/a.txt")
 end)
 
 test("without a session nothing is written", function(t)
@@ -70,17 +68,10 @@ end)
 test("starting again opens the files, showing the one shown with its cursor", function(t)
 	local file = session()
 	local dir = t:tempdir({ ["a.txt"] = "one\ntwo\n", ["b.txt"] = "three\n" })
-	local root = greed.project.current().root
 	remember(file, {
-		current = root,
-		projects = {
-			{
-				root = root,
-				files = { dir .. "/a.txt", dir .. "/b.txt", dir .. "/gone.txt" },
-				shown = dir .. "/a.txt",
-				cursor = 4,
-			},
-		},
+		files = { dir .. "/a.txt", dir .. "/b.txt", dir .. "/gone.txt" },
+		shown = dir .. "/a.txt",
+		cursor = 4,
 	})
 	restore.restore()
 	local paths = open_paths()
@@ -90,61 +81,46 @@ test("starting again opens the files, showing the one shown with its cursor", fu
 	assert(cursor() == 4, tostring(cursor()))
 end)
 
-test("a file the session started with stays shown, in its project", function(t)
+test("a file the session started with stays shown", function(t)
 	local file = session()
 	local dir = t:tempdir({ ["a.txt"] = "one\n", ["b.txt"] = "two\n" })
-	local other = t:tempdir({ ["c.txt"] = "three\n" })
-	local root = greed.project.current().root
 	greed.open(dir .. "/b.txt")
-	remember(file, {
-		current = other,
-		projects = {
-			{ root = root, files = { dir .. "/a.txt" }, shown = dir .. "/a.txt", cursor = 0 },
-			{ root = other, files = { other .. "/c.txt" }, shown = other .. "/c.txt", cursor = 0 },
-		},
-	})
+	remember(file, { files = { dir .. "/a.txt" }, shown = dir .. "/a.txt", cursor = 0 })
 	restore.restore()
 	assert(open_paths()[dir .. "/a.txt"], "the other file is open too")
-	assert(greed.project.current().root == root, greed.project.current().root)
 	assert(greed.view():buffer():path() == dir .. "/b.txt", greed.view():buffer():path())
 end)
 
-test("projects open again, and the one shown is shown", function(t)
+test("of several projects written down before, this session's opens, naming the rest", function(t)
 	local file = session()
-	local one = t:tempdir({ ["a.txt"] = "one\n" })
-	local two = t:tempdir({ ["b.txt"] = "two\nlines\n" })
+	local one = t:tempdir({ ["a.txt"] = "one\nlines\n" })
+	local two = t:tempdir({ ["b.txt"] = "two\n" })
+	greed.project.set_root(one)
 	remember(file, {
 		current = two,
 		projects = {
-			{ root = one, files = { one .. "/a.txt" }, shown = one .. "/a.txt", cursor = 0 },
-			{ root = two, files = { two .. "/b.txt" }, shown = two .. "/b.txt", cursor = 4 },
+			{ root = one, files = { one .. "/a.txt" }, shown = one .. "/a.txt", cursor = 4 },
+			{ root = two, files = { two .. "/b.txt" }, shown = two .. "/b.txt", cursor = 0 },
 		},
 	})
 	restore.restore()
-	assert(greed.project.current().root == two, greed.project.current().root)
-	assert(greed.view():buffer():path() == two .. "/b.txt")
-	assert(cursor() == 4, tostring(cursor()))
-	local roots = {}
-	for _, info in greed.project.list() do
-		roots[info.root] = true
-	end
-	assert(roots[one] and roots[two], "both projects are open")
-
-	-- What a project showed is kept while another one is shown.
-	t:run("quit")
-	local state = saved(file)
-	for _, project in state.projects do
-		if project.root == one then
-			assert(project.shown == one .. "/a.txt", project.shown)
-		end
-	end
+	assert(greed.project.current().root == one, greed.project.current().root)
+	assert(greed.view():buffer():path() == one .. "/a.txt" and cursor() == 4)
+	assert(not open_paths()[two .. "/b.txt"], "the other's stay closed")
+	local said = table.concat(t:messages(), "\n")
+	assert(
+		string.find(said, "space P goes to", 1, true)
+			and string.find(said, require("@core").project.tilde(two), 1, true),
+		said
+	)
+	-- Written down as it is now, so it's said once.
+	assert(saved(file).projects == nil and saved(file).files[1] == one .. "/a.txt")
 end)
 
 test("nothing is opened with restore-session off", function(t)
 	local file = session()
 	local dir = t:tempdir({ ["a.txt"] = "one\n" })
-	local root = greed.project.current().root
-	remember(file, { current = root, projects = { { root = root, files = { dir .. "/a.txt" } } } })
+	remember(file, { files = { dir .. "/a.txt" } })
 	greed.option.set("restore-session", false)
 	restore.restore()
 	assert(not open_paths()[dir .. "/a.txt"])
@@ -153,8 +129,7 @@ end)
 test("nothing is opened in a session started fresh", function(t)
 	local file = session()
 	local dir = t:tempdir({ ["a.txt"] = "one\n" })
-	local root = greed.project.current().root
-	remember(file, { current = root, projects = { { root = root, files = { dir .. "/a.txt" } } } })
+	remember(file, { files = { dir .. "/a.txt" } })
 	restore.fresh = function()
 		return true
 	end
@@ -176,12 +151,12 @@ test("a session that was quit starts clean, one that ended otherwise is restored
 	local file = session()
 	local dir = t:tempdir({ ["a.txt"] = "one\n" })
 	quit_with(t, file, dir)
+	local state = saved(file)
 	restore.restore()
 	assert(not open_paths()[dir .. "/a.txt"], "quit: nothing opened")
 
 	-- Ended without quitting, as a crash or a reboot does: what was last
 	-- written down.
-	local state = saved(file)
 	state.quit = nil
 	remember(file, state)
 	restore.restore()
@@ -201,6 +176,7 @@ test("a session started to be restored, as for an upgrade, is restored after a q
 	local file = session()
 	local dir = t:tempdir({ ["a.txt"] = "one\n" })
 	quit_with(t, file, dir)
+	local state = saved(file)
 	restore.restoring = function()
 		return true
 	end
@@ -208,6 +184,7 @@ test("a session started to be restored, as for an upgrade, is restored after a q
 	restore.restore()
 	assert(not open_paths()[dir .. "/a.txt"], "restore-session off still wins")
 	greed.option.set("restore-session", true)
+	remember(file, state)
 	restore.fresh = function()
 		return true
 	end
@@ -216,6 +193,7 @@ test("a session started to be restored, as for an upgrade, is restored after a q
 	restore.fresh = function()
 		return false
 	end
+	remember(file, state)
 	restore.restore()
 	assert(open_paths()[dir .. "/a.txt"], "restored")
 end)
@@ -223,30 +201,28 @@ end)
 test("opening a file writes it down, once the session has restored", function(t)
 	local file = session()
 	local dir = t:tempdir({ ["a.txt"] = "one\n", ["b.txt"] = "two\n", ["c.txt"] = "three\n" })
-	local root = greed.project.current().root
-	remember(file, { current = root, projects = { { root = root, files = { dir .. "/a.txt" } } } })
+	remember(file, { files = { dir .. "/a.txt" } })
 	restore.started = false
 	greed.open(dir .. "/b.txt")
-	assert(#saved(file).projects[1].files == 1, "not before restoring, which would lose it")
+	assert(#saved(file).files == 1, "not before restoring, which would lose it")
 	restore.restore()
 	greed.open(dir .. "/c.txt")
-	local files = saved(file).projects[1].files
+	local files = saved(file).files
 	assert(#files == 3 and saved(file).quit == nil, table.concat(files, " "))
 end)
 
-test("quitting writes down the shown project's tabs, and starting opens them again", function(t)
+test("quitting writes down the tabs, and starting opens them again", function(t)
 	local file = session()
-	local root = greed.project.current().root
 	local dir = t:tempdir({ ["a.txt"] = "one\n", ["b.txt"] = "two\n" })
 	greed.open(dir .. "/a.txt")
 	greed.tab.new(greed.load(dir .. "/b.txt"))
 	greed.view():split("right", greed.load(dir .. "/a.txt"))
 	restore.save()
-	local project = saved(file).projects[1]
-	assert(project.tabs and #project.tabs == 2, "two tabs")
+	local state = saved(file)
+	assert(state.tabs and #state.tabs == 2, "two tabs")
 	assert(
-		project.tabs[2].children and #project.tabs[2].children == 2,
-		greed.json.encode(project.tabs[2])
+		state.tabs[2].children and #state.tabs[2].children == 2,
+		greed.json.encode(state.tabs[2])
 	)
 
 	-- Started again: the tabs come back, each showing what it did.
@@ -256,7 +232,7 @@ test("quitting writes down the shown project's tabs, and starting opens them aga
 		end
 	end
 	greed.view():show(greed.create_buffer("file", ""))
-	remember(file, { current = root, projects = { project } })
+	remember(file, state)
 	restore.restore()
 	local list = greed.tab.list()
 	assert(#list == 2, `{#list} tabs`)
@@ -271,19 +247,12 @@ end)
 
 test("a terminal that ran something risky comes back as a shell", function(t)
 	local file = session()
-	local root = greed.project.current().root
 	remember(file, {
-		current = root,
-		projects = {
-			{
-				root = root,
-				files = {},
-				tabs = {
-					-- Of different shapes, as saved tabs are.
-					{ file = "x.txt" } :: any,
-					{ terminal = { "rm", "-rf", "build" } },
-				},
-			},
+		files = greed.json.array({} :: { string }),
+		tabs = {
+			-- Of different shapes, as saved tabs are.
+			{ file = "x.txt" } :: any,
+			{ terminal = { "rm", "-rf", "build" } },
 		},
 	})
 	restore.restore()
