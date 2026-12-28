@@ -829,6 +829,8 @@ A path is from the folder of the file naming it, or from your home with
 `~`. Files can take in files five deep, each one once, and all of it
 together stops at 60,000 characters. An `@` inside `code` or a code block,
 or one that doesn't name a file there (`@maria`), stays as it's written.
+A project's file only takes in files in the project, so a repository you
+cloned can't pull in yours; your own can name any file.
 The transcript's first turn says which files it followed.
 
 ACP agents like Claude Code bring their own instructions (`CLAUDE.md`),

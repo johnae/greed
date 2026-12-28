@@ -2,7 +2,9 @@
 -- Instructions for Greed's own agents (and the watchers and helpers it
 -- starts): yours for every project, `AGENTS.md` in Greed's config folder,
 -- then the project's, `AGENTS.md` (or `CLAUDE.md`) at its root. Either can
--- take in other files with `@path`, as Claude Code's CLAUDE.md does.
+-- take in other files with `@path`, as Claude Code's CLAUDE.md does, the
+-- project's only those in the project: a repository you cloned mustn't get
+-- at your files by naming them.
 
 local greed = require("@greed")
 local core = require("@core")
@@ -31,8 +33,14 @@ export type Read = {
 	files: { string },
 }
 
--- Everything one reading shares: what it read, what's left of its size.
-type Reading = { out: Read, seen: { [string]: boolean }, budget: { left: number } }
+-- Everything one reading shares: what it read, what's left of its size, and
+-- the folder it stays in, if it does.
+type Reading = {
+	out: Read,
+	seen: { [string]: boolean },
+	budget: { left: number },
+	within: string?,
+}
 
 local read: (path: string, depth: number, reading: Reading) -> string?
 
@@ -78,9 +86,13 @@ local function take_ins(line: string, dir: string, depth: number, reading: Readi
 end
 
 -- Reads `path`, its `@path`s taken in, as long as the reading's size
--- leaves room; a file already read, or one too deep, is left as its `@path`.
+-- leaves room; a file already read, one too deep, or one really outside the
+-- folder the reading stays in, is left as its `@path`.
 function read(path: string, depth: number, reading: Reading): string?
 	if reading.seen[path] or depth > M.DEPTH or reading.budget.left <= 0 then
+		return nil
+	end
+	if reading.within and not core.project.really_inside(path, reading.within) then
 		return nil
 	end
 	local text = greed.fs.read(path)
@@ -106,10 +118,15 @@ end
 
 --- The file at `path` with what its `@path`s name taken in, and the files
 --- read; nil if there's no such file. `budget` is shared between calls, so
---- all the files together stay within `M.MAX`.
-function M.read(path: string, budget: { left: number }?): Read?
+--- all the files together stay within `M.MAX`. With `within`, only files
+--- really in that folder are read, links followed.
+function M.read(path: string, budget: { left: number }?, within: string?): Read?
 	local out: Read = { text = "", files = {} }
-	local text = read(path, 1, { out = out, seen = {}, budget = budget or { left = M.MAX } })
+	local text = read(
+		path,
+		1,
+		{ out = out, seen = {}, budget = budget or { left = M.MAX }, within = within }
+	)
 	if text == nil then
 		return nil
 	end
@@ -138,7 +155,7 @@ function M.of(root: string): Read?
 	local own = M.yours()
 	add("The user's own instructions for agents follow.", if own then M.read(own, budget) else nil)
 	for _, name in PROJECT do
-		local found = M.read(`{root}/{name}`, budget)
+		local found = M.read(`{root}/{name}`, budget, root)
 		if found then
 			add(
 				`The project's instructions for agents ({name}) follow; they win where the user's own disagree.`,

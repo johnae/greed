@@ -107,3 +107,28 @@ test("Greed's agent follows your AGENTS.md and the project's, and says which fil
 	assert(has(notes[1], `{config}/AGENTS.md, {style}/voice.md, AGENTS.md`), notes[1])
 	acp.close(s)
 end)
+
+test("a project's instructions take in only files in the project", function(t)
+	local dir = t:tempdir({
+		["away/key"] = "SECRET",
+		["p/AGENTS.md"] = "@rules.md\n@../away/key\n@~/away/key\n@linked/key\n@docs/more.md",
+		["p/rules.md"] = "Rules.",
+		["p/docs/more.md"] = "More. @../../away/key",
+		["q/README.md"] = "",
+	})
+	local function link(to: string, at: string)
+		local ran = assert(greed.process.run({ "ln", "-s", to, `{dir}/{at}` }))
+		assert(ran.code == 0, ran.stderr)
+	end
+	link(`{dir}/away`, "p/linked")
+	link(`{dir}/away/key`, "q/AGENTS.md")
+	local read = assert(instructions.of(`{dir}/p`))
+	assert(not has(read.text, "SECRET"), read.text)
+	assert(has(read.text, "Rules.\n@../away/key\n"), "left as it's written: " .. read.text)
+	assert(has(read.text, "More. @../../away/key"), read.text)
+	for _, file in read.files do
+		assert(not has(file, "away/key"), "nor said to be followed: " .. file)
+	end
+	local other = instructions.of(`{dir}/q`)
+	assert(other == nil or not has(other.text, "SECRET"), "nor when the file itself is a link")
+end)
