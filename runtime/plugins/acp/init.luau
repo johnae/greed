@@ -3036,9 +3036,11 @@ core.objects.kind({
 	end,
 	inspect = function(s: Session)
 		local elsewhere = session.waits_on(s)
+		local title = saved.title(s)
 		return {
 			name = s.name,
-			title = saved.title(s),
+			-- None until it's asked something or named, so its name shows.
+			title = if title ~= saved.UNTITLED then title else nil,
 			-- What a session kept is known by, so it isn't listed twice.
 			session_id = s.session_id,
 			agent = s.agent,

@@ -580,6 +580,23 @@ test("an agent is started from elsewhere, and stopped", function(t)
 	assert(s.status == "idle", s.status)
 end)
 
+test("an agent not asked anything yet has no title, so its name shows elsewhere", function(t)
+	local s = start(t, t:tempdir({}))
+	local function title(): string?
+		for _, one in agent.status().agents do
+			if one.id == `agent-session:{s.id}` then
+				return one.title
+			end
+		end
+		error("not in the status")
+	end
+	assert(title() == nil, tostring(title()))
+	assert(acp.send(s, "hello") == nil)
+	settled(t, s)
+	assert(title() == "hello", tostring(title()))
+	acp.close(s)
+end)
+
 test("only greed ctl from your shell may follow, talk to or start agents", function(t)
 	local s = start(t, t:tempdir({}))
 	local id = `agent-session:{s.id}`
