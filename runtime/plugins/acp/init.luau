@@ -1128,8 +1128,28 @@ local function agent_title(entry: Saved): string
 		else entry.agent
 end
 
--- The list's rows: the sessions of the repository of the project at
--- `root`, running and kept, that project's first, then the newest.
+-- What `s` waits on you for, when it does.
+local function asked_title(s: Session): string?
+	local pending = session.pending(s)
+	local newest = pending[#pending]
+	local other = session.waits_on(s)
+	return if newest then newest.title elseif other then other.what else nil
+end
+
+-- Where `row` goes in the list of the repository `key`: what waits for you,
+-- then the repository's, then the rest, then what isn't running.
+local function rank(row: list.Row, key: string): number
+	if row.status == "waiting" then
+		return 1
+	elseif row.status == "saved" or row.status == "exited" then
+		return 4
+	end
+	return if row.elsewhere == nil and repository(row.root) == key then 2 else 3
+end
+
+-- The list's rows, for the project at `root`: every agent running, here
+-- and elsewhere, and the sessions its repository keeps, by `rank`, within
+-- it that project's first, then the newest.
 local function rows(root: string): { list.Row }
 	local entries: { Saved }
 	if kept and kept.root == root then
@@ -1144,43 +1164,43 @@ local function rows(root: string): { list.Row }
 	-- The terminals sessions run in, which show as those sessions.
 	local of_sessions: { [terminal.Term]: boolean } = {}
 	for _, s in sessions do
-		if repository(s.root) == key then
-			if s.session_id then
-				running[s.session_id] = true
-			end
-			local term = terms[s.id]
-			if term then
-				of_sessions[term] = true
-			end
-			-- Claude Code in a terminal says how it's doing through its hooks.
-			local status: string = if term
-					and term.agent
-					and s.status == "idle"
-				then term.agent.state
-				else s.status
-			table.insert(out, {
-				key = string.format("s%08d", s.id),
-				session = s,
-				agent = s.name,
-				title = saved.title(s),
-				-- A turn that failed shows as failed, with why, until the next.
-				status = if s.failed and s.status == "idle" then "failed" else status,
-				reason = if s.status == "idle" or s.status == "exited" then s.failed else nil,
-				time = active[s.id] or os.time(),
-				tokens = s.tokens,
-				progress = session.progress(s),
-				root = s.root,
-				workspace = s.workspace and s.workspace.name,
-			})
+		if s.session_id then
+			running[s.session_id] = true
 		end
+		local term = terms[s.id]
+		if term then
+			of_sessions[term] = true
+		end
+		-- Claude Code in a terminal says how it's doing through its hooks.
+		local status: string = if term
+				and term.agent
+				and s.status == "idle"
+			then term.agent.state
+			else s.status
+		table.insert(out, {
+			key = string.format("s%08d", s.id),
+			session = s,
+			agent = s.name,
+			title = saved.title(s),
+			-- A turn that failed shows as failed, with why, until the next.
+			status = if s.failed and s.status == "idle" then "failed" else status,
+			reason = if s.status == "idle" or s.status == "exited"
+				then s.failed
+				else asked_title(s),
+			time = active[s.id] or os.time(),
+			tokens = s.tokens,
+			progress = session.progress(s),
+			root = s.root,
+			workspace = s.workspace and s.workspace.name,
+		})
 	end
 	-- Agents in other terminals, like the Claude Code pane or one you
-	-- started yourself, in a folder of this repository.
+	-- started yourself.
 	for _, term in terminal.agents() do
 		local agent = term.agent
 		local folder = term.terminal:cwd()
 		local at = if folder then core.project.root(folder) else nil
-		if agent and at and not of_sessions[term] and repository(at) == key then
+		if agent and at and not of_sessions[term] then
 			table.insert(out, {
 				key = `t{term.buffer:id()}`,
 				terminal = term,
@@ -1191,6 +1211,22 @@ local function rows(root: string): { list.Row }
 				root = at,
 			})
 		end
+	end
+	-- Those of your other sessions, here and on other machines.
+	for _, found in agent_api.elsewhere.list() do
+		if found.conversation then
+			running[found.conversation] = true
+		end
+		table.insert(out, {
+			key = `e{found.key}`,
+			elsewhere = found,
+			agent = found.label,
+			title = found.title or "",
+			status = found.status,
+			reason = found.reason,
+			time = found.since or os.time(),
+			root = "",
+		})
 	end
 	for _, entry in entries do
 		if not running[entry.session_id] then
@@ -1207,9 +1243,15 @@ local function rows(root: string): { list.Row }
 			})
 		end
 	end
+	local ranks: { [list.Row]: number } = {}
+	for _, row in out do
+		ranks[row] = rank(row, key)
+	end
 	table.sort(out, function(a: list.Row, b: list.Row)
 		local here_a, here_b = a.root == root, b.root == root
-		if here_a ~= here_b then
+		if ranks[a] ~= ranks[b] then
+			return ranks[a] < ranks[b]
+		elseif here_a ~= here_b then
 			return here_a
 		elseif a.time ~= b.time then
 			return a.time > b.time
@@ -1227,9 +1269,12 @@ core.objects.on_changed(function(id)
 	end
 end)
 
---- Opens the list of the sessions of the repository of the project at
---- `root`, running and kept to take up again, in any of its workspaces.
---- Without `root`, it's the project of the transcript or file you're in.
+agent_api.elsewhere.on_changed(list.render)
+
+--- Opens the list of your agents, everywhere, with the sessions the
+--- repository of the project at `root` keeps to take up again, in any of
+--- its workspaces. Without `root`, it's the project of the transcript or
+--- file you're in.
 function M.list(root: string?)
 	local s = by_buffer[greed.view():buffer():id()]
 	kept = nil
@@ -1287,7 +1332,8 @@ local function take_up(row: list.Row, here: string?): (Session?, string?)
 end
 
 -- The session `ctx` is about: the transcript it's in, or the list's line.
--- A line of an agent in a terminal has none, and says what it takes.
+-- A line of an agent in a terminal or elsewhere has none, and says what it
+-- takes.
 local function current(ctx: greed.Context): Session?
 	local s = remote_for or by_buffer[ctx.buffer:id()]
 	if s then
@@ -1296,8 +1342,22 @@ local function current(ctx: greed.Context): Session?
 	local row = list.at_cursor(ctx)
 	if row and row.terminal then
 		say(`{row.agent} runs in a terminal: enter and p t w s show it, x closes it`)
+	elseif row and row.elsewhere then
+		say(`{row.agent} is in {row.elsewhere.place}: enter goes there, ctrl-a does more`)
 	end
 	return row and row.session
+end
+
+-- Does `name` to the agent `there`, in another session, if that can be
+-- done from here.
+local function act_there(there: agent_api.Elsewhere, name: string)
+	for _, action in there.actions do
+		if action.name == name then
+			action.run()
+			return
+		end
+	end
+	say(`can't {name} {there.label} from here: enter goes to {there.place}`)
 end
 
 -- What to show of the rows chosen in the list, or of the transcript `ctx`
@@ -1311,7 +1371,10 @@ local function chosen_shown(ctx: greed.Context): { Shown }
 	end
 	for _, row in list.chosen(ctx) do
 		local term = row.terminal
-		if term then
+		if row.elsewhere then
+			say(`{row.agent} is in {row.elsewhere.place}: enter on it alone goes there`)
+			continue
+		elseif term then
 			table.insert(out, { buffer = term.buffer, name = row.agent, terminal = true })
 			continue
 		end
@@ -1492,7 +1555,7 @@ core.drawer.section("agents", {
 
 greed.command({
 	name = "agent-list",
-	doc = "List the agent sessions, running and kept, to show, take up, move, review or close them",
+	doc = "List your agents, on every project and machine, and the project's kept sessions: go to one, answer, take up, move, review or close it",
 	run = toggle_list,
 })
 -- The names the list had when it was two.
@@ -1504,6 +1567,14 @@ greed.command({ name = "agent-resume", doc = "The same as agent-list", run = tog
 local function show_in(where: Placement?): (ctx: greed.Context) -> ()
 	return function(ctx)
 		local in_list = list.is(ctx.buffer)
+		-- One in another session: that session shows it.
+		local picked = if in_list then list.chosen(ctx) else {}
+		local there = if #picked == 1 then picked[1].elsewhere else nil
+		if there then
+			leave_list(ctx)
+			there.go()
+			return
+		end
 		local several = chosen_shown(ctx)
 		if #several == 0 then
 			if not in_list then
@@ -1575,7 +1646,7 @@ greed.command({
 local function resume_chosen(ctx: greed.Context, here: string?)
 	local taken = 0
 	for _, row in list.chosen(ctx) do
-		if row.terminal or (row.session and row.session.status ~= "exited") then
+		if row.terminal or row.elsewhere or (row.session and row.session.status ~= "exited") then
 			continue
 		end
 		local s, err = take_up(row, here)
@@ -1590,6 +1661,36 @@ local function resume_chosen(ctx: greed.Context, here: string?)
 	end
 	list.render()
 end
+
+greed.command({
+	name = "agents-act",
+	doc = "Pick something to do to the agent under the cursor in the list, where it runs: answer it, stop it, close it",
+	run = function(ctx)
+		local row = list.at_cursor(ctx)
+		if row == nil then
+			return
+		end
+		local there = row.elsewhere
+		if there then
+			picker.act_on_place({
+				kind = "agent",
+				label = `{there.label} in {there.place}`,
+				go = there.go,
+				actions = there.actions,
+			})
+			return
+		end
+		local object = if row.session
+			then core.objects.get(`agent-session:{row.session.id}`)
+			elseif row.terminal then core.objects.get(`terminal:{row.terminal.buffer:id()}`)
+			else nil
+		if object then
+			picker.act({ core.objects.target(object) })
+		else
+			say(`{row.agent} isn't running: enter takes it up`)
+		end
+	end,
+})
 
 greed.command({
 	name = "agents-resume",
@@ -2265,6 +2366,11 @@ greed.command({
 	name = "agent-stop",
 	doc = "Stop the agent's turn; messages of yours it hasn't got yet go back in the box",
 	run = function(ctx)
+		local row = list.at_cursor(ctx)
+		if row and row.elsewhere then
+			act_there(row.elsewhere, "stop")
+			return
+		end
 		local s = current(ctx)
 		if s == nil then
 			return
@@ -2618,6 +2724,7 @@ greed.command({
 			table.insert(names, row.agent)
 			running = running
 				or row.terminal ~= nil
+				or row.elsewhere ~= nil
 				or (row.session ~= nil and row.status ~= "exited")
 			workspace = workspace or row.workspace ~= nil
 		end
@@ -2634,7 +2741,9 @@ greed.command({
 		end
 		for _, row in picked do
 			local s, entry, term = row.session, row.saved, row.terminal
-			if term then
+			if row.elsewhere then
+				act_there(row.elsewhere, "close")
+			elseif term then
 				-- Its program ends with it.
 				terminal.close(term)
 			elseif s then
@@ -2682,6 +2791,7 @@ greed.keymap.bind({ kind = "agents" }, {
 	h = "agents-resume-here",
 	m = "agents-mark",
 	["/"] = "agents-filter",
+	["ctrl-a"] = "agents-act",
 	p = "agent-show-pane",
 	t = "agent-show-tab",
 	w = "agent-show-float",
@@ -2906,18 +3016,19 @@ core.objects.kind({
 		return nil
 	end,
 	inspect = function(s: Session)
-		local pending = session.pending(s)
-		local newest = pending[#pending]
 		local elsewhere = session.waits_on(s)
 		return {
 			name = s.name,
+			title = saved.title(s),
+			-- What a session kept is known by, so it isn't listed twice.
+			session_id = s.session_id,
 			agent = s.agent,
 			status = s.status,
 			doing = s.doing,
 			-- While it works these change all the time; `doing` tells then.
 			said = if s.status ~= "working" then said_last(s) else nil,
 			since = if s.status ~= "working" then active[s.id] else nil,
-			question = if newest then newest.title elseif elsewhere then elsewhere.what else nil,
+			question = asked_title(s),
 			-- The object that asks it, when it's one of its own.
 			asked_by = if elsewhere then elsewhere.id else nil,
 			folder = s.cwd,

@@ -1,6 +1,7 @@
 local test = require("@greed/test")
 local greed = require("@greed")
 local hub = require("@hub")
+local core = require("@core")
 
 test("the hub is the session hub-session names, else the first of this build by name", function()
 	local sessions: any = {
@@ -194,4 +195,63 @@ test("what can't be followed is left alone longer each time, up to half an hour"
 	assert(hub.backoff(2) == 2 * hub.SKIP)
 	assert(hub.backoff(3) == 4 * hub.SKIP)
 	assert(hub.backoff(20) == hub.SKIP_MOST)
+end)
+
+test("the agents list hears of the agents in other sessions, but not those that exited", function()
+	local elsewhere = hub.elsewhere
+	hub.elsewhere = function(): { hub.Found }
+		local function found(said: { [string]: any }, home: boolean?): hub.Found
+			return { session = "relay", machine = "eris", via = "eris", agent = said, home = home }
+		end
+		local waits = {
+			id = "agent-session:3",
+			label = "Greed 2",
+			title = "Move the relay",
+			status = "waiting",
+			question = "npm test",
+			since = 100,
+			session_id = "abc",
+			actions = { "show", "allow", "stop" },
+		}
+		return {
+			found(waits),
+			found({ id = "agent-session:4", label = "Greed", status = "exited" }),
+			found(waits, true),
+		}
+	end
+	local agents = hub.agents()
+	hub.elsewhere = elsewhere
+	assert(#agents == 2, tostring(#agents))
+	local first = agents[1]
+	assert(first.label == "Greed 2" and first.title == "Move the relay", first.label)
+	assert(first.place == "relay on eris" and first.reason == "npm test", first.place)
+	assert(first.conversation == "abc" and first.since == 100)
+	assert(#first.actions == 2 and first.actions[1].name == "allow", tostring(#first.actions))
+	assert(#agents[2].actions == 0, "nothing is done on the machine you're at from here")
+end)
+
+test("who comes for something here is shown it when they attach, once", function()
+	local shown: { string } = {}
+	core.objects.kind({
+		name = "arrival",
+		doc = "Something to come for",
+		get = function(key)
+			return { kind = "arrival", id = `arrival:{key}`, label = key, value = key }
+		end,
+	})
+	core.actions.action({
+		kind = "arrival",
+		name = "show",
+		doc = "Show it",
+		run = function(target)
+			table.insert(shown, target.value)
+		end,
+	})
+	core.actions.set_default("arrival", "show")
+	hub.arrived()
+	assert(#shown == 0, "nothing to come for")
+	hub.expect("arrival:a")
+	hub.arrived()
+	hub.arrived()
+	assert(table.concat(shown, " ") == "a", table.concat(shown, " "))
 end)

@@ -1951,6 +1951,22 @@ core.objects.kind({
 
 core.actions.action({
 	kind = "terminal",
+	name = "show",
+	doc = "Go to it, where it's shown or in the view you're in",
+	run = function(target)
+		local term: Term = target.value
+		local view = term.buffer:views()[1]
+		if view then
+			view:focus()
+			M.enter(view)
+		else
+			M.show(term)
+		end
+	end,
+})
+core.actions.set_default("terminal", "show")
+core.actions.action({
+	kind = "terminal",
 	name = "close",
 	doc = "Stop its program and close it, like an agent running in it",
 	danger = true,

@@ -83,8 +83,8 @@ greed.option.set("hub-session", "dotfiles")
 ## Other machines
 
 Once you've used `greed ssh eris`, this machine's hub follows the hub on
-eris, and eris's agents show up here: on the status line, in `space i A`
-(`:machine`), and in desktop notifications. `enter` on one opens that
+eris, and eris's agents show up here: on the status line, in the agents list
+(`space i l`), and in desktop notifications. `enter` on one opens that
 session as `greed ssh eris` would.
 
 | | |
@@ -112,7 +112,7 @@ eris. Your own machine's hub isn't in between.
 Two things connect the machines:
 
 - Your terminal also asks your own machine's hub what's going on at home,
-  and passes the answer to the session on eris. That's how `space i A` on
+  and passes the answer to the session on eris. That's how `space i l` on
   eris lists your laptop's agents, and `enter` on one comes back. It's read
   only: nothing on your laptop can be done from eris through it.
 - Separately, your laptop's hub follows eris's hub, so eris's agents show

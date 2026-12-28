@@ -17,8 +17,9 @@
 -- of its own machine, and of each other machine it keeps what it heard
 -- itself, else the freshest, so loops die out.
 --
---   space i A   the agents of every session you can reach: enter goes there,
---               ctrl-a answers or stops one where it runs
+-- The agents of every session you can reach are in the agents list
+-- (`space i l`), which the hub tells of them (`agent.elsewhere`), and in
+-- `space space`: enter goes there, ctrl-a answers or stops one where it runs.
 
 local greed = require("@greed")
 local agent = require("@agent")
@@ -198,6 +199,7 @@ local announce_soon = function() end
 -- is the hub), and what tells you an agent waits.
 local function changed()
 	agent.status_changed()
+	agent.elsewhere.changed()
 	announce_soon()
 end
 
@@ -627,6 +629,60 @@ function M.stream(
 	return child, nil
 end
 
+-- The object the next client to attach came for, and until when it counts,
+-- in seconds since Greed started.
+local arriving: { id: string, expires: number }? = nil
+
+-- How long a client may take to get here, in seconds: over ssh it's a few.
+local ARRIVES = 20
+
+-- The longest going there waits for the session to hear what for, in ms.
+local TELLS = 3000
+
+--- Shows the object `id` to the next client that attaches, if it's soon.
+function M.expect(id: string)
+	arriving = { id = id, expires = os.clock() + ARRIVES }
+end
+
+-- `hub/arrive`: you're on your way here for the object `id`, like an agent.
+agent.method("hub/arrive", function(request: greed.ControlRequest): { [string]: any }
+	agent.conversations.yours(request)
+	M.expect(tostring((request.params or {}).id))
+	return {}
+end)
+
+--- Shows the client that just attached what it came for, if it did.
+function M.arrived()
+	local came_for = arriving
+	arriving = nil
+	if came_for and os.clock() < came_for.expires then
+		local object = core.objects.get(came_for.id)
+		if object then
+			core.actions.run_default(core.objects.target(object))
+		end
+	end
+end
+greed.on("client.attached", M.arrived)
+
+--- Sends the client to the agent `found`: to its session, which shows it.
+--- One whose Greed is too old to be told shows what it did last.
+function M.go_to_agent(found: Found)
+	if not found.home then
+		local told = false
+		greed.spawn(function()
+			M.call(found, "hub/arrive", { id = found.agent.id })
+			told = true
+		end)
+		-- A machine slow to answer doesn't hold you up.
+		local waited = 0
+		while not told and waited < TELLS do
+			greed.sleep(20)
+			waited += 20
+		end
+	end
+	M.go(found)
+end
+
 --- Runs the action `name` (as its status lists them, like "allow") on the
 --- agent `found` in its session, as you (`greed ctl act`). Nil once done,
 --- else why not.
@@ -751,6 +807,30 @@ function M.elsewhere(): { Found }
 	return out
 end
 
+-- What can be done to the agent `found` from here, as its status says:
+-- not showing it, which going there does, and nothing on the machine
+-- you're at, which only tells.
+local function actions_there(found: Found): { { name: string, run: () -> () } }
+	local out = {}
+	local names = found.agent.actions
+	if type(names) ~= "table" or found.home then
+		return out
+	end
+	for _, said_name in names do
+		local name = tostring(said_name)
+		if name ~= "show" then
+			table.insert(out, {
+				name = name,
+				run = function()
+					local why = M.act(found, name)
+					greed.echo(why or `{name}: done in {M.place(found)}`)
+				end,
+			})
+		end
+	end
+	return out
+end
+
 --- Your other sessions and the agents in them, everywhere, as `space space`
 --- lists them: `@session` or `@agent` keeps one kind, and an agent's state
 --- (`@waiting`) or a machine's name (`@eris`, `@here`) those.
@@ -803,31 +883,51 @@ function M.places(): { picker.Place }
 	for _, found in M.elsewhere() do
 		local said = found.agent
 		local what = if said.question then `: {said.question}` else ""
-		local actions = {}
-		if type(said.actions) == "table" and not found.home then
-			for _, said_name in said.actions do
-				local name = tostring(said_name)
-				table.insert(actions, {
-					name = name,
-					run = function()
-						local why = M.act(found, name)
-						greed.echo(why or `{name}: done in {M.place(found)}`)
-					end,
-				})
-			end
-		end
 		table.insert(out, {
 			kind = "agent",
 			label = `{said.agent or said.label} {said.status} in {M.place(found)}{what}`,
 			tags = { tostring(said.status), found.machine or "here" },
 			go = function()
-				M.go(found)
+				M.go_to_agent(found)
 			end,
-			actions = actions,
+			actions = actions_there(found),
 		})
 	end
 	return out
 end
+
+-- `value` as text, or nil when there's none.
+local function text_or_nil(value: any): string?
+	return if type(value) == "string" and value ~= "" then value else nil
+end
+
+--- The agents of your other sessions for the agents list. Those that exited
+--- are left out: they're listed where they ran, to take up again.
+function M.agents(): { agent.Elsewhere }
+	local out: { agent.Elsewhere } = {}
+	for _, found in M.elsewhere() do
+		local said = found.agent
+		if said.status ~= "exited" then
+			local label = text_or_nil(said.label) or text_or_nil(said.agent) or "agent"
+			table.insert(out, {
+				key = `{found.machine or ""}/{found.session}/{said.id}`,
+				label = label,
+				title = text_or_nil(said.title),
+				status = tostring(said.status),
+				reason = text_or_nil(said.question) or text_or_nil(said.failed),
+				since = tonumber(said.since),
+				conversation = text_or_nil(said.session_id),
+				place = M.place(found),
+				go = function()
+					M.go_to_agent(found)
+				end,
+				actions = actions_there(found),
+			})
+		end
+	end
+	return out
+end
+agent.elsewhere.provide("hub", M.agents)
 
 picker.add_places("hub", M.places)
 
@@ -897,35 +997,6 @@ statusline.add("right", "told", function()
 	local said = M.told(M.sessions())
 	return if said then { text = said, style = "ui.statusline.message" } else nil
 end, "agents")
-
-greed.command({
-	name = "machine",
-	doc = "The agents of every other session, here and on the machines the hub follows: enter goes there, ctrl-a answers or stops it (space i A)",
-	run = function()
-		local items: { picker.Item } = {}
-		for _, place in M.places() do
-			if place.kind == "agent" then
-				table.insert(items, { label = place.label, value = place })
-			end
-		end
-		if #items == 0 then
-			greed.echo("no agents in your other sessions")
-			return
-		end
-		picker.pick("Agents in your sessions", items, function(item)
-			item.value.go()
-		end, {
-			keys = {
-				-- What can be done to it there: answer it, stop it.
-				["ctrl-a"] = function(_items, current)
-					if current then
-						picker.act_on_place(current.value)
-					end
-				end,
-			},
-		})
-	end,
-})
 
 greed.command({
 	name = "machine-forget",
@@ -1180,8 +1251,6 @@ agent.tool({
 		return `no client {args.client} here`
 	end,
 })
-
-greed.keymap.bind({ layer = "leader" }, { ["i A"] = "machine" })
 
 -- Looks at which sessions run, again and again, while this is a session:
 -- from when the editor has started, since a session learns its name only

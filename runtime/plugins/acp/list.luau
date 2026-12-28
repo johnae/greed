@@ -1,13 +1,14 @@
--- The list of the repository's agent sessions, running and kept from
--- before, in a floating view, the newest first and this workspace's
--- before the others':
+-- The list of your agents, in a floating view: those waiting for you first,
+-- then this repository's, then those of your other projects, sessions and
+-- machines, then what the repository keeps from before:
 --
---   Agent sessions
---   enter shows · r resume · m mark · p t w s pane, tab, float, panel · ...
+--   Agents   New agent
+--   enter shows · ctrl-a actions · r resume · m mark · p t w s pane, tab, ...
 --
---   Claude    Fix the off-by-one in the pager  ⠋ working  just now   14.2k tokens
---   Greed     Add a test for the pager         idle       4 min ago  3.1k tokens
---   Claude 2  Look at the parser               saved      2 h ago                 in greed-b
+--   Claude    Fix the off-by-one in the pager  waiting for you: npm test  just now   14.2k tokens
+--   Greed     Add a test for the pager         idle                       4 min ago  3.1k tokens
+--   Claude    Move the relay                   ⠋ working                  just now                in relay on eris
+--   Claude 2  Look at the parser               saved                      2 h ago                 in greed-b
 --
 -- Drawn with `core.ui`, again as sessions change, the cursor staying on its
 -- session as the rows change places; the commands acting on it are in
@@ -19,6 +20,7 @@ local session = require("./session")
 local saved = require("./saved")
 local transcript = require("./transcript")
 local terminal = require("@terminal")
+local agent_api = require("@agent")
 
 type Session = session.Session
 
@@ -27,33 +29,35 @@ local ui = core.ui
 local M = {}
 
 --- A line of the list: a session running or that ran (`session`), one
---- kept from before (`saved`), or an agent running in a terminal
---- (`terminal`), as its hooks say.
+--- kept from before (`saved`), an agent running in a terminal
+--- (`terminal`), as its hooks say, or one in another session of yours
+--- (`elsewhere`).
 export type Row = {
 	--- Tells it apart while the list is redrawn, for marks.
 	key: string,
 	session: Session?,
 	saved: saved.Saved?,
 	terminal: terminal.Term?,
+	elsewhere: agent_api.Elsewhere?,
 	agent: string,
 	title: string,
 	--- A session's status, "failed" after a turn that failed, or "saved".
 	status: string,
-	--- Why it failed or exited, when it says.
+	--- What it waits on you for, or why it failed or exited, when it says.
 	reason: string?,
 	--- When it last did something, in seconds since 1970.
 	time: number,
 	tokens: number?,
 	--- How far its turn's plan has come, like "3/5".
 	progress: string?,
-	--- The folder it works in: this project, or another workspace of the
-	--- repository.
+	--- The folder it works in: this project, another workspace of the
+	--- repository or another project; empty for one elsewhere.
 	root: string,
 	--- The name of its agent's workspace of its own, if it has one.
 	workspace: string?,
 }
 
-local HINTS = "enter shows · r resume · h resume here · m mark · p t w s pane, tab, float, panel · "
+local HINTS = "enter shows · ctrl-a actions · r resume · h resume here · m mark · p t w s pane, tab, float, panel · "
 	.. "n new · f fork · d diff · b bring in · R review · ctrl-c stop · x close · / filter · q quit"
 
 local STATUS: { [string]: string } = {
@@ -117,6 +121,9 @@ function M.source(rows: (root: string) -> { Row })
 end
 
 local function where(row: Row, root: string): string
+	if row.elsewhere then
+		return `in {row.elsewhere.place}`
+	end
 	local parts = {}
 	if row.root ~= root then
 		table.insert(parts, `in {core.project.basename(row.root) or row.root}`)
@@ -139,7 +146,8 @@ end
 local function render_narrow(o: Open): core.UiNode
 	local shown: { Row } = {}
 	for _, row in source(o.root) do
-		if matches({ row.agent, row.title, STATUS[row.status] or row.status }, o.filter) then
+		local cells = { row.agent, row.title, STATUS[row.status] or row.status, where(row, o.root) }
+		if matches(cells, o.filter) then
 			table.insert(shown, row)
 		end
 	end
@@ -147,7 +155,7 @@ local function render_narrow(o: Open): core.UiNode
 		core.drawer.label(o.shown, DRAWER_TITLE, if #shown > 0 then tostring(#shown) else nil)
 	end
 	if #shown == 0 then
-		return ui.line({ ui.span(" No sessions yet", "ui.meta") })
+		return ui.line({ ui.span(" No agents yet", "ui.meta") })
 	end
 	return ui.list(shown, function(row: Row): { core.UiSpan }
 		local marked = o.marked[row.key]
@@ -159,6 +167,7 @@ local function render_narrow(o: Open): core.UiNode
 				tag = if row.status == "working" then "spin" else nil,
 			},
 			ui.span(" " .. row.title),
+			ui.span(if row.elsewhere then `  {row.elsewhere.place}` else "", "ui.meta"),
 		}
 	end, {
 		cut = true,
@@ -177,7 +186,17 @@ local function render(o: Open): core.UiNode
 	if o.drawer then
 		return render_narrow(o)
 	end
-	local heading: { core.UiSpan } = { ui.span("Agent sessions", "markup.heading") }
+	local heading: { core.UiSpan } = {
+		ui.span("Agents", "markup.heading"),
+		ui.span("   "),
+		{
+			text = " New agent ",
+			style = "ui.button",
+			press = function()
+				greed.run("agent-new")
+			end,
+		},
+	}
 	if o.filter ~= "" then
 		table.insert(heading, ui.span(`   / {o.filter}`))
 	end
@@ -222,7 +241,7 @@ local function render(o: Open): core.UiNode
 			ui.span(
 				if o.filter ~= ""
 					then "Nothing matches the filter."
-					else "No sessions yet: n starts one."
+					else "No agents yet: n starts one."
 			),
 		})
 	return ui.column({ ui.line(heading), ui.line({ ui.span(HINTS, "comment") }), ui.gap(), body })
@@ -342,7 +361,7 @@ end
 function M.open(root: string)
 	M.close()
 	floating = list(root, false, function(buffer)
-		return greed.float(buffer, { title = "Agent sessions", width = "90%", height = "60%" })
+		return greed.float(buffer, { title = "Agents", width = "90%", height = "60%" })
 	end)
 end
 
@@ -414,7 +433,7 @@ function M.filter(ctx: greed.Context)
 		to_first(o)
 	end
 	core.prompt.open({
-		title = "Filter sessions",
+		title = "Filter agents",
 		text = before,
 		on_change = set,
 		on_submit = set,

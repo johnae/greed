@@ -694,7 +694,7 @@ checked:` line. `:set agent-care quick` keeps only the reading first.
 |---|---|
 | `space i n` (`:agent-new`) | Start an agent, Greed's own or one over ACP: pick which, and where it works; one that isn't installed says the command that installs it |
 | `:agent` | Show the latest session, or start one as `space i n` does when none runs |
-| `space i l` (`:agent-list`) | The [session list](#the-session-list): every session of the repository, running and kept |
+| `space i l` (`:agent-list`) | The [agents list](#the-session-list): every agent you have running, on every project and machine, and this repository's kept sessions |
 | `space i m` (`:agent-move`) | Move the transcript you're in to a pane, a tab, a float or a panel |
 | `:agent-fork` | Fork the agent of the transcript you're in |
 | `:agent-compact` | Compact the conversation with Greed's own agent now |
@@ -1146,20 +1146,32 @@ room says how each one ended. See [Remote](remote.md).
 
 ### The session list
 
-`space i l` lists the repository's sessions, running and kept, from every
-jj workspace or git worktree of it, this one's first, then newest:
+`space i l` lists your agents: every one running, in this session, your
+other sessions and on your [other machines](#agents-on-your-other-machines),
+and the sessions kept for this repository to take up again. `enter` goes to
+one, wherever it is:
 
 ```text
-  Claude    Fix the off-by-one in the pager  ⠋ working  just now   14.2k tokens
-  Greed     Add a test for the pager         idle       4 min ago  3.1k tokens
-  Claude 2  Look at the parser               saved      2 h ago                 in greed-b
+  Claude    Move the relay                   waiting for you: npm test  just now                in relay on eris
+  Claude 2  Fix the off-by-one in the pager  ⠋ working                  just now   14.2k tokens
+  Greed     Add a test for the pager         idle                       4 min ago  3.1k tokens
+  Greed     Tidy the notes                   idle                       1 h ago                 in notes
+  Claude 3  Look at the parser               saved                      2 h ago                 in greed-b
 ```
+
+Those waiting for you come first, then this repository's (from every jj
+workspace or git worktree of it, this one's before the others'), then the
+rest, and last what isn't running. The newest is first in each.
 
 Each line has the agent, its title, its state (`working`,
 spinning with effects on, `waiting for you`, `idle`, `failed` with why, `exited` or `saved`), when it
 last did something, its tokens when the agent reports them, and where it
-works: `in other-workspace` for another workspace of the repository,
+works: `in NAME` for another workspace, project, session or machine,
 `workspace NAME` for one of its own.
+
+An agent in another session opens there: `enter` takes you to that session
+and shows its transcript or terminal. `space B` brings you back. `ctrl-a`
+answers or stops one without going.
 
 The title is the first line of your first message until the agent has
 answered. Then a small model reads the conversation so far and writes a
@@ -1171,7 +1183,7 @@ the first line:
 require("@models").roles.titles = { provider = "ollama", model = "llama3.2" }
 ```
 
-Agents in a terminal of the repository show too, like the `space i C` pane
+Agents in a terminal show too, like the `space i C` pane
 or a `claude` you started with the hooks set up (see [Knowing when it waits
 for you](#knowing-when-it-waits-for-you)). `enter` and `p t w s` show their
 terminal and `x` closes it, ending the program; conversation keys like `f`
@@ -1180,11 +1192,12 @@ or `d` don't apply.
 | Keys | |
 |---|---|
 | `enter` | Show the session, taking it up first if it's kept or exited; with several marked, show them all as panes |
+| `ctrl-a` | Pick something to do to it where it runs: `allow` or `reject` what it asks, `stop`, `close` |
 | `r` | Take up the session (or the marked ones) without showing it |
 | `h` | Take up Greed's own session here, in the workspace you're in |
 | `m` | Mark the session, or unmark it, to act on several |
 | `p`, `t`, `w`, `s` | Show it in a pane, a tab of its own, a floating view or a panel on the right |
-| `/` | Narrow the list to sessions with what you type in them; `esc` puts back the filter there was |
+| `/` | Narrow the list to agents with what you type in them, a machine's or project's name too; `esc` puts back the filter there was |
 | `n` | Start another, asking which agent as `space i n` does |
 | `f` | Fork it: a new session that starts with everything said so far; one of Greed's own goes on with its model and tool groups, once it isn't in the middle of a turn |
 | `x` | Close it: stop it, forget it and remove its workspace, asking first when it's running or has a workspace |
@@ -1195,8 +1208,9 @@ or `d` don't apply.
 The same list fits in the drawer on the left, narrower, with the same keys:
 `:set drawer "files agents"` and `space e` shows the file tree with the
 sessions under it. Each has a mark for how it is (`●` working, `◆` waiting
-for you, `✓` done, `✗` failed), its title, and by the right edge its
-state, or while it works how far its plan has come, like `3/5`.
+for you, `✓` done, `✗` failed), its title, where it runs when that's another
+session, and by the right edge its state, or while it works how far its plan
+has come, like `3/5`.
 
 A session taken up from another workspace works in the folder it ran in.
 To carry on with one of Greed's own sessions where you are now, take it up
@@ -1316,7 +1330,7 @@ offers the ones its own config sets up.
 
 Each Greed session on this machine shows the other sessions' agents: the
 status line adds them to its count (`◆ 1 waiting for you in greed-2`), and
-`space i A` (`:machine`) lists them; `enter` goes to that session.
+[`space i l`](#the-session-list) lists them with its own; `enter` goes there.
 
 One session follows the others for all of them: the first by name among
 those of the same greed build, or the one the `hub-session` option names.
@@ -1335,7 +1349,7 @@ you're looking at isn't told.
 ### Agents on your other machines
 
 Once you've used `greed ssh eris`, the agents on eris show up here too. The
-status line says `◆ 1 waiting for you in greed-2 on eris`, `space i A`
+status line says `◆ 1 waiting for you in greed-2 on eris`, `space i l`
 lists them, and `enter` opens that session as `greed ssh eris` would. When
 one starts waiting, your desktop is told as it is for this machine.
 
@@ -1360,13 +1374,13 @@ other tells only the ones it can't reach.
 
 A session you reach with `greed ssh` also shows the machine you sit at:
 your terminal or window asks the sessions at home and passes on what they
-say. On eris, `space i A` lists your laptop's agents too, `enter` on one
+say. On eris, `space i l` lists your laptop's agents too, `enter` on one
 comes back to it, and `space B` goes back to where you came from. This is
 read-only; nothing on your machine can be done through it from the other.
 
 ### Answering an agent from anywhere
 
-`ctrl-a` on an agent in `space space` or `space i A` lists what you can do
+`ctrl-a` on an agent in `space space` or `space i l` lists what you can do
 to it where it runs: `allow`, `allow-always` or `reject` while Greed's own
 agent waits for an answer, `stop`, and `close` for an agent in a terminal.
 It works the same for an agent in this session, another session here or

@@ -29,6 +29,7 @@ local eval = require("@self/eval")
 local extend = require("@self/extend")
 local context = require("@self/context")
 local private = require("@self/private")
+local elsewhere = require("@self/elsewhere")
 local untrusted = require("@self/untrusted")
 local memory = require("@self/memory")
 local manifest = require("@self/manifest")
@@ -68,6 +69,7 @@ export type WorkingEntry = working.Entry
 export type EvalEntry = eval.Entry
 export type Conversation = conversations.Conversation
 export type Answer = conversations.Answer
+export type Elsewhere = elsewhere.Agent
 
 -- Frozen, so no plugin can put its own function in place of one of these,
 -- like a `propose` that says the user accepted.
@@ -88,6 +90,9 @@ return table.freeze({
 	--- Conversations with agents followed and talked to from elsewhere, like
 	--- a phone, each kind of agent providing its own (conversations.luau).
 	conversations = table.freeze(conversations),
+	--- The agents of your other sessions, provided by the hub and listed
+	--- with this session's (elsewhere.luau).
+	elsewhere = table.freeze(elsewhere),
 	tools = registry.tools,
 	--- Groups of tools agents switch on when they need them (registry.luau).
 	group = registry.group,

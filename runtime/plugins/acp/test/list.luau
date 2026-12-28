@@ -1,6 +1,7 @@
 local test = require("@greed/test")
 local greed = require("@greed")
 local acp = require("@acp")
+local agent = require("@agent")
 local vcs = require("@vcs")
 
 local FAKE: acp.Agent = {
@@ -84,14 +85,11 @@ test(
 		local lines = rows()
 		assert(#lines == 2, table.concat(lines, "\n"))
 		assert(
-			string.find(lines[1], "^  Fake 2  edit a%.txt  waiting for you  just now$"),
+			string.find(lines[1], "^  Fake 2  edit a%.txt  waiting for you: .+  just now$"),
 			"the newest first: " .. lines[1]
 		)
 		assert(
-			string.find(
-				lines[2],
-				"^  Fake    usage       idle             just now  14%.2k tokens$"
-			),
+			string.find(lines[2], "^  Fake    usage       idle +just now  14%.2k tokens$"),
 			lines[2]
 		)
 		t:keys("q")
@@ -355,7 +353,7 @@ test("closing a transcript's view leaves the session running; x closes the sessi
 	t:keys("x y")
 	local status: string = s.status
 	assert(#acp.sessions() == 0 and status == "exited", "y closes it")
-	assert(string.find(rows()[1] or "", "No sessions yet", 1, true), rows()[1])
+	assert(string.find(rows()[1] or "", "No agents yet", 1, true), rows()[1])
 end)
 
 test("/ narrows the list as you type, and esc puts back the filter there was", function(t)
@@ -368,7 +366,7 @@ test("/ narrows the list as you type, and esc puts back the filter there was", f
 	assert(#rows() == 1 and string.find(rows()[1], "usage", 1, true), rows()[1])
 	t:keys("enter")
 	assert(
-		string.find(list_buffer():text(), "^Agent sessions   / usa\n") ~= nil,
+		string.find(list_buffer():text(), "^Agents    New agent    / usa\n") ~= nil,
 		"it says the filter"
 	)
 	t:keys("/ backspace backspace backspace x esc")
@@ -424,10 +422,10 @@ test("two workspaces of a repository share their sessions, the one you're in fir
 	local lines = rows()
 	assert(#lines == 2, table.concat(lines, "\n"))
 	assert(
-		string.find(lines[1], "^  Fake    hello  exited"),
-		"this workspace's first: " .. lines[1]
+		string.find(lines[1], "^  Fake 2  usage .* in other$"),
+		"the one running first: " .. lines[1]
 	)
-	assert(string.find(lines[2], "^  Fake 2  usage .* in other$"), lines[2])
+	assert(string.find(lines[2], "^  Fake    hello  exited"), lines[2])
 	t:keys("q")
 	acp.list(other)
 	lines = rows()
@@ -613,4 +611,120 @@ test("/resume leaves a session something was said in running", function(t)
 	assert(s ~= first and s.session_id == "old1", tostring(s.session_id))
 	assert(table.find(acp.sessions(), first), "the one you talked in stays")
 	close_all()
+end)
+
+-- An agent in another session, as the hub tells of it.
+local function there(name: string, status: string, more: { [string]: any }?): agent.Elsewhere
+	local found: { [string]: any } = {
+		key = name,
+		label = name,
+		title = `work of {name}`,
+		status = status,
+		place = "relay on eris",
+		go = function() end,
+		actions = {},
+	}
+	if more then
+		for key, value in more do
+			found[key] = value
+		end
+	end
+	return found :: any
+end
+
+test("the list has every agent: those waiting, the repository's, the rest, then kept", function(t)
+	local dir = t:tempdir({ ["here/a.txt"] = "a\n", ["there/b.txt"] = "b\n" })
+	local old = start(t, `{dir}/here`)
+	send(t, old, "hello")
+	acp.stop(old)
+	send(t, start(t, `{dir}/there`), "usage")
+	send(t, start(t, `{dir}/here`), "usage")
+	local elsewhere = { there("Far", "working"), there("Asks", "waiting", { reason = "npm test" }) }
+	agent.elsewhere.provide("test", function()
+		return elsewhere
+	end)
+	acp.list(`{dir}/here`)
+	local lines = rows()
+	assert(#lines == 5, table.concat(lines, "\n"))
+	assert(
+		string.find(lines[1], "work of Asks  waiting for you: npm test .*in relay on eris$") ~= nil,
+		lines[1]
+	)
+	assert(string.find(lines[2], "^  Fake 3  usage"), "this project's: " .. lines[2])
+	assert(string.find(lines[3], "in there$") or string.find(lines[4], "in there$"), lines[3])
+	assert(string.find(lines[3], "Far") or string.find(lines[4], "Far"), lines[4])
+	assert(string.find(lines[5], "exited", 1, true), lines[5])
+	-- It follows what changes elsewhere.
+	table.remove(elsewhere, 1)
+	agent.elsewhere.changed()
+	assert(#rows() == 4, table.concat(rows(), "\n"))
+	-- The machine it's on narrows it.
+	t:keys("/ e r i s enter")
+	assert(#rows() == 1 and string.find(rows()[1], "Asks", 1, true), rows()[1])
+	t:keys("q")
+	agent.elsewhere.provide("test", function()
+		return {}
+	end)
+	close_all()
+end)
+
+test("enter goes to an agent elsewhere, ctrl-a and x act on it where it runs", function(t)
+	local dir = t:tempdir({})
+	local did: { string } = {}
+	local function doing(name: string): { name: string, run: () -> () }
+		return {
+			name = name,
+			run = function()
+				table.insert(did, name)
+			end,
+		}
+	end
+	local actions = { doing("allow"), doing("stop"), doing("close") }
+	agent.elsewhere.provide("test", function()
+		return { there("Far", "waiting", { actions = actions, go = doing("go").run }) }
+	end)
+	acp.list(dir)
+	t:keys("g g j j j ctrl-a enter")
+	assert(did[1] == "allow", "the first it offers: " .. table.concat(did, " "))
+	acp.list(dir)
+	t:keys("g g j j j ctrl-c x n x y")
+	assert(table.concat(did, " ") == "allow stop close", table.concat(did, " "))
+	table.remove(actions, 2)
+	t:keys("ctrl-c")
+	local messages = t:messages()
+	assert(
+		string.find(messages[#messages], "can't stop Far from here", 1, true),
+		messages[#messages]
+	)
+	t:keys("d")
+	messages = t:messages()
+	assert(string.find(messages[#messages], "is in relay on eris", 1, true), messages[#messages])
+	t:keys("enter")
+	assert(did[#did] == "go", "went there")
+	assert(greed.view():buffer():kind() ~= "agents", "the list is gone")
+	agent.elsewhere.provide("test", function()
+		return {}
+	end)
+end)
+
+test("a session kept here that runs in another session shows once", function(t)
+	local dir = t:tempdir({})
+	local s = start(t, dir)
+	send(t, s, "hello")
+	local id = s.session_id
+	acp.stop(s)
+	acp.close(s)
+	acp.list(dir)
+	local before = #acp.saved(dir)
+	t:keys("q")
+	agent.elsewhere.provide("test", function()
+		return { there("Fake", "idle", { conversation = id }) }
+	end)
+	acp.list(dir)
+	assert(#rows() == 1, `{before} kept: ` .. table.concat(rows(), "\n"))
+	assert(string.find(rows()[1], "relay on eris", 1, true), rows()[1])
+	t:keys("q")
+	agent.elsewhere.provide("test", function()
+		return {}
+	end)
 end)

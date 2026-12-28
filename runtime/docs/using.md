@@ -957,7 +957,7 @@ in one column that opens and closes together:
 greed.option.set("drawer", "files agents")
 ```
 
-`agents` is the [session list](agents.md#the-session-list), narrow, as
+`agents` is the [agents list](agents.md#the-session-list), narrow, as
 tall as it has sessions up to 8 rows; the files get the rest. `chat` is
 your [rooms](chat.md) and `mail` your [saved searches](mail.md). From
 inside the drawer, `space e` closes it; `alt-j` and `alt-k` move between
