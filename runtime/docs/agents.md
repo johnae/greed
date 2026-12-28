@@ -14,6 +14,30 @@ There are four ways in:
 - Any MCP client, using `greed mcp`.
 - Claude Code's `/ide` connection.
 
+## Where agents run, and who sees what
+
+An agent runs on your own machine, in the [session](sessions.md) of the
+project it works on. Close the terminal and it goes on; come back from
+anywhere and it's where you left it. There's no Greed account, and no
+server of Greed's holds your sessions.
+
+What leaves the machine depends on what you use:
+
+- The model. The agent sends its provider what it reads and what you write,
+  as it would anywhere. With a model you run yourself, like one in Ollama,
+  that stays with you too.
+- Your other machines are reached over ssh, straight from one to the other.
+- The [page on your phone](phone.md) can go over your own network, or from
+  anywhere through a relay. Then it's encrypted between the phone and your
+  machine, and the relay only passes on packets it can't read. What it does
+  see is [listed there](phone.md#from-anywhere).
+- [Matrix rooms](remote.md) go through your homeserver, end-to-end encrypted.
+
+You can host all of the page's parts yourself: Greed serves it on your own
+network, and from anywhere both the page's files and the relay can be yours
+(`web-page`, `web-relay`). The two that come set up, app.greed.rs and Greed's
+relay, are there so you don't have to.
+
 ## From the shell: `greed ctl`
 
 ```bash
@@ -1169,8 +1193,8 @@ last did something, its tokens when the agent reports them, and where it
 works: `in NAME` for another workspace, project, session or machine,
 `workspace NAME` for one of its own.
 
-An agent in another session opens there: `enter` takes you to that session
-and shows its transcript or terminal. `space B` brings you back. `ctrl-a`
+Picking an agent takes you to its project too. One in another session opens
+there: `enter` takes you to that session and shows its transcript or terminal. `space B` brings you back. `ctrl-a`
 answers or stops one without going.
 
 The title is the first line of your first message until the agent has
