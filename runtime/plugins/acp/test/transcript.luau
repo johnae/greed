@@ -545,7 +545,7 @@ test("while you type, tab then enter answers and what you typed stays in the box
 	assert(
 		string.find(
 			bottom(),
-			" waiting for you  tab to answer · esc rejects with your message",
+			" waiting for you  tab to answer · esc esc rejects with your message",
 			1,
 			true
 		),

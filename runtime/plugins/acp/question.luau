@@ -295,16 +295,21 @@ function M.hint(s: Session, draft: string): string
 		return `{key} or enter again allows always · esc takes it back`
 	end
 	local keys = `{table.concat(keys_of(state.permission), "/")} or enter answers`
+	-- In insert mode the first esc leaves it.
+	local style = core.style
+	local esc = if style.is_typing() and style.typing_mode() ~= style.home()
+		then "esc esc"
+		else "esc"
 	if not fresh(state, draft) then
 		local answers = if letters_answer(draft) then keys else "tab to answer"
-		return `{answers} · esc rejects`
+		return `{answers} · {esc} rejects`
 	end
 	-- Short, so the narrow box has room for what esc does with your message.
 	local answers = if letters_answer(draft)
 		then keys
 		elseif state.chosen then "enter answers"
 		else "tab to answer"
-	return `{answers} · esc rejects with your message`
+	return `{answers} · {esc} rejects with your message`
 end
 
 -- The option of `permission` that rejects: "reject once" if it has one.
