@@ -192,6 +192,9 @@ pub(crate) struct State {
     /// The command waiting for each client's next key press, and the limit
     /// it runs within.
     pub key_waiter: HashMap<ClientId, (u64, capabilities::Limit)>,
+    /// Files sandboxed code doesn't get to read in the buffers showing them,
+    /// links followed; see [`eval_sandboxed`].
+    pub private_files: Vec<PathBuf>,
     /// When someone last pressed a key, in any client.
     pub key_at: Option<std::time::Instant>,
     /// What each `greed.keys.record` is keeping, by client and name.
@@ -557,6 +560,7 @@ impl Host {
             uses: HashMap::new(),
             tasks: tasks::Tasks::default(),
             key_waiter: HashMap::new(),
+            private_files: Vec::new(),
             key_at: None,
             recording: HashMap::new(),
             lsp: crate::lsp::Lsp::default(),
@@ -1935,9 +1939,20 @@ pub(crate) fn eval_repl(lua: &Lua, source: &str) -> mlua::Result<String> {
 /// Evaluates Luau sandboxed, in a fresh environment each time: it runs as
 /// [`capabilities::SANDBOX`], which may read the editor and edit buffers and
 /// nothing more. What it would do beyond that fails with an error starting
-/// "needs approval:". Expressions return their values as text, separated by
-/// tabs.
-pub(crate) fn eval_sandboxed(lua: &Lua, source: &str) -> mlua::Result<String> {
+/// "needs approval:", and so does reading a buffer that shows one of
+/// `private` (without it, the files given last still count). Expressions
+/// return their values as text, separated by tabs.
+pub(crate) fn eval_sandboxed(
+    lua: &Lua,
+    source: &str,
+    private: Option<Vec<String>>,
+) -> mlua::Result<String> {
+    if let Some(private) = private {
+        state_mut(lua).private_files = private
+            .iter()
+            .map(|path| crate::files::real(Path::new(path)))
+            .collect();
+    }
     let owner: PluginId = capabilities::SANDBOX.into();
     state_mut(lua)
         .grants

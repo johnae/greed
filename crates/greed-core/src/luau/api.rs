@@ -587,24 +587,7 @@ pub(super) fn greed_module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
     greed.set("scroll_margin", scroll_margin_function(lua)?)?;
     greed.set("reveal", reveal_function(lua)?)?;
 
-    greed.set(
-        "eval",
-        lua.create_function(|lua, (source, opts): (String, Option<Table>)| {
-            let sandbox = match opts {
-                Some(opts) => opts.get::<Option<bool>>("sandbox")?.unwrap_or(false),
-                None => false,
-            };
-            let ran = if sandbox {
-                super::eval_sandboxed(lua, &source)
-            } else {
-                super::capabilities::trusted_eval(lua, || super::eval_repl(lua, &source))
-            };
-            Ok(match ran {
-                Ok(values) => (true, values),
-                Err(err) => (false, err.to_string()),
-            })
-        })?,
-    )?;
+    greed.set("eval", eval_function(lua)?)?;
 
     super::isolate::add_functions(lua, &greed)?;
 
@@ -2358,6 +2341,28 @@ fn reveal_function(lua: &Lua) -> LuaResult<Function> {
         editor.set_reveal(reveal);
         editor.set_typing_reveal(typing);
         Ok(())
+    })
+}
+
+/// `greed.eval`: whether the code ran, and its values or the error as text.
+fn eval_function(lua: &Lua) -> LuaResult<Function> {
+    lua.create_function(|lua, (source, opts): (String, Option<Table>)| {
+        let (sandbox, private) = match opts {
+            Some(opts) => (
+                opts.get::<Option<bool>>("sandbox")?.unwrap_or(false),
+                opts.get::<Option<Vec<String>>>("private")?,
+            ),
+            None => (false, None),
+        };
+        let ran = if sandbox {
+            super::eval_sandboxed(lua, &source, private)
+        } else {
+            super::capabilities::trusted_eval(lua, || super::eval_repl(lua, &source))
+        };
+        Ok(match ran {
+            Ok(values) => (true, values),
+            Err(err) => (false, err.to_string()),
+        })
     })
 }
 

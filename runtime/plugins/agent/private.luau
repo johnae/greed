@@ -6,6 +6,9 @@ local core = require("@core")
 
 local M = {}
 
+--- What an agent is told when it asks for a private buffer.
+M.REFUSED = "that's for the user's eyes only: agents don't read it"
+
 -- Where each private file is, asked each time; nil when it has no place.
 local files: { () -> string? } = {}
 
@@ -15,8 +18,8 @@ function M.file(where: () -> string?)
 	greed.plugin.cleanup(core.registry.put(files, where))
 end
 
--- The paths of the private files.
-local function paths(): { string }
+--- The paths of the private files.
+function M.paths(): { string }
 	local list: { string } = {}
 	for _, where in files do
 		local path = where()
@@ -30,7 +33,7 @@ end
 --- Whether `path` is a private file, by any link to it.
 function M.is(path: string): boolean
 	local real = greed.fs.real(core.project.resolve(path))
-	for _, private in paths() do
+	for _, private in M.paths() do
 		if greed.fs.real(private) == real then
 			return true
 		end
@@ -40,7 +43,7 @@ end
 
 --- Whether `text`, like a command line, names a private file.
 function M.named_in(text: string): boolean
-	for _, path in paths() do
+	for _, path in M.paths() do
 		local name = string.match(path, "[^/]+$")
 		if name and string.find(text, name, 1, true) then
 			return true
@@ -65,7 +68,7 @@ end
 --- Fails if agents don't read `buffer`.
 function M.check_buffer(buffer: greed.Buffer)
 	if M.hides(buffer) then
-		error("that's for the user's eyes only: agents don't read it", 0)
+		error(M.REFUSED, 0)
 	end
 end
 

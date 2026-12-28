@@ -2139,8 +2139,9 @@ export type Greed = {
 	--- from every plugin involved. With `sandbox`, it runs in a fresh environment that can
 	--- read the editor and edit buffers and nothing else: what it would do
 	--- beyond that (run programs or commands, change keys, reach files) fails
-	--- with an error starting "needs approval:".
-	eval: (source: string, opts: { sandbox: boolean? }?) -> (boolean, string),
+	--- with an error starting "needs approval:". So does reading a buffer
+	--- that shows one of the `private` files.
+	eval: (source: string, opts: { sandbox: boolean?, private: { string }? }?) -> (boolean, string),
 	--- Compiles `source`, a script someone else wrote, to run apart from
 	--- Greed: it sees Luau's own libraries and the names you give it, and
 	--- nothing else (no `require`, no `greed`, no `getmetatable`), so all it

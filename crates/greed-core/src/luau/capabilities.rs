@@ -29,7 +29,7 @@ use std::path::{Component, Path};
 use mlua::{Function, Lua, Table, Value};
 
 use super::arity::NoArgs;
-use super::{state, state_mut};
+use super::{State, state, state_mut};
 use crate::files::real;
 use crate::registry::PluginId;
 
@@ -874,9 +874,14 @@ pub(super) fn sandbox_grant() -> Grant {
     Grant::Only(BTreeSet::from(["fs.read".to_owned()]))
 }
 
+/// Whether the code running now is sandboxed.
+pub(super) fn sandboxed(state: &State) -> bool {
+    state.running.as_deref() == Some(SANDBOX)
+}
+
 /// Fails if the code running now is sandboxed, which can't do `what`.
 pub(super) fn unless_sandboxed(lua: &Lua, what: &str) -> LuaResult<()> {
-    if state(lua).running.as_deref() == Some(SANDBOX) {
+    if sandboxed(&state(lua)) {
         Err(needs_approval(what))
     } else {
         Ok(())

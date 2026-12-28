@@ -320,8 +320,16 @@ impl BufferRef {
             .editor
             .find_buffer(self.buffer)
             .ok_or_else(|| mlua::Error::runtime("this buffer was closed"))?;
-        if buffer.is_private() {
-            super::capabilities::unless_sandboxed(lua, "read what's for your eyes only")?;
+        let private_file = |path| {
+            !state.private_files.is_empty()
+                && state.private_files.contains(&crate::files::real(path))
+        };
+        if super::capabilities::sandboxed(&state)
+            && (buffer.is_private() || buffer.path().is_some_and(private_file))
+        {
+            return Err(super::capabilities::needs_approval(
+                "read what's for your eyes only",
+            ));
         }
         f(buffer)
     }

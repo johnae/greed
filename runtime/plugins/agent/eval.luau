@@ -24,6 +24,7 @@ local operations = require("@operations")
 local registry = require("./registry")
 local untrusted = require("./untrusted")
 local pages = require("./pages")
+local private = require("./private")
 local describe = require("@describe")
 
 local M = {}
@@ -176,7 +177,7 @@ local function run(code: string, sandboxed: boolean): (boolean, string, operatio
 	local ok, result = false, ""
 	local first = string.match(code, "^%s*([^\n]*)") :: string
 	local op = operations.run(`eval: {string.sub(first, 1, 40)}`, function()
-		ok, result = greed.eval(code, { sandbox = sandboxed })
+		ok, result = greed.eval(code, { sandbox = sandboxed, private = private.paths() })
 	end, "agent")
 	if #op.files == 0 then
 		operations.forget(op)
@@ -405,6 +406,10 @@ local function eval(code: string, caller: registry.Caller): string
 	-- What it edited before it stopped goes, so a full run doesn't do it twice.
 	greed.history.undo_group(op.id)
 	operations.forget(op)
+	-- Neither a reviewer nor a quick yes from you lets an agent read these.
+	if string.find(needs, "for your eyes only", 1, true) then
+		error(private.REFUSED, 0)
+	end
 	local verdict, why = review(code, needs, caller.refused)
 	if registry.taken_back() then
 		error("the agent stopped before this ran", 0)

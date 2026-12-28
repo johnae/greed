@@ -86,6 +86,15 @@ test("a file with Greed's own keys isn't given to agents when it's open either",
 		local same = buffer:text()
 		return ide("openDiff", { new_file_path = path, new_file_contents = same, tab_name = "x" })
 	end)
+	-- Their code, by the view, the path or a link to it; no reviewer is asked.
+	local ran = assert(greed.process.run({ "ln", "-s", path, `{dir}/link.json` }))
+	assert(ran.code == 0, ran.stderr)
+	greed.load(`{dir}/link.json`)
+	for _, found in { "view():buffer()", `buffer_for("{path}")`, `buffer_for("{dir}/link.json")` } do
+		refused(`eval: {found}`, function()
+			return run("eval", { code = `return require("@greed").{found}:text()` })
+		end)
+	end
 end)
 
 test("focus tells the file you were in while the agent's pane has focus", function(t)
