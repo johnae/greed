@@ -14,7 +14,7 @@
 //! show-keys            show the keys each `keys` step presses, for a while
 //! hide                 stop recording frames, as while setting up
 //! show                 record them again
-//! caption Selections   a line over the screen until the next; bare, none
+//! caption Selections   a line under the editor until the next; bare, none
 //! keys esc space f     press keys, as keymaps name them
 //! type kubectl get pods  type text, a key at a time
 //! run shell            run a command
@@ -98,6 +98,12 @@ impl Script {
             script.steps.extend(step);
         }
         Ok(script)
+    }
+
+    /// Whether it has captions, which get a row of their own under the
+    /// editor, as the keys shown do.
+    fn captions(&self) -> bool {
+        self.steps.iter().any(|s| matches!(s, Step::Caption(_)))
     }
 
     /// Takes in a setting, or gives back a step.
@@ -284,10 +290,18 @@ struct Recorder<'a> {
 }
 
 impl Recorder<'_> {
-    /// Puts the caption and the keys over the screen as they are now.
+    /// Puts the caption and the keys under the editor as they are now, a row
+    /// each, empty while there's none.
     fn show_overlay(&mut self) {
-        let lines = [self.caption.as_ref(), self.keys.as_ref().map(|(k, _)| k)];
-        self.painter.overlay = lines.into_iter().flatten().cloned().collect();
+        let mut lines = Vec::new();
+        if self.script.captions() {
+            lines.push(self.caption.clone().unwrap_or_default());
+        }
+        if self.script.show_keys {
+            let keys = self.keys.as_ref().map(|(keys, _)| keys.clone());
+            lines.push(keys.unwrap_or_default());
+        }
+        self.painter.overlay = lines;
         self.changed = true;
     }
 
@@ -481,6 +495,7 @@ pub fn record(
         keys: None,
     };
     recorder.painter.set_scale(script.scale);
+    recorder.painter.strip = u16::from(script.captions()) + u16::from(script.show_keys);
     recorder.send_size();
     let ended = loop {
         let now = Instant::now();

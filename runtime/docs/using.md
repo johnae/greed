@@ -956,15 +956,17 @@ scale 2                pixels per point, for sharper pictures
 fps 30                 frames a second
 typing 0.04            seconds between the keys `type` presses
 output media/shell     where the frames and screenshots go (beside the script)
-show-keys              show the keys each `keys` step presses, for a moment
+show-keys              show the keys each `keys` step presses, for a moment, under the editor
+wait-limit 10          how many seconds `wait-for` waits before the recording fails
 hide                   stop keeping frames, while setting things up
 show                   keep them again
-caption Selections     a line over the screen until the next; `caption` alone takes it away
+caption Selections     a line under the editor until the next; `caption` alone takes it away
 keys space f           press keys, named as in keymaps
 type kubectl get pods  type text, a key at a time
 run shell              run a command
 wait 1.5               let seconds pass
-wait-for Running       wait until the screen shows the text (10 seconds at most)
+wait-for Running       wait until the screen shows the text
+if-shows Allow         take the next step only if the screen shows the text
 shot pods              save the screen as pods.png
 ```
 

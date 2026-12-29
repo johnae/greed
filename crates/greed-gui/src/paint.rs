@@ -106,10 +106,14 @@ pub(crate) struct Painter {
     /// What an input method is composing, drawn at the cursor until it's
     /// typed, and where its own cursor is in it (bytes).
     preedit: Option<(String, Option<usize>)>,
-    /// Lines drawn over the frame, centered near its bottom: a recording's
-    /// captions and the keys it pressed, "reconnecting…", or what happens
-    /// before a session's first frame (on a blank screen then).
+    /// Lines centered near the frame's bottom, over it or in the `strip`
+    /// under it: a recording's captions and the keys it pressed,
+    /// "reconnecting…", or what happens before a session's first frame (on a
+    /// blank screen then).
     pub(crate) overlay: Vec<String>,
+    /// Rows kept under the frame for the overlay, a line a row, so a
+    /// recording's captions cover nothing; 0 to draw them over it.
+    pub(crate) strip: u16,
     /// Rows' text as last drawn, drawn again from there when unchanged.
     text_rows: draw::TextRows,
     /// The window's size in cells, as last told to the session: the size
@@ -143,6 +147,7 @@ impl Painter {
             hover: None,
             preedit: None,
             overlay: Vec::new(),
+            strip: 0,
             text_rows: draw::TextRows::default(),
             cells: std::cell::Cell::new(Size {
                 width: 80,
@@ -308,7 +313,8 @@ impl Painter {
     /// pixels, and how big a cell is.
     pub(crate) fn size_inputs(&self, width: u32, height: u32) -> [Input; 2] {
         let cols = (width as f32 / self.fonts.cell_w).floor().max(1.0) as u16;
-        let rows = (height as f32 / self.fonts.cell_h).floor().max(1.0) as u16;
+        let rows = (height as f32 / self.fonts.cell_h).floor() as u16;
+        let rows = rows.saturating_sub(self.strip).max(1);
         let (cell_w, cell_h) = self.cell();
         let size = Size {
             width: cols,
@@ -365,7 +371,7 @@ impl Painter {
         let frame = to_draw(&self.screen, &self.overlay, self.cells.get())?;
         let frame = &*frame;
         let mut grid = grid::compose(frame, Medium::Gui);
-        overlay(&mut grid, &self.overlay, &frame.theme);
+        overlay(&mut grid, &self.overlay, self.strip, &frame.theme);
         // Scenes are drawn into images under the text: the cells there keep
         // only the scene's own text, its labels.
         let drawing = self
@@ -497,16 +503,30 @@ fn to_draw<'a>(screen: &'a Latest, lines: &[String], size: Size) -> Option<Cow<'
 }
 
 /// Draws `lines` over `grid`, each centered, the last a row above the
-/// status line, as badges in the theme's button style. One cell a
+/// status line, as badges in the theme's button style; with a `strip`, in
+/// that many rows added under it instead, from the top. One cell a
 /// character, so the lines should keep to characters a cell wide.
-fn overlay(grid: &mut [Vec<Cell>], lines: &[String], theme: &Theme) {
+fn overlay(grid: &mut Vec<Vec<Cell>>, lines: &[String], strip: u16, theme: &Theme) {
     let mut style = theme.style("ui.button", Medium::Gui);
     style.bold = Some(true);
-    let rows = grid.len();
-    for (n, line) in lines.iter().rev().enumerate() {
-        let Some(row) = rows.checked_sub(3 + n).and_then(|y| grid.get_mut(y)) else {
-            break;
+    let first = if strip == 0 {
+        // The status line, and the row above it.
+        grid.len().saturating_sub(2 + lines.len())
+    } else {
+        let width = grid.first().map_or(0, Vec::len);
+        let blank = Cell {
+            text: " ".into(),
+            style: theme.style("ui.text", Medium::Gui),
+            scale: 1,
         };
+        let first = grid.len();
+        grid.resize(first + usize::from(strip), vec![blank; width]);
+        first
+    };
+    for (row, line) in grid.iter_mut().skip(first).zip(lines) {
+        if line.is_empty() {
+            continue;
+        }
         let text: Vec<char> = format!(" {line} ").chars().collect();
         let start = row.len().saturating_sub(text.len()) / 2;
         for (cell, c) in row.iter_mut().skip(start).zip(text) {
@@ -568,6 +588,26 @@ mod tests {
     }
 
     #[test]
+    fn a_strip_under_the_frame_takes_the_overlay_and_leaves_the_frame_alone() {
+        let mut painter = Painter::new();
+        let _ = painter.size_inputs(800, 400);
+        let whole = painter.cells.get();
+        painter.strip = 2;
+        let _ = painter.size_inputs(800, 400);
+        assert_eq!(painter.cells.get().height, whole.height - 2);
+        let shown = frame_of(&["one", "two", "three"], 1);
+        let before = grid::compose(&shown, Medium::Gui);
+        let mut grid = before.clone();
+        let lines = [String::new(), "ctrl-s".to_owned()];
+        overlay(&mut grid, &lines, 2, &shown.theme);
+        assert_eq!(grid.len(), 5);
+        assert!(grid[..3] == before[..], "the frame is as it was");
+        let row = |y: usize| grid[y].iter().map(|c| c.text.as_str()).collect::<String>();
+        assert_eq!(row(3).trim(), "", "no caption now");
+        assert_eq!(row(4).trim(), "ctrl-s");
+    }
+
+    #[test]
     fn before_any_frame_lines_to_say_go_on_a_blank_screen_of_the_windows_size() {
         let mut painter = Painter::new();
         let _ = painter.size_inputs(800, 400);
@@ -581,7 +621,7 @@ mod tests {
         let blank = to_draw(&painter.screen, &said, size).expect("a blank screen");
         assert_eq!(blank.size, size);
         let mut grid = grid::compose(&blank, Medium::Gui);
-        overlay(&mut grid, &said, &blank.theme);
+        overlay(&mut grid, &said, 0, &blank.theme);
         let row: String = grid[grid.len() - 3]
             .iter()
             .map(|c| c.text.as_str())
