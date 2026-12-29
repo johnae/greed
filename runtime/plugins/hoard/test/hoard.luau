@@ -146,6 +146,34 @@ test("what's written in the box finds notes as it's written", function(t)
 	end)
 end)
 
+test("a search that finds something once the home is closed says nothing", function(t)
+	folder(t, { ["plans.md"] = "# Garden plans\n" })
+	local buffer = show(t)
+	local search = hoard.home.search
+	local closed, answered = false, false
+	hoard.home.search = function(query: string)
+		while not closed do
+			greed.sleep(10)
+		end
+		answered = true
+		return search(query)
+	end
+	t:keys("i g")
+	t:buffer("|elsewhere")
+	if buffer:valid() then
+		buffer:close()
+	end
+	closed = true
+	t:wait_for(function()
+		return answered
+	end)
+	t:wait(50)
+	hoard.home.search = search
+	for _, said in t:messages() do
+		assert(not string.find(said, "closed", 1, true), said)
+	end
+end)
+
 test("/ in a note offers what a note holds, and puts in what's picked", function(t)
 	local dir = folder(t, { ["a.md"] = "\n" })
 	greed.open(`{dir}/a.md`)

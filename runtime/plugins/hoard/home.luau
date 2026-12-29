@@ -873,8 +873,9 @@ greed.on("buffer.changed", function(event: greed.BufferChanged)
 			if string.match(query, "%S") and not string.find(query, "\n", 1, true) then
 				greed.spawn(function()
 					local found = M.search(query)
-					-- What's been written since has a search of its own.
-					if view:input() == query then
+					-- What's been written since has a search of its own, and
+					-- the home may be gone by now.
+					if shown.buffer:valid() and view:input() == query then
 						view:soon({ found = found })
 					end
 				end)
