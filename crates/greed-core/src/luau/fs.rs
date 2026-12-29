@@ -153,7 +153,8 @@ fn add_writes(lua: &Lua, fs: &Table) -> LuaResult<()> {
         |lua, (UserPath(path), text, opts): (UserPath, mlua::LuaString, Option<Table>)| {
             guard_write(lua, Path::new(&path))?;
             let private = opt_flag(opts.as_ref(), "private")?;
-            match write_file(&path, &text.as_bytes(), private) {
+            let append = opt_flag(opts.as_ref(), "append")?;
+            match write_file(&path, &text.as_bytes(), private, append) {
                 Ok(()) => true.into_lua_multi(lua),
                 Err(err) => failure(lua, err),
             }
@@ -163,11 +164,12 @@ fn add_writes(lua: &Lua, fs: &Table) -> LuaResult<()> {
         |lua, (UserPath(path), text, opts): (UserPath, mlua::LuaString, Option<Table>)| {
             guard_write(lua, Path::new(&path))?;
             let private = opt_flag(opts.as_ref(), "private")?;
+            let append = opt_flag(opts.as_ref(), "append")?;
             let bytes = text.as_bytes().to_vec();
             Ok(jobs::start(
                 lua,
                 format!("greed.fs.write {path}"),
-                move || Output::Wrote(write_file(&path, &bytes, private)),
+                move || Output::Wrote(write_file(&path, &bytes, private, append)),
             ))
         },
     )?;
@@ -365,8 +367,11 @@ pub(super) fn scan_to_lua(lua: &Lua, files: Vec<search::Scanned>) -> LuaResult<T
 }
 
 /// Writes `bytes` to the file at `path` whole (see [`crate::files::write`]),
-/// only yours to read when `private`.
-fn write_file(path: &str, bytes: &[u8], private: bool) -> Result<(), String> {
+/// only yours to read when `private`, or adds them to its end to `append`.
+fn write_file(path: &str, bytes: &[u8], private: bool, append: bool) -> Result<(), String> {
+    if append {
+        return append_file(path, bytes);
+    }
     let target = Path::new(path);
     let contents = |out: &mut dyn std::io::Write| out.write_all(bytes);
     let written = if private {
@@ -375,6 +380,15 @@ fn write_file(path: &str, bytes: &[u8], private: bool) -> Result<(), String> {
         create_parent(target).and_then(|()| crate::files::write(target, contents))
     };
     written.map_err(|err| format!("can't write {path}: {err}"))
+}
+
+/// Adds `bytes` to the end of the file at `path`, which must be there.
+fn append_file(path: &str, bytes: &[u8]) -> Result<(), String> {
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(path)
+        .and_then(|mut file| std::io::Write::write_all(&mut file, bytes))
+        .map_err(|err| format!("can't add to {path}: {err}"))
 }
 
 /// Fails if `path` is Greed's approvals or secrets file, which plugins

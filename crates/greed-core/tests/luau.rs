@@ -1019,6 +1019,23 @@ fn a_private_file_is_only_yours_even_when_it_was_not_before() {
 }
 
 #[test]
+fn a_file_that_comes_in_pieces_is_added_to() {
+    let dir = plugin_dir("fs-append", &[("a.bin", "")]);
+    let h = host("");
+    let got = eval_in(
+        &h,
+        &dir,
+        r"local missing = greed.fs.write(DIR .. '/none', 'x', { append = true })
+         greed.fs.write(DIR .. '/a.bin', 'one\0')
+         greed.fs.write(DIR .. '/a.bin', '\255two', { append = true })
+         return tostring(missing) .. ' '
+           .. tostring(greed.fs.read_bytes(DIR .. '/a.bin') == 'one\0\255two')",
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(got, "nil true");
+}
+
+#[test]
 fn folders_are_made_and_files_copied_moved_and_removed() {
     let dir = plugin_dir("fs-tree", &[("a.txt", "a\n"), ("full/b.txt", "b\n")]);
     let h = host("");

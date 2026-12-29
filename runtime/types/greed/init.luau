@@ -1875,8 +1875,9 @@ export type Fs = {
 	--- can read it (mode 0600), and folders made for it are only yours.
 	--- With `background`, it's written on another thread and the caller
 	--- waits like greed.sleep (commands, handlers, greed.spawn), so a slow
-	--- disk never holds the editor up.
-	write: (path: string, text: string, opts: { private: boolean?, background: boolean? }?) -> (boolean?, string?),
+	--- disk never holds the editor up. With `append`, `text` is added to the
+	--- end of the file, which must be there, for one that comes in pieces.
+	write: (path: string, text: string, opts: { private: boolean?, background: boolean?, append: boolean? }?) -> (boolean?, string?),
 	--- Makes the folder at `path` and any missing folders above it. Needs "fs.write".
 	mkdir: (path: string) -> (boolean?, string?),
 	--- Removes the file, link or empty folder at `path`; with `recursive`, a folder and everything in it. Nothing being there counts as removed. It refuses (an error) the root, your home folder, a path with `..` and a folder holding Greed's approvals or secrets. Needs "fs.write".
