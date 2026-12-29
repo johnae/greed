@@ -132,6 +132,22 @@ test("work left running in the background is said, and what the newest is", func
 	acp.close(s)
 end)
 
+test("how long the step now has taken goes along, from when it began", function(t)
+	local s = start(t, t:tempdir({}))
+	local function seconds(): number?
+		return acp.remote.conversation(s, acp.send).about().seconds
+	end
+	assert(seconds() == nil, "nothing while it's idle")
+	s.status, s.doing = "working", "thinking"
+	assert(seconds() == 0, "a step just begun")
+	t:wait(1100)
+	assert(assert(seconds()) >= 1, "it counts on")
+	s.tool = "Run the tests"
+	assert(seconds() == 0, "another step starts over")
+	s.status, s.doing, s.tool = "idle", nil, nil
+	assert(seconds() == nil, "and nothing once it's done")
+end)
+
 test("slash commands go along, Greed's first, and Greed's run from elsewhere", function(t)
 	local s = start(t, t:tempdir({}))
 	local id = `agent-session:{s.id}`

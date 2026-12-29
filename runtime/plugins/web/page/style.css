@@ -142,7 +142,7 @@ body:not([data-chat]) .chat { display: none; }
   background: none;
   text-align: left;
 }
-.row .body, .project .body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+:is(.row, .project, .doc-card) .body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .row .top, .project .top { display: flex; gap: 12px; align-items: baseline; }
 .row .name {
   flex: 1;
@@ -166,8 +166,7 @@ body:not([data-chat]) .chat { display: none; }
 }
 .row.waiting, .ask { background: var(--raised); }
 .row.waiting .says { color: var(--waiting); -webkit-line-clamp: 4; }
-.row.failed .says { color: var(--failed); }
-.row.failed .says { -webkit-line-clamp: 4; }
+.row.failed .says { color: var(--failed); -webkit-line-clamp: 4; }
 .row[aria-current] { background: var(--high); }
 button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 
@@ -203,24 +202,19 @@ button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 .session .name { font-family: var(--mono); font-size: 15px; }
 .session .where { overflow-wrap: anywhere; }
 
-/* An agent's transcript: the marks in a gutter, and all that's said starting
-   right after it. What you wrote is a band with the editor's ›, its answers
-   plain, thoughts and tool calls a line each, folded. */
+/* An agent: its transcript, what it asks, and what you write to it. The
+   transcript has its marks in a gutter, and all that's said starts right
+   after it: what you wrote a band, its answers plain, thoughts and tool
+   calls a line each, folded. */
 .chat { display: flex; flex-direction: column; }
-.chat-head { display: flex; align-items: center; gap: 4px; padding: 8px 16px 8px 4px; border-bottom: 1px solid var(--rule); }
-.chat-head > div { min-width: 0; }
-.chat-head h1 { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chat-head .where { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.back { flex: none; width: 44px; height: 44px; border: 0; background: none; color: var(--muted); font-size: 28px; line-height: 1; }
-
 .transcript { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 16px 0; }
 .transcript > * { max-width: var(--column); margin-inline: auto; }
 .transcript > :is(.quiet, .note, .quiet-button) { padding-inline: var(--gutter) var(--edge); }
 #earlier { display: block; width: 100%; text-align: left; }
 .entries { list-style: none; margin-block: 0; padding: 0; }
-.entry { position: relative; margin: 16px 0 0; padding: 0 var(--edge) 0 var(--gutter); overflow-wrap: anywhere; }
+.entry { position: relative; margin-block: 16px 0; padding: 0 var(--edge) 0 var(--gutter); overflow-wrap: anywhere; }
 .entry:first-child { margin-top: 0; }
-.entry .mark { position: absolute; left: 0; }
+:is(.entry, .asking) .mark { position: absolute; left: 0; }
 :is(.entry, .doc) p { margin: 0 0 12px; }
 :is(.entry, .doc) :is(h3, h4, h5, h6) { margin: 20px 0 6px; font-size: 18px; font-weight: 600; }
 :is(.entry, .doc) :is(ul, ol):not(.plan) { margin: 0 0 12px; padding-left: 1.4em; }
@@ -241,10 +235,9 @@ button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 .entry.user p { white-space: pre-wrap; }
 /* What you sent while it worked, dimmed until it goes; Edit takes it back. */
 .entry.queued { display: flex; align-items: start; gap: 8px; }
-.entry.queued[hidden] { display: none; }
-.entry.queued p { flex: 1; opacity: 0.6; }
+.entry.queued p { flex: 1; margin: 0; opacity: 0.6; }
 .entry.queued p::after { content: " · queued"; color: var(--muted); }
-.entry.queued button { flex: none; min-height: 44px; margin: -9px -8px; padding: 0 8px; }
+.entry.queued button { flex: none; margin: -9px -8px; padding: 0 8px; }
 
 pre {
   margin: 0 0 12px;
@@ -279,7 +272,7 @@ details > summary::-webkit-details-marker { display: none; }
 .thought-text { white-space: pre-wrap; margin: 4px 0 0; padding: 0; background: none; color: var(--muted); font: italic 16px/25px var(--serif); }
 /* A line each, close together. As high as a finger needs, over the space
    around it. */
-div.tool, :is(.tool, .thought) > summary, button.steps {
+div.tool, .now, :is(.tool, .thought) > summary, button.steps {
   position: relative;
   display: flex;
   gap: 16px;
@@ -290,6 +283,8 @@ div.tool, :is(.tool, .thought) > summary, button.steps {
   font: 14px/22px var(--mono);
 }
 :is(.entry.tool, .entry.thought, .entry.steps) + :is(.entry.tool, .entry.thought, .entry.steps) { margin-top: 2px; }
+.now { margin-inline: auto; padding-right: var(--edge); }
+.took { flex: none; }
 /* Under way: what it's called stands out, until it's done. */
 .mark.in_progress + .tool-title { color: var(--text); }
 /* On one line until its row is opened. */
@@ -308,6 +303,15 @@ button.steps { width: calc(100% + var(--gutter)); border: 0; background: none; t
 ul.plan { list-style: none; margin: 0; padding: 0; }
 .plan > .completed { color: var(--muted); }
 
+/* What it asks, over the box and never scrolled away; a long one scrolls
+   in itself. */
+.asking { flex: none; max-height: 50dvh; overflow-y: auto; border-top: 1px solid var(--rule); background: var(--sunk); }
+.asking > * { position: relative; max-width: var(--column); margin: 0 auto; padding: 0 var(--edge) 0 var(--gutter); }
+.asking > .question { padding-block: 14px 16px; }
+.asking > .note { padding-bottom: 12px; }
+.asking .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); }
+.asking .whole { margin: 0 0 8px; padding: 0; border-radius: 0; background: none; }
+.question p { margin: 0 0 6px; }
 .question .title { font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
 .question .flagged { color: var(--waiting); font-size: 14px; }
 .question .whole { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -333,11 +337,9 @@ ul.plan { list-style: none; margin: 0; padding: 0; }
   background: var(--sunk);
   text-align: left;
 }
-.doc-card .body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .doc-card .name { font-weight: 600; overflow-wrap: anywhere; }
 .doc-card .about { color: var(--muted); font: 13px/20px var(--mono); }
 .doc-card .sign { flex: none; color: var(--accent); font-family: var(--mono); }
-#docs-open { flex: none; margin-left: auto; padding-right: 0; }
 #docs { height: 100dvh; border-radius: 0; background: var(--bg); }
 #docs-back { margin-left: -16px; }
 #docs-close { margin-right: -16px; }
@@ -384,31 +386,49 @@ ul.plan { list-style: none; margin: 0; padding: 0; }
 .photos img { display: block; width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
 .photos .remove { position: absolute; top: 0; right: 0; width: 32px; height: 32px; border: 0; border-radius: 0 8px; background: var(--bg); font-size: 18px; line-height: 1; }
 .files { flex: 0 0 100%; min-width: 0; margin: 0; padding: 0; list-style: none; }
-.files li { display: flex; align-items: center; gap: 12px; padding-left: 12px; border-radius: 8px; background: var(--high); }
+.files li { display: flex; align-items: center; gap: 12px; padding-left: 12px; border-radius: 8px; background: var(--bg); }
 .files li + li { margin-top: 4px; }
 .files .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 14px/1.5 var(--mono); }
 .files .remove { flex: none; width: 44px; height: 44px; border: 0; background: none; font-size: 18px; }
 #photo { flex: none; width: 44px; padding: 0; font-size: 24px; font-weight: 400; }
 
-.composer { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; width: 100%; max-width: 48rem; margin: 0 auto; padding: 8px 16px; }
+/* What you write, on a card as Greed's own: your colour down its left. */
+.composer {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: flex-end;
+  width: calc(100% - 20px);
+  max-width: var(--column);
+  margin: 8px auto 10px;
+  padding: 5px;
+  border-left: 3px solid var(--you);
+  border-radius: 0 12px 12px 0;
+  background: var(--high);
+}
+.composer:has(textarea:focus-visible) { outline: 2px solid var(--accent); }
 /* The slash commands that fit what's typed, above the box. */
 .slash { flex-basis: 100%; max-height: min(16rem, 35dvh); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .slash-command { display: flex; gap: 12px; width: 100%; padding: 8px 4px; border: 0; background: none; text-align: left; align-items: baseline; }
 .slash-command .name { flex: none; font-family: var(--mono); color: var(--accent); }
 .slash-command .about { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 14px; }
 /* A share of the height, so the box fits above a keyboard on a short screen. */
-.composer textarea { flex: 1; width: 0; max-height: min(200px, 30dvh); resize: none; line-height: 1.5; }
+.composer textarea { flex: 1; width: 0; min-height: 44px; max-height: min(200px, 30dvh); padding: 9px 6px; border: 0; outline: none; background: none; resize: none; line-height: 26px; }
+#photo[hidden] ~ textarea { padding-left: 12px; }
 
 /* The status line, Greed's own: pills on the deepest shade. It's how you
-   get around, under your thumb; with an agent open it says how it's doing. */
+   get around, under your thumb; with an agent open it says how it's doing,
+   where, and on which machine. */
 .statusline {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 52px;
-  padding: 6px 12px;
+  gap: 10px;
+  flex: none;
+  height: 46px;
+  padding: 0 10px;
   background: var(--sunk);
-  font: 13px/1 var(--mono);
+  font: 14px/1 var(--mono);
   white-space: nowrap;
 }
 .statusline nav { display: flex; gap: 2px; }
@@ -416,24 +436,35 @@ ul.plan { list-style: none; margin: 0; padding: 0; }
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 26px;
-  padding: 0 10px;
+  position: relative;
+  flex: none;
+  min-height: 28px;
+  padding: 0 14px;
   border: 0;
-  border-radius: 13px;
+  border-radius: 14px;
   background: none;
   color: var(--bg);
 }
-.tab { min-height: 40px; border-radius: 20px; padding: 0 13px; color: var(--muted); }
+/* A tap as high as the line. */
+button.pill::after { content: ""; position: absolute; inset: -9px -2px; }
+.tab { padding: 0 12px; color: var(--muted); }
+/* Words on the line itself, to tap. */
+.plain { padding: 0 4px; color: var(--muted); }
+.place { min-width: 0; display: flex; gap: 8px; line-height: 28px; }
+.place .name { overflow: hidden; text-overflow: ellipsis; }
+.others { flex: none; color: var(--waiting); }
+.docs-open { margin-left: auto; }
+.docs-open:not([hidden]) + .host { margin-left: 0; }
 .tab[aria-current] { background: var(--accent); color: var(--bg); }
 .count:empty { display: none; }
 .tab:not([aria-current]) .count { color: var(--waiting); }
-.host { margin-left: auto; color: var(--muted); overflow: hidden; text-overflow: ellipsis; display: block; line-height: 26px; }
-.host.live { background: var(--host); color: var(--bg); }
-.state { background: var(--idle); }
+.host { margin-left: auto; color: var(--muted); overflow: hidden; text-overflow: ellipsis; display: block; flex: 0 1 auto; line-height: 28px; }
+.host.live { flex-shrink: 0; max-width: 40%; background: var(--host); color: var(--bg); font-weight: 600; }
+.state { background: var(--idle); font-weight: 600; }
 .state.working { background: var(--working); }
 .state.waiting { background: var(--waiting); }
 .state.failed { background: var(--failed); }
-.doing { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.6; }
+#send:disabled { background: none; color: var(--muted); opacity: 1; }
 /* Outlined, so it differs from Send by more than its colour. */
 #send.stop { background: none; color: var(--failed); box-shadow: inset 0 0 0 2px var(--failed); }
 
@@ -507,11 +538,7 @@ dialog.small { height: fit-content; max-height: 70dvh; }
   main { grid-template-columns: 22rem minmax(0, 1fr); }
   .view { border-right: 1px solid var(--rule); }
   .chat { grid-area: 1 / 2; }
-  .chat-head { padding-left: 16px; }
-  .back { display: none; }
-  .statusline { min-height: 44px; }
-  .tab { min-height: 32px; }
-  .state { margin-left: 12px; }
+  .statusline { height: 40px; border-top: 1px solid var(--rule); }
   dialog { margin: auto; border-radius: 14px; }
   #docs { width: min(94vw, 50rem); height: 92dvh; border-radius: 14px; padding-inline: 32px; }
   .doc { margin-inline: -32px; padding-inline: 32px; }
@@ -521,8 +548,13 @@ dialog.small { height: fit-content; max-height: 70dvh; }
   body[data-chat] .view { display: none; }
   [data-chat] .statusline nav { display: none; }
 }
+/* No room to say what the number is of; its name still does. */
+@media (max-width: 599px) {
+  .wide { display: none; }
+}
 /* With the keyboard up on a small screen, the chat and the box get what room
    there is. */
 @media (max-height: 420px) {
-  [data-chat] .chat-head, [data-chat] .statusline { display: none; }
+  [data-chat] .statusline { display: none; }
+  .composer { margin-block: 4px; }
 }

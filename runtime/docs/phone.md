@@ -6,8 +6,14 @@ your own Greed, only to devices you paired, and it wears the theme you use
 (one that leaves the colours to your terminal shows as Catppuccin).
 
 The line at the bottom is Greed's status line: it takes you to your
-agents, your todos and the machines, and in a chat it says how the agent
-is doing.
+agents, your todos and the machines. In a chat it says how the agent is
+doing (`working`, `asks you`, `idle` or `failed`), its project, how many
+others wait for you (`◆ 2`) and the machine. Tap how it's doing, or go
+back, for the list of agents.
+
+The marks beside a chat are the editor's: `›` you, `✓` done, `●` working,
+`◆` waits for you, `✗` failed, `…` a thought. What the agent does now is
+the last line, with how long it has taken.
 
 Tap an agent (Greed's own, one over ACP like Claude Code from `space i n`,
 or Claude Code in a terminal from `space i C`) to follow its transcript as
@@ -19,13 +25,13 @@ it works:
   delete; while it asks something, the message rejects that and says what
   to do instead, as in the editor. With nothing in the box while it works,
   Send is Stop; `esc` in the box stops it too.
-- A question shows the whole of what you'd allow, as it's written (characters
-  you wouldn't see are spelled out, like `⟨U+202E⟩`), and its answers as
-  buttons. With text in the box, a
-  rejection takes it along. A question only you may answer takes a second
-  tap to allow. When it asks several things at once, you answer them one at
-  a time, the first asked first, and the buttons wait a moment when a new
-  question shows, so a tap meant for something else doesn't answer it.
+- A question shows right above the box, wherever you've scrolled to: the
+  whole of what you'd allow, as it's written (characters you wouldn't see are
+  spelled out, like `⟨U+202E⟩`), and its answers as buttons. With text in
+  the box, a rejection takes it along. A question only you may answer takes
+  a second tap to allow. When it asks several things at once, you answer them
+  one at a time, the first asked first, and the buttons wait a moment when a
+  new question shows, so a tap meant for something else doesn't answer it.
 - What an agent in Greed puts in front of you in the editor is asked here
   too: code it wants to run, and changes it proposes, which you accept or
   reject as a whole (change by change is for the editor). A plugin it
@@ -38,9 +44,10 @@ it works:
   `✓ 6 steps · read 3 · ran 2 · 1 edit`, as in the editor
   (`agent-fold-steps`). Tap it to see them.
 - When the agent left work running in the background, like a long build,
-  the status line says how many (`◌ 2 in background`); tap it to see each
-  and how long it's been going. Once its turn is done, the newest is what
-  it's doing, since it may go on by itself when that ends.
+  the status line says how many (`◌ 2 in background`, or only `◌ 2` on a
+  phone); tap it to see each and how long it's been going. Once its turn is
+  done, the newest is the chat's last line, since it may go on by itself
+  when that ends.
 - Typing `/` lists the slash commands there are, Greed's own (`/model`,
   `/effort`, `/mode`, ...) and the agent's; tap one to write it in. Greed's
   run in Greed, as from a chat room, and say what they did as a note.
@@ -54,7 +61,7 @@ it works:
   in Greed itself (`:models`).
 - A doc the agent wrote for you ([more](agents.md#a-plan-docs-and-decisions-you-share))
   shows as a card. Tap it to read it, and it follows along when the agent
-  changes it. Docs, at the top of a chat, lists those in the project.
+  changes it. `docs` on the status line lists those in the project.
 - A doc can show images and videos from the project. A video loads when you
   tap play, whole before it starts, so it's meant for clips: up to 50 MB.
 - Code blocks have a Copy button, in the chat and in docs. It needs the page

@@ -1,6 +1,6 @@
 // An agent's transcript, live, and talking to it.
 
-import { $, ago, button, el, mark, onMachine, tell, visible } from "./dom.js";
+import { $, ago, button, clock, el, mark, onMachine, tell, visible } from "./dom.js";
 import * as choose from "./choose.js";
 import * as docs from "./docs.js";
 import * as files from "./files.js";
@@ -28,9 +28,23 @@ let stoppable = false;
 // Whether a message is on its way, and until when the button rests after one.
 let sending = false;
 let rests = 0;
+// Whether the transcript is scrolled to its end, where it then stays as the
+// room it has changes: a keyboard coming up, a question, a longer message.
+let atEnd = true;
 
 /** The key of the agent open, or null. */
 export const current = () => chat && chat.key;
+
+/** The machine the agent open is on, when there are several. */
+export const machine = () => chat && chat.about.machine;
+
+/** Says how many others wait for you. */
+export function others(waiting) {
+  const count = $("chat-others");
+  count.hidden = waiting === 0;
+  count.textContent = `◆ ${waiting}`;
+  count.setAttribute("aria-label", waiting === 1 ? "1 other waits for you" : `${waiting} others wait for you`);
+}
 
 function note(text, kind) {
   tell("chat-note", text);
@@ -41,17 +55,19 @@ function note(text, kind) {
 // list says: a new one gets its name once it has answered.
 function describe(about) {
   chat.about = about;
-  $("chat-title").textContent = about.label;
-  $("chat-where").textContent = onMachine(about.project, about.machine);
+  $("chat").setAttribute("aria-label", `${about.label}, ${onMachine(about.project, about.machine)}`);
+  $("chat-project").textContent = about.project;
 }
 
 export function open(key, about) {
-  chat = { key, about, first: 0, entries: [], nodes: [], open: new Set(), steps: new Set(), lines: new Map(), shown: new Map(), session: null };
+  chat = { key, about, first: 0, entries: [], nodes: [], open: new Set(), steps: new Set(), lines: new Map(), shown: new Map(), asking: "", session: null };
+  atEnd = true;
   photos.reset((image) => send({ type: "image", agent: key, image }));
   files.reset((piece) => send({ type: "file", agent: key, ...piece }));
   describe(about);
   document.body.dataset.chat = "open";
   $("entries").replaceChildren();
+  showAsking();
   $("earlier").hidden = true;
   $("chat-empty").hidden = true;
   showState();
@@ -69,6 +85,8 @@ export function follow() {
   sending = false;
   showSend();
   chat.again = true;
+  // An answer may have been lost on its way: the question comes back to tap.
+  showAsking(true);
   // Its answer went with the connection it was asked on.
   chat.asked = null;
   send({ type: "open", agent: chat.key, tail: true });
@@ -103,7 +121,7 @@ export function close() {
 
 /** Takes the name the list has for it now. */
 export function renamed(about) {
-  if (about.label !== chat.about.label) describe(about);
+  if (JSON.stringify(about) !== JSON.stringify(chat.about)) describe(about);
 }
 
 // The longest title sure to fit on a phone; a longer one opens to show whole.
@@ -142,19 +160,27 @@ function settle(permission, buttons) {
   }, left);
 }
 
-// Draws the questions still open again: which one takes an answer changed.
-function redrawQuestions() {
-  chat.entries.forEach((entry, i) => {
-    if (!isOpen(entry)) return;
-    const node = entryNode(entry, chat.first + i);
-    chat.nodes[i].replaceWith(node);
-    chat.nodes[i] = node;
-  });
+const waits = () => chat?.session?.status === "waiting";
+
+// Shows what it asks, right above the box: one question at a time, the first
+// asked, as in the editor. One that didn't change is left as it is, however
+// far it's scrolled and whatever is tapped in it, unless `again`.
+function showAsking(again) {
+  const open = waits() ? chat.entries.filter(isOpen) : [];
+  const now = JSON.stringify(open);
+  const place = $("asking");
+  if (now === chat.asking && !again) return;
+  chat.asking = now;
+  place.hidden = open.length === 0;
+  place.replaceChildren();
+  if (open.length === 0) return;
+  place.append(permissionNode(open[0], true));
+  if (open.length > 1) place.append(el("p", "note", `${open.length - 1} more after this one.`));
 }
 
-function permissionNode(entry, waiting) {
+// A question: `asking` while it's yours to answer, else what came of it.
+function permissionNode(entry, asking) {
   const permission = entry.permission;
-  const asking = !entry.chosen && waiting;
   const card = el("div", asking ? "question" : "question answered");
   card.append(mark(asking ? "waiting" : entry.chosen ? "completed" : "idle", asking ? "" : "answered"));
   card.append(el("p", "title", visible(permission.title)));
@@ -168,13 +194,8 @@ function permissionNode(entry, waiting) {
   if (permission.always) {
     card.append(el("p", "covers", "Allow always covers:"), el("pre", "whole", visible(permission.always)));
   }
-  if (entry.chosen || !waiting) {
+  if (!asking) {
     card.append(el("p", "chosen", entry.chosen || "no longer asked"));
-    return card;
-  }
-  // One at a time, the first asked, as in the editor.
-  if (chat.entries.find(isOpen) !== entry) {
-    card.append(el("p", "chosen", "Answer the question above first."));
     return card;
   }
   const row = el("div", "options");
@@ -230,7 +251,6 @@ function drawEntry(entry, index) {
   const shown = images && entry.images ? photos.pictures(entry.images) : null;
   const words = (text) => (shown ? (text || "").replace(CHIPS, "").replace(STAND_IN, "").trim() : text);
   const item = el("li", `entry ${entry.kind}`);
-  const waiting = chat.session && chat.session.status === "waiting";
   switch (entry.kind) {
     case "user": {
       const text = words(entry.text);
@@ -288,7 +308,9 @@ function drawEntry(entry, index) {
       break;
     }
     case "permission":
-      item.append(permissionNode(entry, waiting));
+      // One to answer is above the box instead.
+      item.hidden = waits() && isOpen(entry);
+      if (!item.hidden) item.append(permissionNode(entry, false));
       break;
     default:
       item.append(el("p", "note", entry.text || ""));
@@ -296,30 +318,73 @@ function drawEntry(entry, index) {
   return item;
 }
 
-// Its state, on the status line: the mode pill, and what it does.
+// How long what it does now has taken, on the row that says what that is.
+const took = el("span", "took");
+const showTook = () => {
+  took.textContent = chat?.since ? clock((Date.now() - chat.since) / 1000) : "";
+};
+setInterval(showTook, 1000);
+
+const runs = (entry) => entry?.kind === "tool" && !["completed", "failed"].includes(entry.tool.status);
+
+// What it does now, as the transcript's last row. A step under way has a row
+// already; its turn done, it's the newest of what it left running, as it may
+// go on from there by itself.
+function showNow() {
+  const session = chat?.session;
+  const row = $("now");
+  const last = chat ? chat.entries.length - 1 : -1;
+  const newest = chat?.background?.at(-1);
+  let what = null;
+  let seconds;
+  took.remove();
+  row.hidden = true;
+  row.replaceChildren();
+  if (session?.status === "working") {
+    seconds = session.seconds;
+    if (runs(chat.entries[last])) {
+      const title = chat.nodes[last].querySelector(".tool-title");
+      title.classList.add("wave");
+      title.parentNode.append(took);
+    } else what = ["working", session.doing || session.tool || "working"];
+  } else if (session?.status === "idle" && newest) {
+    seconds = Date.now() / 1000 - newest.since;
+    what = ["background", newest.description];
+  }
+  if (what) {
+    row.hidden = false;
+    row.append(mark(what[0]), el("span", "tool-title wave", what[1]), took);
+  }
+  if (chat) chat.since = typeof seconds === "number" ? Date.now() - seconds * 1000 : null;
+  showTook();
+}
+
+const STATES = { working: "working", waiting: "asks you", idle: "idle", failed: "failed" };
+
+// Its state, on the status line, and what else is there about it.
 function showState() {
   const session = chat && chat.session;
   // A turn that failed shows as failed, as in the agents list, until the next.
   const state = session && session.failed && session.status === "idle" ? "failed" : (session && session.status) || "";
   const pill = $("chat-state");
   pill.className = `pill state ${state}`;
-  pill.textContent = state === "waiting" ? "for you" : state || "opening";
+  const word = STATES[state] || state || "opening";
+  pill.textContent = word;
+  pill.setAttribute("aria-label", `${word}. Switch agent`);
   pill.hidden = !chat;
-  // What it left running, working or not; its turn done, the newest is what
-  // it does, as it may go on from there by itself.
+  $("chat-place").hidden = !chat;
+  // What it left running, working or not.
   const background = (chat && chat.background) || [];
   const chip = $("chat-background");
   chip.hidden = background.length === 0;
-  chip.textContent = `◌ ${background.length} in background`;
-  const newest = background[background.length - 1];
-  const doing = state === "working" ? session.doing || session.tool || "" : newest ? newest.description : "";
-  const queued = session && session.queued && session.queued.length ? `${session.queued.length} queued` : "";
-  $("chat-doing").textContent = [doing, queued].filter(Boolean).join(", ");
+  chip.replaceChildren(`◌ ${background.length}`, el("span", "wide", " in background"));
+  chip.setAttribute("aria-label", `${background.length} in the background`);
   if ($("background").open) showBackground();
   // Only once its project has docs to show.
   $("docs-open").hidden = !written || !chat || !docs.has(chat.key);
   $("photo").hidden = !images || !session || !session.images;
   $("photo-files").accept = takesFiles && session?.files ? "" : "image/*";
+  $("message").placeholder = state === "waiting" ? "Or say what to do instead" : "Message";
   stoppable = state === "working" && Boolean(session.stops);
   showSend();
   showQueued();
@@ -452,6 +517,14 @@ function showBackground() {
   }));
 }
 
+const nearEnd = (view) => view.scrollTop + view.clientHeight >= view.scrollHeight - 80;
+
+function toEnd() {
+  const view = $("transcript");
+  view.scrollTop = view.scrollHeight;
+  atEnd = true;
+}
+
 // Applies a change from the hub: the entries from `from` on are replaced.
 function applyChange(change) {
   const list = $("entries");
@@ -459,7 +532,7 @@ function applyChange(change) {
   // At the end already, or your message is what's new.
   const sent = chat.sent && change.entries.some((entry) => entry.kind === "user");
   if (sent) chat.sent = false;
-  const near = sent || view.scrollTop + view.clientHeight >= view.scrollHeight - 80;
+  const near = sent || atEnd || nearEnd(view);
   const statusBefore = chat.session && chat.session.status;
   if (change.session) {
     chat.session = change.session;
@@ -486,7 +559,7 @@ function applyChange(change) {
   chat.entries.length = Math.min(chat.entries.length, from - chat.first);
   chat.entries.push(...change.entries);
   for (const { doc } of change.entries) if (doc) docs.wrote(chat.key, doc.name);
-  // A question's buttons follow whether it still waits.
+  // Whether a question shows here follows whether it still waits.
   const restated = statusBefore !== (chat.session && chat.session.status);
   const redrawFrom = restated ? 0 : from - chat.first;
   for (const node of chat.nodes.splice(redrawFrom)) node.remove();
@@ -494,9 +567,11 @@ function applyChange(change) {
   chat.nodes.push(...nodes);
   list.append(...nodes);
   foldSteps(redrawFrom);
+  showNow();
+  showAsking();
   $("chat-empty").hidden = chat.first + chat.entries.length > 0;
   showEarlier();
-  if (near) view.scrollTop = view.scrollHeight;
+  if (near) toEnd();
 }
 
 // Offers what came before what's here, when there's any.
@@ -529,7 +604,7 @@ function addEarlier({ before, from, entries, why }) {
   const nodes = entries.map((entry, i) => entryNode(entry, from - 1 + i));
   chat.nodes.unshift(...nodes);
   $("entries").prepend(...nodes);
-  if (entries.some(isOpen)) redrawQuestions();
+  showAsking();
   foldSteps(entries.length);
   showEarlier();
   view.scrollTop = view.scrollHeight - below;
@@ -569,7 +644,7 @@ export function heard(message) {
     sending = false;
     showSend();
     note(message.message, "problem");
-    if (message.of === "answer") redrawQuestions();
+    if (message.of === "answer") showAsking(true);
   } else return false;
   return true;
 }
@@ -616,7 +691,7 @@ function showSlash() {
 function grow() {
   const box = $("message");
   box.style.height = "auto";
-  box.style.height = `${Math.min(box.scrollHeight + 2, 200)}px`;
+  box.style.height = `${Math.min(box.scrollHeight, 200)}px`;
 }
 
 // While it works and there's nothing to send, the send button stops it
@@ -658,8 +733,10 @@ export function setup(sender, opened) {
   $("earlier").addEventListener("click", askEarlier);
   // Reached by scrolling up, it's as good as tapped.
   $("transcript").addEventListener("scroll", ({ target }) => {
+    atEnd = nearEnd(target);
     if (target.scrollTop < 600) askEarlier();
   }, { passive: true });
+  new ResizeObserver(() => atEnd && toEnd()).observe($("transcript"));
   $("photo").addEventListener("click", () => $("photo-files").click());
   $("photo-files").addEventListener("change", ({ target }) => {
     const list = [...target.files];

@@ -104,6 +104,22 @@ function M.entry(entry: Entry): { [string]: any }
 	return out
 end
 
+-- What each session was last seen doing, and since when, on
+-- `greed.now()`'s clock.
+local steps: { [Session]: { what: string?, at: number } } = setmetatable({}, { __mode = "k" }) :: any
+
+-- How long `s` has done what it does now, in seconds; nil while it doesn't
+-- work.
+local function step_seconds(s: Session): number?
+	local what = if s.status == "working" then s.tool or s.doing or "working" else nil
+	local step = steps[s]
+	if step == nil or step.what ~= what then
+		step = { what = what, at = greed.now() }
+		steps[s] = step
+	end
+	return if what then (greed.now() - step.at) // 1000 else nil
+end
+
 --- The id `s` goes by elsewhere.
 function M.id(s: Session): string
 	return `agent-session:{s.id}`
@@ -224,6 +240,7 @@ function M.conversation(s: Session, send: (s: Session, text: string) -> string?)
 				fold_steps = tonumber(greed.option.get("agent-fold-steps")),
 				doing = s.doing,
 				tool = s.tool,
+				seconds = step_seconds(s),
 				-- What it left running, oldest first, which it may go on
 				-- from by itself when it ends.
 				background = greed.json.array(background),
@@ -360,6 +377,7 @@ function M.setup(acp: Plugin)
 		return nil
 	end)
 	acp.on_changed(function(s: Session)
+		step_seconds(s)
 		agent.conversations.changed(M.id(s))
 	end)
 end

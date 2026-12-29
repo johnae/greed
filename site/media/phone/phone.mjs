@@ -105,13 +105,13 @@ try {
   mark("waiting");
   await sleep(2200);
   await tap("#agent-list button.row");
-  await until(`document.querySelector("#entries .question .allow")`);
+  await until(`document.querySelector("#asking .question .allow")`);
   mark("question");
   await sleep(3200);
   // It changes the cluster, so the page asks for a second tap.
-  await tap("#entries .question .allow");
+  await tap("#asking .question .allow");
   await sleep(1400);
-  await tap("#entries .question .allow");
+  await tap("#asking .question .allow");
   mark("allowed");
   await until(`document.querySelector("#entries").innerText.includes("the deployment.")`);
   mark("done");

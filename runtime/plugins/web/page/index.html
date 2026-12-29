@@ -50,18 +50,11 @@
     <div id="machine-list"></div>
   </section>
 
-  <section class="chat" id="chat" aria-labelledby="chat-title">
-    <header class="chat-head">
-      <button type="button" class="back" id="back" aria-label="Back to the list">‹</button>
-      <div>
-        <h1 id="chat-title"></h1>
-        <p class="where" id="chat-where"></p>
-      </div>
-      <button type="button" class="quiet-button" id="docs-open" hidden>Docs</button>
-    </header>
+  <section class="chat" id="chat" aria-label="Agent">
     <div class="transcript" id="transcript">
       <button type="button" class="quiet-button" id="earlier" hidden>Show earlier</button>
       <ol class="entries" id="entries"></ol>
+      <div class="entry now" id="now" hidden></div>
       <div class="entry user queued" id="queued" hidden>
         <span class="mark you" aria-hidden="true">›</span>
         <p id="queued-text"></p>
@@ -70,13 +63,14 @@
       <p class="quiet" id="chat-empty" hidden>Nothing said yet.</p>
       <p class="note" id="chat-note" hidden></p>
     </div>
+    <div class="asking" id="asking" role="region" aria-label="Asks you" aria-live="polite" hidden></div>
     <form class="composer" id="composer">
       <ul class="slash" id="slash" aria-label="Commands" hidden></ul>
       <ul class="photos" id="photos" aria-label="Photos to send" hidden></ul>
       <ul class="files" id="files" aria-label="Files to send" hidden></ul>
       <button type="button" class="quiet-button" id="photo" aria-label="Add photos and files" hidden>+</button>
       <input type="file" id="photo-files" accept="image/*" multiple hidden>
-      <textarea class="field" id="message" rows="1" placeholder="Message" aria-label="Message to the agent"></textarea>
+      <textarea id="message" rows="1" placeholder="Message" aria-label="Message to the agent"></textarea>
       <button type="submit" class="button" id="send">Send</button>
     </form>
   </section>
@@ -88,9 +82,10 @@
     <button type="button" class="pill tab" data-view="todos">Todos<span class="count" id="todo-count"></span></button>
     <button type="button" class="pill tab" data-view="machines">Machines</button>
   </nav>
-  <span class="pill state" id="chat-state" role="status" hidden></span>
-  <button type="button" class="pill state working" id="chat-background" hidden></button>
-  <span class="doing wave" id="chat-doing"></span>
+  <button type="button" class="pill state" id="chat-state" aria-live="polite" hidden></button>
+  <span class="place" id="chat-place" hidden><span class="name" id="chat-project"></span><span class="others" id="chat-others" role="img" hidden></span></span>
+  <button type="button" class="pill plain" id="chat-background" hidden></button>
+  <button type="button" class="pill plain docs-open" id="docs-open" hidden>docs</button>
   <span class="pill host" id="link" role="status">connecting</span>
 </footer>
 

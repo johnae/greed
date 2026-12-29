@@ -148,8 +148,10 @@ function render(status) {
   }
   $("no-agents").hidden = agents.length + forms.length > 0;
 
-  const waiting = forms.length + agents.filter((one) => one.state === "waiting").length;
+  const asking = agents.filter((one) => one.state === "waiting");
+  const waiting = forms.length + asking.length;
   $("agent-count").textContent = waiting > 0 ? `◆${waiting}` : "";
+  chat.others(waiting - asking.filter((one) => one.agent.key === chat.current()).length);
   document.title = waiting > 0 ? `(${waiting}) Greed` : "Greed";
 
   $("machine-list").replaceChildren(...machines.map((machine) => {
@@ -160,7 +162,8 @@ function render(status) {
     if (machine.sessions.length === 0) block.append(el("p", "quiet", "No sessions running."));
     return block;
   }));
-  setLink(machines.find((machine) => machine.here)?.name || "connected", true);
+  // With an agent open, the machine it's on.
+  setLink(chat.machine() || machines.find((machine) => machine.here)?.name || "connected", true);
   start.status(machines);
 }
 
@@ -186,10 +189,22 @@ function openAgent(key, about) {
 
 // Draws the list again, to mark the row of the agent open.
 function redraw() {
-  if (last) render(last);
+  if (!last) return;
+  render(last);
+  if (!link) setLink("reconnecting", false);
 }
 
-$("back").addEventListener("click", () => history.back());
+// The pill that says how the agent is doing leads to the others: beside the
+// chat when there's room for both, else one step back.
+$("chat-state").addEventListener("click", () => {
+  if (!matchMedia("(min-width: 900px)").matches) {
+    history.back();
+    return;
+  }
+  show("agents");
+  const list = $("agent-list");
+  (list.querySelector("[aria-current]") ?? list.querySelector("button"))?.focus();
+});
 for (const tab of document.querySelectorAll(".tab")) tab.addEventListener("click", () => show(tab.dataset.view));
 
 window.addEventListener("popstate", ({ state }) => {

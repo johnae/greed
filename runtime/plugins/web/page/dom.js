@@ -55,6 +55,7 @@ const MARKS = {
   pending: ["○", "not started"],
   failed: ["✗", "failed"],
   folded: ["…", "folded"],
+  background: ["◌", "in the background"],
 };
 
 /** The mark for `state`, called `label` when its own name doesn't say enough. */
@@ -77,6 +78,13 @@ export function ago(since) {
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min`;
   if (seconds < 86400) return `${Math.floor(seconds / 3600)} h`;
   return `${Math.floor(seconds / 86400)} d`;
+}
+
+/** `seconds` as a clock shows them: 0:42, 1:02:05. */
+export function clock(seconds) {
+  const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, Math.floor(seconds) % 60];
+  const two = (n) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
 }
 
 /** What this browser keeps as `name`; a private window may keep nothing. */
