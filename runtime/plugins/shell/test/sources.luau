@@ -145,7 +145,7 @@ end)
 
 test("a newer ask stops a program an older one is waiting on, and so does the time", function(t)
 	local sh = open(t, t:tempdir())
-	local first: string? = nil
+	local first: string? = "not yet"
 	local done = false
 	greed.spawn(function()
 		first = sources.run("test", { "sh", "-c", "sleep 5; echo late" }, sh.cwd, {})
@@ -158,18 +158,76 @@ test("a newer ask stops a program an older one is waiting on, and so does the ti
 	t:wait_for(function()
 		return done and second ~= nil
 	end, ASK_MS)
-	assert(first == "" and second == "now\n", tostring(first))
+	assert(first == nil and second == "now\n", tostring(first))
 	-- A program past shell-completion-timeout is stopped.
 	greed.option.set("shell-completion-timeout", 2000)
-	local slow: string? = nil
+	local slow: string? = "not yet"
 	greed.spawn(function()
-		slow = sources.run("slow", { "sh", "-c", "sleep 5; echo late" }, sh.cwd, {})
+		slow = sources.run("slow", { "sh", "-c", "echo half; sleep 5; echo late" }, sh.cwd, {})
 	end)
 	t:wait(2500)
 	t:wait_for(function()
-		return slow ~= nil
+		return slow ~= "not yet"
 	end, ASK_MS)
-	assert(slow == "", tostring(slow))
+	assert(slow == nil, tostring(slow))
+end)
+
+test("a Cobra program stopped before it answered is asked again", function(t)
+	local sh = open(t, t:tempdir())
+	-- Never answers while the file SLOW names is there.
+	local dir = programs(t, sh, {
+		greedslow = string.gsub(
+			COBRA,
+			"\tshift\n",
+			'\tshift\n\techo asked >> "$SLOW.log"\n\t[ -e "$SLOW" ] && sleep 30\n'
+		),
+	})
+	greed.fs.write(`{dir}/slow`, "")
+	greed.option.set("shell-completion-sources", "cobra")
+	local env: { [string]: string | false } = {
+		PATH = sh.env.PATH,
+		SLOW = `{dir}/slow`,
+		COBRA_LOG = `{dir}/log`,
+	}
+	-- How many candidates completing `word` finds, once `into` has it.
+	local function ask(word: string, into: { [string]: number })
+		greed.spawn(function()
+			local found = sources.complete({
+				words = { "greedslow", word },
+				line = `greedslow {word}`,
+				cwd = sh.cwd,
+				env = env,
+				explicit = true,
+			})
+			into[word] = if found then #found.items else 0
+		end)
+	end
+	local early: { [string]: number } = {}
+	ask("get", early)
+	t:wait_for(function()
+		return greed.fs.stat(`{dir}/slow.log`) ~= nil
+	end, ASK_MS)
+	-- A newer ask stops it.
+	greed.fs.remove(`{dir}/slow`)
+	ask("g", early)
+	t:wait_for(function()
+		return early.get ~= nil and early.g ~= nil
+	end, ASK_MS)
+	assert(early.get == 0 and early.g == 2, `{early.get} {early.g}`)
+	local late: { [string]: number } = {}
+	ask("get", late)
+	t:wait_for(function()
+		return late.get ~= nil
+	end, ASK_MS)
+	assert(late.get == 2, tostring(late.get))
+	-- The one that stopped it is kept, as any answer is.
+	local asked = greed.fs.read(`{dir}/slow.log`)
+	ask("g", late)
+	t:wait_for(function()
+		return late.g ~= nil
+	end, ASK_MS)
+	assert(late.g == 2 and greed.fs.read(`{dir}/slow.log`) == asked, "kept")
+	greed.option.set("shell-completion-sources", "cobra fish carapace man help")
 end)
 
 test("fish's completions, when fish is installed", function(t)

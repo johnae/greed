@@ -2042,7 +2042,7 @@ would run with, and `explicit` (you pressed `tab`), and returns candidates
 as text or `{ text, detail }`, or nil to leave it to the other sources. It
 can run programs; `shell.run_source(name, argv, cwd, env)` runs one the
 way the shell's sources do, stopped by a newer run of the same name and
-by `shell-completion-timeout`.
+by `shell-completion-timeout`, and returns nil then.
 
 ```luau
 local shell = require("@shell")

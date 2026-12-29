@@ -109,7 +109,8 @@ local running: { [string]: greed.Child } = {}
 --- Runs `argv` for `source` in `cwd` with `env`, with its input closed,
 --- for `shell-completion-timeout` at most; a newer run for the same source
 --- stops it. Returns what it printed, its exit code and its errors, or
---- nil when it couldn't start.
+--- nil when it couldn't start or a signal ended it, as when it's stopped:
+--- half an answer says nothing about the program.
 function M.run(
 	source: string,
 	argv: { string },
@@ -134,7 +135,7 @@ function M.run(
 	if mine and running[source] == mine then
 		running[source] = nil
 	end
-	if ran == nil then
+	if ran == nil or ran.code == nil then
 		return nil, nil, nil
 	end
 	return ran.stdout, ran.code, ran.stderr
@@ -446,7 +447,10 @@ local SOURCES: { [string]: (request: Request, path: string?) -> Found? } = {
 		end
 		local text =
 			M.run("cobra", args_into(request, { path, "__complete" }), request.cwd, request.env)
-		local found = if text then M.read_cobra(text) else nil
+		if text == nil then
+			return nil
+		end
+		local found = M.read_cobra(text)
 		if found == nil then
 			-- It isn't Cobra's after all, or this one has no __complete.
 			cobra[path] = false
@@ -499,8 +503,13 @@ local SOURCES: { [string]: (request: Request, path: string?) -> Found? } = {
 	end,
 }
 
--- Asks the sources in turn for `request`, whose program is at `path`.
-local function ask(request: Request, path: string?): Found?
+-- The newest ask's number. An older one's program was stopped for it, so
+-- that one runs no more of them, and what it found isn't kept.
+local latest = 0
+
+-- Asks the sources in turn for `request`, whose program is at `path`, as
+-- ask number `mine`.
+local function ask(request: Request, path: string?, mine: number): Found?
 	local own = completers[program_name(request)]
 	if own then
 		local ok, list = pcall(own, request)
@@ -518,6 +527,8 @@ local function ask(request: Request, path: string?): Found?
 			local ok, found = pcall(source, request, path)
 			if ok and found then
 				return found
+			elseif mine ~= latest then
+				return nil
 			end
 		end
 	end
@@ -539,13 +550,17 @@ function M.complete(request: Request): Found?
 	if hit and now - hit.at < KEEP_MS then
 		return hit.found
 	end
-	local found = ask(request, M.find(request.words[1], search_path(request)))
+	latest += 1
+	local mine = latest
+	local found = ask(request, M.find(request.words[1], search_path(request)), mine)
 	for other, entry in kept do
 		if now - entry.at >= KEEP_MS then
 			kept[other] = nil
 		end
 	end
-	kept[key] = { at = now, found = found }
+	if mine == latest then
+		kept[key] = { at = now, found = found }
+	end
 	return found
 end
 

@@ -63,6 +63,7 @@ the repository's history.
 - models: token usage from OpenAI-like servers counts toward what a session spent, and Mistral Medium 3.5's context window is known
 - notes: a notes folder that links out of the project isn't searched
 - hoard: a search that ends after you've left the home no longer says a buffer was closed
+- shell: `kubectl`, `gh` and others keep completing after an ask was stopped or took too long; they fell back to file names for the rest of the session
 - render: characters that reorder text show as a �, and markup you can't edit stays hidden while typing
 - markdown: a fence in a thought coming in doesn't turn the box into code
 - hub: a session goes on reaching others after Greed was replaced on disk, and an error from another session reads as that session said it
