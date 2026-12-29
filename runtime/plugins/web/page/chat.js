@@ -57,6 +57,8 @@ function describe(about) {
   chat.about = about;
   $("chat").setAttribute("aria-label", `${about.label}, ${onMachine(about.project, about.machine)}`);
   $("chat-project").textContent = about.project;
+  // The status line says the project; no need to say it twice.
+  tell("chat-name", about.label === about.project ? null : about.label);
 }
 
 export function open(key, about) {

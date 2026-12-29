@@ -207,6 +207,18 @@ button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
    after it: what you wrote a band, its answers plain, thoughts and tool
    calls a line each, folded. */
 .chat { display: flex; flex-direction: column; }
+/* Which agent it is, when its project doesn't say. */
+.chat-name {
+  flex: none;
+  padding: 0 max(var(--edge), (100% - var(--column)) / 2 + var(--edge)) 0 max(var(--gutter), (100% - var(--column)) / 2 + var(--gutter));
+  border-bottom: 1px solid var(--rule);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 36px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .transcript { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 16px 0; }
 .transcript > * { max-width: var(--column); margin-inline: auto; }
 .transcript > :is(.quiet, .note, .quiet-button) { padding-inline: var(--gutter) var(--edge); }
@@ -555,6 +567,6 @@ dialog.small { height: fit-content; max-height: 70dvh; }
 /* With the keyboard up on a small screen, the chat and the box get what room
    there is. */
 @media (max-height: 420px) {
-  [data-chat] .statusline { display: none; }
+  [data-chat] .statusline, .chat-name { display: none; }
   .composer { margin-block: 4px; }
 }

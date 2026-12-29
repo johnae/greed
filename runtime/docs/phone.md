@@ -9,7 +9,7 @@ The line at the bottom is Greed's status line: it takes you to your
 agents, your todos and the machines. In a chat it says how the agent is
 doing (`working`, `asks you`, `idle` or `failed`), its project, how many
 others wait for you (`◆ 2`) and the machine. Tap how it's doing, or go
-back, for the list of agents.
+back, for the list of agents. The agent's name is at the top.
 
 The marks beside a chat are the editor's: `›` you, `✓` done, `●` working,
 `◆` waits for you, `✗` failed, `…` a thought. What the agent does now is
