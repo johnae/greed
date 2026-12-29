@@ -1895,20 +1895,44 @@ core.images.taker("agent-transcript", function(png, ctx)
 	end
 	local ok, err = session.attach(s, png)
 	if ok then
-		local count = #(s.attached or {})
-		say(`image {count} goes with your next message; alt-x drops them`)
+		say("the image goes with your next message; alt-x drops it")
 	else
 		say(err or "couldn't attach the image")
 	end
 end)
 
+-- So does a file: one dropped there, or picked by its path.
+local function attach_file(path: string, buffer: greed.Buffer)
+	local s = by_buffer[buffer:id()]
+	if s == nil then
+		say("open an agent's chat first")
+		return
+	end
+	local ok, err = session.attach_file(s, path)
+	say(
+		if ok
+			then `{core.project.short(path)} goes with your next message; alt-x drops it`
+			else err or "couldn't attach the file"
+	)
+end
+core.paste.files("agent-transcript", attach_file)
+
+greed.command({
+	name = "agent-attach",
+	doc = "Send a file along with your next message to the agent whose chat you're in",
+	args = { { name = "path", doc = "The file", complete = "file", type = "string" } },
+	run = function(ctx)
+		attach_file(core.project.resolve(ctx.values.path :: string), ctx.buffer)
+	end,
+})
+
 greed.command({
 	name = "agent-drop-images",
-	doc = "Drop the images pasted for your next message to the agent",
+	doc = "Drop the images and files attached to your next message to the agent",
 	run = function(ctx)
 		local s = by_buffer[ctx.buffer:id()]
 		if s == nil or s.attached == nil then
-			say("no images to drop")
+			say("no images or files to drop")
 			return
 		end
 		session.drop_images(s)

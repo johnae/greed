@@ -4,6 +4,7 @@
 -- programs and asking you for permission.
 local greed = require("@greed")
 local core = require("@core")
+local image_files = require("@image")
 local agent = require("@agent")
 
 local M = {}
@@ -293,13 +294,14 @@ export type Command = { name: string, description: string, hint: string? }
 
 --- An image pasted for a prompt: where it's kept, its PNG bytes and its
 --- size in pixels. Or, with `file`, a file of any other kind, which has no
---- pixels: what it's called and its size in bytes.
+--- pixels: what it's called, its size in bytes, and whether it's `yours`,
+--- where you have it, rather than a copy Greed keeps.
 export type Attachment = {
 	path: string,
 	png: string,
 	width: number,
 	height: number,
-	file: { name: string, size: number }?,
+	file: { name: string, size: number, yours: boolean? }?,
 }
 
 --- An agent run in the editor rather than as an ACP program. `shown` is what
@@ -1957,16 +1959,37 @@ function M.read_images(session: Session, list: { string }): ({ Attachment }?, st
 end
 
 --- The file at `path`, called `name`, to go with a prompt: the agent is told
---- where it is and works with it as it can.
-function M.file(path: string, name: string, size: number): Attachment
-	return { path = path, png = "", width = 0, height = 0, file = { name = name, size = size } }
+--- where it is and works with it as it can. `yours` as in `Attachment`.
+function M.file(path: string, name: string, size: number, yours: boolean?): Attachment
+	local file = { name = name, size = size, yours = yours }
+	return { path = path, png = "", width = 0, height = 0, file = file }
 end
 
 --- Removes the files of `images`, which no agent has been told of.
 function M.remove_files(images: { Attachment })
 	for _, image in images do
-		greed.fs.remove(image.path)
+		if image.file == nil or not image.file.yours then
+			greed.fs.remove(image.path)
+		end
 	end
+end
+
+--- Attaches your file at `path` to `session`'s next prompt: as an image
+--- when it's one, or else where it is. False and why when it can't.
+function M.attach_file(session: Session, path: string): (boolean, string?)
+	local info, why = greed.fs.stat(path)
+	if info == nil or info.kind ~= "file" then
+		return false, why or `there's no file {path}`
+	end
+	local bytes = if image_files.is_image(path) then greed.fs.read_bytes(path) else nil
+	if bytes and M.attach(session, bytes) then
+		return true, nil
+	end
+	local attached = session.attached or {}
+	table.insert(attached, M.file(path, core.project.basename(path) or path, info.size, true))
+	session.attached = attached
+	session.changed()
+	return true, nil
 end
 
 --- Attaches the image `bytes` to `session`'s next prompt (`read_images`).

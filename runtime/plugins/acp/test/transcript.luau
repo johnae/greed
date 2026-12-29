@@ -1330,6 +1330,22 @@ local function last_said(s: any): string
 	return ""
 end
 
+test("a file dropped on a transcript goes with the next message, and stays where it is", function(t)
+	local s = start(t)
+	local dir = t:tempdir({ ["my notes.zip"] = "PK", ["shot.png"] = PIXEL })
+	core.paste.arrived(`{dir}/my\\ notes.zip `)
+	assert(s.attached and #s.attached == 1, "attached")
+	t:wait(30)
+	assert(string.find(greed.view():buffer():text(), "📎 my notes.zip · 2 B", 1, true), "shown")
+	t:run("agent-drop-images")
+	assert(s.attached == nil and greed.fs.stat(`{dir}/my notes.zip`), "dropped, not deleted")
+	t:run("agent-attach", { `{dir}/my notes.zip` })
+	t:run("agent-attach", { `{dir}/shot.png` })
+	assert(s.attached[2].width == 1, "an image goes as one")
+	core.paste.arrived("/not/there.zip ")
+	assert(#s.attached == 2, "other text is pasted")
+end)
+
 test("an image pasted in a transcript goes with the next message", function(t)
 	local s = start(t)
 	t:clipboard_image(nil)

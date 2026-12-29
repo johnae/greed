@@ -235,7 +235,8 @@ Dropping a file on the window pastes its path, as a terminal does, so a
 screenshot dropped on a terminal pane running Claude Code hands it the
 picture. With the session on another machine (`greed ssh`), the file is
 copied there first, into the cache folder's `dropped`, and that path is
-pasted; files over 50 MB stay behind with a message. In a terminal,
+pasted; files over 50 MB stay behind with a message. On an agent's chat the
+file goes with your next message instead. In a terminal,
 dropping a file pastes its path too; over `greed ssh` a paste of nothing
 but paths to files on your machine sends the files along, so the session
 gets paths it can read.

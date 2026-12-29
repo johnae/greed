@@ -552,6 +552,11 @@ role for others). Otherwise the agent is told where the file is. In a
 terminal, Greed reads the clipboard with `wl-paste` (Wayland), `xclip`
 (X11) or `osascript` (macOS).
 
+Any other file goes along the same way: drop it on the transcript in the
+window, or `:agent-attach PATH`. The box shows `📎 design.zip · 4.5 MB`, and
+the agent is told where the file is, so you can ask it to unzip or read it.
+With the agent on another machine, a file you drop is copied there first.
+
 ### Greed's own agent
 
 Pick "Greed" in `space i n` for an agent that runs in the editor, with any

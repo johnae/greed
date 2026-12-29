@@ -38,16 +38,44 @@ function M.divert(mode: string, take: (text: string) -> ())
 	greed.plugin.cleanup(registry.set(diverted, mode, take))
 end
 
-greed.on("client.paste", function(event: greed.ClientPaste)
+-- What takes a file dropped on a buffer, by the buffer's kind.
+local file_takers: { [string]: (path: string, buffer: greed.Buffer) -> () } = {}
+
+--- Hands a file dropped on a buffer of `kind` to `take` rather than pasting
+--- its path there. It goes with the plugin that asked.
+function M.files(kind: string, take: (path: string, buffer: greed.Buffer) -> ())
+	greed.plugin.cleanup(registry.set(file_takers, kind, take))
+end
+
+-- The file `text` is the path of, as one dropped is pasted: in full, its
+-- spaces escaped and a space after it.
+local function dropped(text: string): string?
+	local path = string.match(text, "^(/[^\n]*[^\\\n]) $")
+	path = if path then string.gsub(path, "\\ ", " ") else nil
+	local info = if path then greed.fs.stat(path) else nil
+	return if info and info.kind == "file" then path else nil
+end
+
+--- Puts `text`, pasted into the client you're at, where it belongs.
+function M.arrived(text: string)
 	local take = diverted[greed.mode.get()]
 	if take then
-		take(event.text)
+		take(text)
 		return
 	end
 	local view = greed.view()
-	if view:buffer():kind() ~= "terminal" then
-		M.paste(view, event.text)
+	local kind = view:buffer():kind()
+	local take_file = file_takers[kind]
+	local path = if take_file then dropped(text) else nil
+	if path then
+		take_file(path, view:buffer())
+	elseif kind ~= "terminal" then
+		M.paste(view, text)
 	end
+end
+
+greed.on("client.paste", function(event: greed.ClientPaste)
+	M.arrived(event.text)
 end)
 
 return M
