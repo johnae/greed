@@ -25,6 +25,12 @@
       <source media="(prefers-color-scheme: dark)" srcset="assets/icon-dark.png">
       <img src="assets/icon-light.png" alt="" width="30" height="30">
     </picture>Greed</a>
+  <nav aria-label="Main">
+    <a href="#install">Install</a>
+    <a href="docs/using.html">Docs</a>
+    <a href="docs/plugins.html">Plugins</a>
+    <a href="https://github.com/johnae/greed">Source on GitHub</a>
+  </nav>
 </header>
 
 <main>
@@ -331,18 +337,6 @@ greed.keymap.<span class="f">bind</span>({ layer <span class="o">=</span> <span 
   <a href="docs/design.html">How it's built</a>
 </footer>
 
-<nav class="status" aria-label="Main">
-  <span class="mode" id="mode" aria-hidden="true">NOR</span>
-  <a class="session" href="./">greed.rs</a>
-  <span class="places">
-    <a href="#install">install</a>
-    <a href="docs/using.html">docs</a>
-    <a href="docs/plugins.html">plugins</a>
-    <a href="https://github.com/johnae/greed">source</a>
-  </span>
-  <span class="where" id="where" aria-hidden="true">top</span>
-</nav>
-
 <dialog class="enlarged" aria-label="The recording, larger"><video muted loop playsinline></video></dialog>
 <script>
   // A click on a recording shows it as large as the screen allows, from
@@ -361,22 +355,6 @@ greed.keymap.<span class="f">bind</span>({ layer <span class="o">=</span> <span 
   }
   dialog.addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => big.pause());
-  // The status line says where you are, as Greed's does: the section
-  // you're reading in the mode pill, and which of how many on the right.
-  const mode = document.getElementById("mode");
-  const where = document.getElementById("where");
-  const sections = [...document.querySelectorAll("main section[id]")];
-  const label = (section) => section.querySelector("h2").textContent
-    .replace(/^(Choosing your|Writing a|The|On your|Live) /, "").split(" ")[0].toUpperCase();
-  function locate() {
-    const line = innerHeight * 0.4;
-    let at = -1;
-    sections.forEach((section, i) => { if (section.getBoundingClientRect().top < line) at = i; });
-    mode.textContent = at < 0 ? "NOR" : label(sections[at]);
-    where.textContent = at < 0 ? "top" : `${at + 1}/${sections.length}`;
-  }
-  addEventListener("scroll", locate, { passive: true });
-  locate();
 </script>
 </body>
 </html>

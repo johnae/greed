@@ -20,13 +20,6 @@
   --syn-keyword: #8a3a1a;
   --syn-string: #4f6b2a;
   --syn-function: #2f5b7a;
-  /* The status line, as greed-light draws it. */
-  --status-bg: #e9dfcd;
-  --status-ink: #4a3f36;
-  --mode-bg: #4f6b2a;
-  --mode-ink: #fbf7f0;
-  --session-bg: #2f5b7a;
-  --session-ink: #fbf7f0;
   --serif: "Source Serif 4", Georgia, "Iowan Old Style", serif;
   --mono: "Greed Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light dark;
@@ -50,13 +43,6 @@
     --syn-keyword: #e89a72;
     --syn-string: #b5c58a;
     --syn-function: #8fb4d0;
-    /* And as greed draws it. */
-    --status-bg: #2e2620;
-    --status-ink: #cdbfac;
-    --mode-bg: #b5c58a;
-    --mode-ink: #1b1613;
-    --session-bg: #8fb4d0;
-    --session-ink: #1b1613;
   }
 }
 
@@ -146,6 +132,12 @@ pre code { background: none; padding: 0; font-size: inherit; }
 .brand img { display: block; width: 30px; height: 30px; }
 
 .brand:hover { color: var(--ink); }
+
+.bar nav { display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 16px; }
+
+.bar nav a { color: var(--muted); text-decoration: none; }
+
+.bar nav a:hover { color: var(--ink); }
 
 /* One column of text, with a narrow note beside each section that drops
    below it when there's no room. */
@@ -336,28 +328,6 @@ footer a:hover { color: var(--ink); }
   .contents { display: none; }
 }
 
-/* The status line: Greed's own, along the bottom as in the editor and on
-   the phone page. The mode pill says which section you're reading. */
-body { padding-bottom: 44px; }
-.status {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
-  display: flex; align-items: center; gap: 14px;
-  height: 36px; padding: 0 12px 0 0;
-  background: var(--status-bg); color: var(--status-ink);
-  font: 15px/1 var(--mono);
-}
-.status .mode, .status .session {
-  display: flex; align-items: center; height: 100%; padding: 0 12px;
-  font-weight: 700; text-decoration: none;
-}
-.status .mode { min-width: 6.5ch; justify-content: center; background: var(--mode-bg); color: var(--mode-ink); }
-.status .session { margin-left: -14px; background: var(--session-bg); color: var(--session-ink); border-radius: 0 999px 999px 0; }
-.status .places { display: flex; gap: 14px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.status .places a { color: var(--status-ink); text-decoration: none; white-space: nowrap; }
-.status .places a:hover { color: var(--ink); text-decoration: underline; }
-.status .where { margin-left: auto; padding-left: 8px; opacity: 0.75; white-space: nowrap; }
-.status a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-@media (max-width: 520px) {
-  .status { gap: 12px; font-size: 14px; }
-  .status .session, .status .where { display: none; }
+@media (max-width: 420px) {
+  .bar nav { gap: 8px 18px; }
 }
