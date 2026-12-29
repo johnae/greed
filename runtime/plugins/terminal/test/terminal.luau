@@ -203,7 +203,7 @@ test("how far a program says it got shows in its terminal's name, until it's don
 	t:run("terminal", {
 		"sh",
 		"-c",
-		"printf '\\033]9;4;1;42\\007going'; sleep 0.3; printf '\\033]9;4;2;60\\007'; sleep 0.3; printf '\\033]9;4;0\\007over'; sleep 5",
+		"printf '\\033]9;4;1;42\\007going'; read _; printf '\\033]9;4;2;60\\007'; read _; printf '\\033]9;4;0\\007over'; sleep 5",
 	})
 	local buffer = greed.view():buffer()
 	local function named(wanted: string)
@@ -212,7 +212,9 @@ test("how far a program says it got shows in its terminal's name, until it's don
 		end)
 	end
 	named(" 42%")
+	t:keys("enter")
 	named(" 60% failed")
+	t:keys("enter")
 	shows(t, "over")
 	t:wait_for(function(): boolean
 		return not string.find(buffer:name() or "", "%", 1, true)
