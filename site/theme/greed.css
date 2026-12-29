@@ -1,6 +1,6 @@
 /* The docs in the front page's colours, written from Greed's own themes as
-   the site is built: `greed-light` in mdBook's light theme and `greed` in
-   its dark one (navy). */
+   the site is built. mdBook's own themes, `light` and `navy`, get them all
+   the same: which it is, the status line says (status.js). */
 
 @import url("/assets/fonts/fonts.css");
 @import url("/themes.css");
@@ -9,8 +9,9 @@
 :root {
   --code-font-size: 0.875em;
   --content-max-width: 700px;
-  --sidebar-width: min(272px, 80vw);
-  --sidebar-resize-indicator-width: 0px;
+  /* mdBook's bar is gone: the status line has what was in it. */
+  --menu-bar-height: 0px;
+  --sidebar-width: 272px;
 }
 
 html:is(.light, .navy) {
@@ -37,12 +38,7 @@ html:is(.light, .navy) {
   --table-border-color: var(--g-rule);
   --table-header-bg: transparent;
   --table-alternate-bg: transparent;
-  --searchbar-bg: var(--g-raised);
-  --searchbar-fg: var(--g-text);
-  --searchbar-border-color: var(--g-edge);
   --searchresults-header-fg: var(--g-quiet);
-  --searchresults-border-color: var(--g-rule);
-  --searchresults-li-bg: var(--g-raised);
   --search-mark-bg: color-mix(in srgb, var(--g-accent) 35%, var(--g-bg));
   --icons: var(--g-quiet);
   --icons-hover: var(--g-text);
@@ -52,7 +48,7 @@ html:is(.light, .navy) {
   --overlay-bg: rgb(0 0 0 / 0.4);
 }
 
-body, .menu-title, .content h1, .content h2, .content h3, .content h4 {
+body, .content h1, .content h2, .content h3, .content h4 {
   font-family: var(--serif);
 }
 
@@ -69,7 +65,7 @@ body, .menu-title, .content h1, .content h2, .content h3, .content h4 {
 .content h1, .content h2, .content h3 { position: relative; font-weight: 600; }
 
 .content h1 {
-  margin: 24px 0 18px;
+  margin: clamp(28px, 4vw, 56px) 0 18px;
   font-size: clamp(34px, 3.4vw, 46px);
   line-height: 1.1;
   letter-spacing: -0.018em;
@@ -98,10 +94,6 @@ body, .menu-title, .content h1, .content h2, .content h3, .content h4 {
 .content :is(h1, h2, h3, h4) code { padding: 0; background: none; font-size: 0.9em; }
 
 .content :is(h2, h3):target::before { content: none; }
-
-.menu-title { font-weight: 600; }
-
-.menu-title .home { color: inherit; text-decoration: none; }
 
 .content main a:not(.header) { text-decoration: underline; text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
 
@@ -135,7 +127,7 @@ kbd {
   color: var(--fg);
 }
 
-/* Code in the same colors as the front page's, in both themes. */
+/* Code in the same colors as the front page's. */
 .hljs-comment, .hljs-quote { color: var(--g-comment); font-style: italic; }
 .hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-meta .hljs-keyword { color: var(--g-keyword); }
 .hljs-string, .hljs-regexp, .hljs-addition, .hljs-symbol { color: var(--g-string); }
@@ -288,5 +280,67 @@ pre.commands > code { display: none; }
   pre > .lines + code { padding-left: 16px; }
 }
 
-/* mdBook's other themes aren't Greed's. */
-.theme-popup li:has(#mdbook-theme-rust, #mdbook-theme-coal, #mdbook-theme-ayu) { display: none; }
+#mdbook-menu-bar, #mdbook-menu-bar-hover-placeholder { display: none; }
+
+:target { scroll-margin-top: 24px; }
+
+/* The sidebar is there when there's room, and search lists the pages when
+   there isn't. */
+@media screen and (min-width: 900px) {
+  .sidebar { display: block !important; transform: none !important; }
+  .page-wrapper { margin-inline-start: var(--sidebar-width) !important; transform: none !important; }
+}
+
+@media screen and (max-width: 899px) {
+  .sidebar { display: none !important; }
+  .page-wrapper { margin-inline-start: 0 !important; transform: none !important; }
+  /* Without script there's no search, so the pages are listed on top. */
+  html:not(.js) .sidebar { display: block !important; position: relative; width: auto; height: 40vh; transform: none !important; }
+}
+
+/* Search, from the line: what you type at the bottom, what's found above it. */
+.search { right: auto; left: 0; display: flex; flex-direction: column-reverse; width: min(640px, 100%); max-height: min(620px, var(--room, 100dvh) - var(--status-height) - 24px); padding: 0; overflow: hidden; }
+
+.searchbar-outer { flex: none; width: 100%; max-width: none; margin: 0; border-top: 1px solid var(--g-rule); }
+
+.search-wrapper { display: flex; align-items: center; }
+
+.search-wrapper::before { width: var(--gutter); color: var(--g-accent); font: 700 15px var(--mono-font); text-align: center; content: "/"; content: "/" / ""; }
+
+#mdbook-searchbar:is(*, :focus, .active) { flex: 1; min-width: 0; height: 48px; margin: 0; padding: 0 16px 0 0; border: 0; outline: none; background: none; box-shadow: none; color: var(--g-text); font: 16px var(--mono-font); }
+
+#mdbook-searchbar::placeholder { color: var(--g-quiet); opacity: 1; }
+
+.spinner-wrapper { margin: 0; right: 10px; top: 8px; background: none; }
+
+.searchresults-outer, .pages { flex: 1; min-height: 0; max-width: none; margin: 0; padding: 8px 0; overflow-y: auto; overscroll-behavior: contain; border: 0; font-size: 16px; }
+
+.searchresults-outer:not(.hidden) ~ .pages { display: none; }
+
+.searchresults-header { padding: 4px 16px 8px var(--gutter); font-size: 15px; font-weight: 400; }
+
+:is(ul#mdbook-searchresults, .pages) { margin: 0; padding-inline-start: 0; list-style: none; }
+
+ul#mdbook-searchresults li { position: relative; margin: 0; padding: 8px 16px 9px var(--gutter); }
+
+ul#mdbook-searchresults li:is(.focus, :hover) { background: var(--g-high); }
+
+:is(ul#mdbook-searchresults li.focus, .pages [aria-current])::before { position: absolute; left: 0; width: var(--gutter); color: var(--g-accent); font-weight: 700; text-align: center; content: "›"; content: "›" / ""; }
+
+ul#mdbook-searchresults li a::after { position: absolute; inset: 0; content: ""; }
+
+ul#mdbook-searchresults li:is(.focus, :hover) a { color: var(--g-text); }
+
+ul#mdbook-searchresults span.teaser { margin: 2px 0 0; color: var(--g-quiet); font-size: 14px; line-height: 1.45; }
+
+ul#mdbook-searchresults span.teaser em { color: var(--g-text); }
+
+.pages a { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; padding: 0 16px 0 var(--gutter); color: var(--g-text); text-decoration: none; }
+
+.pages a:is(:hover, [aria-current]) { background: var(--g-high); }
+
+.pages a:focus-visible, ul#mdbook-searchresults a:focus-visible::after { outline: 2px solid var(--g-accent); outline-offset: -2px; }
+
+.pages span { color: var(--g-quiet); font: 13px var(--mono-font); }
+
+.status #mdbook-search-toggle b { color: var(--g-accent); }

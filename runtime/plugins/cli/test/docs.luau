@@ -47,16 +47,27 @@ test("docs writes the plugins, options and API pages from the running editor", f
 	)
 end)
 
-test("Greed's own themes come along as CSS, a class for each", function(t)
+test("the themes come along as CSS, each by its name", function(t)
 	local dir = t:tempdir({})
 	cli.docs.write(dir)
 	local css = greed.fs.read(dir .. "/themes.css") :: string
-	local light = string.match(css, ":root%.js%.light (%b{})")
-	local dark = string.match(css, ":root%.js%.navy (%b{})")
+	local light = string.match(css, '%[data%-theme="greed%-light"%] (%b{})')
+	local dark = string.match(css, '%[data%-theme="greed"%] (%b{})')
 	assert(light and dark, css)
 	assert(string.find(light, "--g-bg: #fbf7f0;", 1, true), light)
 	assert(string.find(dark, "--g-bg: #221c18;", 1, true), dark)
-	for name, color in string.gmatch(css, "(%-%-g%-%w+): (%S+)") do
+	assert(string.find(light, "color-scheme: light;", 1, true), light)
+	assert(string.find(dark, "color-scheme: dark;", 1, true), dark)
+	local names = string.match(css, '%-%-g%-themes: "([^"]+)"') or ""
+	assert(
+		string.find(names, "^greed%-light greed ") and string.find(names, "nord", 1, true),
+		names
+	)
+	assert(not string.find(names, "default", 1, true), "not the terminal's own colours")
+	for name in string.gmatch(names, "%S+") do
+		assert(string.find(css, `[data-theme="{name}"]`, 1, true), name)
+	end
+	for name, color in string.gmatch(css, "(%-%-g%-%w+): (#%S+)") do
 		assert(color and string.match(color, "^#%x%x%x%x%x%x;$"), `{name} is {color}`)
 	end
 end)

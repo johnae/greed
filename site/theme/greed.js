@@ -1,12 +1,3 @@
-// The book's title in the top bar goes back to greed.rs's front page.
-for (const title of document.querySelectorAll(".menu-title")) {
-  const link = document.createElement("a");
-  link.href = "/";
-  link.textContent = title.textContent;
-  link.className = "home";
-  title.replaceChildren(link);
-}
-
 // The status line isn't part of what moves aside for the sidebar on a phone.
 document.body.append(document.querySelector(".status"));
 
@@ -14,11 +5,8 @@ document.body.append(document.querySelector(".status"));
 const here = location.pathname.startsWith("/docs/plugins") ? "/docs/plugins.html" : "/docs/using.html";
 document.querySelector(`.status a[href="${here}"]`).setAttribute("aria-current", "true");
 
-// One of mdBook's own themes, picked before the site had Greed's.
-const { classList } = document.documentElement;
-for (const [old, now] of [["rust", "light"], ["coal", "navy"], ["ayu", "navy"]]) {
-  if (classList.contains(old)) classList.replace(old, now);
-}
+// Code is in the theme's colours, not mdBook's light or dark ones.
+for (const sheet of document.querySelectorAll('link[id$="-css"]')) sheet.remove();
 
 /** An element with a class, holding `children`. */
 function el(tag, className, ...children) {
@@ -28,9 +16,78 @@ function el(tag, className, ...children) {
   return made;
 }
 
+// The sidebar's there or not by the window's width, whatever mdBook made of it.
+document.getElementById("mdbook-sidebar").removeAttribute("aria-hidden");
+const pages = [...document.querySelectorAll(".chapter a")];
+for (const link of pages) link.removeAttribute("tabindex");
+
+// Search is mdBook's own, moved to the status line. Before you type it lists
+// the pages, which is how you get around on a phone.
+const finder = document.getElementById("mdbook-search-wrapper");
+const toggle = document.getElementById("mdbook-search-toggle");
+if (finder && toggle) {
+  toggle.className = "";
+  toggle.replaceChildren(el("b", "", "/"), el("span", "", " search"));
+  toggle.setAttribute("aria-label", "Search the docs");
+  document.querySelector(".status .home").before(toggle);
+  const input = document.getElementById("mdbook-searchbar");
+  input.placeholder = "Search the docs";
+  input.setAttribute("aria-label", "Search the docs");
+  const file = ({ href }) => new URL(href).pathname.replace(/^.*?\/docs\//, "").replace(/^index\.html$/, "README.html").replace(/\.html$/, ".md");
+  const list = el("ul", "pages", ...pages.map((page) => {
+    const link = el("a", "", page.textContent, el("span", "", file(page)));
+    link.href = page.href;
+    if (page.classList.contains("active")) link.setAttribute("aria-current", "page");
+    return el("li", "", link);
+  }));
+  const all = el("a", "", "Everything on one page, to print");
+  all.href = document.querySelector('.right-buttons a').href;
+  list.append(el("li", "", all));
+  finder.classList.add("rise", "search");
+  finder.append(list);
+  document.querySelector(".status").before(finder);
+
+  const open = () => !finder.classList.contains("hidden");
+  new MutationObserver(() => {
+    mode();
+    // Closed, it leaves the address too: mdBook would open it again as you
+    // follow a link to a heading.
+    const url = new URL(location.href);
+    if (open() || !url.searchParams.has("search")) return;
+    url.searchParams.delete("search");
+    history.replaceState(null, "", url);
+  }).observe(finder, { attributeFilter: ["class"] });
+  mode();
+
+  // mdBook goes to the top of the page as it opens search, which was there.
+  // Now you stay where you are.
+  let y = 0;
+  for (const event of ["click", "keydown"]) {
+    addEventListener(event, () => {
+      y = scrollY;
+    }, true);
+    addEventListener(event, () => {
+      if (open() && scrollY !== y) scrollTo(0, y);
+    });
+  }
+  addEventListener("keydown", ({ key }) => {
+    // mdBook marks the result you're on, but doesn't scroll to it.
+    if (/^Arrow(Up|Down)$/.test(key)) finder.querySelector("li.focus")?.scrollIntoView({ block: "nearest" });
+    if (key === "Escape" && finder.contains(document.activeElement)) toggle.focus();
+  });
+  document.addEventListener("click", ({ target }) => {
+    if (open() && !finder.contains(target) && !toggle.contains(target)) toggle.click();
+  });
+
+  // A phone's keyboard covers part of the page: the list keeps to the rest.
+  const room = () => finder.style.setProperty("--room", `${visualViewport.height}px`);
+  visualViewport.addEventListener("resize", room);
+  room();
+}
+
 // The pages before and after, by name.
 for (const link of document.querySelectorAll(".mobile-nav-chapters")) {
-  const page = [...document.querySelectorAll(".chapter a")].find(({ href }) => href === link.href);
+  const page = pages.find(({ href }) => href === link.href);
   if (!page) continue;
   const next = link.classList.contains("next");
   link.textContent = next ? `${page.textContent} ›` : `‹ ${page.textContent}`;

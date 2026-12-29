@@ -4,6 +4,7 @@
 -- writes them; the website builds its reference from them, and with your
 -- own config loaded they describe your setup too.
 
+local effects = require("@core").effects
 local greed = require("@greed")
 local theme = require("@theme")
 
@@ -536,8 +537,11 @@ local COLORS: { { name: string, style: string, field: "fg" | "bg" } } = {
 }
 
 -- Theme `name` as CSS variables, `--g-bg` and so on, for `selector`.
-local function theme_css(name: string, selector: string, scheme: string): string
+local function theme_css(name: string, selector: string): string
 	local styles = theme.styles(name)
+	local background: any = styles["ui.text"]
+	local bg = effects.rgb(background.bg)
+	local scheme = if bg and effects.lightness(bg) < 0.5 then "dark" else "light"
 	local lines = { `{selector} \{`, `  color-scheme: {scheme};` }
 	for _, color in COLORS do
 		local style: any = styles[color.style]
@@ -547,17 +551,27 @@ local function theme_css(name: string, selector: string, scheme: string): string
 	return table.concat(lines, "\n")
 end
 
---- Greed's own themes as CSS variables: the light one, and the dark one for
---- those whose system is dark. The classes are mdBook's, for the one picked
---- there; without its script the system decides.
+--- The themes as CSS variables: Greed's own light one, its dark one for those
+--- whose system is dark, then each of them for what has its name in
+--- `data-theme`. `--g-themes` has the names. The `default` theme is left out:
+--- its colours are the terminal's.
 function M.css(): string
-	return table.concat({
+	local names = { "greed-light", "greed" }
+	for _, name in theme.list() do
+		if name ~= "default" and not table.find(names, name) then
+			table.insert(names, name)
+		end
+	end
+	local out = {
 		"/* Written by `greed reference` from the editor's themes. */",
-		theme_css("greed-light", ":root", "light"),
-		`@media (prefers-color-scheme: dark) \{\n{theme_css("greed", ":root", "dark")}\n}`,
-		theme_css("greed-light", ":root.js.light", "light"),
-		theme_css("greed", ":root.js.navy", "dark"),
-	}, "\n\n") .. "\n"
+		`:root \{ --g-themes: "{table.concat(names, " ")}"; }`,
+		theme_css("greed-light", ":root"),
+		`@media (prefers-color-scheme: dark) \{\n{theme_css("greed", ":root")}\n}`,
+	}
+	for _, name in names do
+		table.insert(out, theme_css(name, `[data-theme="{name}"]`))
+	end
+	return table.concat(out, "\n\n") .. "\n"
 end
 
 --- Writes the reference pages into `dir`, and the colours for a site that

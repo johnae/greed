@@ -14,6 +14,9 @@
   scroll-padding-bottom: var(--status-height);
 }
 
+/* Other themes' text can be faint to begin with, like solarized's. */
+:root[data-theme]:not([data-theme^="greed"]) { --g-quiet: color-mix(in srgb, var(--g-text) 92%, var(--g-bg)); }
+
 .status {
   position: fixed;
   inset: auto 0 0;
@@ -43,7 +46,7 @@
 
 .status a[aria-current] { color: var(--g-text); font-weight: 700; }
 
-.status a:focus-visible { outline: 2px solid var(--g-accent); outline-offset: -2px; }
+.status :is(a, button):focus-visible { outline: 2px solid var(--g-accent); outline-offset: -2px; }
 
 .status .mode,
 .status .home span {
@@ -54,29 +57,121 @@
   font-weight: 700;
 }
 
-.status .home { margin-left: auto; }
+/* Wide enough for all it says, so the links stay where they are. */
+.status .mode { box-sizing: border-box; min-width: 72px; text-align: center; }
+
+.status .mode.open { background: var(--g-warning); }
+
+.status button {
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--g-quiet);
+  font: inherit;
+  cursor: pointer;
+}
+
+.status button:is(:hover, [aria-expanded="true"]) { color: var(--g-text); }
+
+.status > * { flex-shrink: 0; }
+
+.status .pick, .status #mdbook-search-toggle, .status .file + .home { margin-left: auto; }
+
+.status #mdbook-search-toggle ~ .pick { margin-left: 0; }
 
 .status .home span { background: var(--g-session); }
 
 /* The page's file, as Greed's own line says which you're in. */
-.status .file { flex: 1; color: var(--g-quiet); text-align: right; overflow: hidden; text-overflow: ellipsis; }
+.status .file { flex: 1 1 0; min-width: 0; color: var(--g-quiet); text-align: right; overflow: hidden; text-overflow: ellipsis; }
 
 @media (max-width: 640px) {
   .status .file { display: none; }
 }
 
-/* What doesn't fit goes from the end; the pills stay. */
-@media (max-width: 420px) {
-  .status { gap: 14px; font-size: 13px; }
-  .status .mode, .status .home span { padding-inline: 11px; }
-}
-
-@media (max-width: 379px) {
+/* What doesn't fit goes from the last link; the pills stay. */
+@media (max-width: 600px) {
   .status .source { display: none; }
 }
 
+@media (max-width: 540px) {
+  .status { gap: 14px; font-size: 13px; }
+  .status .plugins { display: none; }
+  .status .mode, .status .home span { min-width: 0; padding-inline: 11px; }
+}
+
+@media (max-width: 380px) {
+  .status { gap: 9px; }
+  .status .mode, .status .home span { padding-inline: 8px; }
+}
+
+@media (max-width: 350px) {
+  .status #mdbook-search-toggle span { display: none; }
+}
+
+/* What opens comes up from the line. */
+.rise {
+  position: fixed;
+  right: 0;
+  bottom: var(--status-height);
+  z-index: 199;
+  box-sizing: border-box;
+  width: min(420px, 100%);
+  max-height: min(560px, 100dvh - var(--status-height) - 40px);
+  padding: 8px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--g-rule);
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  background: var(--g-raised);
+  color: var(--g-text);
+}
+
+.themes { width: min(320px, 100%); font: 14px/1 var(--mono-font); }
+
+.themes button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 16px 0 var(--gutter);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.themes button:is(:hover, [aria-pressed="true"]) { background: var(--g-high); }
+
+.themes button:focus-visible { outline: 2px solid var(--g-accent); outline-offset: -2px; }
+
+.themes [aria-pressed="true"]::before {
+  position: absolute;
+  left: 0;
+  width: var(--gutter);
+  color: var(--g-accent);
+  font-weight: 700;
+  text-align: center;
+  content: "›";
+  content: "›" / "";
+}
+
+.swatch { display: flex; overflow: hidden; border: 1px solid var(--g-rule); border-radius: 4px; }
+
+.swatch i { width: 16px; height: 18px; }
+
+.swatch .bg { background: var(--g-bg); }
+.swatch .accent { background: var(--g-accent); }
+.swatch .string { background: var(--g-string); }
+.swatch .function { background: var(--g-function); }
+
 @media print {
-  .status { display: none; }
+  .status, .rise { display: none !important; }
 }
 
 /* A command to type, with a note on what it does. */
