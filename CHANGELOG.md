@@ -3,6 +3,82 @@
 What changed in each release of Greed. The commits behind each line are in
 the repository's history.
 
+## 0.6.0 - 2026-12-29
+
+### Highlights
+
+- Your agents on your phone: `:web-pair` shows a code, you scan it, and you can follow, answer, start and stop agents on all your machines from anywhere. The phone needs no app, and what's sent is encrypted between it and your machine. It's off until you set `web-serve` and `web-anywhere`; [On your phone](https://greed.rs/docs/phone.html) has the rest.
+- UI blocks: live interfaces written as small Luau scripts, like a table over `kubectl`, a form or a chart, in an agent's answer, a Markdown file, a float or a pane, and saved as a command and a key. Experimental, so expect the elements to change.
+- A session is one project now. `:project` goes to the other project's session, and `:project-add` takes another folder into the one you're in, for search, the file picker and agents. Plugins using `greed.project` may need a change, see below.
+- Agents ask less and more clearly: commands that only look at the project run unasked, a question shows the whole of what you'd allow, and what you were typing no longer answers one.
+- Long files, long chats and the window are faster to open and to type in.
+
+### Changed
+
+- A session holds one project. `alt-o` in `space P` and `:project-close` are gone, and `:project` goes to the project's own session. Files from anywhere still open.
+- For plugins: `greed.project.list`, `open`, `switch` and `close` are gone, and so are `buffer:project()` and `view:project()`. `greed.project.current` is still there, and `set_root` is new.
+- Greed's own agent no longer asks before commands that only look at the project, like `ls`, `git log` and `rg`. `agent-ask-looks` has it ask again.
+- Auto mode asks you where the decision model says no, rather than blocking it. `agent-auto-unsafe block` has the old way, for when you're away.
+- Keys answer an agent's question only once you've paused for half a second (`answer-pause`).
+
+### New
+
+- web: a page for phones and browsers with your agents on every machine, the ones waiting for you first; you follow a chat, answer its questions, write to it and stop it, or start one in any project or folder
+- web: paired phones reach the page from anywhere over iroh, with post-quantum key exchange, through Greed's own relay or n0's when that can't be reached
+- web: photos and other files go with a message, images show in the chat, and code blocks have a Copy button
+- web: slash commands, `/resume`, and picking the model, mode and effort from a list
+- web: your todos, to tick, add and set reminders on, and the docs agents wrote for you
+- web: in a wide window, your agents in a drawer beside the chat and a doc open on its other side
+- ui: UI blocks, with `:ui-preview` to try one as you edit it and `:ui-save` to make it a command and a key
+- core: `:project-add`, `:project-folders` and `:project-remove`, for other folders searched along with the project
+- core: a click on a widget in a read-only view presses it; `core.ui` views can bind keys of their own, and tables sort and mark rows
+- acp: one list has every agent, in every project and on every machine
+- acp: `/clear` starts the session over and keeps the old one for `/resume`, which lists running sessions too
+- acp: a command shows what it's for, and opens to the whole of it; what runs in the background stands out, and `alt-b` lists it
+- acp: a file dropped on an agent's chat goes with your next message
+- agent: docs an agent writes for you, shown as a card in the chat and read in the editor or on the phone, with images and videos
+- agent: always allowing a command covers others like it and nothing more, and a yes to a UI block covers changing it in that session
+- agent: queued messages can be taken back to change or delete
+- agent: a long thought is closed in the same answer, its cap following the effort
+- remote: a session followed in Matrix is followed again when it's taken up again
+- data: what a command prints read as a table, a list or a column, with column names you can give
+- vcs: `jj bookmark list` reads as a table, and `jj log` says which change is @
+- languages: a diff grammar
+- record: `wait-limit` and `if-shows` in recordings, and `wait-for` says how long it waited
+- record: captions and shown keys sit under the editor, where they cover nothing
+- luau: `greed.isolate` runs a script that sees only what you give it, and `greed.fs.write` can add to a file
+
+### Fixed
+
+- a rare crash at start on macOS 26
+- agent: a memory, code to run, a plugin or a change an agent proposes is asked in its chat, and stopping the agent takes the question away
+- agent: enter goes on with your message when a question comes, and a stray key never allows always
+- agent: auto mode no longer runs lines that hide what they do
+- agent: agents ask before setting what decides who may do what, and don't get at Greed's own keys or pairing codes
+- agent: a link in a project doesn't take agents out of it, and a project's `AGENTS.md` takes in only the project's files
+- agent: an edit that can't be made fails before it asks, one sent twice is made once, and `write_file` leaves a binary file alone
+- agent: a stopped turn says who or what stopped it, and an agent that isn't signed in says how to
+- agent: `kubectl`, `docker`, `awk`, `ps` and `sqlite3` commands that only look are recognised, and so is asking a program for `--help` or `--version`
+- eval: sandboxed code doesn't open indexes or load grammars unasked
+- models: token usage from OpenAI-like servers counts toward what a session spent, and Mistral Medium 3.5's context window is known
+- notes: a notes folder that links out of the project isn't searched
+- hoard: a search that ends after you've left the home no longer says a buffer was closed
+- render: characters that reorder text show as a �, and markup you can't edit stays hidden while typing
+- markdown: a fence in a thought coming in doesn't turn the box into code
+- hub: a session goes on reaching others after Greed was replaced on disk, and an error from another session reads as that session said it
+- plugins: a loop that waits now and then is never stopped as runaway, and reloading a plugin runs the ones using it again
+- core: lists that came from JSON are copied again, like todos, chat members and saved layouts
+- gui: a space after prose is as wide as the next character sees it
+
+### Faster
+
+- markdown: a long file opens with what's in sight first, and typing in it reads only what's around the edit
+- acp: long agent sessions redraw only what changed, and one taken up again shows in one go
+- chat: a change in a room lays out only the messages it touches
+- picker: the outline opens quickly in files with many functions
+- gui: the window opens faster, the GPU starting while fonts are found
+- hub: a very long line from a program no longer ties up the editor
+
 ## 0.5.0 - 2026-12-19
 
 ### Highlights
