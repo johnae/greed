@@ -34,7 +34,10 @@ local function images_of(entry: Entry): ({ Image }, { [string]: string })
 	end
 	local yours: { session.Attachment } = entry.images or {}
 	for _, image in yours do
-		add(image.path, image.width, image.height)
+		-- A file shows as its chip in the text.
+		if image.file == nil then
+			add(image.path, image.width, image.height)
+		end
 	end
 	local tool = entry.tool
 	local sent: { session.Picture } = entry.pictures or (if tool then tool.pictures else nil) or {}
@@ -216,6 +219,7 @@ function M.conversation(s: Session, send: (s: Session, text: string) -> string?)
 				stops = true,
 				unqueues = true,
 				images = true,
+				files = true,
 				-- How many finished tool calls in a row fold, as in the editor.
 				fold_steps = tonumber(greed.option.get("agent-fold-steps")),
 				doing = s.doing,
@@ -229,18 +233,24 @@ function M.conversation(s: Session, send: (s: Session, text: string) -> string?)
 				commands = if plugin then greed.json.array(plugin.slash_commands(s)) else nil,
 			}
 		end,
-		send = function(text: string, given: { string }?)
+		send = function(text: string, given: { string }?, files: { agent.File }?)
 			local images, why = session.read_images(s, given or {})
 			if images == nil then
 				return why
-			elseif #images == 0 then
+			end
+			local new = table.clone(images)
+			local others: { agent.File } = files or {}
+			for _, file in others do
+				table.insert(new, session.file(file.path, file.name, file.size))
+			end
+			if #new == 0 then
 				return send(s, text)
 			end
 			-- After those pasted in the editor for the next message, if any.
 			-- Nothing waits from here on, so no other message takes them.
 			local pasted = s.attached
 			local attached: { session.Attachment } = if pasted then table.clone(pasted) else {}
-			table.move(images, 1, #images, #attached + 1, attached)
+			table.move(new, 1, #new, #attached + 1, attached)
 			s.attached = attached
 			local asked = question.waits(s)
 			local problem = send(s, text)

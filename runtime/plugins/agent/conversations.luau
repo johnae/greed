@@ -8,8 +8,15 @@
 --                                      `agent/changed` as it changes
 --   agent/entries {id, before, last}   at most `last` entries before the one
 --                                      at `before`, and where they start
---   agent/send {id, text, images?}     a message, as you'd type it, with
+--   agent/file {id, name, data, file?, from?}
+--                                      a file for a message, a piece at a
+--                                      time as base64: the first gives the
+--                                      `file` the next ones name, `from`
+--                                      being the bytes sent before (`size`)
+--   agent/send {id, text, images?, files?}
+--                                      a message, as you'd type it, with
 --                                      images (PNG, JPEG or GIF) as base64
+--                                      and files sent before
 --   agent/image {id, image}            an image of the transcript, by its
 --                                      id: its `data` as base64 and `type`
 --   agent/answer {id, question, option, note?, confirmed?}
@@ -57,9 +64,14 @@ export type Answer = {
 	confirmed: boolean?,
 }
 
+--- A file sent for a message (`agent/file`): where it's kept, what it was
+--- called where it came from and its size in bytes.
+export type File = { path: string, name: string, size: number }
+
 --- One conversation: how many entries it has, those from one to another
 --- (all of them without), and its state now (`id`, `name`,
---- `agent`, `status`, `doing`, ...; `images` when it takes and shows them),
+--- `agent`, `status`, `doing`, ...; `images` when it takes and shows them,
+--- `files` when it takes those),
 --- and sending to it and answering it.
 --- `send` gives nil once it's on its way, else why not; `answer` nil once the
 --- question it names got its answer, else why not. `stop`, where it can, stops what
@@ -72,7 +84,7 @@ export type Conversation = {
 	count: () -> number,
 	entries: (from: number?, to: number?) -> { { [string]: any } },
 	about: () -> { [string]: any },
-	send: (text: string, images: { string }?) -> string?,
+	send: (text: string, images: { string }?, files: { File }?) -> string?,
 	answer: (answer: Answer) -> string?,
 	stop: (() -> ())?,
 	unqueue: (() -> string?)?,
@@ -295,7 +307,56 @@ function M.follow(request: greed.ControlRequest): { [string]: any }
 	return first
 end
 
---- `agent/send`: a message to the agent, as you'd type it, maybe with images.
+--- Files sent for messages: where they're kept, and the biggest one may be,
+--- in bytes, as for one dropped on a window. For tests to change.
+M.files = { dir = `{greed.fs.dirs().cache or "."}/agent-files`, most = 50 * 1024 * 1024 }
+
+-- The files sent and not gone with a message yet, by what `agent/file`
+-- calls them, and the conversation each is for.
+local waiting_files: { [string]: File & { id: string } } = {}
+
+--- `agent/file`: a piece of a file for a message to the agent. It's kept
+--- under its own name, in a folder of its own.
+function M.file(request: greed.ControlRequest): { [string]: any }
+	M.yours(request)
+	local params = request.params or {}
+	if not M.find(params.id).about().files then
+		error("this agent takes no files from here", 0)
+	end
+	local bytes: string = assert(
+		greed.base64.decode(tostring(params.data)),
+		"agent/file takes a piece of a file as base64"
+	)
+	local begun: any = params.file
+	local key: string = begun or greed.hash.random(8)
+	local file = waiting_files[key]
+	if begun and (file == nil or file.id ~= params.id or file.size ~= params.from) then
+		error("a piece of the file went missing: send it again", 0)
+	end
+	local size = (if file then file.size else 0) + #bytes
+	if size > M.files.most then
+		error(`a file may be {M.files.most // (1024 * 1024)} MB at most`, 0)
+	end
+	if file == nil then
+		-- Only its name, whatever path or control characters came with it.
+		local plain = string.gsub(tostring(params.name), "%c", "")
+		local name = string.match(plain, "[^/\\]+$") or "file"
+		if name == "." or name == ".." then
+			name = "file"
+		end
+		file = { id = params.id, path = `{M.files.dir}/{key}/{name}`, name = name, size = 0 }
+		waiting_files[key] = file
+	end
+	local ok, why = greed.fs.write(file.path, bytes, { private = true, append = file.size > 0 })
+	if not ok then
+		error(why or "it can't be kept", 0)
+	end
+	file.size = size
+	return { file = key, size = size }
+end
+
+--- `agent/send`: a message to the agent, as you'd type it, maybe with images
+--- and files.
 function M.send(request: greed.ControlRequest): { [string]: any }
 	M.yours(request)
 	local params = request.params or {}
@@ -318,9 +379,21 @@ function M.send(request: greed.ControlRequest): { [string]: any }
 		end
 		images = read
 	end
-	local problem = conversation.send(params.text, images)
+	local files: { File } = {}
+	local keys: { any } = if type(params.files) == "table" then params.files else {}
+	for _, key in keys do
+		local file = waiting_files[tostring(key)]
+		if file == nil or file.id ~= params.id then
+			error("a file for the message isn't here any more: attach it again", 0)
+		end
+		table.insert(files, { path = file.path, name = file.name, size = file.size })
+	end
+	local problem = conversation.send(params.text, images, files)
 	if problem then
 		error(problem)
+	end
+	for _, key in keys do
+		waiting_files[tostring(key)] = nil
 	end
 	return { sent = true }
 end
@@ -438,6 +511,7 @@ end
 
 registry.method("agent/follow", M.follow)
 registry.method("agent/entries", M.entries)
+registry.method("agent/file", M.file)
 registry.method("agent/send", M.send)
 registry.method("agent/image", M.image)
 registry.method("agent/answer", M.answer)

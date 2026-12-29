@@ -1922,7 +1922,9 @@ local function prompt(
 	local paths: { string } = {}
 	if images and models.sees_images(state.role) then
 		for _, image in images do
-			table.insert(paths, image.path)
+			if image.file == nil then
+				table.insert(paths, image.path)
+			end
 		end
 	end
 	table.insert(
@@ -2307,9 +2309,11 @@ local function prompt(
 				if sees then
 					local files: { string } = last.images or {}
 					for _, image in pasted do
-						table.insert(files, image.path)
+						if image.file == nil then
+							table.insert(files, image.path)
+						end
 					end
-					last.images = files
+					last.images = if #files > 0 then files else nil
 				end
 			end
 			last.text = `{last.text or ""}\n\n[The user, while you worked: {words}]`

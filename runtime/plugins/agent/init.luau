@@ -69,6 +69,7 @@ export type WorkingEntry = working.Entry
 export type EvalEntry = eval.Entry
 export type Conversation = conversations.Conversation
 export type Answer = conversations.Answer
+export type File = conversations.File
 export type Elsewhere = elsewhere.Agent
 
 -- Frozen, so no plugin can put its own function in place of one of these,

@@ -20,7 +20,8 @@ let adding = 0;
 
 const blobOf = (canvas, quality) => new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
 
-const dataUrl = (blob) => new Promise((resolve, reject) => {
+/** What's in `blob` as a data: URL. */
+export const dataUrl = (blob) => new Promise((resolve, reject) => {
   const reader = new FileReader();
   reader.addEventListener("load", () => resolve(reader.result));
   reader.addEventListener("error", () => reject(reader.error));

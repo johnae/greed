@@ -411,6 +411,56 @@ test("an image sent with an answer to a question goes once the agent takes messa
 	assert(s.attached == nil, "none left over for the next message")
 end)
 
+test(
+	"a file sent from elsewhere in pieces goes with the message, which says where it is",
+	function(t)
+		conversations.files.dir = t:tempdir({})
+		local s = start(t, t:tempdir({}))
+		local id = `agent-session:{s.id}`
+		local function piece(params: { [string]: any }): any
+			params.id = id
+			params.data = greed.base64.encode(params.data)
+			return conversations.file(request(params))
+		end
+		local first = piece({ name = "../../my notes.zip", data = "PK\0" })
+		assert(first.size == 3)
+		assert(not pcall(piece, { file = first.file, from = 9, data = "x" }), "a piece missing")
+		assert(piece({ file = first.file, from = 3, data = "rest" }).size == 7)
+		local sent = { id = id, text = "hello", files = { first.file } }
+		assert(conversations.send(request(sent)).sent)
+		settled(t, s)
+		local user: any = nil
+		for _, entry in s.entries do
+			user = if entry.kind == "user" then entry else user
+		end
+		assert(user.text == "hello\n📎 my notes.zip · 7 B", user.text)
+		assert(session.without_chips(user.text) == "hello")
+		assert(acp.remote.entry(user).images == nil, "it isn't an image")
+		local file = user.images[1]
+		assert(greed.fs.read_bytes(file.path) == "PK\0rest", file.path)
+		assert(string.find(file.path, conversations.files.dir, 1, true) == 1, file.path)
+		local about = session.about_images(user.images, true)
+		assert(
+			about == `[The user attached the file my notes.zip, 7 B, saved at {file.path}]`,
+			about
+		)
+		assert(not pcall(conversations.send, request(sent)), "it goes once")
+	end
+)
+
+test("a file too big isn't kept", function(t)
+	conversations.files.dir = t:tempdir({})
+	local s = start(t, t:tempdir({}))
+	local most = conversations.files.most
+	conversations.files.most = 3
+	local ok, why = pcall(
+		conversations.file,
+		request({ id = `agent-session:{s.id}`, name = "a", data = greed.base64.encode("four") })
+	)
+	conversations.files.most = most
+	assert(not ok and string.find(tostring(why), "at most", 1, true), tostring(why))
+end)
+
 test("a prompt said again leaves out what Greed added about its images", function()
 	local images: any = { { path = "/c/a.png", width = 4, height = 3, png = "" } }
 	local said = `look\n\n{session.about_images(images, true)}`

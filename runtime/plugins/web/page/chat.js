@@ -3,6 +3,7 @@
 import { $, ago, button, el, onMachine, tell, visible } from "./dom.js";
 import * as choose from "./choose.js";
 import * as docs from "./docs.js";
+import * as files from "./files.js";
 import { markdown } from "./markdown.js";
 import * as photos from "./photos.js";
 
@@ -14,6 +15,8 @@ let send = null;
 let chat = null;
 // Whether the hub hands out images and takes photos; an older one doesn't.
 let images = false;
+// Whether it takes other files.
+let takesFiles = false;
 // Whether it lists what a slash command takes.
 let choices = false;
 // Whether it hands out the docs agents write.
@@ -45,6 +48,7 @@ function describe(about) {
 export function open(key, about) {
   chat = { key, about, first: 0, entries: [], nodes: [], open: new Set(), steps: new Set(), lines: new Map(), shown: new Map(), session: null };
   photos.reset((image) => send({ type: "image", agent: key, image }));
+  files.reset((piece) => send({ type: "file", agent: key, ...piece }));
   describe(about);
   document.body.dataset.chat = "open";
   $("entries").replaceChildren();
@@ -70,11 +74,13 @@ export function follow() {
   send({ type: "open", agent: chat.key, tail: true });
   if (written) docs.count(chat.key);
   photos.again();
+  files.again();
 }
 
 /** Takes what the hub says it can as this device signs in. */
 export function welcomed(message) {
   images = message.images === true;
+  takesFiles = message.files === true;
   choices = message.choices === true;
   written = message.docs === true;
   unqueues = message.unqueue === true;
@@ -314,6 +320,7 @@ function showState() {
   // Only once its project has docs to show.
   $("docs-open").hidden = !written || !chat || !docs.has(chat.key);
   $("photo").hidden = !images || !session || !session.images;
+  $("photo-files").accept = takesFiles && session?.files ? "" : "image/*";
   stoppable = state === "working" && Boolean(session.stops);
   showSend();
   showQueued();
@@ -542,9 +549,12 @@ export function heard(message) {
     else note("This agent's session ended.");
   } else if (message.type === "image") {
     photos.arrived(message);
+  } else if (message.type === "file") {
+    files.heard(message);
   } else if (message.type === "done") {
     if (message.of === "send") {
       photos.sent();
+      files.sent();
       $("message").value = "";
       grow();
       showSlash();
@@ -614,7 +624,7 @@ function grow() {
 // instead; something typed or picked makes it send again, queued.
 function showSend() {
   const button = $("send");
-  const something = $("message").value.trim() !== "" || photos.count() > 0;
+  const something = $("message").value.trim() !== "" || photos.count() > 0 || files.count() > 0;
   const stop = stoppable && !something && !sending && Date.now() >= rests;
   button.textContent = stop ? "Stop" : "Send";
   button.setAttribute("aria-label", stop ? "Stop the agent" : "Send");
@@ -624,9 +634,17 @@ function showSend() {
 
 const stop = () => send({ type: "stop", agent: chat.key });
 
-async function addPhotos(files) {
+const isImage = (file) => file.type.startsWith("image/");
+
+// Adds what's picked, pasted or dropped to the next message.
+async function attach(list) {
   note(null);
-  const problem = await photos.add(files);
+  const others = list.filter((file) => !isImage(file));
+  if (others.length > 0) {
+    if (takesFiles && chat?.session?.files) files.add(others);
+    else note("The Greed there is too old for files: it takes images only.", "problem");
+  }
+  const problem = await photos.add(list.filter(isImage));
   if (problem) note(problem, "problem");
 }
 
@@ -634,6 +652,7 @@ async function addPhotos(files) {
 export function setup(sender, opened) {
   send = sender;
   photos.setup(showSend);
+  files.setup(showSend, (text) => note(text, "problem"));
   choose.setup(sender, (key, label) => opened(key, { ...chat.about, label }));
   docs.setup(sender, showState);
   $("docs-open").addEventListener("click", () => chat && docs.list(chat.key));
@@ -644,10 +663,10 @@ export function setup(sender, opened) {
   }, { passive: true });
   $("photo").addEventListener("click", () => $("photo-files").click());
   $("photo-files").addEventListener("change", ({ target }) => {
-    const files = [...target.files];
+    const list = [...target.files];
     // So picking the same one again counts as a change.
     target.value = "";
-    addPhotos(files);
+    attach(list);
   });
   $("unqueue").addEventListener("click", () => chat && send({ type: "unqueue", agent: chat.key }));
   $("chat-background").addEventListener("click", () => {
@@ -660,10 +679,21 @@ export function setup(sender, opened) {
   box.addEventListener("input", showSlash);
   box.addEventListener("input", showSend);
   box.addEventListener("paste", (event) => {
-    const files = [...event.clipboardData.files].filter((file) => file.type.startsWith("image/"));
-    if ($("photo").hidden || files.length === 0) return;
+    const list = [...event.clipboardData.files];
+    if ($("photo").hidden || list.length === 0) return;
     event.preventDefault();
-    addPhotos(files);
+    attach(list);
+  });
+  // Files dropped on the chat, as on Greed's window.
+  const pane = $("composer").parentElement;
+  pane.addEventListener("dragover", (event) => {
+    if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+  });
+  pane.addEventListener("drop", (event) => {
+    const list = [...event.dataTransfer.files];
+    if (list.length === 0) return;
+    event.preventDefault();
+    if (!$("photo").hidden) attach(list);
   });
   box.addEventListener("keydown", (event) => {
     if (event.isComposing) return;
@@ -692,16 +722,17 @@ export function setup(sender, opened) {
     event.preventDefault();
     const text = box.value.trim();
     if (!chat || sending) return;
-    if (photos.busy()) {
-      note("The photos aren't ready yet.");
+    if (photos.busy() || files.busy()) {
+      note(files.busy() ? "The files aren't all there yet." : "The photos aren't ready yet.");
       return;
     }
     if (text.startsWith("/") && pick(commands().find((c) => text === `/${c.name}`))) return;
     const pictures = photos.take();
-    if (!text && pictures.length === 0) return;
+    const others = files.take();
+    if (!text && pictures.length === 0 && others.length === 0) return;
     // Each on its own, since a message may only be so big.
     for (const data of pictures) send({ type: "photo", data });
-    if (send({ type: "send", agent: chat.key, text })) {
+    if (send({ type: "send", agent: chat.key, text, files: others })) {
       chat.sent = true;
       sending = true;
       showSend();

@@ -541,6 +541,40 @@ test("what a slash command takes is listed and picked at the agent", function(t)
 	assert(ok, tostring(err))
 end)
 
+test("a file goes on a piece at a time, and its name with the message", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local hub = require("@hub")
+	local call = hub.call
+	local called: { any } = {}
+	hub.call = function(_place: any, method: string, params: any): (any, string?)
+		table.insert(called, { method = method, params = params })
+		if params.data == "bad" then
+			return nil, "a file may be 50 MB at most"
+		end
+		return { file = "f1", size = 3 }, nil
+	end
+	local ok: boolean, err: any = pcall(captured, function(sent, _)
+		web.receive(1, message({ type = "pair", code = web.devices.code(), name = "phone" }))
+		assert(sent[1][1].files == true, "the page hears that it can")
+		local key = "eris/greed/agent-session:1"
+		web.places[key] = { place = { session = "greed" }, id = "agent-session:1" }
+		web.receive(
+			1,
+			message({ type = "file", agent = key, ref = 4, name = "a.zip", data = "QUJD" })
+		)
+		local got = sent[1][#sent[1]]
+		assert(got.type == "file" and got.ref == 4 and got.file == "f1" and got.size == 3)
+		assert(called[1].method == "agent/file" and called[1].params.name == "a.zip")
+		web.receive(1, message({ type = "file", agent = key, ref = 5, name = "b", data = "bad" }))
+		got = sent[1][#sent[1]]
+		assert(got.ref == 5 and got.file == nil and string.find(got.why, "50 MB", 1, true))
+		web.receive(1, message({ type = "send", agent = key, text = "x", files = { "f1" } }))
+		assert(called[3].params.files[1] == "f1")
+	end)
+	hub.call = call
+	assert(ok, tostring(err))
+end)
+
 test("photos go with the next message, and a transcript's images come when asked for", function(t)
 	web.devices.dirs.data = t:tempdir()
 	local hub = require("@hub")

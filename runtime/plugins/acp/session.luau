@@ -239,7 +239,7 @@ export type Session = {
 	--- model's provider having no key: the transcript says it in place of
 	--- "ready".
 	problem: string?,
-	--- Images pasted for the next prompt, in order, and whether the agent
+	--- Images and files for the next prompt, in order, and whether the agent
 	--- takes images in a prompt, as it said when it started.
 	attached: { Attachment }?,
 	sees_images: boolean?,
@@ -292,8 +292,15 @@ export type Session = {
 export type Command = { name: string, description: string, hint: string? }
 
 --- An image pasted for a prompt: where it's kept, its PNG bytes and its
---- size in pixels.
-export type Attachment = { path: string, png: string, width: number, height: number }
+--- size in pixels. Or, with `file`, a file of any other kind, which has no
+--- pixels: what it's called and its size in bytes.
+export type Attachment = {
+	path: string,
+	png: string,
+	width: number,
+	height: number,
+	file: { name: string, size: number }?,
+}
 
 --- An agent run in the editor rather than as an ACP program. `shown` is what
 --- the transcript shows of a prompt, like its images' chips, when it isn't
@@ -1949,6 +1956,12 @@ function M.read_images(session: Session, list: { string }): ({ Attachment }?, st
 	return images, nil
 end
 
+--- The file at `path`, called `name`, to go with a prompt: the agent is told
+--- where it is and works with it as it can.
+function M.file(path: string, name: string, size: number): Attachment
+	return { path = path, png = "", width = 0, height = 0, file = { name = name, size = size } }
+end
+
 --- Removes the files of `images`, which no agent has been told of.
 function M.remove_files(images: { Attachment })
 	for _, image in images do
@@ -1981,39 +1994,67 @@ function M.drop_images(session: Session)
 	session.changed()
 end
 
---- What the chips for `attached` images say, in the box and in your
---- message: "🖼 image 1 · 1280×720".
+--- What the chips for what's `attached` say in your message, the files'
+--- on a line before the images': "🖼 image 1 · 1280×720".
 function M.chips(attached: { Attachment }): string
-	return table.concat(M.chip_list(attached), "  ")
+	local files: { string }, images: { string } = {}, {}
+	for i, chip in M.chip_list(attached) do
+		table.insert(if attached[i].file then files else images, chip)
+	end
+	local lines: { string } = {}
+	for _, chips in { files, images } do
+		if #chips > 0 then
+			table.insert(lines, table.concat(chips, "  "))
+		end
+	end
+	return table.concat(lines, "\n")
 end
 
---- The chip of each image in `attached`, as `chips` joins them.
+--- The chip of each image and file in `attached`, as the box shows them.
 function M.chip_list(attached: { Attachment }): { string }
 	local chips: { string } = {}
-	for i, image in attached do
-		table.insert(chips, `🖼 image {i} · {image.width}×{image.height}`)
+	local images = 0
+	for _, image in attached do
+		local file = image.file
+		if file then
+			table.insert(chips, `📎 {file.name} · {core.text.bytes(file.size)}`)
+		else
+			images += 1
+			table.insert(chips, `🖼 image {images} · {image.width}×{image.height}`)
+		end
 	end
 	return chips
 end
 
---- `text`, a message as the transcript shows it, without the line of
---- chips its images add (`chips`): what you wrote.
+--- `text`, a message as the transcript shows it, without the lines of
+--- chips its images and files add (`chips`): what you wrote.
 function M.without_chips(text: string): string
-	return (string.gsub(text, "\n?🖼 image [^\n]*$", ""))
+	text = string.gsub(text, "\n?🖼 image [^\n]*$", "")
+	return (string.gsub(text, "\n?📎 [^\n]* · [^\n]*$", ""))
 end
 
---- What a prompt with `attached` images says of them to the agent: where
---- each is kept, and for an agent that can't see them (`seen` false), that
---- it can't and what it can do instead.
+--- What a prompt with `attached` images and files says of them to the
+--- agent: where each is kept, and for an agent that can't see images
+--- (`seen` false), that it can't and what it can do instead.
 function M.about_images(attached: { Attachment }, seen: boolean): string
 	local lines: { string } = {}
-	for i, image in attached do
-		table.insert(
-			lines,
-			if seen
-				then `[Image {i}, {image.width}×{image.height} pixels, is also saved at {image.path}]`
-				else `[The user pasted image {i}, {image.width}×{image.height} pixels, saved at {image.path}. You can't see images: work with the file as you can, and ask the user what it shows if you need to know.]`
-		)
+	local images = 0
+	for _, image in attached do
+		local file = image.file
+		if file then
+			table.insert(
+				lines,
+				`[The user attached the file {file.name}, {core.text.bytes(file.size)}, saved at {image.path}]`
+			)
+		else
+			images += 1
+			table.insert(
+				lines,
+				if seen
+					then `[Image {images}, {image.width}×{image.height} pixels, is also saved at {image.path}]`
+					else `[The user pasted image {images}, {image.width}×{image.height} pixels, saved at {image.path}. You can't see images: work with the file as you can, and ask the user what it shows if you need to know.]`
+			)
+		end
 	end
 	return table.concat(lines, "\n")
 end
@@ -2141,10 +2182,13 @@ local function prompt_once(
 	local blocks: { any } = { { type = "text", text = said } }
 	if attached and seen then
 		for _, image in attached do
-			table.insert(
-				blocks,
-				{ type = "image", mimeType = "image/png", data = greed.base64.encode(image.png) }
-			)
+			if image.file == nil then
+				table.insert(blocks, {
+					type = "image",
+					mimeType = "image/png",
+					data = greed.base64.encode(image.png),
+				})
+			end
 		end
 	end
 	local fresh = M.fresh_context(session, context)

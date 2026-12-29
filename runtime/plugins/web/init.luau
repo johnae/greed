@@ -620,6 +620,33 @@ function M.photo(connection: number, data: any)
 	photos[connection] = kept
 end
 
+--- Hands on a piece of a file for the next message to an agent, `{ type =
+--- "file", agent, ref, name, data, file, from }` (`agent/file`), and answers
+--- `{ type = "file", agent, ref, file, size }`, or `why` not. `ref` is the
+--- page's own name for it. The page sends the next piece when it hears.
+function M.file(connection: number, message: { [string]: any })
+	local where = place_of(connection, message.agent, "file")
+	if where == nil then
+		return
+	end
+	local got, why = hub.call(where.place, "agent/file", {
+		id = where.id,
+		name = message.name,
+		data = message.data,
+		file = message.file,
+		from = message.from,
+	})
+	local found: { [string]: any } = if type(got) == "table" then got else {}
+	send(connection, {
+		type = "file",
+		agent = message.agent,
+		ref = message.ref,
+		file = found.file,
+		size = found.size,
+		why = if found.file then nil else why or "it didn't answer",
+	})
+end
+
 --- Sends `connection` an image of the transcript of an agent: `{ type =
 --- "image", agent, image }` is answered with `{ type = "image", agent,
 --- image, data, kind }`, `data` as base64 and `kind` its media type, or with
@@ -714,7 +741,7 @@ end
 
 --- Sends a message to an agent, answers its question, stops it or picks what
 --- a slash command takes, as you, for `connection`: `{ type = "send", agent,
---- text }`, which takes the photos sent before it along, `{ type = "answer",
+--- text, files }`, which takes the photos sent before it along, `{ type = "answer",
 --- agent, option, note? }`, `{ type = "stop", agent }` or `{ type =
 --- "choose", agent, name, path }` or `{ type = "unqueue", agent }`. It hears
 --- `{ type = "done", agent, of }`, with `opens`, the key of the agent to go
@@ -741,7 +768,12 @@ function M.talk(connection: number, message: { [string]: any })
 	local method: string, params: { [string]: any }
 	if message.type == "send" then
 		method = "agent/send"
-		params = { id = where.id, text = tostring(message.text or ""), images = images }
+		params = {
+			id = where.id,
+			text = tostring(message.text or ""),
+			images = images,
+			files = if type(message.files) == "table" then message.files else nil,
+		}
 	elseif message.type == "stop" or message.type == "unqueue" then
 		method = `agent/{message.type}`
 		params = { id = where.id }
@@ -927,6 +959,8 @@ local function greeting(type: string, device: devices.Device): { [string]: any }
 		-- That it takes photos and hands out images, which the page may be
 		-- too new to count on.
 		images = true,
+		-- And that it takes other files.
+		files = true,
 		-- And that it lists what a slash command takes.
 		choices = true,
 		-- And the docs agents write.
@@ -1016,6 +1050,8 @@ function M.receive(connection: number, text: string)
 		M.docs(connection, message)
 	elseif message.type == "photo" then
 		M.photo(connection, message.data)
+	elseif message.type == "file" then
+		M.file(connection, message)
 	elseif message.type == "image" then
 		M.image(connection, message)
 	elseif message.type == "reply" then

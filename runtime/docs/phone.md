@@ -63,8 +63,12 @@ it works:
   up.
 - Images show in the transcript, yours and the ones the agent sends, and
   load as you scroll to them. Tap one to see it larger.
-- `+` adds photos to your message, ten at most (or paste one, in a
-  desktop browser). They're scaled down before they're sent.
+- `+` adds photos and other files to your message (or paste them or drop
+  them on the chat, in a desktop browser). Photos are scaled down before
+  they're sent, ten at most. Any other file, a zip or a PDF say, may be 50 MB
+  and goes to the machine the agent runs on, into the cache folder's
+  `agent-files`. The agent is told where it is, so you can ask it to unzip
+  it or read it. The files stay there until you delete them.
 - Stop ends what it's doing, as `esc` does in the editor.
 
 New agent starts one: tap a project and its chat opens. The projects are
