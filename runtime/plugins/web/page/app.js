@@ -5,7 +5,7 @@
 import * as asks from "./asks.js";
 import * as chat from "./chat.js";
 import { connect as reach, paired } from "./connect.js";
-import { $, ago, basename, button, el, keep, kept, onMachine, tell, tilde } from "./dom.js";
+import { $, ago, basename, button, el, keep, kept, mark, onMachine, tell, tilde } from "./dom.js";
 import * as push from "./push.js";
 import * as start from "./start.js";
 import * as todos from "./todos.js";
@@ -79,7 +79,6 @@ function recolor(colors) {
 
 // The list ----------------------------------------------------------------
 
-const GUTTER = { waiting: "◆", working: "●", failed: "✗" };
 const ORDER = { waiting: 0, working: 1 };
 
 // A line of Markdown as plain words.
@@ -91,9 +90,6 @@ function agentRow({ agent, about, state }) {
   row.classList.add(state || "idle");
   if (agent.key) row.dataset.key = agent.key;
   if (agent.key && agent.key === chat.current()) row.setAttribute("aria-current", "true");
-  const mark = el("span", "gutter", GUTTER[state] || "○");
-  mark.setAttribute("aria-label", state || "idle");
-  mark.setAttribute("role", "img");
   const body = el("span", "body");
   const top = el("span", "top");
   top.append(el("span", "name", agent.label), el("span", "when", ago(agent.since)));
@@ -104,7 +100,7 @@ function agentRow({ agent, about, state }) {
   body.append(top);
   if (says) body.append(el("span", state === "working" ? "says wave" : "says", says));
   body.append(el("span", "where", onMachine(about.project, about.machine)));
-  row.append(mark, body);
+  row.append(mark(state || "idle"), body);
   item.append(row);
   return item;
 }
@@ -185,11 +181,11 @@ function openAgent(key, about) {
   if (chat.current()) history.replaceState(state, "");
   else history.pushState(state, "");
   chat.open(key, about);
-  mark();
+  redraw();
 }
 
 // Draws the list again, to mark the row of the agent open.
-function mark() {
+function redraw() {
   if (last) render(last);
 }
 
@@ -199,7 +195,7 @@ for (const tab of document.querySelectorAll(".tab")) tab.addEventListener("click
 window.addEventListener("popstate", ({ state }) => {
   if (state && state.agent) chat.open(state.agent, state.about);
   else chat.close();
-  mark();
+  redraw();
 });
 
 // Tells the hub whether the page is on screen; once it is, asks for the

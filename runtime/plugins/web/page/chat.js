@@ -1,6 +1,6 @@
 // An agent's transcript, live, and talking to it.
 
-import { $, ago, button, el, onMachine, tell, visible } from "./dom.js";
+import { $, ago, button, el, mark, onMachine, tell, visible } from "./dom.js";
 import * as choose from "./choose.js";
 import * as docs from "./docs.js";
 import * as files from "./files.js";
@@ -106,8 +106,6 @@ export function renamed(about) {
   if (about.label !== chat.about.label) describe(about);
 }
 
-const GLYPHS = { completed: "✓", failed: "✗", in_progress: "●", pending: "○" };
-
 // The longest title sure to fit on a phone; a longer one opens to show whole.
 const SHORT_TITLE = 30;
 
@@ -156,7 +154,9 @@ function redrawQuestions() {
 
 function permissionNode(entry, waiting) {
   const permission = entry.permission;
-  const card = el("div", entry.chosen || !waiting ? "question answered" : "question");
+  const asking = !entry.chosen && waiting;
+  const card = el("div", asking ? "question" : "question answered");
+  card.append(mark(asking ? "waiting" : entry.chosen ? "completed" : "idle", asking ? "" : "answered"));
   card.append(el("p", "title", visible(permission.title)));
   if (permission.flagged) card.append(el("p", "flagged", visible(permission.flagged)));
   // The whole of what you'd allow, never cut, and as it's written: Markdown
@@ -234,11 +234,9 @@ function drawEntry(entry, index) {
   switch (entry.kind) {
     case "user": {
       const text = words(entry.text);
-      // Around both, beside the ›.
-      const body = el("div");
-      if (text) body.append(el("p", null, text));
-      if (shown) body.append(shown);
-      item.append(body);
+      item.append(mark("you"));
+      if (text) item.append(el("p", null, text));
+      if (shown) item.append(shown);
       break;
     }
     case "agent":
@@ -248,7 +246,7 @@ function drawEntry(entry, index) {
     case "thought": {
       const text = entry.text || "";
       const first = text.split("\n")[0];
-      item.append(fold(index, "thought", [el("span", null, entry.open ? `… ${first}` : `Thought: ${first}`)], el("pre", "thought-text", text)));
+      item.append(fold(index, "thought", [mark("folded", "Thought"), el("span", "tool-title", first)], el("pre", "thought-text", text)));
       break;
     }
     case "tool": {
@@ -257,10 +255,9 @@ function drawEntry(entry, index) {
         break;
       }
       const tool = entry.tool;
-      const glyph = GLYPHS[tool.status] || "○";
       // What the agent says it's for, else what it is; the rest once opened.
       const title = tool.description || tool.title;
-      const summary = [el("span", `glyph ${tool.status || ""}`, glyph), el("span", "tool-title", title)];
+      const summary = [mark(tool.status), el("span", "tool-title", title)];
       const detail = words((tool.detail && tool.detail[0]) || "");
       if (detail) summary.push(el("span", "detail", detail));
       const output = words(tool.output || "");
@@ -283,7 +280,9 @@ function drawEntry(entry, index) {
     case "plan": {
       const list = el("ul", "plan");
       for (const step of entry.items || []) {
-        list.append(el("li", step.status, `${GLYPHS[step.status] || "○"} ${step.text}`));
+        const line = el("li", step.status);
+        line.append(mark(step.status), step.text);
+        list.append(line);
       }
       item.append(list);
       break;
@@ -426,7 +425,7 @@ function foldSteps(from = 0) {
     });
     row.setAttribute("aria-expanded", String(opened));
     row.append(
-      el("span", `glyph ${failed ? "failed" : "completed"}`, failed ? "✗" : "✓"),
+      mark(failed ? "failed" : "completed"),
       el("span", "tool-title", opened ? `${calls} steps` : text),
       el("span", "detail", opened ? "▾" : "›"),
     );

@@ -43,6 +43,30 @@ export function tell(id, text) {
   $(id).textContent = text || "";
 }
 
+// What stands in the gutter beside something, and what it says to those who
+// can't see it, as the editor's own marks.
+const MARKS = {
+  you: ["›", "You"],
+  completed: ["✓", "done"],
+  working: ["●", "working"],
+  in_progress: ["●", "working"],
+  waiting: ["◆", "waits for you"],
+  idle: ["○", "idle"],
+  pending: ["○", "not started"],
+  failed: ["✗", "failed"],
+  folded: ["…", "folded"],
+};
+
+/** The mark for `state`, called `label` when its own name doesn't say enough. */
+export function mark(state, label) {
+  const known = MARKS[state] ? state : "pending";
+  const [glyph, name] = MARKS[known];
+  const node = el("span", `mark ${known}`, glyph);
+  node.setAttribute("role", "img");
+  node.setAttribute("aria-label", label || name);
+  return node;
+}
+
 /** `what`, and which machine it's on when there are several. */
 export const onMachine = (what, machine) => (machine ? `${what} on ${machine}` : what);
 

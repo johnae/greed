@@ -1,12 +1,25 @@
 /* The web page for phones and browsers. It wears the theme the editor uses:
    app.js sets these colours from it. Until it's known, Catppuccin Frappé.
 
-   Two voices: mono for what the machine says (names, folders, commands, the
-   status line), the device's own font for what you and the agents say. */
+   Two voices: mono for what the machine says (steps, folders, commands, the
+   status line), a serif for what you and the agents say. */
 
 @font-face {
   font-family: "Greed Mono";
   src: local("JetBrains Mono"), url("mono.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Source Serif 4";
+  src: url("serif.woff2") format("woff2");
+  font-weight: 200 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Source Serif 4";
+  src: url("serif-italic.woff2") format("woff2");
+  font-weight: 200 900;
+  font-style: italic;
   font-display: swap;
 }
 
@@ -28,10 +41,14 @@
   --done: #a6d189;
   --failed: #e78284;
   --glow: #ffffff;
-  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --serif: "Source Serif 4", Georgia, serif;
   --mono: "Greed Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   /* The column the marks are in, as wide in every list and transcript. */
-  --gutter: 28px;
+  --gutter: 34px;
+  /* What's left free on the other side. */
+  --edge: 18px;
+  /* The column an agent's transcript and what you write are in. */
+  --column: 760px;
   color-scheme: dark;
 }
 
@@ -47,7 +64,7 @@ body {
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
-  font: 16px/1.5 var(--sans);
+  font: 17px/26px var(--serif);
   -webkit-text-size-adjust: 100%;
 }
 
@@ -68,7 +85,13 @@ h2 { margin: 24px 0 4px; font-size: 16px; font-weight: 650; }
 .note { margin: 8px 0; color: var(--muted); font-size: 14px; }
 .problem { color: var(--failed); }
 .where { font: 13px/1.5 var(--mono); color: var(--muted); }
-.gutter { flex: none; width: var(--gutter); color: var(--muted); }
+/* What something is, in the gutter: yours, done, working, waiting for you. */
+.mark { flex: none; width: var(--gutter); text-align: center; color: var(--muted); font-family: var(--mono); font-weight: 400; }
+.mark.you { color: var(--accent); }
+.mark.completed { color: var(--done); }
+.mark:is(.working, .in_progress) { color: var(--working); }
+.mark.waiting { color: var(--waiting); }
+.mark.failed { color: var(--failed); }
 
 .button, .quiet-button, .option {
   min-height: 44px;
@@ -114,7 +137,7 @@ body:not([data-chat]) .chat { display: none; }
 .row {
   display: flex;
   width: 100%;
-  padding: 12px 16px;
+  padding: 12px 16px 12px 0;
   border: 0;
   background: none;
   text-align: left;
@@ -141,11 +164,9 @@ body:not([data-chat]) .chat { display: none; }
   color: var(--muted);
   overflow-wrap: anywhere;
 }
-.row.working .gutter { color: var(--working); }
 .row.waiting, .ask { background: var(--raised); }
-.row.waiting .gutter { color: var(--waiting); }
 .row.waiting .says { color: var(--waiting); -webkit-line-clamp: 4; }
-.row.failed .gutter, .row.failed .says { color: var(--failed); }
+.row.failed .says { color: var(--failed); }
 .row.failed .says { -webkit-line-clamp: 4; }
 .row[aria-current] { background: var(--high); }
 button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
@@ -164,8 +185,8 @@ button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 }
 
 /* Questions asked on a page, answered in the list. */
-.ask { padding: 14px 16px 16px calc(16px + var(--gutter)); position: relative; }
-.ask::before { content: "◆"; position: absolute; left: 16px; color: var(--waiting); }
+.ask { padding: 14px 16px 16px var(--gutter); position: relative; }
+.ask::before { content: "◆"; position: absolute; left: 0; width: var(--gutter); text-align: center; color: var(--waiting); }
 .ask p { margin: 0; }
 .ask .question { padding: 0; background: none; font-weight: 600; color: var(--waiting); }
 .ask .asked { margin-top: 12px; }
@@ -182,8 +203,9 @@ button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 .session .name { font-family: var(--mono); font-size: 15px; }
 .session .where { overflow-wrap: anywhere; }
 
-/* An agent's transcript: what you wrote on a ground of its own with the
-   editor's ›, its answers plain, thoughts and tool calls folded. */
+/* An agent's transcript: the marks in a gutter, and all that's said starting
+   right after it. What you wrote is a band with the editor's ›, its answers
+   plain, thoughts and tool calls a line each, folded. */
 .chat { display: flex; flex-direction: column; }
 .chat-head { display: flex; align-items: center; gap: 4px; padding: 8px 16px 8px 4px; border-bottom: 1px solid var(--rule); }
 .chat-head > div { min-width: 0; }
@@ -191,44 +213,46 @@ button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 .chat-head .where { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .back { flex: none; width: 44px; height: 44px; border: 0; background: none; color: var(--muted); font-size: 28px; line-height: 1; }
 
-.transcript { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; }
-.transcript > * { max-width: 46rem; margin-inline: auto; }
-#earlier { display: block; }
+.transcript { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 16px 0; }
+.transcript > * { max-width: var(--column); margin-inline: auto; }
+.transcript > :is(.quiet, .note, .quiet-button) { padding-inline: var(--gutter) var(--edge); }
+#earlier { display: block; width: 100%; text-align: left; }
 .entries { list-style: none; margin-block: 0; padding: 0; }
-.entry { margin: 0 0 14px; overflow-wrap: anywhere; }
-:is(.entry, .doc) p { margin: 0 0 8px; }
-:is(.entry, .doc) :is(h3, h4, h5, h6) { margin: 16px 0 6px; font-size: 16px; font-weight: 650; }
-:is(.entry, .doc) :is(ul, ol):not(.plan) { margin: 0 0 8px; padding-left: 1.4em; }
+.entry { position: relative; margin: 16px 0 0; padding: 0 var(--edge) 0 var(--gutter); overflow-wrap: anywhere; }
+.entry:first-child { margin-top: 0; }
+.entry .mark { position: absolute; left: 0; }
+:is(.entry, .doc) p { margin: 0 0 12px; }
+:is(.entry, .doc) :is(h3, h4, h5, h6) { margin: 20px 0 6px; font-size: 18px; font-weight: 600; }
+:is(.entry, .doc) :is(ul, ol):not(.plan) { margin: 0 0 12px; padding-left: 1.4em; }
 :is(.entry, .doc) .task { list-style: none; margin-left: -1.4em; }
 :is(.entry, .doc) li { margin: 2px 0; }
 :is(.entry, .doc) ul:not(.plan) { list-style: disc; }
-:is(.entry, .doc) code { padding: 1px 4px; background: var(--raised); border-radius: 4px; }
+:is(.entry, .doc) code { padding: 1px 4px; background: var(--sunk); border-radius: 4px; }
 :is(.entry, .doc) a { color: var(--accent); }
-:is(.entry, .doc) blockquote { margin: 0 0 8px; padding-left: 12px; border-left: 2px solid var(--rule); color: var(--muted); }
+:is(.entry, .doc) blockquote { margin: 0 0 12px; padding-left: 12px; border-left: 2px solid var(--rule); color: var(--muted); }
 :is(.entry, .doc) hr { border: 0; border-top: 1px solid var(--rule); margin: 12px 0; }
-:is(.entry, .doc) .table { overflow-x: auto; margin: 0 0 8px; overflow-wrap: normal; }
-:is(.entry, .doc) table { border-collapse: collapse; font-size: 14px; }
+:is(.entry, .doc) .table { overflow-x: auto; margin: 0 0 12px; overflow-wrap: normal; }
+:is(.entry, .doc) table { border-collapse: collapse; font-size: 15px; line-height: 22px; }
 :is(.entry, .doc) :is(th, td) { padding: 5px 12px 5px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
 :is(.entry, .doc) th { color: var(--muted); font-weight: 600; }
-.entry p:last-child { margin-bottom: 0; }
+.entry > :last-child { margin-bottom: 0; }
 
-.entry.user { display: flex; padding: 10px 12px; background: var(--high); border-radius: 8px; }
-.entry.user::before { content: "›"; flex: none; width: 18px; color: var(--you); font-weight: 700; }
+.entry.user { padding-block: 12px; background: var(--high); }
 .entry.user p { white-space: pre-wrap; }
 /* What you sent while it worked, dimmed until it goes; Edit takes it back. */
-.entry.queued { margin-top: 12px; align-items: start; gap: 8px; }
+.entry.queued { display: flex; align-items: start; gap: 8px; }
 .entry.queued[hidden] { display: none; }
 .entry.queued p { flex: 1; opacity: 0.6; }
 .entry.queued p::after { content: " · queued"; color: var(--muted); }
-.entry.queued button { flex: none; padding: 0 4px; }
+.entry.queued button { flex: none; min-height: 44px; margin: -9px -8px; padding: 0 8px; }
 
 pre {
-  margin: 0 0 8px;
+  margin: 0 0 12px;
   padding: 10px 12px;
   overflow-x: auto;
-  background: var(--raised);
-  border-radius: 8px;
-  font-size: 13px;
+  background: var(--sunk);
+  border-radius: 10px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -242,51 +266,57 @@ pre {
   right: 0;
   padding: 10px 12px 0;
   border: 0;
-  border-radius: 8px;
-  background: var(--raised);
+  border-radius: 10px;
+  background: var(--sunk);
   color: var(--accent);
-  font: 13px/1.5 var(--sans);
+  font: 600 14px/1.5 var(--serif);
 }
 /* It covers the first line only, but takes taps a little below too. */
 .copy::after { content: ""; position: absolute; inset: 0 0 -10px; }
 
 details > summary { list-style: none; cursor: pointer; }
 details > summary::-webkit-details-marker { display: none; }
-.thought > summary { color: var(--muted); font-size: 14px; }
-.thought > summary, .tool > summary, div.tool, button.steps { padding: 4px 0; }
-.thought-text { white-space: pre-wrap; color: var(--muted); font-family: var(--sans); }
-div.tool, .tool > summary, button.steps { display: flex; gap: 10px; align-items: baseline; font: 13px/1.5 var(--mono); }
-.glyph { flex: none; color: var(--working); }
-.glyph.completed { color: var(--done); }
-.glyph.failed { color: var(--failed); }
+.thought-text { white-space: pre-wrap; margin: 4px 0 0; padding: 0; background: none; color: var(--muted); font: italic 16px/25px var(--serif); }
+/* A line each, close together. As high as a finger needs, over the space
+   around it. */
+div.tool, :is(.tool, .thought) > summary, button.steps {
+  position: relative;
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
+  margin-left: calc(-1 * var(--gutter));
+  padding: 4px 0 4px var(--gutter);
+  color: var(--muted);
+  font: 14px/22px var(--mono);
+}
+:is(.entry.tool, .entry.thought, .entry.steps) + :is(.entry.tool, .entry.thought, .entry.steps) { margin-top: 2px; }
+/* Under way: what it's called stands out, until it's done. */
+.mark.in_progress + .tool-title { color: var(--text); }
 /* On one line until its row is opened. */
 .tool-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool[open] .tool-title { white-space: pre-wrap; }
 /* What it did, on one line beside the title, which takes what's left;
    cut short past 40% of the row. */
 .detail { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-/* Under the title, past the mark. */
 /* A run of steps, one line until it's tapped. */
 .entry.folded { display: none; }
-button.steps { width: 100%; border: 0; background: none; text-align: left; }
-.entry.tool > .pictures { margin-left: calc(1ch + 10px); font: 13px/1.5 var(--mono); }
+button.steps { width: calc(100% + var(--gutter)); border: 0; background: none; text-align: left; }
 .tool pre { max-height: 50vh; overflow-y: auto; }
 /* The command it ran, whole, above its output. */
 .tool pre.command { white-space: pre-wrap; }
 
-.plan { list-style: none; margin: 0; padding: 0; font-size: 15px; }
-.plan .completed { color: var(--muted); }
+ul.plan { list-style: none; margin: 0; padding: 0; }
+.plan > .completed { color: var(--muted); }
 
-.question { padding: 14px; background: var(--raised); border-radius: 8px; }
-.question .title { font-weight: 600; color: var(--waiting); white-space: pre-wrap; overflow-wrap: anywhere; }
+.question .title { font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
 .question .flagged { color: var(--waiting); font-size: 14px; }
-.question .whole { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); }
+.question .whole { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* In the order it's written, whatever script it's in. */
 .question .command { direction: ltr; unicode-bidi: bidi-override; }
 .question .covers { margin: 8px 0 4px; font-size: 14px; }
 .question .options { margin-top: 12px; }
 .question .chosen { color: var(--muted); font-size: 14px; }
-.question.answered .title { color: inherit; font-weight: 400; margin-bottom: 4px; }
+.question.answered .title { font-weight: 400; margin-bottom: 4px; }
 
 /* A doc an agent wrote: its card in the chat, and the doc to read, which
    fills a phone's screen. */
@@ -296,14 +326,17 @@ button.steps { width: 100%; border: 0; background: none; text-align: left; }
   gap: 12px;
   width: 100%;
   min-height: 56px;
-  padding: 10px 14px;
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  background: var(--raised);
+  margin-block: 8px;
+  padding: 11px 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--sunk);
   text-align: left;
 }
-.doc-card .name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
-.doc-card .about { flex: none; color: var(--accent); font-size: 14px; font-weight: 600; }
+.doc-card .body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.doc-card .name { font-weight: 600; overflow-wrap: anywhere; }
+.doc-card .about { color: var(--muted); font: 13px/20px var(--mono); }
+.doc-card .sign { flex: none; color: var(--accent); font-family: var(--mono); }
 #docs-open { flex: none; margin-left: auto; padding-right: 0; }
 #docs { height: 100dvh; border-radius: 0; background: var(--bg); }
 #docs-back { margin-left: -16px; }
@@ -319,7 +352,6 @@ button.steps { width: 100%; border: 0; background: none; text-align: left; }
 .doc :is(h5, h6) { margin: 22px 0 6px; font-size: 17px; }
 .doc :is(pre, .table, blockquote) { margin-bottom: 16px; }
 .doc pre code { padding: 0; background: none; }
-.doc table { font-size: 15px; }
 .media { display: block; margin: 4px 0; border-radius: 8px; overflow: hidden; background: var(--raised); }
 .media :is(img, video) { display: block; max-width: 100%; max-height: 80dvh; margin: 0 auto; }
 .media .about { display: block; padding: 14px; color: var(--muted); font-size: 15px; }

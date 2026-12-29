@@ -75,7 +75,11 @@ export function wrote(agent, name) {
 /** The card for the doc a tool call wrote. */
 export function card(agent, doc) {
   const node = button("doc-card", undefined, () => show(agent, doc.name));
-  node.append(el("span", "name", doc.title), el("span", "about", "Read it"));
+  const about = el("span", "body");
+  about.append(el("span", "name", doc.title), el("span", "about", "doc"));
+  const sign = el("span", "sign", "›");
+  sign.setAttribute("aria-hidden", "true");
+  node.append(about, sign);
   return node;
 }
 
