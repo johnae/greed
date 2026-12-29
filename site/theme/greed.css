@@ -10,17 +10,20 @@
   --mono-font: "Greed Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
   --code-font-size: 0.875em;
   --serif: "Source Serif 4", Georgia, "Iowan Old Style", serif;
+  --content-max-width: 700px;
+  --sidebar-width: min(272px, 80vw);
+  --sidebar-resize-indicator-width: 0px;
+  /* Where marks go: beside a heading, a command, the page you're on. */
+  --gutter: 34px;
 }
 
 html:is(.light, .navy) {
   --bg: var(--g-bg);
   --fg: var(--g-text);
   --sidebar-bg: var(--g-raised);
-  --sidebar-fg: var(--g-quiet);
+  --sidebar-fg: var(--g-text);
   --sidebar-non-existant: var(--g-comment);
   --sidebar-active: var(--g-accent);
-  --sidebar-spacer: var(--g-rule);
-  --sidebar-header-border-color: var(--g-accent);
   --scrollbar: var(--g-edge);
   --footnote-highlight: var(--g-accent);
   --blockquote-note-color: var(--g-info);
@@ -36,8 +39,8 @@ html:is(.light, .navy) {
   --quote-bg: var(--g-raised);
   --quote-border: var(--g-rule);
   --table-border-color: var(--g-rule);
-  --table-header-bg: var(--g-raised);
-  --table-alternate-bg: color-mix(in srgb, var(--g-raised) 50%, var(--g-bg));
+  --table-header-bg: transparent;
+  --table-alternate-bg: transparent;
   --searchbar-bg: var(--g-raised);
   --searchbar-fg: var(--g-text);
   --searchbar-border-color: var(--g-edge);
@@ -57,15 +60,54 @@ body, .menu-title, .content h1, .content h2, .content h3, .content h4 {
   font-family: var(--serif);
 }
 
-.content { font-size: 1.15em; line-height: 1.65; }
+/* What's wide scrolls on its own, so the margin can hold marks. */
+.content {
+  overflow: visible;
+  overflow-wrap: break-word;
+  padding: 0 5px 50px 27px;
+  font-size: 18px;
+}
 
-.content h1, .content h2, .content h3 { font-weight: 600; letter-spacing: -0.005em; }
+.content p, .content ul, .content ol { line-height: 1.6; }
+
+.content h1, .content h2, .content h3 { position: relative; font-weight: 600; }
+
+.content h1 {
+  margin: 24px 0 18px;
+  font-size: clamp(34px, 3.4vw, 46px);
+  line-height: 1.1;
+  letter-spacing: -0.018em;
+}
+
+.content h2 { margin: 44px 0 12px; font-size: 28px; line-height: 1.2; }
+
+.content h3 { margin: 32px 0 8px; font-size: 21px; line-height: 1.3; }
+
+/* A heading's level, in the margin, is part of the link to it. */
+.content :is(h2, h3) > .header::before {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  padding-right: 9px;
+  color: var(--g-accent);
+  font: 400 15px var(--mono-font);
+  content: "#";
+  content: "#" / "";
+}
+
+.content h2 > .header::before { line-height: 34px; }
+
+.content h3 > .header::before { line-height: 27px; content: "##"; content: "##" / ""; }
+
+.content :is(h1, h2, h3, h4) code { padding: 0; background: none; font-size: 0.9em; }
+
+.content :is(h2, h3):target::before { content: none; }
 
 .menu-title { font-weight: 600; }
 
 .menu-title .home { color: inherit; text-decoration: none; }
 
-.content a { text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+.content main a:not(.header) { text-decoration: underline; text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
 
 code, kbd, pre { font-variant-ligatures: none; }
 
@@ -107,11 +149,160 @@ kbd {
 .hljs-number, .hljs-literal, .hljs-variable.constant_, .hljs-meta { color: var(--g-constant); }
 .hljs-deletion { color: var(--g-error); }
 
-.content table { display: block; overflow-x: auto; }
+/* Commands and code you read: a band says "you type this". */
+pre { display: flex; line-height: 24px; }
+
+pre > code { flex: 1; min-width: 0; overflow-x: auto; padding: 12px 16px; border-radius: 10px; tab-size: 4; }
+
+pre > .lines {
+  flex: none;
+  width: var(--gutter);
+  padding: 12px 0;
+  color: var(--g-quiet);
+  font: var(--code-font-size)/24px var(--mono-font);
+  text-align: center;
+  user-select: none;
+}
+
+pre > .lines + code { padding-left: 0; }
+
+pre.commands { display: block; border: 0; border-radius: 0; background: none; white-space: normal; }
+
+pre.commands > code { display: none; }
+
+.command {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 20px;
+  margin-bottom: 3px;
+  padding: 10px 18px 10px var(--gutter);
+  background: var(--g-high);
+  line-height: 26px;
+}
+
+.command::before {
+  position: absolute;
+  left: 0;
+  width: var(--gutter);
+  color: var(--g-accent);
+  font-weight: 600;
+  text-align: center;
+  content: "›";
+  content: "›" / "";
+}
+
+.command code { min-width: 0; padding: 0; background: none; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.command span { color: var(--g-quiet); font: 16px/26px var(--serif); }
+
+.content table { width: 100%; font-size: 17px; line-height: 26px; }
+
+.content :is(th, td) {
+  padding: 10px 14px 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--table-border-color);
+  text-align: left;
+  vertical-align: top;
+}
+
+.content thead tr { border: 0; }
+
+.content th { color: var(--g-quiet); font-weight: 400; }
+
+.content th:empty { padding: 0; }
 
 .content td code { white-space: nowrap; }
 
-.content td { vertical-align: top; }
+/* Several keys in one cell keep their boxes, to tell them apart. */
+.content td:first-child:not(:has(code ~ code)) code { padding-inline: 0; background: none; }
+
+/* On a phone a row takes a line for what it's about, like a command or an
+   option, and the next for what it does. */
+@media screen and (max-width: 619px) {
+  .content :is(table, thead, tbody, tr) { display: block; }
+  .content tr, .content thead tr { padding: 10px 0; border-bottom: 1px solid var(--table-border-color); }
+  .content :is(th, td) { display: inline-block; padding: 0; border: 0; }
+  .content :is(th, td):not(:last-child) { margin-right: 14px; }
+  .content :is(th, td):last-child { display: block; }
+  .content thead:not(:has(th:not(:empty))) { display: none; }
+  .content td code { white-space: normal; }
+}
+
+/* The sidebar: every page, in groups. */
+.sidebar { font-size: 16px; }
+
+.sidebar .sidebar-scrollbox { padding: 18px 0 30px; }
+
+.sidebar .sidebar-resize-handle { display: none; }
+
+/* The sidebar without script: a frame is 300px wide unless told. */
+.sidebar-iframe-outer { width: 100%; }
+
+.chapter { margin: 0; }
+
+.chapter li.chapter-item { margin: 0; line-height: 1.35; }
+
+.chapter li.chapter-item:empty { display: none; }
+
+.chapter li.part-title { margin: 18px 0 3px var(--gutter); color: var(--g-quiet); font-size: 15px; font-weight: 400; line-height: 1.6; }
+
+.chapter .chapter-link-wrapper a { position: relative; flex: 1; padding: 6px 14px 6px var(--gutter); outline-offset: -2px; }
+
+.chapter li a.active { background: var(--g-high); color: var(--g-text); font-weight: 600; }
+
+.chapter li a.active::before {
+  position: absolute;
+  left: 0;
+  width: var(--gutter);
+  color: var(--g-accent);
+  text-align: center;
+  content: "›";
+  content: "›" / "";
+}
+
+.chapter > li:first-child a { font-size: 20px; font-weight: 600; }
+
+/* The page's headings, beside it where there's room. */
+.headings { display: none; }
+
+.headings a { display: block; padding: 4px 0; color: var(--g-quiet); text-decoration: none; }
+
+.headings a:hover, .headings a[aria-current] { color: var(--g-text); }
+
+.headings a[aria-current] { font-weight: 600; }
+
+.headings ol { margin: 0; padding: 0; list-style: none; }
+
+.headings ol ol { padding-left: 16px; }
+
+@media screen and (min-width: 1240px) {
+  .headings {
+    position: fixed;
+    inset: 0 0 var(--status-height) auto;
+    display: block;
+    box-sizing: border-box;
+    width: 240px;
+    padding: 64px 20px 20px 4px;
+    overflow-y: auto;
+    overflow-wrap: break-word;
+    font-size: 16px;
+    line-height: 1.35;
+  }
+  .js .page { padding-right: 251px; }
+}
+
+/* The pages before and after are named under the page, at every width. */
+.nav-wide-wrapper { display: none; }
+
+.nav-wrapper { display: flex !important; justify-content: space-between; gap: 20px; max-width: var(--content-max-width); margin: 50px auto 0; padding-bottom: 30px; }
+
+.nav-wrapper > div { display: none; }
+
+.mobile-nav-chapters, .mobile-nav-chapters:visited { width: auto; background: none; color: var(--g-accent); font-size: 17px; }
+
+.nav-wrapper .next { margin-left: auto; text-align: right; }
 
 /* Room for the status line under what scrolls. */
 .sidebar { bottom: var(--status-height); }
@@ -120,6 +311,12 @@ kbd {
 
 @media print {
   .page { padding-bottom: 0; }
+  .nav-wrapper { display: none !important; }
+  /* The marks would be cut off at the page's edge. */
+  .content :is(h2, h3) > .header::before { content: none; }
+  /* Long lines wrap on paper, so the numbers wouldn't match. */
+  pre > .lines { display: none; }
+  pre > .lines + code { padding-left: 16px; }
 }
 
 /* mdBook's other themes aren't Greed's. */

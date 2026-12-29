@@ -12,3 +12,5 @@ additional-css = ["theme/greed.css"]
 additional-js = ["theme/greed.js"]
 site-url = "/docs/"
 no-section-label = true
+# The page's headings are on its right instead, from theme/greed.js.
+sidebar-header-nav = false
