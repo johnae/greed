@@ -61,13 +61,25 @@ function describe(about) {
   tell("chat-name", about.label === about.project ? null : about.label);
 }
 
+// What's typed and not sent, by the agent it's for.
+const drafts = new Map();
+
+// Puts what's in the box away with the agent it's for.
+function putAway() {
+  if (chat) drafts.set(chat.key, $("message").value);
+  $("message").value = "";
+}
+
 export function open(key, about) {
+  putAway();
   chat = { key, about, first: 0, entries: [], nodes: [], open: new Set(), steps: new Set(), lines: new Map(), shown: new Map(), asking: "", session: null };
   atEnd = true;
   photos.reset((image) => send({ type: "image", agent: key, image }));
   files.reset((piece) => send({ type: "file", agent: key, ...piece }));
   describe(about);
   document.body.dataset.chat = "open";
+  $("message").value = drafts.get(key) || "";
+  grow();
   $("entries").replaceChildren();
   showAsking();
   $("earlier").hidden = true;
@@ -111,6 +123,7 @@ export function welcomed(message) {
 
 export function close() {
   if (!chat) return;
+  putAway();
   send({ type: "close" });
   $("background").close();
   choose.close();

@@ -144,7 +144,7 @@ function render(status) {
   if (focused?.tagName !== "INPUT") {
     $("agent-list").replaceChildren(...forms, ...agents.map(agentRow));
     const key = focused?.dataset.key;
-    if (key) $("agent-list").querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
+    if (key) $("agent-list").querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
   }
   $("no-agents").hidden = agents.length + forms.length > 0;
 
@@ -178,8 +178,17 @@ function show(view) {
 }
 
 function openAgent(key, about) {
-  if (key === chat.current()) return;
+  if (key === chat.current()) {
+    closeSheet();
+    return;
+  }
   const state = { agent: key, about };
+  if (sheet) {
+    // The sheet's step goes first, then this takes the place of the chat's.
+    picked = state;
+    closeSheet();
+    return;
+  }
   // One step back is always the list.
   if (chat.current()) history.replaceState(state, "");
   else history.pushState(state, "");
@@ -194,22 +203,88 @@ function redraw() {
   if (!link) setLink("reconnecting", false);
 }
 
-// The pill that says how the agent is doing leads to the others: beside the
-// chat when there's room for both, else one step back.
+// The sheet ---------------------------------------------------------------
+//
+// On a phone the views come up over the chat, from the status line; with
+// room for both they're beside it. The sheet is a step of its own, so going
+// back closes it before it leaves the chat.
+
+const wide = matchMedia("(min-width: 900px)");
+let sheet = false;
+const INERT_AFTER = 700;
+// The agent picked in it, to open once it's closed.
+let picked = null;
+
+function setSheet(open) {
+  if (open === sheet) return;
+  sheet = open;
+  document.body.toggleAttribute("data-sheet", open);
+  $("chat-state").setAttribute("aria-expanded", String(open));
+  // What's behind it takes no keys; a tap there closes it. It stays so for a
+  // moment after, or a second tap on a row could answer the question under it.
+  if (open) $("chat").inert = true;
+  else setTimeout(() => ($("chat").inert = sheet), INERT_AFTER);
+  // The one row of tabs, where the views are.
+  if (open) {
+    $("sheet-head").prepend($("tabs"));
+    $("tabs").querySelector("[aria-current]")?.focus();
+  } else {
+    $("chat-state").before($("tabs"));
+    // Made wider, the views only move: you go on with what you were at.
+    if (!wide.matches) $("chat-state").focus();
+  }
+}
+
+function closeSheet() {
+  if (!sheet) return;
+  setSheet(false);
+  history.back();
+}
+
+// The pill that says how the agent is doing leads to the others.
 $("chat-state").addEventListener("click", () => {
-  if (!matchMedia("(min-width: 900px)").matches) {
-    history.back();
+  if (sheet) {
+    closeSheet();
     return;
   }
   show("agents");
+  if (!wide.matches) {
+    history.pushState({ ...history.state, sheet: true }, "");
+    setSheet(true);
+  }
   const list = $("agent-list");
   (list.querySelector("[aria-current]") ?? list.querySelector("button"))?.focus();
 });
+$("main").addEventListener("click", (event) => {
+  // By its path: what's tapped in the sheet may be gone from it by now.
+  if (!event.composedPath().includes($("views"))) closeSheet();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !event.isComposing && !document.querySelector("dialog[open]")) closeSheet();
+});
+wide.addEventListener("change", closeSheet);
+$("sheet-new").addEventListener("click", () => $("new-open").click());
+
 for (const tab of document.querySelectorAll(".tab")) tab.addEventListener("click", () => show(tab.dataset.view));
 
+// Shows what the step `state` of the history is.
+function step(state) {
+  setSheet(Boolean(state?.sheet) && !wide.matches);
+  if (!state?.agent) {
+    // Whatever was looked at in the sheet, a phone goes back to the agents.
+    if (chat.current() && !wide.matches) show("agents");
+    chat.close();
+  } else if (!chat.current() || (!state.sheet && state.agent !== chat.current())) {
+    // The sheet comes up over the agent open now, also when another was picked
+    // in it since.
+    chat.open(state.agent, state.about);
+  }
+}
+
 window.addEventListener("popstate", ({ state }) => {
-  if (state && state.agent) chat.open(state.agent, state.about);
-  else chat.close();
+  if (picked) history.replaceState(picked, "");
+  step(picked ?? state);
+  picked = null;
   redraw();
 });
 
@@ -302,5 +377,5 @@ for (const part of [asks, push, todos]) part.setup(send);
 chat.setup(send, openAgent);
 start.setup(send, openAgent);
 // Reloaded with an agent open: open it again once connected.
-if (history.state && history.state.agent) chat.open(history.state.agent, history.state.about);
+step(history.state);
 connect();

@@ -11,7 +11,11 @@
 <script type="module" src="app.js"></script>
 </head>
 <body data-view="agents">
-<main>
+<main id="main">
+  <div class="views" id="views">
+  <header class="sheet-head" id="sheet-head">
+    <button type="button" class="pill plain new" id="sheet-new">new</button>
+  </header>
   <section class="view" id="pair" aria-labelledby="pair-title">
     <h1 id="pair-title">Pair this device</h1>
     <p>Run <code>:web-pair</code> in Greed, then scan the code with this
@@ -49,6 +53,7 @@
     <header><h1 id="machines-title">Machines</h1></header>
     <div id="machine-list"></div>
   </section>
+  </div>
 
   <section class="chat" id="chat" aria-label="Agent">
     <h1 class="chat-name" id="chat-name" hidden></h1>
@@ -78,12 +83,12 @@
 </main>
 
 <footer class="statusline">
-  <nav aria-label="Views">
-    <button type="button" class="pill tab" data-view="agents" aria-current="page">Agents<span class="count" id="agent-count"></span></button>
-    <button type="button" class="pill tab" data-view="todos">Todos<span class="count" id="todo-count"></span></button>
-    <button type="button" class="pill tab" data-view="machines">Machines</button>
+  <nav id="tabs" aria-label="Views">
+    <button type="button" class="pill tab" data-view="agents" aria-current="page">agents<span class="count" id="agent-count"></span></button>
+    <button type="button" class="pill tab" data-view="todos">todos<span class="count" id="todo-count"></span></button>
+    <button type="button" class="pill tab" data-view="machines">machines</button>
   </nav>
-  <button type="button" class="pill state" id="chat-state" aria-live="polite" hidden></button>
+  <button type="button" class="pill state" id="chat-state" aria-live="polite" aria-controls="views" aria-expanded="false" hidden></button>
   <span class="place" id="chat-place" hidden><span class="name" id="chat-project"></span><span class="others" id="chat-others" role="img" hidden></span></span>
   <button type="button" class="pill plain" id="chat-background" hidden></button>
   <button type="button" class="pill plain docs-open" id="docs-open" hidden>docs</button>

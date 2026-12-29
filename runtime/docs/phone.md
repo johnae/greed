@@ -8,8 +8,10 @@ your own Greed, only to devices you paired, and it wears the theme you use
 The line at the bottom is Greed's status line: it takes you to your
 agents, your todos and the machines. In a chat it says how the agent is
 doing (`working`, `asks you`, `idle` or `failed`), its project, how many
-others wait for you (`◆ 2`) and the machine. Tap how it's doing, or go
-back, for the list of agents. The agent's name is at the top.
+others wait for you (`◆ 2`) and the machine. The agent's name is at the
+top. Tap how it's doing and your agents, todos and machines come up over
+the chat: pick another agent, or tap outside, press `esc` or go back to
+stay. Going back from the chat itself leads to the list.
 
 The marks beside a chat are the editor's: `›` you, `✓` done, `●` working,
 `◆` waits for you, `✗` failed, `…` a thought. What the agent does now is
