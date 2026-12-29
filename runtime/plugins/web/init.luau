@@ -1478,10 +1478,25 @@ local function pairing_notes(): { core.UiNode }
 	return notes
 end
 
--- The code to scan and the link in it, for pairing with `code`.
-local function pairing(code: string): core.UiNode
+-- The link that pairs with `code`, nil while there's no way in from
+-- anywhere yet.
+local function pairing_link(code: string): string?
 	local far = greed.option.get("web-anywhere") == true
-	local link = if far then anywhere.link(code) else `{M.url()}/#pair={code}`
+	return if far then anywhere.link(code) else `{M.url()}/#pair={code}`
+end
+
+-- Opens the pairing link in your browser, or says why it can't.
+local function open_pairing(link: string)
+	greed.spawn(function()
+		local opened, why = core.file.open_web(link)
+		if not opened then
+			greed.echo(`can't open a browser, y copies the link: {why}`)
+		end
+	end)
+end
+
+-- The code to scan and `link`, which is in it.
+local function pairing(link: string?): core.UiNode
 	local lines: { core.UiNode } = {}
 	if link then
 		table.insert(lines, ui.text("Scan this with your phone, or open the link in a browser."))
@@ -1490,7 +1505,21 @@ local function pairing(code: string): core.UiNode
 			table.insert(lines, ui.line({ ui.span(line, "web.qr") }))
 		end
 		table.insert(lines, ui.gap())
-		table.insert(lines, ui.text(link, "markdown.link"))
+		-- On a line of its own, whole: the view wraps it, so it's all there
+		-- to select too.
+		table.insert(
+			lines,
+			ui.line({
+				{
+					text = link,
+					style = "markdown.link",
+					press = function()
+						open_pairing(link)
+					end,
+				},
+			})
+		)
+		table.insert(lines, ui.text("y copies the link, o opens it in your browser.", "comment"))
 		table.insert(
 			lines,
 			ui.text(
@@ -1507,6 +1536,9 @@ local function pairing(code: string): core.UiNode
 	end
 	return ui.column(lines)
 end
+
+-- The link each pairing window shows, by its buffer.
+local pairing_links: { [number]: string? } = {}
 
 --- How often the pairing code looks for a device that paired, in ms.
 M.PAIR_LOOK = 1000
@@ -1533,12 +1565,15 @@ greed.command({
 		end
 		local buffer = greed.create_buffer("web-pair", "", { readonly = true, private = true })
 		buffer:set_line_numbers(false)
+		local id = buffer:id()
 		local view = greed.float(buffer, { title = "Pair a device", width = 76, height = "90%" })
 		local drawn = ui.mount(buffer, function()
+			local link = if code then pairing_link(code) else nil
+			pairing_links[id] = link
 			if trouble then
 				return ui.text(trouble, "error")
 			end
-			return if code then pairing(code) else ui.text("Making a code…", "comment")
+			return if code then pairing(link) else ui.text("Making a code…", "comment")
 		end)
 		-- The hub may still be connecting, and may be another session, so what
 		-- it does is seen in the devices it keeps.
@@ -1557,6 +1592,7 @@ greed.command({
 					renew()
 				end
 			end
+			pairing_links[id] = nil
 			if code == nil then
 				return
 			end
@@ -1577,7 +1613,35 @@ greed.command({
 	end,
 })
 
-greed.keymap.bind({ kind = "web-pair" }, { q = "web-pair-close", esc = "web-pair-close" })
+greed.command({
+	name = "web-pair-copy",
+	doc = "Copy the pairing link",
+	run = function(ctx)
+		local link = pairing_links[ctx.buffer:id()]
+		if link then
+			greed.clipboard.set(link)
+			greed.echo("copied the link")
+		end
+	end,
+})
+
+greed.command({
+	name = "web-pair-open",
+	doc = "Open the pairing link in your browser",
+	run = function(ctx)
+		local link = pairing_links[ctx.buffer:id()]
+		if link then
+			open_pairing(link)
+		end
+	end,
+})
+
+greed.keymap.bind({ kind = "web-pair" }, {
+	q = "web-pair-close",
+	esc = "web-pair-close",
+	y = "web-pair-copy",
+	o = "web-pair-open",
+})
 
 greed.command({
 	name = "web-devices",

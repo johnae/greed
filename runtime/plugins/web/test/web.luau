@@ -1,5 +1,6 @@
 local test = require("@greed/test")
 local greed = require("@greed")
+local core = require("@core")
 local hub = require("@hub")
 local web = require("@web")
 
@@ -124,6 +125,33 @@ test(":web-pair shows a code to scan and the link it holds", function(t)
 	t:keys("q")
 	assert(#t:floats() == 0, "q closes it")
 	assert(#web.devices.list() == 0, "nothing is paired until a device uses it")
+end)
+
+test(":web-pair's link is whole however long, y copies it and o opens it", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local url = web.url
+	web.url = function(): string
+		return `https://{string.rep("long", 60)}.example.com`
+	end
+	local opened: string? = nil
+	local open_web = core.file.open_web
+	core.file.open_web = function(uri: string): (boolean, string?)
+		opened = uri
+		return true, nil
+	end
+	local ok, err = pcall(function()
+		t:buffer("|x")
+		t:run("web-pair")
+		local link = assert(string.match(t:floats()[1], "https://%S+/#pair=%x+"), t:floats()[1])
+		t:keys("y")
+		local copied = greed.clipboard.get()
+		assert(copied and copied[1] == link, "the whole link")
+		t:keys("o")
+		assert(opened == link, tostring(opened))
+		t:keys("q")
+	end)
+	web.url, core.file.open_web = url, open_web
+	assert(ok, tostring(err))
 end)
 
 test(":web-pair closes by itself once a device paired", function(t)

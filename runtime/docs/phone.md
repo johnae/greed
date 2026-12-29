@@ -122,9 +122,10 @@ the editor at once.
    greed.option.set("web-anywhere", true)
    ```
 
-2. Run `:web-pair` and scan the code it shows with your phone, or open the
-   link in a desktop browser. It closes once the phone is in. The code works
-   once, for ten minutes, and the phone stays paired.
+2. Run `:web-pair` and scan the code it shows with your phone. For a
+   desktop browser, `o` opens the link there and `y` copies it. The
+   window closes once the phone is in. The code works once, for ten minutes,
+   and the phone stays paired.
 
 That's all of it: the phone needs no app and doesn't have to be on your
 network. [From anywhere](#from-anywhere) says how, and what you trust with
