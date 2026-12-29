@@ -5,6 +5,8 @@ on every machine, the ones waiting for you first. What it shows comes from
 your own Greed, only to devices you paired, and it wears the theme you use
 (one that leaves the colours to your terminal shows as Catppuccin).
 
+[![An agent asks on the phone before it changes staging, with the laptop's terminal beside it](https://github.com/johnae/greed/releases/download/media/phone.png)](https://github.com/johnae/greed/releases/download/media/phone.mp4)
+
 The line at the bottom is Greed's status line: it takes you to your
 agents, your todos and the machines. In a chat it says how the agent is
 doing (`working`, `asks you`, `idle` or `failed`), its project, how many
@@ -16,6 +18,8 @@ stay. Going back from the chat itself leads to the list.
 In a wide window your agents, todos and machines stay in a drawer beside
 the chat, and in a wider one a doc opens on its other side, so you can read
 it while the chat goes on.
+
+![A chat in a wide window: the agents, todos and machines in a drawer on its left](https://github.com/johnae/greed/releases/download/media/web-desktop.png)
 
 The marks beside a chat are the editor's: `›` you, `✓` done, `●` working,
 `◆` waits for you, `✗` failed, `…` a thought. What the agent does now is

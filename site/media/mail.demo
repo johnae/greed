@@ -45,8 +45,7 @@ caption Asking the agent about what's in front of you
 keys space i n
 type Greed
 keys enter
-type project
-keys enter
+wait 0.8
 type which of these need an answer from me this week?
 keys alt-enter
 wait-for 642 kr

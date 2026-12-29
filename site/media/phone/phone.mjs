@@ -1,8 +1,9 @@
 // The phone's half of the recording: the page in headless Chromium at a
 // phone's size, driven over the DevTools protocol, its frames saved with
-// when each was drawn. `node phone.mjs OUT URL GONE`: OUT is where frames
-// go, URL the page with a pairing code, and GONE a file that's there once
-// the laptop has let go. Needs chromium.
+// when each was drawn. Then the page in a wide window, for the docs:
+// web-desktop.png, beside OUT. `node phone.mjs OUT URL GONE`: OUT is where
+// frames go, URL the page with a pairing code, and GONE a file that's there
+// once the laptop has let go. Needs chromium.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -74,6 +75,12 @@ const tap = async (selector) => {
   await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
 };
 
+// The page as it is now, as `path`.
+const picture = async (path) => {
+  const { data } = await call("Page.captureScreenshot", { format: "png" });
+  writeFileSync(path, Buffer.from(data, "base64"));
+};
+
 // Chromium may be behind a wrapper script, so it's asked to go, not killed.
 const close = async (code) => {
   const over = new Promise((exit) => chromium.on("exit", exit));
@@ -118,11 +125,14 @@ try {
   await sleep(2500);
   mark("end");
   await call("Page.stopScreencast");
+  // The same chat in a wide window, the agents in a drawer beside it.
+  await call("Emulation.setDeviceMetricsOverride", { width: 1200, height: 750, deviceScaleFactor: 2, mobile: false });
+  await sleep(1000);
+  await picture(join(out, "../web-desktop.png"));
 } catch (error) {
   failed = 1;
   console.error(error.message);
-  const { data } = await call("Page.captureScreenshot", { format: "png" });
-  writeFileSync(join(out, "failed.png"), Buffer.from(data, "base64"));
+  await picture(join(out, "failed.png"));
 }
 writeFileSync(join(out, "phone.json"), JSON.stringify({ marks, frames: drawn }));
 await close(failed);

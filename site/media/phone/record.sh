@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Records the front page's story, laptop and phone, into target/media/phone:
 # the laptop's window (laptop, back), the phone's page (phone). Needs what
-# ../record.sh needs, and node and chromium.
+# ../record.sh needs, and node and chromium. compose.mjs makes the video.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

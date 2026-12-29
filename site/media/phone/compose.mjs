@@ -133,5 +133,8 @@ const graph = [
 execFileSync("ffmpeg", ["-y", "-loglevel", "error", ...inputs, "-filter_complex", graph.join(";"),
   "-map", `[c${captions.length}]`, "-t", seconds(end), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
   "-movflags", "+faststart", join(out, "phone.mp4")], { stdio: "inherit" });
+// The poster: the question on the phone.
+execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", seconds(at("question") + 2), "-i", join(out, "phone.mp4"),
+  "-frames:v", "1", join(out, "phone.png")], { stdio: "inherit" });
 rmSync(work, { recursive: true, force: true });
 console.log(`${join(out, "phone.mp4")}: ${seconds(end)} s, ${(statSync(join(out, "phone.mp4")).size / 1e6).toFixed(1)} MB`);
