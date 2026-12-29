@@ -118,6 +118,11 @@ local function styles(name: string, seen: { [string]: boolean }): Styles
 	return out
 end
 
+--- Every style of theme `name`, whichever is in use.
+function M.styles(name: string): Styles
+	return styles(name, {})
+end
+
 --- Switches to theme `name`. With `effects-dim` on, the text of the panes
 --- you're not in is dimmed: blended towards the background in the window,
 --- the terminal's dim attribute in a terminal.
@@ -128,7 +133,7 @@ function M.use(name: string)
 		return
 	end
 	wanted = nil
-	local base = styles(name, {})
+	local base = M.styles(name)
 	if greed.option.get("effects-dim") == true then
 		base["ui.pane.inactive"] = patch(base["ui.pane.inactive"], { dim = true })
 	end

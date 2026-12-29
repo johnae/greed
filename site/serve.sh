@@ -10,7 +10,7 @@ port=${PORT:-8000}
 
 "$root/site/build.sh"
 # The front page from the source, so a reload shows an edit.
-for file in index.html style.css assets; do
+for file in index.html style.css status.css assets; do
   rm -rf "${out:?}/$file"
   ln -s "$root/site/$file" "$out/$file"
 done

@@ -1,8 +1,10 @@
-/* The docs in greed.rs's colors: cream paper and brown ink in the light
-   theme, deep brown in the dark one (navy), with the same terracotta accent
-   and Source Serif 4 as the front page. */
+/* The docs in the front page's colours, written from Greed's own themes as
+   the site is built: `greed-light` in mdBook's light theme and `greed` in
+   its dark one (navy). */
 
 @import url("/assets/fonts/fonts.css");
+@import url("/themes.css");
+@import url("/status.css");
 
 :root {
   --mono-font: "Greed Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
@@ -10,95 +12,45 @@
   --serif: "Source Serif 4", Georgia, "Iowan Old Style", serif;
 }
 
-.light {
-  --bg: #f6f1e7;
-  --fg: #2b2420;
-  --sidebar-bg: #eee5d4;
-  --sidebar-fg: #4a3f36;
-  --sidebar-non-existant: #8a7c6e;
-  --sidebar-active: #a8481f;
-  --sidebar-spacer: #e3d8c6;
-  --sidebar-header-border-color: #a8481f;
-  --scrollbar: #c9b9a2;
-  --footnote-highlight: #a8481f;
-  --blockquote-note-color: #2f5b7a;
-  --blockquote-tip-color: #4f6b2a;
-  --blockquote-important-color: #7a4a63;
-  --blockquote-warning-color: #8a6512;
-  --blockquote-caution-color: #a33a2a;
-  --links: #a8481f;
-  --inline-code-color: #2b2420;
-  --theme-popup-bg: #fffbf3;
-  --theme-popup-border: #e3d8c6;
-  --theme-hover: #eee5d4;
-  --quote-bg: #eee5d4;
-  --quote-border: #e3d8c6;
-  --table-border-color: #e3d8c6;
-  --table-header-bg: #eee5d4;
-  --table-alternate-bg: #f1eadd;
-  --searchbar-bg: #fffbf3;
-  --searchbar-border-color: #d9ccb6;
-  --searchresults-header-fg: #6b5f55;
-  --searchresults-border-color: #e3d8c6;
-  --searchresults-li-bg: #eee5d4;
-  --search-mark-bg: #f2c9a8;
-  --icons: #6b5f55;
-  --icons-hover: #2b2420;
-  --code-bg: #eee5d4;
-  --kbd-bg: #fffbf3;
-  --kbd-line: #d9ccb6;
-  --syn-comment: #6a5d50;
-  --syn-keyword: #8a3a1a;
-  --syn-string: #4f6b2a;
-  --syn-function: #2f5b7a;
-  --syn-type: #8a6512;
-  --syn-constant: #7a4a63;
-}
-
-.navy {
-  --bg: #1f1a16;
-  --fg: #ede4d6;
-  --sidebar-bg: #1b1613;
-  --sidebar-fg: #cdbfac;
-  --sidebar-non-existant: #8a7c6e;
-  --sidebar-active: #e08a5f;
-  --sidebar-spacer: #3a322b;
-  --sidebar-header-border-color: #e08a5f;
-  --scrollbar: #4a4038;
-  --footnote-highlight: #e08a5f;
-  --blockquote-note-color: #8fb4d0;
-  --blockquote-tip-color: #b5c58a;
-  --blockquote-important-color: #c9a0b8;
-  --blockquote-warning-color: #e3b15e;
-  --blockquote-caution-color: #e07a6a;
-  --links: #e08a5f;
-  --inline-code-color: #ede4d6;
-  --theme-popup-bg: #2a231e;
-  --theme-popup-border: #3a322b;
-  --theme-hover: #2e2620;
-  --quote-bg: #2a231e;
-  --quote-border: #3a322b;
-  --table-border-color: #3a322b;
-  --table-header-bg: #2a231e;
-  --table-alternate-bg: #241e1a;
-  --searchbar-bg: #2a231e;
-  --searchbar-fg: #ede4d6;
-  --searchbar-border-color: #4a4038;
-  --searchresults-header-fg: #b3a594;
-  --searchresults-border-color: #3a322b;
-  --searchresults-li-bg: #2a231e;
-  --search-mark-bg: #7e3414;
-  --icons: #b3a594;
-  --icons-hover: #ede4d6;
-  --code-bg: #2a231e;
-  --kbd-bg: #2e2620;
-  --kbd-line: #4a4038;
-  --syn-comment: #a0917f;
-  --syn-keyword: #e89a72;
-  --syn-string: #b5c58a;
-  --syn-function: #8fb4d0;
-  --syn-type: #e3b15e;
-  --syn-constant: #c9a0b8;
+html:is(.light, .navy) {
+  --bg: var(--g-bg);
+  --fg: var(--g-text);
+  --sidebar-bg: var(--g-raised);
+  --sidebar-fg: var(--g-quiet);
+  --sidebar-non-existant: var(--g-comment);
+  --sidebar-active: var(--g-accent);
+  --sidebar-spacer: var(--g-rule);
+  --sidebar-header-border-color: var(--g-accent);
+  --scrollbar: var(--g-edge);
+  --footnote-highlight: var(--g-accent);
+  --blockquote-note-color: var(--g-info);
+  --blockquote-tip-color: var(--g-string);
+  --blockquote-important-color: var(--g-constant);
+  --blockquote-warning-color: var(--g-warning);
+  --blockquote-caution-color: var(--g-error);
+  --links: var(--g-accent);
+  --inline-code-color: var(--g-text);
+  --theme-popup-bg: var(--g-raised);
+  --theme-popup-border: var(--g-rule);
+  --theme-hover: var(--g-high);
+  --quote-bg: var(--g-raised);
+  --quote-border: var(--g-rule);
+  --table-border-color: var(--g-rule);
+  --table-header-bg: var(--g-raised);
+  --table-alternate-bg: color-mix(in srgb, var(--g-raised) 50%, var(--g-bg));
+  --searchbar-bg: var(--g-raised);
+  --searchbar-fg: var(--g-text);
+  --searchbar-border-color: var(--g-edge);
+  --searchresults-header-fg: var(--g-quiet);
+  --searchresults-border-color: var(--g-rule);
+  --searchresults-li-bg: var(--g-raised);
+  --search-mark-bg: color-mix(in srgb, var(--g-accent) 35%, var(--g-bg));
+  --icons: var(--g-quiet);
+  --icons-hover: var(--g-text);
+  --code-bg: var(--g-raised);
+  --kbd-bg: var(--g-bg);
+  --kbd-line: var(--g-edge);
+  --overlay-bg: rgb(0 0 0 / 0.4);
 }
 
 body, .menu-title, .content h1, .content h2, .content h3, .content h4 {
@@ -146,16 +98,29 @@ kbd {
 }
 
 /* Code in the same colors as the front page's, in both themes. */
-.hljs-comment, .hljs-quote { color: var(--syn-comment); font-style: italic; }
-.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-meta .hljs-keyword { color: var(--syn-keyword); }
-.hljs-string, .hljs-regexp, .hljs-addition, .hljs-symbol { color: var(--syn-string); }
-.hljs-title, .hljs-title.function_, .hljs-section, .hljs-function { color: var(--syn-function); }
-.hljs-type, .hljs-class .hljs-title, .hljs-attr, .hljs-attribute { color: var(--syn-type); }
-.hljs-number, .hljs-literal, .hljs-variable.constant_, .hljs-meta { color: var(--syn-constant); }
-.hljs-deletion { color: var(--sidebar-active); }
+.hljs-comment, .hljs-quote { color: var(--g-comment); font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-meta .hljs-keyword { color: var(--g-keyword); }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-symbol { color: var(--g-string); }
+.hljs-title, .hljs-title.function_, .hljs-section, .hljs-function { color: var(--g-function); }
+.hljs-type, .hljs-class .hljs-title, .hljs-attr, .hljs-attribute { color: color-mix(in srgb, var(--g-type) 90%, var(--g-text)); }
+.hljs-bullet, .hljs-link { color: var(--g-accent); }
+.hljs-number, .hljs-literal, .hljs-variable.constant_, .hljs-meta { color: var(--g-constant); }
+.hljs-deletion { color: var(--g-error); }
 
 .content table { display: block; overflow-x: auto; }
 
 .content td code { white-space: nowrap; }
 
 .content td { vertical-align: top; }
+
+/* Room for the status line under what scrolls. */
+.sidebar { bottom: var(--status-height); }
+
+.page { padding-bottom: var(--status-height); }
+
+@media print {
+  .page { padding-bottom: 0; }
+}
+
+/* mdBook's other themes aren't Greed's. */
+.theme-popup li:has(#mdbook-theme-rust, #mdbook-theme-coal, #mdbook-theme-ayu) { display: none; }

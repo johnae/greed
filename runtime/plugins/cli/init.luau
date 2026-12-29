@@ -235,7 +235,7 @@ M.docs = require("@self/docs")
 
 greed.cli({
 	name = "reference",
-	doc = "Write reference pages for the loaded plugins, their commands, keys and options, and the Luau API, as Markdown",
+	doc = "Write reference pages for the loaded plugins, their commands, keys and options, and the Luau API, as Markdown, and Greed's own themes as CSS",
 	usage = "DIR",
 	run = function(args)
 		local dir = args[1]

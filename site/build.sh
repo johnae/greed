@@ -27,8 +27,10 @@ XDG_CONFIG_HOME=$scratch/config XDG_STATE_HOME=$scratch/state \
 
 rm -rf "$out"
 mkdir -p "$out"
+# The colours of Greed's own themes, which every page is in.
+mv "$book/src/reference/themes.css" "$out/"
 mdbook build "$book" --dest-dir "$out/docs"
-cp "$root/site/index.html" "$root/site/style.css" "$out/"
+cp "$root/site/index.html" "$root/site/style.css" "$root/site/status.css" "$out/"
 cp -r "$root/site/assets" "$out/"
 echo "greed.rs" > "$out/CNAME"
 echo "built $out"

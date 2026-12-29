@@ -1,0 +1,76 @@
+/* The status line, Greed's own, along the bottom of the front page and of
+   every page of the docs: the same links in the same places. What the two
+   stylesheets share is here too. */
+
+:root {
+  --g-quiet: color-mix(in srgb, var(--g-text) 74%, var(--g-bg));
+  --g-edge: color-mix(in srgb, var(--g-text) 30%, var(--g-bg));
+  --status-height: 44px;
+  /* What you tab to stays clear of the line. */
+  scroll-padding-bottom: var(--status-height);
+}
+
+.status {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  height: var(--status-height);
+  padding: 0 10px;
+  border-top: 1px solid var(--g-rule);
+  background: var(--g-raised);
+  color: var(--g-text);
+  font: 14px/1 "Greed Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  white-space: nowrap;
+}
+
+/* A tap as high as the line. */
+.status a {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  color: var(--g-quiet);
+  text-decoration: none;
+}
+
+.status a:hover { color: var(--g-text); }
+
+.status a[aria-current] { color: var(--g-text); font-weight: 700; }
+
+.status a:focus-visible { outline: 2px solid var(--g-accent); outline-offset: -2px; }
+
+.status .mode,
+.status .home span {
+  padding: 7px 14px;
+  border-radius: 14px;
+  background: var(--g-mode);
+  color: var(--g-bg);
+  font-weight: 700;
+}
+
+.status .home { margin-left: auto; }
+
+.status .home span { background: var(--g-session); }
+
+/* The page's file, as Greed's own line says which you're in. */
+.status .file { flex: 1; color: var(--g-quiet); text-align: right; overflow: hidden; text-overflow: ellipsis; }
+
+@media (max-width: 640px) {
+  .status .file { display: none; }
+}
+
+/* What doesn't fit goes from the end; the pills stay. */
+@media (max-width: 420px) {
+  .status { gap: 14px; font-size: 13px; }
+  .status .mode, .status .home span { padding-inline: 11px; }
+}
+
+@media (max-width: 379px) {
+  .status .source { display: none; }
+}
+
+@media print {
+  .status { display: none; }
+}

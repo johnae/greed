@@ -1,49 +1,24 @@
-/* greed.rs: the landing page. One reading column on warm paper, with a
-   terracotta accent; the recordings use Greed's own warm theme, `greed`. */
+/* greed.rs: the landing page. One reading column in the colours of Greed's
+   own themes, `greed-light` or `greed`; the recordings use `greed`. The
+   colours (--g-bg and so on) are written from the themes as the site is
+   built, and the status line is the docs' too. */
 
 @import url("/assets/fonts/fonts.css");
+@import url("/themes.css");
+@import url("/status.css");
 
 :root {
-  --bg: #f6f1e7;
-  --ink: #2b2420;
-  --muted: #6b5f55;
-  --line: #e3d8c6;
-  --accent: #a8481f;
-  --accent-hover: #7e3414;
-  --code-bg: #eee5d4;
-  --kbd-bg: #fffbf3;
-  --kbd-line: #d9ccb6;
-  --frame-bg: #ece3d2;
-  --button-bg: #2b2420;
-  --button-ink: #f6f1e7;
-  --syn-comment: #6a5d50;
-  --syn-keyword: #8a3a1a;
-  --syn-string: #4f6b2a;
-  --syn-function: #2f5b7a;
+  --bg: var(--g-bg);
+  --ink: var(--g-text);
+  --muted: var(--g-quiet);
+  --line: var(--g-rule);
+  --accent: var(--g-accent);
+  --accent-hover: color-mix(in srgb, var(--g-accent) 70%, var(--g-text));
+  --code-bg: var(--g-raised);
+  --kbd-bg: var(--g-bg);
+  --kbd-line: var(--g-edge);
   --serif: "Source Serif 4", Georgia, "Iowan Old Style", serif;
   --mono: "Greed Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
-  color-scheme: light dark;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1f1a16;
-    --ink: #ede4d6;
-    --muted: #b3a594;
-    --line: #3a322b;
-    --accent: #e08a5f;
-    --accent-hover: #f2aa82;
-    --code-bg: #2a231e;
-    --kbd-bg: #2e2620;
-    --kbd-line: #4a4038;
-    --frame-bg: #29221d;
-    --button-bg: #ede4d6;
-    --button-ink: #1f1a16;
-    --syn-comment: #a0917f;
-    --syn-keyword: #e89a72;
-    --syn-string: #b5c58a;
-    --syn-function: #8fb4d0;
-  }
 }
 
 * { box-sizing: border-box; }
@@ -101,19 +76,15 @@ pre {
 
 pre code { background: none; padding: 0; font-size: inherit; }
 
-.c { color: var(--syn-comment); font-style: italic; }
-.k { color: var(--syn-keyword); }
-.s { color: var(--syn-string); }
-.f { color: var(--syn-function); }
+.c { color: var(--g-comment); font-style: italic; }
+.k { color: var(--g-keyword); }
+.s { color: var(--g-string); }
+.f { color: var(--g-function); }
 .prompt { color: var(--accent); }
 
 /* The bar across the top. */
 .bar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 28px;
   max-width: 1040px;
   margin: 0 auto;
   padding: 22px 32px;
@@ -132,12 +103,6 @@ pre code { background: none; padding: 0; font-size: inherit; }
 .brand img { display: block; width: 30px; height: 30px; }
 
 .brand:hover { color: var(--ink); }
-
-.bar nav { display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 16px; }
-
-.bar nav a { color: var(--muted); text-decoration: none; }
-
-.bar nav a:hover { color: var(--ink); }
 
 /* One column of text, with a narrow note beside each section that drops
    below it when there's no room. */
@@ -219,13 +184,13 @@ h2 {
   min-height: 46px;
   padding: 0 22px;
   border-radius: 999px;
-  background: var(--button-bg);
-  color: var(--button-ink);
+  background: var(--ink);
+  color: var(--bg);
   font-weight: 600;
   text-decoration: none;
 }
 
-.button:hover { color: var(--button-ink); opacity: 0.88; }
+.button:hover { color: var(--bg); opacity: 0.88; }
 
 .contents { flex: 0 1 220px; padding-top: 18px; }
 
@@ -270,7 +235,7 @@ footer {
   gap: 8px 22px;
   max-width: 920px;
   margin: 0 auto;
-  padding: 32px 32px 56px;
+  padding: 32px 32px calc(var(--status-height) + 44px);
   font-size: 15px;
 }
 
@@ -292,7 +257,7 @@ footer a:hover { color: var(--ink); }
   aspect-ratio: 1280 / 800;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--frame-bg);
+  background: var(--code-bg);
   cursor: zoom-in;
 }
 
@@ -306,7 +271,7 @@ footer a:hover { color: var(--ink); }
   outline: none;
 }
 
-.enlarged::backdrop { background: rgba(31, 26, 22, 0.88); }
+.enlarged::backdrop { background: rgb(0 0 0 / 0.85); }
 
 .enlarged video {
   display: block;
@@ -314,7 +279,7 @@ footer a:hover { color: var(--ink); }
   height: auto;
   aspect-ratio: 1280 / 800;
   border-radius: 10px;
-  background: var(--frame-bg);
+  background: var(--code-bg);
 }
 
 @media (max-width: 800px) {
@@ -326,8 +291,4 @@ footer a:hover { color: var(--ink); }
   .bar, main, footer { padding-left: 20px; padding-right: 20px; }
   .note { flex-basis: 100%; margin-top: 0; }
   .contents { display: none; }
-}
-
-@media (max-width: 420px) {
-  .bar nav { gap: 8px 18px; }
 }

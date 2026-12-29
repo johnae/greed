@@ -5,6 +5,7 @@
 -- own config loaded they describe your setup too.
 
 local greed = require("@greed")
+local theme = require("@theme")
 
 local M = {}
 
@@ -512,13 +513,61 @@ function M.events(source: string): string
 	return table.concat(out, "\n") .. "\n"
 end
 
---- Writes the reference pages into `dir`, returning what it wrote.
+-- The colours a website in Greed's look needs, by the name each gets in the
+-- CSS and the style it's from.
+local COLORS: { { name: string, style: string, field: "fg" | "bg" } } = {
+	{ name = "bg", style = "ui.text", field = "bg" },
+	{ name = "text", style = "ui.text", field = "fg" },
+	{ name = "raised", style = "ui.float", field = "bg" },
+	{ name = "high", style = "ui.button", field = "bg" },
+	{ name = "rule", style = "ui.rule", field = "fg" },
+	{ name = "accent", style = "ui.statusline.tab", field = "bg" },
+	{ name = "mode", style = "ui.statusline.mode", field = "bg" },
+	{ name = "session", style = "ui.statusline.session", field = "bg" },
+	{ name = "info", style = "diagnostic.message.info", field = "fg" },
+	{ name = "warning", style = "diagnostic.message.warning", field = "fg" },
+	{ name = "error", style = "diagnostic.message.error", field = "fg" },
+	{ name = "comment", style = "comment", field = "fg" },
+	{ name = "keyword", style = "keyword", field = "fg" },
+	{ name = "string", style = "string", field = "fg" },
+	{ name = "function", style = "function", field = "fg" },
+	{ name = "type", style = "type", field = "fg" },
+	{ name = "constant", style = "constant", field = "fg" },
+}
+
+-- Theme `name` as CSS variables, `--g-bg` and so on, for `selector`.
+local function theme_css(name: string, selector: string, scheme: string): string
+	local styles = theme.styles(name)
+	local lines = { `{selector} \{`, `  color-scheme: {scheme};` }
+	for _, color in COLORS do
+		local style: any = styles[color.style]
+		table.insert(lines, `  --g-{color.name}: {style[color.field]};`)
+	end
+	table.insert(lines, "}")
+	return table.concat(lines, "\n")
+end
+
+--- Greed's own themes as CSS variables: the light one, and the dark one for
+--- those whose system is dark. The classes are mdBook's, for the one picked
+--- there; without its script the system decides.
+function M.css(): string
+	return table.concat({
+		"/* Written by `greed reference` from the editor's themes. */",
+		theme_css("greed-light", ":root", "light"),
+		`@media (prefers-color-scheme: dark) \{\n{theme_css("greed", ":root", "dark")}\n}`,
+		theme_css("greed-light", ":root.js.light", "light"),
+		theme_css("greed", ":root.js.navy", "dark"),
+	}, "\n\n") .. "\n"
+end
+
+--- Writes the reference pages into `dir`, and the colours for a site that
+--- shows them (`themes.css`), returning what it wrote.
 function M.write(dir: string): { string }
 	local core = greed.plugin.dirs().core
 	local types = core
 		and greed.fs.read((string.gsub(core, "plugins/core$", "types/greed/init.luau")))
 	local pages: { [string]: string } =
-		{ ["plugins.md"] = M.plugins(), ["options.md"] = M.options() }
+		{ ["plugins.md"] = M.plugins(), ["options.md"] = M.options(), ["themes.css"] = M.css() }
 	if types then
 		pages["api.md"] = M.api(types)
 		pages["events.md"] = M.events(types)

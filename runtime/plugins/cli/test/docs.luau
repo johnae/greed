@@ -6,7 +6,7 @@ test("docs writes the plugins, options and API pages from the running editor", f
 	local dir = t:tempdir({})
 	local written = cli.docs.write(dir)
 	assert(
-		table.concat(written, " ") == "api.md events.md options.md plugins.md",
+		table.concat(written, " ") == "api.md events.md options.md plugins.md themes.css",
 		table.concat(written, " ")
 	)
 	local plugins = greed.fs.read(dir .. "/plugins.md") :: string
@@ -45,6 +45,20 @@ test("docs writes the plugins, options and API pages from the running editor", f
 		),
 		"a method with its doc"
 	)
+end)
+
+test("Greed's own themes come along as CSS, a class for each", function(t)
+	local dir = t:tempdir({})
+	cli.docs.write(dir)
+	local css = greed.fs.read(dir .. "/themes.css") :: string
+	local light = string.match(css, ":root%.js%.light (%b{})")
+	local dark = string.match(css, ":root%.js%.navy (%b{})")
+	assert(light and dark, css)
+	assert(string.find(light, "--g-bg: #fbf7f0;", 1, true), light)
+	assert(string.find(dark, "--g-bg: #221c18;", 1, true), dark)
+	for name, color in string.gmatch(css, "(%-%-g%-%w+): (%S+)") do
+		assert(color and string.match(color, "^#%x%x%x%x%x%x;$"), `{name} is {color}`)
+	end
 end)
 
 test("a plugin's top comment keeps its key lists and code as code", function()
