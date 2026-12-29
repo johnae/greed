@@ -22,6 +22,9 @@ let written = false;
 let unqueues = false;
 // Whether the agent open works and can be stopped.
 let stoppable = false;
+// Whether a message is on its way, and until when the button rests after one.
+let sending = false;
+let rests = 0;
 
 /** The key of the agent open, or null. */
 export const current = () => chat && chat.key;
@@ -59,7 +62,8 @@ export function open(key, about) {
 export function follow() {
   if (!chat) return;
   // Whether a message on its way got there shows in the transcript.
-  $("send").disabled = false;
+  sending = false;
+  showSend();
   chat.again = true;
   // Its answer went with the connection it was asked on.
   chat.asked = null;
@@ -310,7 +314,7 @@ function showState() {
   // Only once its project has docs to show.
   $("docs-open").hidden = !written || !chat || !docs.has(chat.key);
   $("photo").hidden = !images || !session || !session.images;
-  stoppable = /^(working|waiting)$/.test(state) && Boolean(session?.stops);
+  stoppable = state === "working" && Boolean(session.stops);
   showSend();
   showQueued();
 }
@@ -544,13 +548,17 @@ export function heard(message) {
       $("message").value = "";
       grow();
       showSlash();
-      showSend();
+      // A second tap on Send must not land on Stop.
+      rests = Date.now() + ANSWER_PAUSE;
+      setTimeout(showSend, ANSWER_PAUSE);
     } else if (message.of === "unqueue") {
       takenBack(message.text);
     }
-    $("send").disabled = false;
+    sending = false;
+    showSend();
   } else if (message.type === "error") {
-    $("send").disabled = false;
+    sending = false;
+    showSend();
     note(message.message, "problem");
     if (message.of === "answer") redrawQuestions();
   } else return false;
@@ -604,14 +612,17 @@ function grow() {
 
 // While it works and there's nothing to send, the send button stops it
 // instead; something typed or picked makes it send again, queued.
-const stops = () => stoppable && !$("message").value.trim() && photos.count() === 0;
-
 function showSend() {
   const button = $("send");
-  const stop = stops();
+  const something = $("message").value.trim() !== "" || photos.count() > 0;
+  const stop = stoppable && !something && !sending && Date.now() >= rests;
   button.textContent = stop ? "Stop" : "Send";
+  button.setAttribute("aria-label", stop ? "Stop the agent" : "Send");
   button.classList.toggle("stop", stop);
+  button.disabled = sending || (!something && !stop);
 }
+
+const stop = () => send({ type: "stop", agent: chat.key });
 
 async function addPhotos(files) {
   note(null);
@@ -655,7 +666,13 @@ export function setup(sender, opened) {
     addPhotos(files);
   });
   box.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.isComposing || event.shiftKey) return;
+    if (event.isComposing) return;
+    if (event.key === "Escape") {
+      if (!$("slash").hidden) $("slash").hidden = true;
+      else if (stoppable) stop();
+      return;
+    }
+    if (event.key !== "Enter" || event.shiftKey) return;
     // With a keyboard enter sends, as in the editor; on a phone it's a new
     // line, and the button sends.
     if (event.ctrlKey || event.metaKey || matchMedia("(pointer: fine)").matches) {
@@ -663,15 +680,18 @@ export function setup(sender, opened) {
       $("composer").requestSubmit();
     }
   });
+  // The keyboard stays up.
+  $("send").addEventListener("pointerdown", (event) => event.preventDefault());
+  // Only the button stops it: enter in an empty box does nothing.
+  $("send").addEventListener("click", (event) => {
+    if (!event.currentTarget.classList.contains("stop")) return;
+    event.preventDefault();
+    stop();
+  });
   $("composer").addEventListener("submit", (event) => {
     event.preventDefault();
     const text = box.value.trim();
-    if (!chat || $("send").disabled) return;
-    // Only the button stops it: enter in an empty box does nothing.
-    if (stops()) {
-      if (event.submitter === $("send")) send({ type: "stop", agent: chat.key });
-      return;
-    }
+    if (!chat || sending) return;
     if (photos.busy()) {
       note("The photos aren't ready yet.");
       return;
@@ -683,7 +703,8 @@ export function setup(sender, opened) {
     for (const data of pictures) send({ type: "photo", data });
     if (send({ type: "send", agent: chat.key, text })) {
       chat.sent = true;
-      $("send").disabled = true;
+      sending = true;
+      showSend();
       note(null);
     } else {
       note("Not connected. Send it once it is.", "problem");

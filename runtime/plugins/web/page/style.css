@@ -397,7 +397,8 @@ button.steps { width: 100%; border: 0; background: none; text-align: left; }
 .state.waiting { background: var(--waiting); }
 .state.failed { background: var(--failed); }
 .doing { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.6; }
-#send.stop { background: var(--failed); }
+/* Outlined, so it differs from Send by more than its colour. */
+#send.stop { background: none; color: var(--failed); box-shadow: inset 0 0 0 2px var(--failed); }
 
 /* Starting an agent: a sheet over the page. */
 dialog {
