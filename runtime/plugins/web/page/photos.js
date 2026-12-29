@@ -60,13 +60,17 @@ function showPicked() {
     const item = el("li");
     const image = el("img");
     image.src = url;
-    image.alt = `Photo ${i + 1}`;
+    image.alt = "";
+    // Tapped, it shows as large as it goes, to check it's the right one.
+    const look = button("look", "", () => show(url));
+    look.setAttribute("aria-label", `Show photo ${i + 1} larger`);
+    look.append(image);
     const remove = button("remove", "×", () => {
       picked = picked.filter((other) => other !== url);
       showPicked();
     });
     remove.setAttribute("aria-label", `Remove photo ${i + 1}`);
-    item.append(image, remove);
+    item.append(look, remove);
     return item;
   }));
 }

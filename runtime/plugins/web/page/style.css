@@ -348,6 +348,7 @@ button.steps { width: 100%; border: 0; background: none; text-align: left; }
 
 .photos { flex: 0 0 100%; display: flex; gap: 8px; margin: 0; padding: 0; overflow-x: auto; list-style: none; }
 .photos li { position: relative; flex: none; }
+.photos .look { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .photos img { display: block; width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
 .photos .remove { position: absolute; top: 0; right: 0; width: 32px; height: 32px; border: 0; border-radius: 0 8px; background: var(--bg); font-size: 18px; line-height: 1; }
 #photo { flex: none; width: 44px; padding: 0; font-size: 24px; font-weight: 400; }
@@ -396,7 +397,10 @@ button.steps { width: 100%; border: 0; background: none; text-align: left; }
 .state.waiting { background: var(--waiting); }
 .state.failed { background: var(--failed); }
 .doing { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.6; }
-.stop { min-height: 40px; border-radius: 20px; padding: 0 14px; margin-left: auto; background: var(--high); color: var(--failed); }
+/* A pill like the state beside it; what takes the tap reaches past it, so
+   it's still easy to hit with a thumb. */
+.stop { position: relative; margin-left: auto; background: var(--failed); color: var(--bg); }
+.stop::after { content: ""; position: absolute; inset: -9px -4px; }
 .stop:not([hidden]) + .host { margin-left: 0; }
 
 /* Starting an agent: a sheet over the page. */
@@ -472,7 +476,7 @@ dialog.small { height: fit-content; max-height: 70dvh; }
   .chat-head { padding-left: 16px; }
   .back { display: none; }
   .statusline { min-height: 44px; }
-  .tab, .stop { min-height: 32px; }
+  .tab { min-height: 32px; }
   .state { margin-left: 12px; }
   dialog { margin: auto; border-radius: 14px; }
   #docs { width: min(94vw, 50rem); height: 92dvh; border-radius: 14px; padding-inline: 32px; }
