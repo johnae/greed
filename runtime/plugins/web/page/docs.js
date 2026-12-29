@@ -16,6 +16,8 @@ let files = false;
 // change.
 const counts = new Map();
 let counted = () => {};
+// Whether there's room to read a doc beside the chat.
+const beside = matchMedia("(min-width: 1200px)");
 
 /** Whether the project `agent` works in has docs, as last heard. */
 export const has = (agent) => (counts.get(agent) || 0) > 0;
@@ -48,13 +50,21 @@ function go(name, listed) {
   media.reset((path, from) => send({ type: "doc-file", agent: reading.agent, name, path, from }));
   $("doc").hidden = name === null;
   tell("docs-note", "Opening…");
+  // What was tapped may be gone now, and esc closes it only from inside.
+  $("docs-title").focus();
   ask();
+}
+
+// Beside the chat when there's room, where the chat goes on; else over it.
+function appear() {
+  if (beside.matches) $("docs").show();
+  else $("docs").showModal();
 }
 
 /** Opens the doc `name` of the project `agent` works in, or their list for null. */
 export function show(agent, name) {
   reading = { agent };
-  if (!$("docs").open) $("docs").showModal();
+  if (!$("docs").open) appear();
   go(name, false);
 }
 
@@ -136,6 +146,15 @@ export function setup(sender, changed) {
   counted = changed;
   $("docs-close").addEventListener("click", close);
   $("docs-back").addEventListener("click", () => go(null, false));
+  // Beside the chat the browser doesn't close it by itself.
+  $("docs").addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !event.isComposing && beside.matches) close();
+  });
+  beside.addEventListener("change", () => {
+    if (!$("docs").open) return;
+    close();
+    appear();
+  });
   $("docs").addEventListener("close", () => {
     // It comes a moment later, when it may be open again.
     if ($("docs").open) return;

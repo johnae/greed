@@ -80,6 +80,18 @@
       <button type="submit" class="button" id="send">Send</button>
     </form>
   </section>
+  <p class="quiet" id="no-chat">Pick an agent to follow it here, or start a new one.</p>
+
+  <dialog id="docs" aria-labelledby="docs-title">
+    <header>
+      <button type="button" class="quiet-button" id="docs-back" hidden>Back</button>
+      <h1 id="docs-title" tabindex="-1" autofocus></h1>
+      <button type="button" class="quiet-button" id="docs-close">Close</button>
+    </header>
+    <p class="note" id="docs-note" role="status" hidden></p>
+    <ul class="rows" id="docs-list" hidden></ul>
+    <article class="doc" id="doc" tabindex="0" aria-labelledby="docs-title" hidden></article>
+  </dialog>
 </main>
 
 <footer class="statusline">
@@ -124,17 +136,6 @@
   <p class="note" id="choose-about" hidden></p>
   <ul class="rows" id="choose-list"></ul>
   <p class="quiet" id="choose-none" hidden></p>
-</dialog>
-
-<dialog id="docs" aria-labelledby="docs-title">
-  <header>
-    <button type="button" class="quiet-button" id="docs-back" hidden>Back</button>
-    <h1 id="docs-title" tabindex="-1" autofocus></h1>
-    <button type="button" class="quiet-button" id="docs-close">Close</button>
-  </header>
-  <p class="note" id="docs-note" role="status" hidden></p>
-  <ul class="rows" id="docs-list" hidden></ul>
-  <article class="doc" id="doc" tabindex="0" aria-labelledby="docs-title" hidden></article>
 </dialog>
 
 <dialog id="background" class="small" aria-labelledby="background-title">

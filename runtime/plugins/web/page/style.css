@@ -131,6 +131,9 @@ body:not([data-chat]) .chat { display: none; }
 
 .view > header, dialog > header { display: flex; align-items: center; gap: 8px; min-height: 48px; margin-bottom: 8px; }
 .view > header h1, dialog > header h1 { flex: 1; }
+/* In line with what's under it. */
+.view > :is(header, .quiet), #machines :is(h2, .quiet) { padding-left: calc(var(--gutter) - 16px); }
+#no-chat { display: none; }
 
 .rows { list-style: none; margin: 0 -16px; padding: 0; }
 
@@ -200,7 +203,7 @@ button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 .option.picked { box-shadow: inset 0 0 0 2px var(--accent); }
 .own-words { background: var(--bg); }
 
-.session { display: flex; flex-direction: column; padding: 8px 16px; }
+.session { display: flex; flex-direction: column; padding: 8px 16px 8px var(--gutter); }
 .session .name { font-family: var(--mono); font-size: 15px; }
 .session .where { overflow-wrap: anywhere; }
 
@@ -532,11 +535,11 @@ dialog.small { height: fit-content; max-height: 70dvh; }
 .todo-when label { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
 .todo-when .field, .field.when { width: auto; font-size: 14px; }
 .todo-when .button { margin-left: auto; }
-.todo { display: flex; gap: 12px; padding: 10px 16px; }
+.todo { display: flex; padding: 10px 16px 10px 0; }
 .todo.ticked { opacity: 0.5; }
 .todo.ticked .todo-text { text-decoration: line-through; }
 /* As big as a finger needs, its box smaller. */
-.tick { flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin: -8px -8px 0 -10px; border: 0; background: none; }
+.tick { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin: -9px -5px; border: 0; background: none; }
 .tick::before { content: ""; width: 20px; height: 20px; border: 2px solid var(--muted); border-radius: 5px; }
 .tick:hover::before { border-color: var(--accent); }
 .todo.ticked .tick::before { background: var(--accent); border-color: var(--accent); }
@@ -547,16 +550,42 @@ dialog.small { height: fit-content; max-height: 70dvh; }
 .todo-meta .overdue { color: var(--failed); }
 .remind-add { padding: 4px 0; border: 0; background: none; color: var(--accent); font-size: 13px; }
 
-/* With room for both, the list stays beside the chat. */
+/* With room for both, a drawer with all of the views stays beside the chat,
+   as the editor's, and a line marks the chat as what you're at. */
 @media (min-width: 900px) {
-  main { grid-template-columns: 22rem minmax(0, 1fr); }
-  .views { border-right: 1px solid var(--rule); }
-  .chat { grid-area: 1 / 2; }
+  main { grid-template-columns: 300px minmax(0, 1fr); }
+  .views { overflow-y: auto; background: var(--sunk); }
+  body:not([data-view="pair"]) .view:not(#pair) { display: block; flex: none; overflow: visible; padding-block: 8px 16px; }
+  .view > header { min-height: 44px; margin-bottom: 0; }
+  .view > header h1, #machines h2 { font: 14px/22px var(--mono); color: var(--muted); }
+  #machines h2 { margin-top: 8px; color: var(--text); }
+  .view > header :is(.button, .quiet-button) { padding: 0 4px; background: none; }
+  .view > header .button { color: var(--accent); }
+  .row.waiting:not([aria-current]), .ask { background: none; }
+  .statusline nav { display: none; }
+  .chat, #no-chat { grid-area: 1 / 2; border-left: 3px solid var(--accent); }
+  body:not([data-chat], [data-view="pair"]) #no-chat { display: block; margin: 0; padding: 20px var(--gutter); border-color: transparent; }
   .statusline { height: 40px; border-top: 1px solid var(--rule); }
   dialog { margin: auto; border-radius: 14px; }
   #docs { width: min(94vw, 50rem); height: 92dvh; border-radius: 14px; padding-inline: 32px; }
   .doc { margin-inline: -32px; padding-inline: 32px; }
-  button.row:hover, .project:hover:enabled { background: var(--high); }
+  .views button.row:hover, .project:hover:enabled { background: var(--high); }
+}
+/* And with room for three, a doc beside the chat. */
+@media (min-width: 1200px) {
+  main:has(> #docs[open]:not(:modal)) { grid-template-columns: 300px minmax(0, 1fr) 430px; }
+  #docs:not(:modal) {
+    position: static;
+    grid-area: 1 / 3;
+    width: auto;
+    height: auto;
+    min-height: 0;
+    margin: 0;
+    border-radius: 0;
+    background: var(--sunk);
+  }
+  #docs:not(:modal) h1 { font: 14px/22px var(--mono); color: var(--muted); }
+  #docs:not(:modal) :is(pre, code, .copy) { background: var(--bg); }
 }
 @media (max-width: 899px) {
   body[data-chat]:not([data-sheet]) .views { display: none; }

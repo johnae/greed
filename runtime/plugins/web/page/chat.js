@@ -72,6 +72,8 @@ function putAway() {
 
 export function open(key, about) {
   putAway();
+  // One open beside the chat was the last agent's.
+  docs.close();
   chat = { key, about, first: 0, entries: [], nodes: [], open: new Set(), steps: new Set(), lines: new Map(), shown: new Map(), asking: "", session: null };
   atEnd = true;
   photos.reset((image) => send({ type: "image", agent: key, image }));

@@ -255,9 +255,9 @@ $("chat-state").addEventListener("click", () => {
   const list = $("agent-list");
   (list.querySelector("[aria-current]") ?? list.querySelector("button"))?.focus();
 });
-$("main").addEventListener("click", (event) => {
-  // By its path: what's tapped in the sheet may be gone from it by now.
-  if (!event.composedPath().includes($("views"))) closeSheet();
+$("main").addEventListener("click", ({ target }) => {
+  // What's behind the sheet takes no taps, so they land on what's around it.
+  if (target === $("main")) closeSheet();
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !event.isComposing && !document.querySelector("dialog[open]")) closeSheet();

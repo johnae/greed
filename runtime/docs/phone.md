@@ -13,6 +13,10 @@ top. Tap how it's doing and your agents, todos and machines come up over
 the chat: pick another agent, or tap outside, press `esc` or go back to
 stay. Going back from the chat itself leads to the list.
 
+In a wide window your agents, todos and machines stay in a drawer beside
+the chat, and in a wider one a doc opens on its other side, so you can read
+it while the chat goes on.
+
 The marks beside a chat are the editor's: `›` you, `✓` done, `●` working,
 `◆` waits for you, `✗` failed, `…` a thought. What the agent does now is
 the last line, with how long it has taken.
