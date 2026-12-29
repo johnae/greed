@@ -17,7 +17,8 @@ it works:
   for a new line). While the agent works, the message waits its turn,
   dimmed at the end, and Edit takes it back to the box to change or
   delete; while it asks something, the message rejects that and says what
-  to do instead, as in the editor.
+  to do instead, as in the editor. With nothing in the box while it works,
+  Send is Stop.
 - A question shows the whole of what you'd allow, as it's written (characters
   you wouldn't see are spelled out, like `⟨U+202E⟩`), and its answers as
   buttons. With text in the box, a

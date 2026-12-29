@@ -20,6 +20,8 @@ let choices = false;
 let written = false;
 // Whether it takes back messages queued for an agent.
 let unqueues = false;
+// Whether the agent open works and can be stopped.
+let stoppable = false;
 
 /** The key of the agent open, or null. */
 export const current = () => chat && chat.key;
@@ -308,7 +310,8 @@ function showState() {
   // Only once its project has docs to show.
   $("docs-open").hidden = !written || !chat || !docs.has(chat.key);
   $("photo").hidden = !images || !session || !session.images;
-  $("stop").hidden = !/^(working|waiting)$/.test(state) || !session.stops;
+  stoppable = /^(working|waiting)$/.test(state) && Boolean(session?.stops);
+  showSend();
   showQueued();
 }
 
@@ -331,6 +334,7 @@ function takenBack(text) {
   box.value = box.value.trim() ? `${text}\n\n${box.value}` : text;
   grow();
   showSlash();
+  showSend();
   box.focus();
 }
 
@@ -540,6 +544,7 @@ export function heard(message) {
       $("message").value = "";
       grow();
       showSlash();
+      showSend();
     } else if (message.of === "unqueue") {
       takenBack(message.text);
     }
@@ -597,6 +602,17 @@ function grow() {
   box.style.height = `${Math.min(box.scrollHeight + 2, 200)}px`;
 }
 
+// While it works and there's nothing to send, the send button stops it
+// instead; something typed or picked makes it send again, queued.
+const stops = () => stoppable && !$("message").value.trim() && photos.count() === 0;
+
+function showSend() {
+  const button = $("send");
+  const stop = stops();
+  button.textContent = stop ? "Stop" : "Send";
+  button.classList.toggle("stop", stop);
+}
+
 async function addPhotos(files) {
   note(null);
   const problem = await photos.add(files);
@@ -606,7 +622,7 @@ async function addPhotos(files) {
 /** Asks with `sender`; `opened(key, about)` shows another agent. */
 export function setup(sender, opened) {
   send = sender;
-  photos.setup();
+  photos.setup(showSend);
   choose.setup(sender, (key, label) => opened(key, { ...chat.about, label }));
   docs.setup(sender, showState);
   $("docs-open").addEventListener("click", () => chat && docs.list(chat.key));
@@ -622,7 +638,6 @@ export function setup(sender, opened) {
     target.value = "";
     addPhotos(files);
   });
-  $("stop").addEventListener("click", () => chat && send({ type: "stop", agent: chat.key }));
   $("unqueue").addEventListener("click", () => chat && send({ type: "unqueue", agent: chat.key }));
   $("chat-background").addEventListener("click", () => {
     showBackground();
@@ -632,6 +647,7 @@ export function setup(sender, opened) {
   const box = $("message");
   box.addEventListener("input", grow);
   box.addEventListener("input", showSlash);
+  box.addEventListener("input", showSend);
   box.addEventListener("paste", (event) => {
     const files = [...event.clipboardData.files].filter((file) => file.type.startsWith("image/"));
     if ($("photo").hidden || files.length === 0) return;
@@ -651,6 +667,11 @@ export function setup(sender, opened) {
     event.preventDefault();
     const text = box.value.trim();
     if (!chat || $("send").disabled) return;
+    // Only the button stops it: enter in an empty box does nothing.
+    if (stops()) {
+      if (event.submitter === $("send")) send({ type: "stop", agent: chat.key });
+      return;
+    }
     if (photos.busy()) {
       note("The photos aren't ready yet.");
       return;

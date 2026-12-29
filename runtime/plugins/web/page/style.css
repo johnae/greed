@@ -397,11 +397,7 @@ button.steps { width: 100%; border: 0; background: none; text-align: left; }
 .state.waiting { background: var(--waiting); }
 .state.failed { background: var(--failed); }
 .doing { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.6; }
-/* A pill like the state beside it; what takes the tap reaches past it, so
-   it's still easy to hit with a thumb. */
-.stop { position: relative; margin-left: auto; background: var(--failed); color: var(--bg); }
-.stop::after { content: ""; position: absolute; inset: -9px -4px; }
-.stop:not([hidden]) + .host { margin-left: 0; }
+#send.stop { background: var(--failed); }
 
 /* Starting an agent: a sheet over the page. */
 dialog {
@@ -486,7 +482,6 @@ dialog.small { height: fit-content; max-height: 70dvh; }
 @media (max-width: 899px) {
   body[data-chat] .view { display: none; }
   [data-chat] .statusline nav { display: none; }
-  [data-chat] .stop:not([hidden]) + .host { display: none; }
 }
 /* With the keyboard up on a small screen, the chat and the box get what room
    there is. */

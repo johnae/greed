@@ -53,7 +53,11 @@ async function shrunk(file) {
   }
 }
 
+// Told when the photos picked change.
+let changed = () => {};
+
 function showPicked() {
+  changed();
   const strip = $("photos");
   strip.hidden = picked.length === 0;
   strip.replaceChildren(...picked.map((url, i) => {
@@ -204,6 +208,11 @@ export function arrived({ image: id, data, kind, why }) {
   }
 }
 
-export function setup() {
+/** How many photos go with the next message. */
+export const count = () => picked.length;
+
+/** Calls `onChange` whenever the photos picked change. */
+export function setup(onChange) {
+  changed = onChange;
   $("picture").addEventListener("click", () => $("picture").close());
 }
