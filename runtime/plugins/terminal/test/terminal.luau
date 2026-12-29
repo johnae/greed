@@ -203,7 +203,7 @@ test("how far a program says it got shows in its terminal's name, until it's don
 	t:run("terminal", {
 		"sh",
 		"-c",
-		"printf '\\033]9;4;1;42\\007going'; read _; printf '\\033]9;4;2;60\\007'; read _; printf '\\033]9;4;0\\007over'; sleep 5",
+		"printf '\\033]9;4;1;42\\007going'; read _; printf '\\033]9;4;2;60\\007'; read _; printf '\\033]9;4;0\\007over'; read _",
 	})
 	local buffer = greed.view():buffer()
 	local function named(wanted: string)
