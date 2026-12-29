@@ -1,7 +1,7 @@
-/* greed.rs: the landing page. One reading column in the colours of Greed's
-   own themes, `greed-light` or `greed`; the recordings use `greed`. The
-   colours (--g-bg and so on) are written from the themes as the site is
-   built, and the status line is the docs' too. */
+/* greed.rs: the front page, in the colours of Greed's own themes,
+   `greed-light` or `greed`; the recordings use `greed`. The colours (--g-bg
+   and so on) are written from the themes as the site is built, and the
+   status line and the commands are the docs' too. */
 
 @import url("/assets/fonts/fonts.css");
 @import url("/themes.css");
@@ -17,8 +17,6 @@
   --code-bg: var(--g-raised);
   --kbd-bg: var(--g-bg);
   --kbd-line: var(--g-edge);
-  --serif: "Source Serif 4", Georgia, "Iowan Old Style", serif;
-  --mono: "Greed Mono", ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
 }
 
 * { box-sizing: border-box; }
@@ -29,7 +27,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 19px/1.65 var(--serif);
+  font: 18px/1.6 var(--serif);
 }
 
 p { margin: 0; text-wrap: pretty; }
@@ -42,7 +40,7 @@ a {
 
 a:hover { color: var(--accent-hover); }
 
-code, kbd, pre { font-family: var(--mono); font-variant-ligatures: none; }
+code, kbd, pre { font-family: var(--mono-font); font-variant-ligatures: none; }
 
 code {
   font-size: 0.84em;
@@ -63,32 +61,69 @@ kbd {
 
 pre {
   margin: 0;
-  overflow-x: auto;
-  padding: 20px 22px;
-  border: 1px solid var(--line);
+  display: flex;
+  min-width: 0;
+  padding: 14px 0;
   border-radius: 10px;
   background: var(--code-bg);
-  color: var(--ink);
-  font-size: 14.5px;
-  line-height: 1.65;
+  font-size: 14px;
+  line-height: 24px;
   tab-size: 2;
 }
 
-pre code { background: none; padding: 0; font-size: inherit; }
+pre code { flex: 1; min-width: 0; overflow-x: auto; padding: 0 16px 0 0; background: none; font-size: inherit; }
 
-.c { color: var(--g-comment); font-style: italic; }
+.lines { flex: none; width: var(--gutter); color: var(--muted); text-align: center; user-select: none; }
+
 .k { color: var(--g-keyword); }
 .s { color: var(--g-string); }
 .f { color: var(--g-function); }
-.prompt { color: var(--accent); }
 
-/* The bar across the top. */
-.bar {
+/* The top: what Greed is, beside an agent's transcript, drawn as Greed draws
+   it, in a pane with your attention. */
+.opening { display: grid; grid-template-columns: minmax(0, 1fr); }
+
+.intro { display: flex; flex-direction: column; gap: 22px; padding: 40px 20px 48px; }
+
+.intro .command { width: 100%; max-width: 520px; margin: 0; }
+
+.agent {
   display: flex;
-  max-width: 1040px;
-  margin: 0 auto;
-  padding: 22px 32px;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 0 18px;
+  border-left: 3px solid var(--accent);
+  background: var(--g-raised);
+  line-height: 28px;
 }
+
+.agent > p { position: relative; padding: 0 18px 0 var(--gutter); }
+
+.agent > .who, .agent > .step { color: var(--muted); font: 14px/22px var(--mono-font); }
+
+.agent > .who { color: var(--accent); }
+
+.agent > .you { padding-block: 10px 11px; background: var(--g-high); }
+
+.agent > :is(.you, .step)::before {
+  position: absolute;
+  left: 0;
+  width: var(--gutter);
+  color: var(--g-mode);
+  font-family: var(--mono-font);
+  text-align: center;
+  content: "✓";
+}
+
+.agent > .you::before { color: var(--accent); font-weight: 600; content: "›"; }
+
+.agent code { background: var(--g-high); }
+
+.input { margin: 4px 18px 0; padding: 10px 16px; border-left: 3px solid var(--g-session); border-radius: 0 12px 12px 0; background: var(--g-high); color: var(--muted); }
+
+.input .model { font: 13px/22px var(--mono-font); }
+
+.input b { color: var(--ink); }
 
 .brand {
   display: flex;
@@ -104,105 +139,39 @@ pre code { background: none; padding: 0; font-size: inherit; }
 
 .brand:hover { color: var(--ink); }
 
-/* One column of text, with a narrow note beside each section that drops
-   below it when there's no room. */
 main {
   display: flex;
   flex-direction: column;
-  gap: 96px;
-  max-width: 920px;
+  gap: 72px;
+  max-width: 1234px;
   margin: 0 auto;
-  padding: 0 32px 40px;
+  padding: 56px 20px calc(var(--status-height) + 72px);
 }
 
-main > section {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 16px 56px;
-}
+/* What it is on the left, the thing itself on the right. */
+main > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px 64px; align-items: start; }
 
-.text {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  flex: 1 1 520px;
-  max-width: 640px;
-  min-width: 0;
-}
+section, .about { scroll-margin-top: 24px; }
 
-.note {
-  flex: 0 1 220px;
-  margin-top: 70px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 15px;
-  line-height: 1.55;
-}
+.text { display: flex; flex-direction: column; gap: 16px; max-width: 62ch; }
+
+.text + .text { max-width: none; }
 
 h1 {
-  margin: 0;
-  font-size: 52px;
+  margin: 28px 0 0;
+  max-width: 11em;
+  font-size: clamp(38px, 4.3vw, 62px);
   font-weight: 600;
-  line-height: 1.1;
-  letter-spacing: -0.015em;
+  line-height: 1.05;
+  letter-spacing: -0.022em;
   text-wrap: balance;
 }
 
-h2 {
-  margin: 0;
-  font-size: 30px;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.005em;
-}
+h2 { margin: 0; font-size: clamp(27px, 2.6vw, 34px); font-weight: 600; line-height: 1.15; }
 
-.num { color: var(--accent); font-size: 18px; font-style: italic; }
+.lead { max-width: 32em; font-size: 20px; line-height: 1.5; }
 
-.lead { font-size: 23px; line-height: 1.5; }
-
-
-/* The opening: the letter, and what's on the page beside it. */
-.opening { padding-top: 64px; gap: 32px 56px; }
-
-.opening .text { gap: 22px; }
-.opening .features { margin: -10px 0 0; padding-left: 20px; display: grid; gap: 6px; }
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 28px;
-  padding-top: 6px;
-  font-size: 18px;
-}
-
-.button {
-  display: inline-flex;
-  align-items: center;
-  min-height: 46px;
-  padding: 0 22px;
-  border-radius: 999px;
-  background: var(--ink);
-  color: var(--bg);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.button:hover { color: var(--bg); opacity: 0.88; }
-
-.contents { flex: 0 1 220px; padding-top: 18px; }
-
-.contents .label {
-  margin-bottom: 10px;
-  color: var(--muted);
-  font-size: 14px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.contents ol { margin: 0; padding-left: 1.3em; color: var(--muted); font-size: 16px; line-height: 1.9; }
+.small { color: var(--muted); font-size: 16px; }
 
 /* The editing styles, one row each. */
 .styles { margin: 0; border-top: 1px solid var(--line); }
@@ -221,32 +190,45 @@ h2 {
 
 .links { display: flex; flex-wrap: wrap; gap: 10px 26px; font-size: 18px; }
 
-.closing {
-  flex-direction: column;
-  gap: 14px;
-  max-width: 640px;
-  padding-top: 40px;
-  border-top: 1px solid var(--line);
+/* The tools, and the recording of the picked one. */
+.tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+
+.about { position: relative; color: var(--muted); font-size: 17px; line-height: 1.5; }
+
+.about h3 { margin: 0; color: var(--ink); font-size: 18px; font-weight: 600; }
+
+.picking { gap: 0; }
+
+.picking .about { padding: 12px 14px 13px var(--gutter); border-bottom: 1px solid var(--line); }
+
+.picking .about:has([aria-pressed="true"]) { background: var(--g-high); }
+
+.picking .about:has([aria-pressed="true"])::before {
+  position: absolute;
+  left: 0;
+  width: var(--gutter);
+  color: var(--accent);
+  font: 600 16px/27px var(--mono-font);
+  text-align: center;
+  content: "›";
+  content: "›" / "";
 }
 
-footer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 22px;
-  max-width: 920px;
-  margin: 0 auto;
-  padding: 32px 32px calc(var(--status-height) + 44px);
-  font-size: 15px;
-}
+.about button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 
-footer a { color: var(--muted); }
+/* The whole row picks it, but for its link. */
+.about button::after { position: absolute; inset: 0; content: ""; }
 
-footer a:hover { color: var(--ink); }
+.about button:focus-visible { outline: none; }
 
-/* The first recording, as wide as the column allows. */
-.hero { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+.about button:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-.hero figcaption { color: var(--muted); font-size: 15px; font-style: italic; }
+.about a { position: relative; z-index: 1; }
+
+/* The plain accent is too faint on the picked row. */
+.picking .about:has([aria-pressed="true"]) a { color: var(--accent-hover); }
+
+.picking .shot { margin: 16px 0; }
 
 /* A recording of Greed, drawn as its window draws it. A click shows it
    larger. */
@@ -260,6 +242,8 @@ footer a:hover { color: var(--ink); }
   background: var(--code-bg);
   cursor: zoom-in;
 }
+
+.shot[hidden] { display: none; }
 
 .enlarged {
   padding: 0;
@@ -282,13 +266,23 @@ footer a:hover { color: var(--ink); }
   background: var(--code-bg);
 }
 
-@media (max-width: 800px) {
-  body { font-size: 17px; }
-  h1 { font-size: 38px; }
-  h2 { font-size: 26px; }
-  .lead { font-size: 20px; }
-  main { gap: 72px; }
-  .bar, main, footer { padding-left: 20px; padding-right: 20px; }
-  .note { flex-basis: 100%; margin-top: 0; }
-  .contents { display: none; }
+/* The laptop and the phone, side by side. */
+#phone .shot { aspect-ratio: 16 / 9; }
+
+@media (min-width: 800px) {
+  .intro, main { padding-inline: clamp(32px, 4.5vw, 65px); }
+  main { gap: 112px; padding-top: 80px; }
+  main > section { grid-template-columns: minmax(0, 7fr) minmax(0, 9fr); }
+  main > :is(.wide, .more) { grid-template-columns: minmax(0, 1fr); }
+  .tools { grid-template-columns: minmax(0, 7fr) minmax(0, 9fr); gap: 32px 64px; }
+  .picking { gap: 0 64px; align-items: start; }
+  /* A link to a row leaves the recording beside it in view too. */
+  .picking .about { grid-column: 1; scroll-margin-top: 55vh; }
+  .picking .shot { grid-column: 2; grid-row: 1 / span 5; margin: 0; }
+}
+
+@media (min-width: 1000px) {
+  .opening { grid-template-columns: minmax(0, 1.19fr) minmax(0, 1fr); }
+  .agent { justify-content: flex-end; min-height: 660px; }
+  .agent > .who { margin-bottom: auto; }
 }
