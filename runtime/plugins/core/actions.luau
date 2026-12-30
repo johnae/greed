@@ -225,24 +225,108 @@ local function asked(f: ((target: Target) -> string?)?, target: Target): string?
 	return if ok then said else nil
 end
 
---- Has `wrap` run each review of an agent's actions, e.g. to show that the
---- agent waits on you: it gets what's asked, in words, what shows the
---- review and waits for it, and what closes it, running none. Returns what
---- takes `wrap` out again.
-function M.around_review(wrap: (
-	what: string,
-	review: () -> { boolean }?,
-	close: () -> ()
-) -> { boolean }?): () -> ()
-	return require("./review").around(wrap)
+-- As questions.luau has it.
+type Ask = (
+	question: {
+		title: string,
+		why: string?,
+		warning: string?,
+		shows: string?,
+		language: string?,
+		notice: string?,
+		only_here: boolean?,
+		choices: { { name: string, key: string, refuses: boolean? } },
+	},
+	what: string
+) -> number?
+
+-- What asks you about an agent's actions; without it they're refused.
+local ask: Ask? = nil
+
+--- Has `asks` ask you whether an agent may run an action that destroys or
+--- stops something: questions.luau, which needs this module itself.
+function M.asks_with(asks: Ask)
+	ask = asks
+end
+
+local function add(list: { string }, said: string?)
+	if said then
+		table.insert(list, said)
+	end
+end
+
+-- Asks you whether an agent may run `action` on `targets`, one after
+-- another, each with what comes after it, so you can allow or refuse the
+-- rest at once. Gives back those you allowed.
+local function allowed(action: Action, targets: { Target }): { Target }
+	local out: { Target } = {}
+	if ask == nil then
+		return out
+	end
+	for i, target in targets do
+		local rest = #targets - i
+		local parts: { string } = {}
+		add(parts, asked(action.shows, target))
+		local warnings: { string } = {}
+		add(warnings, asked(action.warns, target))
+		if rest > 0 then
+			local after: { string } = { "After this:" }
+			for n = i + 1, #targets do
+				local other = targets[n]
+				local says, warning = asked(action.says, other), asked(action.warns, other)
+				table.insert(after, `{action.name} {other.label}{if says then `   {says}` else ""}`)
+				add(after, asked(action.shows, other))
+				if warning then
+					table.insert(warnings, `{other.label}: {warning}`)
+				end
+			end
+			table.insert(parts, table.concat(after, "\n"))
+		end
+		local what = `{action.name} {target.label}`
+		local picked = ask({
+			title = `An agent asks to {what}{if #targets > 1 then ` ({i} of {#targets})` else ""}`,
+			why = asked(action.says, target),
+			warning = if #warnings > 0 then table.concat(warnings, "; ") else nil,
+			shows = if #parts > 0 then table.concat(parts, "\n\n") else nil,
+			choices = if rest == 0
+				then {
+					{ key = "y", name = "Allow" },
+					{ key = "n", name = "Deny", refuses = true },
+				}
+				else {
+					{ key = "y", name = "Allow" },
+					{ key = "n", name = "Not this one" },
+					{ key = "a", name = `Allow it and the {rest} after` },
+					{
+						key = "d",
+						name = if i == 1 then "Deny them all" else "Deny the rest",
+						refuses = true,
+					},
+				},
+		}, what)
+		if picked == nil then
+			-- Taken back: its agent stopped, so not even those allowed run.
+			return {}
+		elseif picked == 1 then
+			table.insert(out, target)
+		elseif picked == 3 then
+			return table.move(targets, i, #targets, #out + 1, out)
+		elseif picked ~= 2 then
+			return out
+		end
+	end
+	return out
 end
 
 --- Asks before `action`, one that destroys or stops something, runs on
---- `targets` for `by`: one of yours with a y/n, several or an agent's in a
---- review listing what each will do, as is one that `shows` more than a
---- line holds. Gives back those it may run on.
+--- `targets` for `by`: one of yours with a y/n, several, or one that
+--- `shows` more than a line holds, in a review listing what each will do.
+--- An agent's are questions you can answer from anywhere (questions.luau).
+--- Gives back those it may run on.
 function M.confirm(action: Action, targets: { Target }, by: string?): { Target }
-	if #targets == 1 and (by or "you") == "you" and action.shows == nil then
+	if by == "agent" then
+		return allowed(action, targets)
+	elseif #targets == 1 and action.shows == nil then
 		local target = targets[1]
 		local warning = asked(action.warns, target)
 		greed.echo(`{action.name} {target.label}{if warning then " - " .. warning else ""}? y/n`)
@@ -259,9 +343,7 @@ function M.confirm(action: Action, targets: { Target }, by: string?): { Target }
 			shows = asked(action.shows, target),
 		})
 	end
-	local who = if by == "agent" then "An agent asks to " else ""
-	local ticked = require("./review").ask(`{who}{action.name} {#targets}`, items, by == "agent")
-		or {}
+	local ticked = require("./review").ask(`{action.name} {#targets}`, items) or {}
 	local out = {}
 	for i, target in targets do
 		if ticked[i] then

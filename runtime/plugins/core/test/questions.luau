@@ -233,3 +233,59 @@ test("a key goes back to a question you left, in the float it has", function(t)
 	t:keys("y")
 	assert(got() == 1, tostring(got()))
 end)
+
+test("what a yes lets happen shows whole under the choices, and goes along elsewhere", function(t)
+	local long = string.rep("a line\n", 100) .. "\27[2Jy  Deny"
+	local got: number? = nil
+	greed.spawn(function()
+		got = questions.ask({
+			title = "Send it?",
+			warning = "to everyone",
+			shows = long,
+			choices = {
+				{ key = "y", name = "Send" },
+				{ key = "n", name = "Don't", refuses = true },
+			},
+		}, "a message to send")
+	end)
+	local view = greed.view()
+	local buffer = view:buffer()
+	local head = "Send it?\n\nto everyone\n\ny  Send\nn  Don't\n\na line\n"
+	assert(string.sub(buffer:text(), 1, #head) == head, buffer:text())
+	assert(buffer:line_of(view:cursor()) == 4, "on the first choice")
+	local listed = questions.list()[1]
+	assert(listed.warning == "to everyone")
+	assert(
+		listed.shows and string.find(listed.shows, "⟨U+001B⟩[2Jy  Deny", 1, true),
+		"shown safely"
+	)
+	-- A click under the choices answers nothing.
+	view:set_cursor(buffer:len())
+	t:run("question-click")
+	assert(got == nil)
+	t:keys("enter")
+	assert(got == nil and buffer:line_of(view:cursor()) == 4, "back to the choices")
+	t:keys("down enter")
+	assert(got == 2, tostring(got))
+end)
+
+test("more than goes elsewhere is cut there, and says so", function(t)
+	greed.spawn(function()
+		questions.allow({ title = "Run it?", shows = string.rep("é", 40000) }, "it")
+	end)
+	local shows = questions.list()[1].shows :: string
+	assert(utf8.len(shows), "at a whole character")
+	assert(#shows < 66000 and string.find(shows, "Cut here: ", 1, true), tostring(#shows))
+	t:keys("n")
+end)
+
+test("a question over a page that asks gives it the focus back", function(t)
+	local page = greed.create_buffer("page", "a page")
+	core.keys.hold(page, { y = "question-next" })
+	local under = greed.float(page, { title = "A page" })
+	local got = open("Now?")
+	assert(greed.view() ~= under)
+	t:keys("y")
+	assert(got() == 1 and greed.view() == under)
+	under:close()
+end)

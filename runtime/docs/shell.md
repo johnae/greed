@@ -1059,9 +1059,10 @@ a context matching `shell-production-contexts`:
 delete worker-5c6b7d8f9-abcde - in PRODUCTION (prod-eu)? y/n
 ```
 
-For several at once, or for any an agent asks to run, a review lists each
-with the command it runs, every one ticked: `space` unticks one, `a`
-ticks or unticks them all, `enter` runs the ticked ones and `esc` none.
+For several at once, a review lists each with the command it runs, every
+one ticked: `space` unticks one, `a` ticks or unticks them all, `enter`
+runs the ticked ones and `esc` none. Any an agent asks to run are
+[questions](permissions.md#questions-of-their-own), one after another.
 
 ```text
 [x] delete  worker-5c6b7d8f9-abcde   kubectl delete pods worker-5c6b7d8f9-abcde --context prod-eu -n payments   (in PRODUCTION (prod-eu))

@@ -698,10 +698,14 @@ function M.act(found: Found, name: string): string?
 end
 
 --- Questions that wait for you in another session, as its status lists
---- them (`asking`); with `pick`, only the choices answer it.
+--- them (`asking`); with `pick`, only the choices answer it. `shows` is
+--- the whole of what a yes lets happen.
 export type Asked = {
 	id: string,
 	title: string,
+	why: string?,
+	warning: string?,
+	shows: string?,
 	pick: boolean?,
 	questions: { { id: string, question: string, choices: { string }? } },
 }
@@ -719,6 +723,16 @@ end
 -- them all.
 local function answer_in_pickers(found: Session, asked: Asked)
 	local answers: { [string]: string } = {}
+	-- What it's about beside the choices, to read before picking one.
+	local about: { string } = {}
+	for _, part in { asked.why or "", asked.warning or "", asked.shows or "" } do
+		if part ~= "" then
+			table.insert(about, part)
+		end
+	end
+	local function preview(): picker.Preview?
+		return { text = core.text.visible(table.concat(about, "\n\n")) }
+	end
 	local function next_question(n: number)
 		local q = asked.questions[n]
 		if q == nil then
@@ -737,6 +751,7 @@ local function answer_in_pickers(found: Session, asked: Asked)
 		picker.pick(q.question, items, function(item)
 			answered(item.value)
 		end, {
+			preview = if #about > 0 then preview else nil,
 			-- Words of your own, when no choice is what you mean.
 			fallback = if asked.pick
 				then nil

@@ -65,6 +65,7 @@ local words = require("@self/words")
 local paste = require("@self/paste")
 local floats = require("@self/floats")
 local query = require("@self/query")
+local questions = require("@self/questions")
 local search_box = require("@self/search_box")
 local tables = require("@self/tables")
 local modeless = require("@self/modeless")
@@ -130,6 +131,8 @@ export type RecallWalk = recall.Walk
 --- A float being typed in, from `floats.typing`.
 export type TypingFloat = floats.Typing
 export type FileMark = file.Mark
+export type Question = questions.Question
+export type QuestionChoice = questions.Choice
 --- A Markdown table's cells, columns and lines (tables.luau).
 export type TableCell = tables.Cell
 export type TableGrid = tables.Grid
@@ -232,7 +235,7 @@ return {
 	attention = require("@self/attention"),
 	--- Questions that wait for you, answered here or from anywhere
 	--- (questions.luau).
-	questions = require("@self/questions"),
+	questions = questions,
 	--- Searching your notes, mail and chat at once (everywhere.luau).
 	everywhere = everywhere,
 	--- Notifications the desktop shows itself, with no client (desktop.luau).

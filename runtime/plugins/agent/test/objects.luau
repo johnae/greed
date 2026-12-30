@@ -95,7 +95,7 @@ test(
 	end
 )
 
-test("act on several ids reviews a destroying action once, and says which the user ran", function(t)
+test("act on several ids asks about a destroying one each, and says which the user ran", function(t)
 	tickets()
 	local deleted: { string } = {}
 	core.actions.action({
@@ -112,12 +112,12 @@ test("act on several ids reviews a destroying action once, and says which the us
 		result = run("act", { ids = { "ticket:A-1", "ticket:A-2" }, action = "delete" })
 	end)
 	-- On a busy machine the call may give the editor a turn before the
-	-- review opens.
+	-- question shows.
 	t:wait_for(function()
-		return string.find(table.concat(t:floats(), "\n"), "delete  ticket A-1", 1, true) ~= nil
+		return string.find(table.concat(t:floats(), "\n"), "delete ticket A-1", 1, true) ~= nil
 	end)
 	-- The user keeps A-1 and deletes A-2.
-	t:keys("space enter")
+	t:keys("n y")
 	t:wait_for(function()
 		return result ~= nil
 	end)
@@ -432,7 +432,7 @@ test("the popup for a risky call shows all it would do: its preview, or every ar
 		string.find(shown, "line two, which goes on well past where any title is clipped", 1, true),
 		shown
 	)
-	assert(string.find(shown, "to:\n  ```\n  ops", 1, true), shown)
+	assert(string.find(shown, "to:\n```\nops", 1, true), shown)
 	t:keys("esc")
 	t:wait_for(function()
 		return result ~= nil
@@ -440,7 +440,7 @@ test("the popup for a risky call shows all it would do: its preview, or every ar
 end)
 
 test(
-	"the review of an agent's action goes when its call is taken back, running nothing",
+	"the question about an agent's action goes when its call is taken back, running nothing",
 	function(t)
 		local registry = require("../registry")
 		local actions = require("@core").actions
@@ -467,13 +467,30 @@ test(
 				return actions.run_all(wipe, { target }, "agent")
 			end)
 		end)
-		assert(greed.view():float_spec(), "in review")
+		assert(greed.view():float_spec(), "asked")
 		registry.cancel_call(call)
 		t:wait_for(function()
 			return chosen ~= nil
 		end)
 		assert(#t:floats() == 0 and ran == 0 and #assert(chosen) == 0, "gone, none ran")
 		local told = table.concat(heard, ", ")
-		assert(told == "An agent asks to wipe 1: false, An agent asks to wipe 1: true", told)
+		assert(told == "wipe dev: false, wipe dev: true", told)
+		-- With the first of several allowed already, it doesn't run either.
+		call = registry.new_call()
+		chosen = nil
+		greed.spawn(function()
+			chosen = registry.within_call(call, function()
+				local first = { kind = "test-taken-back", label = "dev", value = "dev" }
+				local second = { kind = "test-taken-back", label = "prod", value = "prod" }
+				return actions.run_all(wipe, { first, second }, "agent")
+			end)
+		end)
+		t:keys("y")
+		assert(#t:floats() == 1 and chosen == nil, "asks about the second")
+		registry.cancel_call(call)
+		t:wait_for(function()
+			return chosen ~= nil
+		end)
+		assert(ran == 0, "none ran")
 	end
 )

@@ -8,7 +8,7 @@
 --            playing "review" (or "reasoning"), which can let it run with
 --            every capability; when it doesn't, or there's no reviewer,
 --            you're asked
---   "ask"    you see the code and press run, every time
+--   "ask"    you see the code and are asked, every time
 --   "allow"  it runs with every capability
 --   "off"    there's no eval
 --
@@ -23,7 +23,6 @@ local models = require("@models")
 local operations = require("@operations")
 local registry = require("./registry")
 local untrusted = require("./untrusted")
-local pages = require("./pages")
 local private = require("./private")
 local describe = require("@describe")
 
@@ -185,218 +184,6 @@ local function run(code: string, sandboxed: boolean): (boolean, string, operatio
 	return ok, if ok then result else explained(result), op
 end
 
--- How long a page asking you waits before it counts as denied.
-local UNANSWERED = 5 * 60 * 1000
-
--- A page asking you whether `code` may run.
-type Asking = {
-	buffer: greed.Buffer,
-	view: greed.View?,
-	done: greed.Signal,
-	--- Whether it may be allowed for the rest of the agent's session.
-	lasting: boolean,
-}
-local asking: { Asking } = {}
-
--- The buttons at the bottom of the page, as text and what each runs.
-local function buttons(lasting: boolean): { { label: string, action: string } }
-	local out = { { label = "Run", action = "eval-run" } }
-	if lasting then
-		table.insert(out, { label = "Allow for this session", action = "eval-allow-session" })
-	end
-	table.insert(out, { label = "Deny", action = "eval-deny" })
-	return out
-end
-
--- What the last line starts with, and what goes between its buttons.
-local PROMPT = "Run it?  "
-local GAP = "  "
-
--- A Markdown fence longer than any run of backticks in `code`.
-local function fence_for(code: string): string
-	local longest = 2
-	for ticks in string.gmatch(code, "`+") do
-		longest = math.max(longest, #ticks)
-	end
-	return string.rep("`", longest + 1)
-end
-
--- The page's text, and the lines (0-based) of the code's two fences, which
--- show as blank lines around it.
-local function page(
-	code: string,
-	needs: string,
-	why: string?,
-	lasting: boolean
-): (string, number, number)
-	local fence = fence_for(code)
-	local _, breaks = string.gsub(code, "\n", "")
-	local labels = {}
-	for _, b in buttons(lasting) do
-		table.insert(labels, b.label)
-	end
-	local text = table.concat({
-		"# An agent wants to run code",
-		"",
-		`It would {needs}.`,
-		"",
-		`Reviewer: {why or "none set up (see :models)"}`,
-		`{fence}luau`,
-		code,
-		fence,
-		if lasting
-			then "r runs it · s runs it and every run of this agent's session · d denies it"
-			else "r runs it · d denies it",
-		"",
-		PROMPT .. table.concat(labels, GAP),
-	}, "\n")
-	return text, 5, 5 + breaks + 2
-end
-
-local answer: (buffer: greed.Buffer, choice: string) -> ()
-
--- Shows `code` and waits for you: "run", "session" (offered when `lasting`)
--- or "deny".
-local function ask_you(code: string, needs: string, why: string?, lasting: boolean): string
-	local text, open, close = page(code, needs, why, lasting)
-	-- Read-only, so keys typed at it never land in it as text.
-	local buffer = greed.create_buffer("file", text, { language = "markdown", readonly = true })
-	local a: Asking = { buffer = buffer, done = greed.signal(), lasting = lasting }
-	table.insert(asking, a)
-	local function fence(line: number): greed.Mark
-		return {
-			from = buffer:line_start(line),
-			to = buffer:line_end(line),
-			style = "text",
-			conceal = true,
-			reveal = "never",
-		}
-	end
-	-- The buttons are text of the last line, so the cursor goes onto one
-	-- and enter or space presses it.
-	local marks = { fence(open), fence(close) }
-	local at = buffer:line_start(buffer:line_count() - 1) + #PROMPT
-	local first = at
-	for _, b in buttons(lasting) do
-		table.insert(
-			marks,
-			{ from = at, to = at + #b.label, style = "ui.button", action = b.action }
-		)
-		at += #b.label + #GAP
-	end
-	buffer:decorate("eval", marks)
-	local keys = {
-		r = "eval-run",
-		d = "eval-deny",
-		enter = "press-button",
-		space = "press-button",
-		tab = "eval-next-button",
-		["shift-tab"] = "eval-previous-button",
-	}
-	if lasting then
-		keys.s = "eval-allow-session"
-	end
-	core.keys.hold(buffer, keys)
-	-- Out of typing, as you may have been in the agent's chat, so the
-	-- cursor moves and r, s and d answer.
-	local view = core.keys.float_in(core.style.home(), function()
-		return greed.float(buffer, { title = "Run this?", width = "80%", height = "70%" })
-	end)
-	a.view = view
-	view:set_selection({ ranges = { { anchor = first, head = first } }, primary = 1 })
-	-- Nobody answering, like a session no one is looking at, is denying.
-	greed.spawn(function()
-		greed.sleep(UNANSWERED)
-		if table.find(asking, a) then
-			answer(buffer, "deny")
-		end
-	end)
-	local stop = registry.if_taken_back(function()
-		if table.find(asking, a) then
-			answer(buffer, "deny")
-		end
-	end)
-	local choice = a.done:wait()
-	stop()
-	return choice
-end
-
--- Closes the page in `buffer`, giving its agent `choice`.
-function answer(buffer: greed.Buffer, choice: string)
-	for i, a in asking do
-		if a.buffer == buffer then
-			-- The command run by name on a page that doesn't offer it.
-			if choice == "session" and not a.lasting then
-				greed.echo("this agent's runs can't be allowed for its session")
-				return
-			end
-			table.remove(asking, i)
-			local view = a.view
-			a.view = nil
-			if view then
-				pcall(view.close, view)
-			end
-			a.done:send(choice)
-			return
-		end
-	end
-	greed.echo("no agent is waiting to run code here")
-end
-
-for name, spec in
-	{
-		["eval-run"] = { "run", "Let the agent's code run, this once" },
-		["eval-allow-session"] = {
-			"session",
-			"Let the agent's code run, and every run until its session ends",
-		},
-		["eval-deny"] = { "deny", "Don't let the agent's code run" },
-	} :: { [string]: { string } }
-do
-	greed.command({
-		name = name,
-		doc = spec[2],
-		run = function(ctx)
-			answer(ctx.buffer, spec[1])
-		end,
-	})
-end
-
--- Moves the cursor `step` buttons on.
-local function hop(ctx: greed.Context, step: number)
-	local starts: { number } = {}
-	for _, mark in ctx.buffer:decorations("eval") do
-		if mark.action then
-			table.insert(starts, mark.from)
-		end
-	end
-	table.sort(starts)
-	core.buttons.step(ctx.view, starts, step)
-end
-
-for name, step in
-	{ ["eval-next-button"] = 1, ["eval-previous-button"] = -1 } :: { [string]: number }
-do
-	greed.command({
-		name = name,
-		doc = `Go to the {if step > 0 then "next" else "previous"} button under an agent's code`,
-		run = function(ctx)
-			hop(ctx, step)
-		end,
-	})
-end
-
--- Closing the page is denying.
-greed.on("view.closed", function(event: greed.ViewClosed)
-	for _, a in asking do
-		local view = a.view
-		if view and view:id() == event.view then
-			answer(a.buffer, "deny")
-			return
-		end
-	end
-end)
-
 -- Runs `code` with every capability, erroring with why if it fails.
 local function run_unsandboxed(code: string): string
 	local ok, result = run(code, false)
@@ -435,9 +222,31 @@ local function asked_in_chat(
 	return if for_session then "session" elseif yes then "run" else "deny"
 end
 
+-- Asks you about `code` wherever you answer questions: "run", "session"
+-- (offered when `lasting`) or "deny".
+local function asked_anywhere(code: string, needs: string, why: string?, lasting: boolean): string
+	local answers = { "run", "deny" }
+	local choices: { core.QuestionChoice } = {
+		{ key = "y", name = "Allow" },
+		{ key = "n", name = "Deny", refuses = true },
+	}
+	if lasting then
+		table.insert(answers, 2, "session")
+		table.insert(choices, 2, { key = "s", name = "Allow for this session" })
+	end
+	local picked = core.questions.ask({
+		title = "An agent asks to run code",
+		why = `It would {needs}. Reviewer: {why or "none set up (see :models)"}`,
+		shows = code,
+		language = "luau",
+		choices = choices,
+	}, "code to approve")
+	return if picked then answers[picked] else "deny"
+end
+
 -- Asks you about `code` and runs it if you let it, offering to allow the
 -- rest of `session` (session_of) when there is one: in its agent's chat,
--- else on a page of its own.
+-- else in a question of its own.
 local function with_you(
 	code: string,
 	needs: string,
@@ -445,11 +254,9 @@ local function with_you(
 	session: any,
 	caller: registry.Caller
 ): string
-	local choice = asked_in_chat(code, needs, why, caller, session ~= nil)
-		-- After any other page asking you, so it shows, and waits, where you see it.
-		or pages.one_at_a_time("code to approve", function()
-			return ask_you(code, needs, why, session ~= nil)
-		end)
+	local lasting = session ~= nil
+	local choice = asked_in_chat(code, needs, why, caller, lasting)
+		or asked_anywhere(code, needs, why, lasting)
 	if choice == "deny" then
 		error("the user didn't let this run", 0)
 	end

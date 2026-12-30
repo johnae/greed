@@ -198,11 +198,13 @@ export type Agent = {
 
 --- Questions that wait for you, to answer with `key`: an agent's on a page,
 --- or with `pick` one that only its choices answer, `refuses` being the one
---- that says no.
+--- that says no and `shows` the whole of what a yes lets happen.
 export type Asked = {
 	key: string,
 	title: string,
 	why: string?,
+	warning: string?,
+	shows: string?,
 	pick: boolean?,
 	refuses: string?,
 	questions: { { id: string, question: string, choices: { string } } },
@@ -299,6 +301,8 @@ local function session_of(
 					key = key,
 					title = title,
 					why = text_or_nil(asked.why),
+					warning = text_or_nil(asked.warning),
+					shows = text_or_nil(asked.shows),
 					pick = if asked.pick == true then true else nil,
 					refuses = text_or_nil(asked.refuses),
 					questions = greed.json.array(questions),

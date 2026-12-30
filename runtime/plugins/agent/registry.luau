@@ -602,9 +602,9 @@ function M.wait_for_user<T>(wait: Wait, ask: () -> T, close: (() -> ())?): T
 	return result
 end
 
--- The review of an agent's risky action is such a wait too.
-greed.plugin.cleanup(core.actions.around_review(function(what, review, close)
-	return M.wait_for_user({ what = what }, review, close)
+-- A question asked for an agent (core.questions.ask) is such a wait too.
+greed.plugin.cleanup(core.questions.around(function(asked, what)
+	return M.wait_for_user({ what = what, id = asked.id }, asked.wait, asked.withdraw)
 end))
 
 -- MCP tool calls still running, each with its connection (or client) and
@@ -708,22 +708,12 @@ core.risk.option("agent-client-asks", "changes who may answer an agent's risky c
 -- on, for as long as it's connected; whether you let it.
 local function let_ask_itself(caller: Caller): boolean
 	local name = caller.client_name or "An MCP client"
-	local action: any = {
-		kind = "mcp-client",
-		name = "let it ask you itself:",
-		says = function()
-			return "it says it can ask you about an agent's risky calls in its own window"
-		end,
-		shows = function()
-			return `**{name}** connected to Greed and says it can ask you itself, in its own `
-				.. "window, about what its agent wants to do. Let it, and it answers those questions "
-				.. "there for as long as it's connected; otherwise they're asked here.\n\n"
-				.. "If you didn't just start it or use it, say no: an agent that starts `greed mcp` "
-				.. "itself could answer its own questions."
-		end,
-	}
-	local target = { kind = "mcp-client", label = name, value = caller.connection }
-	return #core.actions.confirm(action, { target }, "agent") > 0
+	return core.questions.allow({
+		title = `{name} says it can ask you itself what its agent wants to do. Let it?`,
+		why = "Allowed, it asks about risky calls in its own window for as long as it's connected; "
+			.. "otherwise they're asked here. If you didn't just start it or use it, deny it: an "
+			.. "agent that starts `greed mcp` itself could answer its own questions.",
+	}, "whether it may ask you itself")
 end
 
 --- Asks the user `question` in the session of `caller`'s agent, when the
@@ -810,25 +800,19 @@ function M.call(name: string, arguments: { [string]: any }, caller: Caller)
 	end
 	if why then
 		local label = M.title(tool.name, arguments, greed.project.current().root)
-		local action: any = {
-			kind = "tool",
-			name = tool.name,
-			says = function()
-				return why
-			end,
-			shows = function()
-				return M.preview(tool, arguments)
-			end,
-		}
+		local preview = M.preview(tool, arguments)
 		local allowed = asked_where_it_works(caller, {
 			title = label,
 			why = why,
-			preview = M.preview(tool, arguments),
+			preview = preview,
 			kind = tool.kind,
 		})
 		if allowed == nil then
-			local target = { kind = "tool", label = label, value = arguments }
-			allowed = #core.actions.confirm(action, { target }, "agent") > 0
+			allowed = core.questions.allow({
+				title = `An agent asks to use {label}`,
+				why = why,
+				shows = preview,
+			}, label)
 		end
 		if not allowed then
 			return M.result(`the user didn't allow it: {label} {why}`, true)

@@ -5,7 +5,6 @@
 -- ticked ones and `esc` (or `q`) runs none.
 
 local greed = require("@greed")
-local keys = require("./keys")
 
 local M = {}
 
@@ -69,8 +68,11 @@ local function draw(o: Open)
 	for i, item in o.items do
 		if item.warning then
 			local line = HEADER + i - 1
-			marks[#marks + 1] =
-				{ from = buffer:line_start(line), to = buffer:line_end(line), style = "error" }
+			marks[#marks + 1] = {
+				from = buffer:line_start(line),
+				to = buffer:line_end(line),
+				style = "diagnostic.message.error",
+			}
 		end
 	end
 	buffer:decorate("review", marks)
@@ -99,32 +101,10 @@ local function finish(o: Open, ran: boolean)
 	o.done:send(if ran then o.ticked else false)
 end
 
-type Wrap = (what: string, review: () -> { boolean }?, close: () -> ()) -> { boolean }?
-
--- What runs the reviews of agents' actions (core.actions.around_review).
-local around: Wrap? = nil
-
---- See core.actions.around_review.
-function M.around(wrap: Wrap): () -> ()
-	around = wrap
-	return function()
-		if around == wrap then
-			around = nil
-		end
-	end
-end
-
--- A review asked for: what's open for it, and whether it's taken back.
-type Asked = { open: Open?, gone: boolean }
-
--- Shows the review `asked` for, as M.ask says, unless it's taken back first.
-local function show(title: string, items: { Item }, unasked: boolean?, asked: Asked): { boolean }?
-	if unasked then
-		keys.wait_while_typing()
-	end
-	if asked.gone then
-		return nil
-	end
+--- Shows `items` under `title` to review, every one ticked, and waits:
+--- which were left ticked when `enter` ran them, by place, or nil when
+--- `esc` ran none.
+function M.ask(title: string, items: { Item }): { boolean }?
 	local current = mine()
 	if current then
 		finish(current, false)
@@ -141,43 +121,15 @@ local function show(title: string, items: { Item }, unasked: boolean?, asked: As
 		done = greed.signal(),
 	}
 	opened[greed.client.id()] = o
-	asked.open = o
-	local bound = {
+	buffer:set_keys({
 		space = "review-tick",
 		a = "review-tick-all",
 		enter = "review-run",
 		esc = "review-none",
 		q = "review-none",
-	}
-	if unasked then
-		keys.hold(buffer, bound)
-	else
-		buffer:set_keys(bound)
-	end
+	})
 	draw(o)
-	local answer = o.done:wait()
-	return if answer then answer else nil
-end
-
---- Shows `items` under `title` to review, every one ticked, and waits:
---- which were left ticked when `enter` ran them, by place, or nil when
---- `esc` ran none. With `unasked`, an agent's doing rather than yours, it
---- waits while you're typing, and takes keys once you've paused.
-function M.ask(title: string, items: { Item }, unasked: boolean?): { boolean }?
-	local asked: Asked = { gone = false }
-	local function review(): { boolean }?
-		return show(title, items, unasked, asked)
-	end
-	local wrap = around
-	if not unasked or wrap == nil then
-		return review()
-	end
-	return wrap(title, review, function()
-		asked.gone = true
-		if asked.open then
-			finish(asked.open, false)
-		end
-	end)
+	return o.done:wait() or nil
 end
 
 greed.command({

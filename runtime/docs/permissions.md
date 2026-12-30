@@ -10,10 +10,10 @@ and what runs in a sandbox.
 |---|---|---|
 | Greed's own agent | Before it edits, moves or deletes a file, fetches a page, or runs a command that does more than [look at the project](#commands-that-only-look) | A row of choices in its transcript |
 | Claude Code, Gemini, Codex over ACP (`space i n`) | What the agent itself asks, like before running a command | The same row, with the agent's choices |
-| Claude Code and other MCP clients (`greed mcp`, `/ide`) | Asked by the client itself, as its own settings say; Greed asks only about risky calls | In the client, when it can ask its user (Claude Code can), else a review page in the editor |
-| An agent's `eval` | Nothing while the code stays in its sandbox; a reviewer or you for more | A page with the code |
+| Claude Code and other MCP clients (`greed mcp`, `/ide`) | Asked by the client itself, as its own settings say; Greed asks only about risky calls | In the client, when it can ask its user (Claude Code can), else [a question of its own](#questions-of-their-own) |
+| An agent's `eval` | Nothing while the code stays in its sandbox; a reviewer or you for more | In its chat in Greed, else a question of its own, with the code |
 | `greed ctl` from your shell | Nothing: it runs as you | |
-| `greed ctl` run by an agent (`$CLAUDECODE`, `$AI_AGENT`, `$GEMINI_CLI` or `$GREED_AGENT` set) | The same as through `greed mcp`, and before any change | A review page in the editor |
+| `greed ctl` run by an agent (`$CLAUDECODE`, `$AI_AGENT`, `$GEMINI_CLI` or `$GREED_AGENT` set) | The same as through `greed mcp`, and before any change | A question of its own |
 | A plugin that isn't Greed's own | Whether it may use what it declares, like running programs | `:plugins-approve` |
 | A project's own code: its `.greed/init.luau`, language servers, formatting on save; code blocks in Markdown | Whether to run them at all | `:trust` (asked when a file opens), `:blocks-trust` |
 
@@ -312,11 +312,14 @@ from another agent is asked depends on where the agent runs:
   any program, an agent's own `greed mcp` too, can say it asks you and then
   answer itself. `agent-client-asks` set to `always` skips that question,
   `never` keeps every question in Greed.
-- Any other client's goes to a review page headed "An agent asks to ...",
-  where `enter` runs it and `esc` doesn't.
+- Any other client's is a question of its own, "An agent asks to ...",
+  which you can answer [from anywhere](#questions-of-their-own).
 
 Each way shows the whole of what the call would do. Actions run with `act`
-that delete or stop something go to the review page, whatever you allowed.
+that delete or stop something ask in a question of their own too, whatever
+you allowed. For several things at once it asks about one after another:
+`y` allows that one, `n` skips it, `a` allows it and the rest, and `esc`
+denies the rest.
 
 A write that adds capabilities to a plugin's `plugin.toml` asks every time
 and says what it adds, like `Write plugin.toml, which widens what acp may
@@ -490,25 +493,37 @@ the code, what it would do and the reviewer's reason, so the phone page
 can answer it too. **Allow for this session** lets its later runs through
 until the session ends.
 
-Any other agent, like Claude Code in a terminal, gets a page of its own.
-The cursor starts on **Run**; move to a button, with `tab` say, and press
-`enter` or `space`, or use its key:
+For any other agent, like Claude Code in a terminal, it's a question of
+its own (below), with these choices:
 
 | Key | |
 |---|---|
-| `r` (**Run**) | Run it once |
+| `y` (**Allow**) | Run it once |
 | `s` (**Allow for this session**) | Let the asking agent's later runs through until its session ends: an MCP client until its connection closes. Other agents are still asked. Not offered to Claude Code over `/ide`, since Greed can't tell its sessions apart |
-| `d` (**Deny**) | Don't run it; closing the page, or leaving it five minutes, does the same |
+| `n` (**Deny**) | Don't run it; `esc` and closing the question do the same |
 
-Pages like this show one at a time; a second waits until you've answered
-the first. They wait while you're typing, and their keys answer once
-you've paused, as in the chat. A page keeps your keys until you answer or go
-elsewhere yourself, whatever an agent opens meanwhile, and `space i q` goes
-back to one you left. `:eval-log` lists every run past the
-sandbox and who let it.
+`:eval-log` lists every run past the sandbox and who let it.
 
 What `eval` edits is one operation you can review and undo in one step
 (see [Operations](using.md#operations)).
+
+## Questions of their own
+
+What an agent without a chat in Greed wants to do (a risky call, code to
+run, something to delete) is asked in a float: what it wants, the choices,
+and under them the whole of it, like the code or the message. So is
+[a program asking for your ssh key](using.md#your-ssh-agent). A choice's key answers, or
+`up`, `down` or `tab` and then `enter`; `esc` says no. `pagedown` reads on
+in a long one.
+
+It's on your phone and in your other sessions too, with the same choices
+and all it shows, and the first answer counts. Nothing answers for you: it
+waits until you do, or until the agent gives up.
+
+Questions show one at a time. They wait while you're typing, and their keys
+answer once you've paused, as in the chat. One keeps your keys until you
+answer or go elsewhere yourself, whatever an agent opens meanwhile, and
+`space i q` goes back to one you left.
 
 ## Plugins and the sandbox
 

@@ -1,6 +1,7 @@
 local test = require("@greed/test")
 local greed = require("@greed")
-local actions = require("@core").actions
+local core = require("@core")
+local actions = core.actions
 
 local function kinds(): string
 	local out = {}
@@ -61,7 +62,6 @@ return {}
 	t:wait(0)
 	assert(string.find(kinds(), "ticket:ABC-12", 1, true), kinds())
 	assert(#own("ticket") == 1)
-	local core = require("@core")
 	local features = table.concat(core.features.of(greed.view():buffer()), " ")
 	assert(features == "tickets", features)
 	assert(core.style.typing_kinds.tickets)
@@ -172,18 +172,45 @@ test("an action that destroys several, or an agent's, is reviewed together first
 		return chosen ~= nil
 	end)
 	assert(#ran == 1 and ran[1] == "dev", table.concat(ran, ","))
-	-- An agent's, even of one, is reviewed; esc runs none.
+	-- An agent's, even of one, is a question; esc runs none.
 	chosen = nil
 	greed.spawn(function()
 		chosen = actions.run_all(wipe, targets("stage"), "agent")
 	end)
-	local spec = assert(greed.view():float_spec())
-	assert(spec.title == "An agent asks to wipe 1", tostring(spec.title))
+	local asked = core.questions.list()[1]
+	assert(asked.title == "An agent asks to wipe stage", asked.title)
+	assert(asked.why == "wipe --hard stage" and asked.warning == nil, tostring(asked.why))
 	t:keys("esc")
 	t:wait_for(function()
 		return chosen ~= nil
 	end)
 	assert(#ran == 1 and #assert(chosen) == 0, "none ran")
+	-- Several are asked about one after another.
+	local function answers(keys: string): string
+		table.clear(ran)
+		chosen = nil
+		greed.spawn(function()
+			chosen = actions.run_all(wipe, targets("dev", "stage", "prod"), "agent")
+		end)
+		t:keys(keys)
+		t:wait_for(function()
+			return chosen ~= nil
+		end)
+		return table.concat(ran, " ")
+	end
+	assert(answers("n y y") == "stage prod", table.concat(ran, " "))
+	assert(answers("n a") == "stage prod", table.concat(ran, " "))
+	assert(answers("a") == "dev stage prod", table.concat(ran, " "))
+	assert(answers("y esc") == "dev", table.concat(ran, " "))
+	assert(answers("y y n") == "dev stage", table.concat(ran, " "))
+	greed.spawn(function()
+		actions.run_all(wipe, targets("dev", "prod"), "agent")
+	end)
+	local first = core.questions.list()[1]
+	assert(first.title == "An agent asks to wipe dev (1 of 2)", first.title)
+	assert(first.warning == "prod: in PRODUCTION (prod)", tostring(first.warning))
+	assert(first.shows == "After this:\nwipe prod   wipe --hard prod", tostring(first.shows))
+	t:keys("esc")
 end)
 
 test("an action that suits only some things of its kind is offered for those", function()
@@ -255,7 +282,6 @@ test("a command taking one thing of a kind is one of its actions", function()
 			got = ctx.values.gizmo.id
 		end,
 	})
-	local core = require("@core")
 	core.objects.kind({
 		name = "gizmo",
 		get = function(key)

@@ -64,7 +64,7 @@ Greed's terminals and shells set `$GREED_SESSION`. Each session's socket is read
 from a file only you can read.
 
 Run by an agent, `greed ctl` is treated as that agent: risky calls and
-anything that changes something ask you on a review page, and `eval` runs as
+anything that changes something ask you first, and `eval` runs as
 the `agent-eval` option says. It tells by the variables agents set for the
 commands they run: `$CLAUDECODE` and `$AI_AGENT` (Claude Code),
 `$GEMINI_CLI`, and `$GREED_AGENT`, which Greed sets for its own agents and
@@ -145,7 +145,7 @@ and which [tool groups](#tool-groups) it can switch on. The tools:
 | `ask` | Ask you questions, with choices or a typed answer, on a page you fill in and send; the answers come back to the agent |
 | `project` | The project's root folder, and the folders you added to it |
 | `status` | This session at a glance: what needs you (an agent waiting for an answer, a command that finished out of sight), oldest first with why and since when, and the agents at work with their state and the question they wait on; `greed ctl status` gives the same, as JSON |
-| `objects`, `inspect`, `act` | The objects of the running editor (buffers, views (panes, floats and panels like an agent's chat), tabs, terminals, shells and their blocks, language servers, proposals, agent sessions, plugins and what plugins add): list them by kind or by what they relate to, see one's state, relations, actions and what was done to it (by you or an agent), and run an action on it as you would from the inspector (`space h i`), like closing a view or a buffer by its id; `act` says back what each object was and the views after, when they changed. Actions run in the view you were in, as `run_command` does. Agents in Greed ask before `act`, which takes several ids at once; an action that deletes or stops something always goes to you to review first, all of them together, whatever the agent was allowed, and you may run some and not others. Deciding on proposed changes stays yours |
+| `objects`, `inspect`, `act` | The objects of the running editor (buffers, views (panes, floats and panels like an agent's chat), tabs, terminals, shells and their blocks, language servers, proposals, agent sessions, plugins and what plugins add): list them by kind or by what they relate to, see one's state, relations, actions and what was done to it (by you or an agent), and run an action on it as you would from the inspector (`space h i`), like closing a view or a buffer by its id; `act` says back what each object was and the views after, when they changed. Actions run in the view you were in, as `run_command` does. Agents in Greed ask before `act`, which takes several ids at once; an action that deletes or stops something always asks you first, about one after another, whatever the agent was allowed, and you may run some and not others. Deciding on proposed changes stays yours |
 | `commands`, `run_command` | Find the editor's commands by words in what they do (those matching the most words first), with how each is typed and what its arguments are, and run one with its arguments checked as the command line checks them (a wrong one gives back the usage and nothing runs). It runs in the view you were in (the one `focus` reports, never the agent's own chat), or in the view the agent names, and says back which view that was and, when views closed or opened, the views there are now. A command that may close, delete or stop something, or let someone in as you (pairing a phone, trusting a project), asks you every time |
 | `eval` | Run Luau inside the editor: sandboxed first, then a reviewer or you for anything more (below); what it edits is one operation you can review and undo |
 | `describe` | What a command, option, event, API function or type, plugin or mode is: its doc, keys, value, who defined it and where; `greed.tab` lists a module's functions and `View` a type's methods |
@@ -1463,6 +1463,10 @@ notification says when one is asked. From a shell:
 ```bash
 greed ctl --session NAME ask_answer id=questions:3 answers='{"name": "rope"}'
 ```
+
+The same goes for [questions of their own](permissions.md#questions-of-their-own),
+like whether an agent may run some code: the picker shows the code beside
+the choices.
 
 An agent running `greed ctl act` or `ask_answer` in a shell is asked about
 it every time, whatever you allowed always, since it would act as you.

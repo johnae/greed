@@ -12,6 +12,7 @@ local actions = require("./actions")
 local keys = require("./keys")
 local objects = require("./objects")
 local risk = require("./risk")
+local style = require("./style")
 local text = require("./text")
 
 local M = {}
@@ -22,11 +23,17 @@ export type Choice = { name: string, key: string, refuses: boolean? }
 
 --- What's asked: the question in one line, `why` or what a yes means, and
 --- the choices, one of which refuses. `notice` heads the notification that
---- tells you of it. With `only_here`, it's answered in this session's own
---- windows alone: other sessions and your phone don't get it.
+--- tells you of it. `warning` stands out (it's about production, say), and
+--- `shows` is the whole of what a yes lets happen, as it's written, over as
+--- many lines as it takes: code to run, a message to send, highlighted as
+--- `language` if it's given. With `only_here`, it's answered in this
+--- session's own windows alone: other sessions and your phone don't get it.
 export type Question = {
 	title: string,
 	why: string?,
+	warning: string?,
+	shows: string?,
+	language: string?,
 	notice: string?,
 	choices: { Choice },
 	only_here: boolean?,
@@ -35,8 +42,9 @@ export type Question = {
 -- One that's open: since when (seconds, like `os.time()`). Its answer comes
 -- through `done`, a choice's place or false for none, `over` tells the queue
 -- it's in to go on, and `shown` are the floats it shows in, each with the
--- place of the choice highlighted there, which enter picks.
-type Shown = { view: greed.View, client: number, at: number, index: number }
+-- place of the choice highlighted there, which enter picks. `first` is the
+-- line (0-based) of the first choice.
+type Shown = { view: greed.View, client: number, at: number, first: number, index: number }
 type Open = {
 	id: string,
 	since: number,
@@ -46,9 +54,10 @@ type Open = {
 	shown: { Shown },
 }
 
---- A question that was opened: `wait` gives the place of the choice you
---- picked, or nil once it was taken back; `withdraw` takes it back.
-export type Asked = { wait: () -> number?, withdraw: () -> () }
+--- A question that was opened: its object's `id`; `wait` gives the place of
+--- the choice you picked, or nil once it was taken back; `withdraw` takes
+--- it back.
+export type Asked = { id: string, wait: () -> number?, withdraw: () -> () }
 
 local opened: { Open } = {}
 
@@ -114,16 +123,15 @@ end
 -- The most cells a question's lines take.
 local WIDTH = 64
 
--- The line (0-based) of the first choice in the float `buffer`, of `count`.
-local function first_choice(buffer: greed.Buffer, count: number): number
-	return buffer:line_count() - count
-end
+-- The most lines a question's float takes, its border left out.
+local HEIGHT = 40
 
--- Draws the `count` choices in `buffer`, the one at `index` highlighted.
-local function draw_choices(buffer: greed.Buffer, count: number, index: number)
+-- Draws the `count` choices in `buffer`, from line `first`, the one at
+-- `index` highlighted.
+local function draw_choices(buffer: greed.Buffer, first: number, count: number, index: number)
 	local marks: { greed.Mark } = {}
 	for i = 1, count do
-		local line = first_choice(buffer, count) + i - 1
+		local line = first + i - 1
 		table.insert(marks, {
 			from = buffer:line_start(line),
 			to = buffer:line_end(line),
@@ -154,17 +162,26 @@ local function show(o: Open)
 		end
 	end
 	local q = o.question
-	local function lines_of(said: string): { string }
-		return string.split(text.reflow(said, WIDTH), "\n")
-	end
-	local lines = lines_of(q.title)
-	if q.why then
-		table.insert(lines, "")
-		for _, line in lines_of(q.why) do
+	local lines: { string } = {}
+	local function add(said: string)
+		for _, line in string.split(said, "\n") do
 			table.insert(lines, line)
 		end
 	end
+	add(text.reflow(q.title, WIDTH))
+	if q.why then
+		table.insert(lines, "")
+		add(text.reflow(q.why, WIDTH))
+	end
+	local warned: { from: number, to: number }? = nil
+	if q.warning then
+		table.insert(lines, "")
+		local from = #lines
+		add(text.reflow(q.warning, WIDTH))
+		warned = { from = from, to = #lines - 1 }
+	end
 	table.insert(lines, "")
+	local first = #lines
 	local bound: { [string]: string } = table.clone(MOVES)
 	bound.esc = "question-refuse"
 	for _, choice in q.choices do
@@ -175,18 +192,51 @@ local function show(o: Open)
 	for _, line in lines do
 		widest = math.max(widest, text.width(line))
 	end
+	-- What it shows comes last, so however long it is the choices are in
+	-- sight, and nothing in it can pass for one.
+	local asked = #lines
+	if q.shows then
+		table.insert(lines, "")
+		add(q.shows)
+	end
 	local buffer = greed.create_buffer("question", table.concat(lines, "\n"), { readonly = true })
 	buffer:set_line_numbers(false)
-	draw_choices(buffer, #q.choices, 1)
+	local marks: { greed.Mark } = {}
+	if q.shows and q.language then
+		table.insert(marks, {
+			from = buffer:line_start(asked + 1),
+			to = buffer:len(),
+			style = "",
+			language = q.language,
+		})
+	end
+	if warned then
+		table.insert(marks, {
+			from = buffer:line_start(warned.from),
+			to = buffer:line_end(warned.to),
+			style = "diagnostic.message.error",
+		})
+	end
+	buffer:decorate("question-asked", marks)
+	draw_choices(buffer, first, #q.choices, 1)
 	keys.hold(buffer, bound)
-	local view = greed.float(buffer, {
-		title = "Asks you",
-		width = widest + 4,
-		height = #lines + 2,
-		anchor = "center",
+	-- Out of typing, so what's shown scrolls as anything you read does.
+	local view = keys.float_in(style.home(), function()
+		return greed.float(buffer, {
+			title = "Asks you",
+			width = if q.shows then "80%" else widest + 4,
+			height = math.min(#lines, HEIGHT) + 2,
+			anchor = "center",
+		})
+	end)
+	view:set_cursor(buffer:line_start(first))
+	table.insert(o.shown, {
+		view = view,
+		client = greed.client.id(),
+		at = greed.now(),
+		first = first,
+		index = 1,
 	})
-	view:set_cursor(buffer:line_start(first_choice(buffer, #q.choices)))
-	table.insert(o.shown, { view = view, client = greed.client.id(), at = greed.now(), index = 1 })
 end
 
 -- Shows `client` the questions queued for it, each once the one before is
@@ -257,6 +307,8 @@ function M.open(question: Question): Asked
 	local asked = table.clone(question)
 	asked.title = one_line(question.title)
 	asked.why = if question.why then one_line(question.why) else nil
+	asked.warning = if question.warning then one_line(question.warning) else nil
+	asked.shows = if question.shows then text.visible(question.shows) else nil
 	local o: Open = {
 		-- Never one from before the session started again, which your phone
 		-- may still show.
@@ -271,6 +323,7 @@ function M.open(question: Question): Asked
 	objects.changed(o.id)
 	queue_for(greed.client.id(), o)
 	return {
+		id = o.id,
 		wait = function(): number?
 			return o.done:wait() or nil
 		end,
@@ -279,6 +332,57 @@ function M.open(question: Question): Asked
 		end,
 	}
 end
+
+type Wrap = (asked: Asked, what: string) -> number?
+
+-- What waits for the answers of `ask`, in place of `wait` (`around`).
+local around: Wrap? = nil
+
+--- Has `wrap` wait for the answer to each question of `ask`, e.g. to show
+--- that an agent waits on you and to take the question back when the agent
+--- stops. It gets the question and what's waited for, in words. Returns
+--- what takes `wrap` out again.
+function M.around(wrap: Wrap): () -> ()
+	around = wrap
+	return function()
+		if around == wrap then
+			around = nil
+		end
+	end
+end
+
+--- Asks you `question` for an agent and waits: the place of the choice you
+--- picked, or nil once it was taken back. `what` says in a few words what
+--- the agent waits on you for, like "code to approve".
+function M.ask(question: Question, what: string): number?
+	local asked = M.open(question)
+	local wrap = around
+	return if wrap then wrap(asked, what) else asked.wait()
+end
+
+--- Asks you `question` for an agent, as `ask` does, with yes or no as the
+--- answers: whether you allowed it.
+function M.allow(
+	question: {
+		title: string,
+		why: string?,
+		warning: string?,
+		shows: string?,
+	},
+	what: string
+): boolean
+	return M.ask({
+		title = question.title,
+		why = question.why,
+		warning = question.warning,
+		shows = question.shows,
+		choices = {
+			{ key = "y", name = "Allow" },
+			{ key = "n", name = "Deny", refuses = true },
+		},
+	}, what) == 1
+end
+actions.asks_with(M.ask)
 
 -- A question goes on without the client that showed it: another shows it,
 -- or the next to come. This comes before the client's floats close.
@@ -303,12 +407,31 @@ export type Listed = {
 	id: string,
 	title: string,
 	why: string?,
+	warning: string?,
+	shows: string?,
 	notice: string?,
 	since: number,
 	pick: boolean,
 	refuses: string,
 	questions: { { id: string, question: string, choices: { string } } },
 }
+
+-- The most bytes of what a question shows that go elsewhere: the status,
+-- sent whenever it changes, carries them.
+local MOST = 64 * 1024
+
+-- `shows` as it goes elsewhere, saying so where it's cut.
+local function sent(shows: string?): string?
+	if shows == nil or #shows <= MOST then
+		return shows
+	end
+	local cut = MOST
+	-- At a whole character: past any bytes that go on with one.
+	while cut > 0 and string.find(string.sub(shows, cut + 1, cut + 1), "[\128-\191]") do
+		cut -= 1
+	end
+	return `{string.sub(shows, 1, cut)}\n\n(Cut here: {#shows - cut} bytes more. Read the rest in its session before you allow it.)`
+end
 
 --- The questions waiting that may be answered from elsewhere, oldest first.
 function M.list(): { Listed }
@@ -321,6 +444,8 @@ function M.list(): { Listed }
 				id = o.id,
 				title = q.title,
 				why = q.why,
+				warning = q.warning,
+				shows = sent(q.shows),
 				notice = q.notice,
 				since = o.since,
 				pick = true,
@@ -383,8 +508,8 @@ local function move(buffer: greed.Buffer, step: number)
 	if o and one then
 		local count = #o.question.choices
 		one.index = (one.index - 1 + step) % count + 1
-		draw_choices(buffer, count, one.index)
-		one.view:set_cursor(buffer:line_start(first_choice(buffer, count) + one.index - 1))
+		draw_choices(buffer, one.first, count, one.index)
+		one.view:set_cursor(buffer:line_start(one.first + one.index - 1))
 	end
 end
 
@@ -410,8 +535,15 @@ greed.command({
 	run = function(ctx)
 		only_you()
 		local o, one = shown_in(ctx.buffer)
-		if o and one then
+		if o == nil or one == nil then
+			return
+		end
+		-- From further down, in what it shows, back to the choices first: the
+		-- one highlighted may be out of sight.
+		if ctx.buffer:line_of(ctx.view:cursor()) == one.first + one.index - 1 then
 			finish(o, one.index)
+		else
+			move(ctx.buffer, 0)
 		end
 	end,
 })
@@ -458,7 +590,7 @@ greed.command({
 		-- Not a click meant for what was there before.
 		if o and one and greed.now() - one.at >= keys.pause() then
 			local line = ctx.buffer:line_of(ctx.view:cursor())
-			local i = line - first_choice(ctx.buffer, #o.question.choices) + 1
+			local i = line - one.first + 1
 			if o.question.choices[i] then
 				finish(o, i)
 			end
@@ -519,7 +651,11 @@ objects.kind({
 	end,
 	inspect = function(id: string)
 		local o = open_as(id)
-		return if o then { title = o.question.title, why = o.question.why } else {}
+		if o == nil then
+			return {}
+		end
+		local q = o.question
+		return { title = q.title, why = q.why, warning = q.warning, shows = q.shows }
 	end,
 })
 

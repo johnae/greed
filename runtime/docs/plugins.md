@@ -390,8 +390,9 @@ it's kept in what was done to the thing (`actions.history(id)`, which
 made, like a shell block, and `quiet = true` leaves an action that only
 looks out of it.
 An action that destroys or stops something says so with `danger = true`:
-`actions.run` then asks first, with a y/n for one of yours and a review of
-them all for several or for an agent's, saying what each will do
+`actions.run` then asks first, with a y/n for one of yours, a review of
+them all for several, and a question you can answer from anywhere for an
+agent's, saying what each will do
 (`says = function(target) return "kubectl delete ..." end`) and warning
 where it's due (`warns`). One whose effect doesn't fit a line, like a
 message it sends, gives all of it with `shows`, and is reviewed that way
@@ -1145,7 +1146,13 @@ greed.tab.set_layout({
   their other sessions (`only_here = true` keeps it in this one). The first
   answer counts: `wait` gives the choice's place, or nil once
   `asked.withdraw()` took the question back. `esc` picks the choice that
-  `refuses`. Only the user answers, never an agent or a plugin's code.
+  `refuses`. `shows` gives the whole of what a yes lets happen, over as many
+  lines as it takes (`language = "bash"` highlights it), and `warning` a
+  line that stands out. For something an agent wants,
+  `core.questions.ask(question, "a deploy to approve")` opens it and waits,
+  the agent showing as waiting for the user meanwhile, and
+  `core.questions.allow({ title = ... }, what)` is one with yes or no.
+  Only the user answers, never an agent or a plugin's code.
   For a yes or no about something they just did themselves, a plain
   `greed.next_key()` is enough.
 - Pickers (`require("@picker").pick(title, items, choose, options)`)

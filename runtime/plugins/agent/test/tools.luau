@@ -627,11 +627,14 @@ end)
 test("a client that says it asks its user itself does so only once you let it", function()
 	-- What Greed asks you here: whether the client may ask, then the call.
 	-- Saying yes is covered with a real client in ctl.rs.
-	local confirm = core.actions.confirm
+	local allow = core.questions.allow
 	local asked_here: { string } = {}
-	core.actions.confirm = function(action: any, _targets: any): { any }
-		table.insert(asked_here, action.kind)
-		return {}
+	core.questions.allow = function(_question: any, what: string): boolean
+		table.insert(
+			asked_here,
+			if string.find(what, "ask you itself", 1, true) then "client" else "tool"
+		)
+		return false
 	end
 	local function asked(caller: agent.Caller): string
 		table.clear(asked_here)
@@ -646,7 +649,7 @@ test("a client that says it asks its user itself does so only once you let it", 
 	local ok, err = pcall(function()
 		local client: agent.Caller =
 			{ kind = "socket", groups = {}, connection = 7, elicits = true }
-		assert(asked(client) == "mcp-client tool", "asks whether it may first")
+		assert(asked(client) == "client tool", "asks whether it may first")
 		assert(client.asks_itself == false)
 		assert(asked(client) == "tool", "only once a connection")
 		-- "never" asks here even for one you let.
@@ -656,6 +659,6 @@ test("a client that says it asks its user itself does so only once you let it", 
 		assert(asked(let) == "tool", "never")
 	end)
 	greed.option.set("agent-client-asks", "ask")
-	core.actions.confirm = confirm
+	core.questions.allow = allow
 	assert(ok, tostring(err))
 end)

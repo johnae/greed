@@ -1,7 +1,7 @@
 // Questions that wait for you, to answer in the list: a form for those an
 // agent asks on a page, buttons for one that only its choices answer.
 
-import { button, el, settled } from "./dom.js";
+import { button, el, settled, visible } from "./dom.js";
 
 let send = null;
 
@@ -23,13 +23,17 @@ function choicesOf(asked, who) {
   const item = el("li", "ask");
   item.append(el("p", "question", asked.title), el("p", "where", who));
   if (asked.why) item.append(el("p", "asked why", asked.why));
+  if (asked.warning) item.append(el("p", "warning", asked.warning));
+  // As it's written: Markdown would show a link without where it goes.
+  if (asked.shows) item.append(el("pre", "whole", visible(asked.shows)));
   const row = el("div", "options asked");
   const disable = () => {
     for (const one of row.children) one.disabled = true;
   };
   const [question] = asked.questions;
   for (const choice of question.choices) {
-    row.append(button(choice === asked.refuses ? "option" : "option allow", choice, () => {
+    const main = choice === question.choices[0] && choice !== asked.refuses;
+    row.append(button(main ? "option allow" : "option", choice, () => {
       if (!send({ type: "reply", ask: asked.key, answers: { [question.id]: choice } })) return;
       sent.add(asked.key);
       disable();

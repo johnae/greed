@@ -1,8 +1,7 @@
 -- Pages that ask you something for an agent, like a plugin's install
--- review or code it wants to run, show one at a time: an agent can ask for
--- two at once, and a page hidden behind another would wait, or time out,
--- unseen. The next shows when the one before is answered, and none while
--- you're typing.
+-- review, show one at a time: an agent can ask for two at once, and a page
+-- hidden behind another would wait, or time out, unseen. The next shows
+-- when the one before is answered, and none while you're typing.
 
 local greed = require("@greed")
 local core = require("@core")

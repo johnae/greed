@@ -107,6 +107,10 @@ after its first step, once its hooks say where it keeps it.
 Questions an agent asks you with its `ask` tool show at the top of the
 list with their choices and a box for your own words.
 
+What an agent without a chat in Greed wants to do, like Claude Code in a
+terminal running code in the editor, shows there too, with all of the code
+or the message and a button for each answer.
+
 So does a program that asks to sign with an ssh key you forwarded with
 `greed ssh`: which key, which machine it's on, and a button for each
 answer. It waits for two minutes, so you probably want
