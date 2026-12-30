@@ -654,6 +654,60 @@ fn a_session_started_here_reaches_the_ssh_agent_here_and_so_does_one_it_starts()
 }
 
 #[test]
+fn a_question_waits_for_whoever_comes_and_is_answered_from_your_shell_once() {
+    let Some(world) = World::new("question") else {
+        return;
+    };
+    let project = world.project("asks", &[("main.rs", "fn main() {}")]);
+    let out = world.terminal(
+        &project,
+        "main.rs",
+        &[],
+        &[Step::Shows("main"), Step::Keys(":detach\r")],
+    );
+    assert!(out.contains("detached"), "{out}");
+    // Asked while nobody is there, it shows to who comes, and still waits
+    // once they go.
+    world.eval(
+        "asks",
+        "require('@core').questions.open({ title = 'Use the key?', choices = {
+             { key = 'y', name = 'Allow' }, { key = 'n', name = 'Refuse', refuses = true },
+         } })",
+    );
+    let out = world.terminal(
+        &project,
+        "main.rs",
+        &[],
+        &[
+            Step::Shows("Refuse"),
+            // Until its keys count.
+            Step::Pause(1000),
+            Step::Keys(":detach\r"),
+        ],
+    );
+    assert!(out.contains("detached"), "{out}");
+    let id = world.eval("asks", "return require('@core').questions.list()[1].id");
+    let id = format!("id={id}");
+    let answer = [
+        "ctl",
+        "--session",
+        "asks",
+        "ask_answer",
+        &id,
+        "answers={\"answer\":\"Allow\"}",
+    ];
+    let out = world.greed(&answer);
+    assert!(out.status.success(), "{out:?}");
+    let again = world.greed(&answer);
+    assert!(!again.status.success(), "it's answered: {again:?}");
+    assert_eq!(
+        world.eval("asks", "return #require('@core').questions.list()"),
+        "0"
+    );
+    world.eval("asks", "require('@greed').quit()");
+}
+
+#[test]
 fn greed_ssh_brings_the_config_and_shows_the_remote_session() {
     let Some(world) = World::new("ssh") else {
         return;

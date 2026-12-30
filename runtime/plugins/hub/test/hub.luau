@@ -268,3 +268,19 @@ test("a session's own error comes back as it said it, without the plumbing", fun
 	assert(not string.find(why, "^greed: "), why)
 	assert(string.find(why, "no-such-session-here", 1, true), why)
 end)
+
+test("a question that isn't an agent's is told in its own words, each time anew", function()
+	local asked: any = {
+		id = "question:1",
+		title = "A program asks to sign",
+		notice = "Your ssh key is asked for",
+		since = 300,
+		questions = { { id = "answer", question = "A program asks to sign", choices = {} } },
+	}
+	local waiting = hub.waiting({ greed = { asking = { asked } } })
+	assert(#waiting == 1 and waiting[1].title == "Your ssh key is asked for", waiting[1].title)
+	assert(waiting[1].body == "A program asks to sign · greed", waiting[1].body)
+	asked.since = 400
+	local again = hub.waiting({ greed = { asking = { asked } } })
+	assert(again[1].key ~= waiting[1].key, "the first of a session started again")
+end)

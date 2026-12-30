@@ -196,10 +196,15 @@ export type Agent = {
 	failed: string?,
 }
 
---- Questions an agent asks on a page, to answer with `key`.
+--- Questions that wait for you, to answer with `key`: an agent's on a page,
+--- or with `pick` one that only its choices answer, `refuses` being the one
+--- that says no.
 export type Asked = {
 	key: string,
 	title: string,
+	why: string?,
+	pick: boolean?,
+	refuses: string?,
 	questions: { { id: string, question: string, choices: { string } } },
 }
 
@@ -290,10 +295,14 @@ local function session_of(
 				end
 				local key = `{machine}/{name}/{id}`
 				M.asks[key] = { place = place, asked = asked }
-				table.insert(
-					asking,
-					{ key = key, title = title, questions = greed.json.array(questions) }
-				)
+				table.insert(asking, {
+					key = key,
+					title = title,
+					why = text_or_nil(asked.why),
+					pick = if asked.pick == true then true else nil,
+					refuses = text_or_nil(asked.refuses),
+					questions = greed.json.array(questions),
+				})
 			end
 		end
 	end

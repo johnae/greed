@@ -1130,18 +1130,20 @@ impl Host {
 
     /// Asks plugins, with `ssh_agent.use` and its handlers running as
     /// `client`, whether a program's request `id` to sign with your ssh key
-    /// may go on to `client`, which is on `host` if known. Their answers
-    /// come from [`Host::take_ssh_agent_answers`]. False, asking nothing,
-    /// when no plugin handles the event: then it may not.
+    /// may go on to `client`, which is on `host` and has the key called
+    /// `key`, if known. Their answers come from
+    /// [`Host::take_ssh_agent_answers`]. False, asking nothing, when no
+    /// plugin handles the event: then it may not.
     pub fn ask_ssh_agent_use(
         &self,
         id: u64,
         client: ClientId,
         host: Option<&str>,
+        key: Option<&str>,
     ) -> Result<bool, HostError> {
         self.acting_as(client, || {
             budgeted(&self.lua, || {
-                ssh_agent::ask(&self.lua, id, host).map_err(HostError::from)
+                ssh_agent::ask(&self.lua, id, host, key).map_err(HostError::from)
             })
         })
     }
@@ -1152,9 +1154,12 @@ impl Host {
         std::mem::take(&mut state_mut(&self.lua).ssh_agent.answers)
     }
 
-    /// Stops waiting for plugins' answer to request `id`, which gave up.
-    pub fn forget_ssh_agent_ask(&self, id: u64) {
-        state_mut(&self.lua).ssh_agent.pending.remove(&id);
+    /// Stops waiting for plugins' answer to request `id`, which gave up,
+    /// and tells them with `ssh_agent.over`.
+    pub fn forget_ssh_agent_ask(&self, id: u64) -> Result<(), HostError> {
+        budgeted(&self.lua, || {
+            ssh_agent::give_up(&self.lua, id).map_err(HostError::from)
+        })
     }
 
     /// Passes a request from the session socket to the plugins that answer

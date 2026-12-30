@@ -230,6 +230,9 @@ return {
 	floats = floats,
 	--- What needs you, and why, for floats' dots and the status (attention.luau).
 	attention = require("@self/attention"),
+	--- Questions that wait for you, answered here or from anywhere
+	--- (questions.luau).
+	questions = require("@self/questions"),
 	--- Searching your notes, mail and chat at once (everywhere.luau).
 	everywhere = everywhere,
 	--- Notifications the desktop shows itself, with no client (desktop.luau).

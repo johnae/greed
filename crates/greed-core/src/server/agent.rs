@@ -194,7 +194,11 @@ impl Server<'_> {
                 .and_then(|c| c.name().split_once('@'))
                 .map(|(_, host)| host.split('#').next().unwrap_or(host).to_owned())
         });
-        match self.host.ask_ssh_agent_use(id, client, host.as_deref()) {
+        let key = self.agents.keys.get(&client).and_then(|keys| {
+            let signs_with = request.signs_with()?;
+            keys.iter().find(|key| key.blob == signs_with)?.name()
+        });
+        match (self.host).ask_ssh_agent_use(id, client, host.as_deref(), key.as_deref()) {
             Ok(true) => self.wait_for_agent(id, request, client, true),
             Ok(false) => request.respond(None),
             Err(err) => {
@@ -281,10 +285,11 @@ impl Server<'_> {
             .collect();
         for id in failed {
             if let Some(ask) = self.agents.asks.remove(&id) {
-                if ask.allowing {
-                    self.host.forget_ssh_agent_ask(id);
-                }
                 ask.request.respond(None);
+                if ask.allowing {
+                    let told = self.host.forget_ssh_agent_ask(id);
+                    self.report(told);
+                }
             }
         }
     }

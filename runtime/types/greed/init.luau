@@ -1329,6 +1329,14 @@ export type SshAgentUse = {
 	client: number,
 	--- The machine that client is on, if known.
 	host: string?,
+	--- What the key is called (its comment), if known.
+	key: string?,
+}
+
+--- An "ssh_agent.use" request that no longer waits for an answer: the program gave up, or the client with the key went.
+export type SshAgentOver = {
+	--- The request.
+	id: number,
 }
 
 --- Needs the "ssh-agent" capability.
@@ -2109,6 +2117,7 @@ export type EventName =
 	| "terminal.exited"
 	| "selection.changed"
 	| "view.focused"
+	| "ssh_agent.over"
 	| "ssh_agent.use"
 
 export type Greed = {
@@ -2166,6 +2175,7 @@ export type Greed = {
 		& ((event: "view.scrolled", handler: (event: ViewScrolled) -> ()) -> ())
 		& ((event: "selection.changed", handler: (event: SelectionChanged) -> ()) -> ())
 		& ((event: "view.focused", handler: (event: ViewFocused) -> ()) -> ())
+		& ((event: "ssh_agent.over", handler: (event: SshAgentOver) -> ()) -> ())
 		& ((event: "ssh_agent.use", handler: (event: SshAgentUse) -> ()) -> ())
 		& ((event: "mouse", handler: (event: MouseEvent) -> ()) -> ())
 		& ((event: "option.changed", handler: (event: OptionChanged) -> ()) -> ())

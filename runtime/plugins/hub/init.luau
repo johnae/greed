@@ -697,11 +697,12 @@ function M.act(found: Found, name: string): string?
 	return why
 end
 
---- Questions an agent in another session waits on you for, as its status
---- lists them (`asking`).
+--- Questions that wait for you in another session, as its status lists
+--- them (`asking`); with `pick`, only the choices answer it.
 export type Asked = {
 	id: string,
 	title: string,
+	pick: boolean?,
 	questions: { { id: string, question: string, choices: { string }? } },
 }
 
@@ -737,11 +738,13 @@ local function answer_in_pickers(found: Session, asked: Asked)
 			answered(item.value)
 		end, {
 			-- Words of your own, when no choice is what you mean.
-			fallback = function(query)
-				if query ~= "" then
-					answered(query)
-				end
-			end,
+			fallback = if asked.pick
+				then nil
+				else function(query)
+					if query ~= "" then
+						answered(query)
+					end
+				end,
 		})
 	end
 	next_question(1)
@@ -1110,8 +1113,9 @@ function M.waiting(
 				local first = type(asked.questions) == "table" and asked.questions[1]
 				add(
 					name,
-					`{name}|{asked.id}`,
-					"An agent asks you",
+					-- Sessions number theirs from 1 each time they start.
+					`{name}|{asked.id}|{asked.since or ""}`,
+					text_or_nil(asked.notice) or "An agent asks you",
 					if first then tostring(first.question) else tostring(asked.title)
 				)
 			end

@@ -81,6 +81,25 @@ function M.hold(buffer: greed.Buffer, keys: { [string]: string })
 	end)
 end
 
+--- Whether the plugin `name` may type keys as you: your config, or a plugin
+--- with "commands".
+function M.types_as_you(name: string): boolean
+	if string.sub(name, 1, 5) == "user/" then
+		return true
+	end
+	local dir = greed.plugin.dirs()[name]
+	local ok, about = pcall(greed.plugin.describe, dir or "")
+	if not ok then
+		return false
+	end
+	for _, capability in (about :: greed.PluginInfo).capabilities do
+		if capability.name == "commands" then
+			return true
+		end
+	end
+	return false
+end
+
 --- Runs what `keys` would run if `command` weren't bound to them: the
 --- binding in the first layer under the one that binds `command`. For a
 --- command that does its thing only somewhere (a float, a level) and

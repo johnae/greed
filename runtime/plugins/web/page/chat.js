@@ -1,6 +1,6 @@
 // An agent's transcript, live, and talking to it.
 
-import { $, ago, button, clock, el, mark, onMachine, tell, visible } from "./dom.js";
+import { ANSWER_PAUSE, $, ago, button, clock, el, mark, onMachine, tell, visible, settled } from "./dom.js";
 import * as choose from "./choose.js";
 import * as docs from "./docs.js";
 import * as files from "./files.js";
@@ -183,22 +183,6 @@ function fold(index, className, summary, body) {
 
 const isOpen = (entry) => entry.permission && !entry.chosen;
 
-// How long a question shows before its buttons work, so a tap meant for what
-// was there before doesn't answer it.
-const ANSWER_PAUSE = 700;
-
-// Has the buttons of `permission` wait until it's been answerable for a while.
-function settle(permission, buttons) {
-  const key = permission.id || permission.title;
-  if (!chat.shown.has(key)) chat.shown.set(key, Date.now());
-  const left = chat.shown.get(key) + ANSWER_PAUSE - Date.now();
-  if (left <= 0) return;
-  for (const one of buttons) one.disabled = true;
-  setTimeout(() => {
-    for (const one of buttons) one.disabled = false;
-  }, left);
-}
-
 const waits = () => chat?.session?.status === "waiting";
 
 // Shows what it asks, right above the box: one question at a time, the first
@@ -266,7 +250,7 @@ function permissionNode(entry, asking) {
     });
     row.append(answer);
   }
-  settle(permission, [...row.children]);
+  settled(chat.shown, permission.id || permission.title, [...row.children]);
   card.append(row);
   return card;
 }

@@ -1125,6 +1125,29 @@ greed.tab.set_layout({
   waiting, oldest first. With `tell = true` the hub tells the user of it
   wherever they are, as it does an agent waiting (a chat message for them,
   say). `core.attention.set(key, nil)` takes it off.
+- To ask the user something they may answer from anywhere, open a question:
+
+  ```luau
+  local asked = core.questions.open({
+  	title = "Deploy webshop to production?",
+  	why = "The tests passed 4 minutes ago.",
+  	choices = {
+  		{ key = "y", name = "Deploy" },
+  		{ key = "n", name = "Not now", refuses = true },
+  	},
+  })
+  if asked.wait() == 1 then
+  	deploy()
+  end
+  ```
+
+  It shows in a float where it came up, and on the user's phone and in
+  their other sessions (`only_here = true` keeps it in this one). The first
+  answer counts: `wait` gives the choice's place, or nil once
+  `asked.withdraw()` took the question back. `esc` picks the choice that
+  `refuses`. Only the user answers, never an agent or a plugin's code.
+  For a yes or no about something they just did themselves, a plain
+  `greed.next_key()` is enough.
 - Pickers (`require("@picker").pick(title, items, choose, options)`)
   filter a list as you type, with an optional preview, or ask a function
   for items as the query changes. `on_move` hears each item as it becomes
@@ -1605,7 +1628,8 @@ end)
 | `client.paste` | Text was pasted from the system clipboard | `text` |
 | `control.request` | A request came on the session socket (`greed ctl`, agents) | `id`, `method`, `params`, `client`, `connection`; answer with `greed.control.reply` |
 | `control.closed` | A session socket connection closed, after its last request came; requests from it still waiting have nobody to answer | `connection` |
-| `ssh_agent.use` | A program in the session asks to sign with an ssh key of yours that a client attached with `greed ssh` relays; handlers run as that client. The core plugin asks you, as `ssh-agent-confirm` says. With no answer, or no handler, it's refused | `id`, `client`, `host` (the client's machine); answer with `greed.ssh_agent.answer(id, allowed)` |
+| `ssh_agent.use` | A program in the session asks to sign with an ssh key of yours that a client attached with `greed ssh` relays; handlers run as that client. The core plugin asks you, as `ssh-agent-confirm` says. With no answer, or no handler, it's refused | `id`, `client`, `host` (the client's machine), `key` (what the key is called); answer with `greed.ssh_agent.answer(id, allowed)` |
+| `ssh_agent.over` | An `ssh_agent.use` request no longer waits for an answer: the program waited too long, or the client with the key went | `id` |
 | `plugin.loaded` | A plugin was loaded or reloaded | `name`, `dir` |
 | `plugin.unloaded` | A plugin was unloaded | `name` |
 | `editor.started` | Once, when the editor is up with every plugin and your config loaded | nothing |
@@ -2951,10 +2975,10 @@ how it looks: its `rows`, the `images` and `scenes` (charts) placed and
 the cells they cover, and `cell(col, row)` for a cell's text, size and
 colors. `t:status()` the status line, `t:floats()` the floats' text and
 `t:notices()` the desktop notifications sent; `t:clipboard_image(png)`
-sets what `greed.clipboard.image()` gives. `t:ssh_agent_use(host)` acts
+sets what `greed.clipboard.image()` gives. `t:ssh_agent_use(host, key)` acts
 as a program asking to sign with your ssh key (it emits `ssh_agent.use`
-and returns the request's id) and `t:ssh_agent_answer(id)` gives what
-plugins answered. `t:wait(ms)` moves the clock
+and returns the request's id), `t:ssh_agent_answer(id)` gives what
+plugins answered and `t:ssh_agent_over(id)` has the program give up. `t:wait(ms)` moves the clock
 forward for code that sleeps, `t:wait_for(check)` waits for real until
 `check()` is true (for a program's output; 15 seconds at most unless told
 otherwise), and `t:tempdir(files)` makes a

@@ -47,6 +47,14 @@ pub(crate) struct Key {
     comment: Vec<u8>,
 }
 
+impl Key {
+    /// What its owner calls it, its comment, if it has one.
+    pub fn name(&self) -> Option<String> {
+        let name = String::from_utf8_lossy(&self.comment).trim().to_owned();
+        (!name.is_empty()).then_some(name)
+    }
+}
+
 /// Takes a string, its length and then its bytes, off the front of `rest`.
 fn take_string<'a>(rest: &mut &'a [u8]) -> Option<&'a [u8]> {
     let (length, after) = rest.split_first_chunk::<4>()?;

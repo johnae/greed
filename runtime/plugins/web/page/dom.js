@@ -16,6 +16,24 @@ export function button(className, text, onClick) {
   return node;
 }
 
+// How long a question shows before its buttons work, so a tap meant for what
+// was there before doesn't answer it.
+export const ANSWER_PAUSE = 700;
+
+/**
+ * Has `buttons` of the question `key` wait until it's been answerable for a
+ * while; `shown` keeps since when each has been.
+ */
+export function settled(shown, key, buttons) {
+  if (!shown.has(key)) shown.set(key, Date.now());
+  const left = shown.get(key) + ANSWER_PAUSE - Date.now();
+  if (left <= 0) return;
+  for (const one of buttons) one.disabled = true;
+  setTimeout(() => {
+    for (const one of buttons) one.disabled = false;
+  }, left);
+}
+
 /**
  * Fills `list` with `rows` to tap, each `{ name, when, where, busy, now, run }`:
  * `busy` while it's being done, `now` when it's the one in use.

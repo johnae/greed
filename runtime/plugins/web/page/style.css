@@ -196,6 +196,8 @@ button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 .ask p { margin: 0; }
 .ask .question { padding: 0; background: none; font-weight: 600; color: var(--waiting); }
 .ask .asked { margin-top: 12px; }
+.ask p.why { margin-top: 6px; }
+.ask .options.asked { margin-bottom: 0; }
 .ask .asked-text { margin-bottom: 6px; }
 .ask .options { margin-bottom: 8px; }
 .ask > .allow { margin-top: 12px; }

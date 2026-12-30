@@ -365,6 +365,39 @@ fn signing_goes_on_once_a_plugin_allows_it() {
 }
 
 #[test]
+fn plugins_hear_what_the_key_is_called_and_when_a_request_is_over() {
+    let (agent, signs) = fake_agent("named", &["laptop", "other"]);
+    let noted = agent.with_file_name("over");
+    let plugin = format!(
+        "local greed = require('@greed')
+         greed.on('ssh_agent.use', function(event)
+             if event.key == \"laptop's comment\" then
+                 greed.ssh_agent.answer(event.id, true)
+             else
+                 greed.detach()
+             end
+         end)
+         greed.on('ssh_agent.over', function(event)
+             greed.fs.write('{}', tostring(greed.ssh_agent.answer(event.id, true)))
+         end)",
+        noted.display()
+    );
+    let session = Session::start("named", Some(plugin.leak()));
+    session.attach(Some(agent.clone()));
+    assert_eq!(session.ask(&sign("laptop")), signed("named"));
+    assert!(!noted.exists(), "answered in time");
+    // The client goes while its key is asked about.
+    assert_eq!(session.ask(&sign("other")), FAILURE);
+    let heard = (0..500).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::fs::read_to_string(&noted).is_ok_and(|said| said == "false")
+    });
+    assert!(heard, "plugins hear that it no longer waits");
+    assert_eq!(signs.load(Ordering::SeqCst), 1);
+    remove(&agent);
+}
+
+#[test]
 fn signing_a_plugin_refuses_is_refused() {
     let (agent, signs) = fake_agent("refused", &["laptop"]);
     let session = Session::start(

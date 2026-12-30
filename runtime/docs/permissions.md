@@ -622,7 +622,7 @@ until you've run it.
 | `agent-workspace-edits` | Whether agents in a workspace of their own edit there without asking (`true`) |
 | `agent-tool-groups` | The [tool groups](agents.md#tool-groups) agents get from the start (`plan`), or `all` |
 | `agent-greed-tools` | Whether agents over ACP get Greed's own tools (`true`) |
-| `ssh-agent-confirm`, `ssh-agent-confirm-hosts` | When a program must ask before signing with an ssh key forwarded by `greed ssh` (see [Your ssh agent](using.md#your-ssh-agent)) |
+| `ssh-agent-confirm`, `ssh-agent-confirm-hosts`, `ssh-agent-confirm-anywhere` | When a program must ask before signing with an ssh key forwarded by `greed ssh`, and whether your phone and other sessions may answer (see [Your ssh agent](using.md#your-ssh-agent)) |
 | `shell-production-contexts` | Kubernetes contexts shown in red in the shell's prompt, and named as production when an action that deletes or stops something asks (see [The shell](shell.md)) |
 
 Some options decide what code may do, so only code holding a capability

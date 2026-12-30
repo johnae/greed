@@ -22,6 +22,7 @@ export type Question = { id: string, question: string, choices: { string }? }
 -- questions, and who waits.
 type Asking = {
 	id: number,
+	since: number,
 	title: string,
 	buffer: greed.Buffer,
 	view: greed.View?,
@@ -128,10 +129,13 @@ end
 
 --- The questions agents wait on you for now, as the status shows them, so
 --- you can answer them from another session or machine (`ask_answer`).
-function M.open(): { { id: string, title: string, questions: { Question } } }
+function M.open(): { { id: string, title: string, since: number, questions: { Question } } }
 	local out = {}
 	for _, a in asking do
-		table.insert(out, { id = object_id(a), title = a.title, questions = a.questions })
+		table.insert(
+			out,
+			{ id = object_id(a), title = a.title, since = a.since, questions = a.questions }
+		)
 	end
 	return out
 end
@@ -204,6 +208,7 @@ function M.ask(
 	asked += 1
 	local a: Asking = {
 		id = asked,
+		since = os.time(),
 		title = title,
 		buffer = buffer,
 		questions = questions,
@@ -385,15 +390,27 @@ registry.tool({
 registry.tool({
 	name = "ask_answer",
 	shell_only = true,
-	description = "Answer questions an agent waits on you for (`questions:N`, as the status "
-		.. "lists them), from another session or machine: `answers` by question id. As the "
-		.. "Send on their page, for you only: `greed ctl --session NAME ask_answer "
+	description = "Answer questions that wait for you (`questions:N` an agent's, `question:N` "
+		.. "any other, as the status lists them), from another session or machine: `answers` by "
+		.. "question id. For you only: `greed ctl --session NAME ask_answer "
 		.. 'id=questions:3 answers=\'{"name": "rope"}\'`',
 	input = registry.schema.object({
 		id = { type = "string", description = "The questions' id, like questions:3" },
 		answers = { type = "object", description = "The answers, by question id" },
 	}, { "id", "answers" }),
-	run = function(args)
+	run = function(args, caller)
+		if string.match(tostring(args.id), "^question:") then
+			-- These can let a program use your keys: no agent answers one, not
+			-- even when you let it run this.
+			if not registry.from_shell(caller) then
+				error("only you answer this question", 0)
+			end
+			local answer = type(args.answers) == "table" and args.answers.answer
+			if not core.questions.answer(args.id, tostring(answer)) then
+				error(`no question {args.id} waits now`, 0)
+			end
+			return "sent"
+		end
 		local a = asking_as(tostring(args.id))
 		if a == nil then
 			error(`no questions {args.id} wait now`, 0)

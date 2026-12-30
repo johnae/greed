@@ -1380,3 +1380,48 @@ test("the page reads the docs agents write", function(t)
 	hub.call = call
 	assert(ok, tostring(err))
 end)
+
+test("a question that only its choices answer keeps them, and why it's asked", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local hub = require("@hub")
+	local sessions, answer = hub.sessions, hub.answer
+	local asked: any = {
+		id = "question:1",
+		title = "A program on eris asks to sign",
+		why = "Allowing it goes for this once.",
+		pick = true,
+		refuses = "Refuse",
+		questions = {
+			{ id = "answer", question = "A program on eris asks", choices = { "Allow", "Refuse" } },
+		},
+	}
+	hub.sessions = function(): any
+		return {
+			{ session = "greed", machine = "eris", via = "eris", status = { asking = { asked } } },
+		}
+	end
+	local got: any = nil
+	hub.answer = function(_: any, question: any, answers: any): string?
+		got = { id = question.id, answer = answers.answer }
+		return nil
+	end
+	local ok, err = pcall(function()
+		captured(function(_, _)
+			web.receive(1, message({ type = "pair", code = web.devices.code(), name = "phone" }))
+			local shown: any = nil
+			for _, machine in web.snapshot().machines do
+				for _, session in machine.sessions do
+					shown = session.asking[1] or shown
+				end
+			end
+			assert(shown.pick and shown.refuses == "Refuse" and shown.why == asked.why)
+			web.receive(
+				1,
+				message({ type = "reply", ask = shown.key, answers = { answer = "Allow" } })
+			)
+			assert(got.id == "question:1" and got.answer == "Allow")
+		end)
+	end)
+	hub.sessions, hub.answer = sessions, answer
+	assert(ok, tostring(err))
+end)

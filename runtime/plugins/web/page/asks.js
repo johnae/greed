@@ -1,6 +1,7 @@
-// Questions asked on a page, as forms to answer in the list.
+// Questions that wait for you, to answer in the list: a form for those an
+// agent asks on a page, buttons for one that only its choices answer.
 
-import { button, el } from "./dom.js";
+import { button, el, settled } from "./dom.js";
 
 let send = null;
 
@@ -13,7 +14,35 @@ function mark(option, picked) {
   option.setAttribute("aria-pressed", picked ? "true" : "false");
 }
 
+// When each question was first shown, by its key.
+const shown = new Map();
+// Those an answer was sent to.
+const sent = new Set();
+
+function choicesOf(asked, who) {
+  const item = el("li", "ask");
+  item.append(el("p", "question", asked.title), el("p", "where", who));
+  if (asked.why) item.append(el("p", "asked why", asked.why));
+  const row = el("div", "options asked");
+  const disable = () => {
+    for (const one of row.children) one.disabled = true;
+  };
+  const [question] = asked.questions;
+  for (const choice of question.choices) {
+    row.append(button(choice === asked.refuses ? "option" : "option allow", choice, () => {
+      if (!send({ type: "reply", ask: asked.key, answers: { [question.id]: choice } })) return;
+      sent.add(asked.key);
+      disable();
+    }));
+  }
+  if (sent.has(asked.key)) disable();
+  else settled(shown, asked.key, [...row.children]);
+  item.append(row);
+  return item;
+}
+
 export function askForm(asked, who) {
+  if (asked.pick) return choicesOf(asked, who);
   const draft = drafts.get(asked.key) || {};
   drafts.set(asked.key, draft);
   const item = el("li", "ask");
@@ -66,11 +95,14 @@ export function askForm(asked, who) {
 /** The answers to `key` arrived. */
 export function answered(key) {
   drafts.delete(key);
+  shown.delete(key);
 }
 
 /** They didn't: the answers can be sent again. */
 export function sendAgain() {
-  for (const node of document.querySelectorAll(".ask button.allow")) {
+  sent.clear();
+  for (const node of document.querySelectorAll(".ask .options.asked button")) node.disabled = false;
+  for (const node of document.querySelectorAll(".ask > button.allow")) {
     node.disabled = false;
     node.textContent = "Send answers";
   }

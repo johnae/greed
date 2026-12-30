@@ -505,18 +505,30 @@ terminal window) the `IdentityAgent` your ssh config names for the host.
 When neither answers, the status line says so and why, instead of only
 "agent refused operation" in the program that asked.
 
-Before a program there signs with one of your forwarded keys, Greed asks on
-the screen of the machine the key is on, and `y` allows it. A phone or
-browser can't answer that yet. Listing your keys doesn't ask. The
-`ssh-agent-confirm` option says when to ask: `first` (the default) once
-each time you attach, `always` every time, `never` not at all.
+Before a program there signs with one of your forwarded keys, Greed asks you,
+naming the key and the machine it's on. `y` allows it, `n` or `esc` doesn't.
+The question shows on the screen of the machine the key is on, and you can
+answer it from [your phone](phone.md#questions) or another session too: the
+first answer counts. The program waits for two minutes. Listing your keys
+doesn't ask.
+
+The `ssh-agent-confirm` option says when to ask: `first` (the default) once
+each time you attach, `always` every time, `never` not at all. With `first`,
+a yes goes for all the keys that machine forwards, until it detaches.
 
 ```luau
 greed.option.set("ssh-agent-confirm", "always")
 -- Some machines their own way, by the name of the machine the session
 -- runs on: ask every time on the bastion, never on your own box.
 greed.option.set("ssh-agent-confirm-hosts", "bastion=always devbox=never")
+-- Only on the screen it's asked on, never from a phone or another session.
+greed.option.set("ssh-agent-confirm-anywhere", false)
 ```
+
+Agents and plugins can't answer it. But any program running as you on that
+machine can run `greed ctl`, as you can, so this isn't a wall against one
+that's out to get past it. Forward an agent only to machines you trust, as
+with plain ssh.
 
 A zellij or tmux on that machine runs outside the session, with the agent
 socket of whichever connection started it. Its shells can use the

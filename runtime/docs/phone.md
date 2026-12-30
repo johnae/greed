@@ -102,10 +102,20 @@ Claude Code in a terminal takes a message only while it waits at its
 prompt, and no photos; its images don't show either. Its transcript shows
 after its first step, once its hooks say where it keeps it.
 
+### Questions
+
 Questions an agent asks you with its `ask` tool show at the top of the
 list with their choices and a box for your own words.
 
-The phone answers as you, with the same rules as the editor.
+So does a program that asks to sign with an ssh key you forwarded with
+`greed ssh`: which key, which machine it's on, and a button for each
+answer. It waits for two minutes, so you probably want
+[notifications](#notifications) on. Set `ssh-agent-confirm-anywhere` to
+`false` in the config on the machine the program runs on to keep that one
+off the phone ([Your ssh agent](using.md#your-ssh-agent)).
+
+The phone answers as you, with the same rules as the editor. Once you've
+answered in one place, a question goes from the others.
 
 ## Todos
 

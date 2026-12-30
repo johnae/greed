@@ -1,6 +1,7 @@
 local test = require("@greed/test")
 local greed = require("@greed")
 local agent = require("@agent")
+local core = require("@core")
 
 type Question = { id: string, question: string, choices: { string }? }
 
@@ -156,7 +157,6 @@ test("the page says its keys, and enter goes from question to question", functio
 end)
 
 test("questions waiting are in the status, and answered from another session as you", function(t)
-	local core = require("@core")
 	t:buffer("|")
 	local result = ask({
 		title = "Naming",
@@ -201,4 +201,29 @@ test("an agent running greed ctl to act or answer as you is asked about every ti
 	)
 	assert(risk.of("greed ctl status") == nil, "looking is fine")
 	assert(risk.of("greed ctl read path=a.txt") == nil)
+end)
+
+test("any question that waits is in the status, and no agent or plugin answers it", function(t)
+	local asked = core.questions.open({
+		title = "Use the key?",
+		choices = { { key = "y", name = "Allow" }, { key = "n", name = "Refuse", refuses = true } },
+	})
+	local listed = agent.status().asking
+	assert(#listed == 1 and listed[1].pick and listed[1].questions[1].id == "answer")
+	local tried = 0
+	for _, tool in agent.tools() do
+		if tool.name == "ask_answer" then
+			tried += 1
+			local ok, err = pcall(function()
+				return tool.run(
+					{ id = listed[1].id, answers = { answer = "Allow" } },
+					{ kind = "shell", groups = {} }
+				)
+			end)
+			assert(not ok and string.find(tostring(err), "only you", 1, true), tostring(err))
+		end
+	end
+	assert(tried == 1 and #agent.status().asking == 1, "still waiting for you")
+	asked.withdraw()
+	assert(#agent.status().asking == 0)
 end)

@@ -590,15 +590,18 @@ trait TestClient {
 /// `expect_mode`, each as that client.
 fn add_client_view_methods<T: TestClient + UserData, M: UserDataMethods<T>>(methods: &mut M) {
     // A program asking to sign through the agent this client relays.
-    methods.add_method("ssh_agent_use", |lua, this, host: Option<String>| {
-        static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let id = ASKED.fetch_add(1, Ordering::Relaxed) + 1;
-        let asked = seen_by(lua, this.id(), || {
-            super::ssh_agent::ask(lua, id, host.as_deref())
-        })?;
-        jobs::settle(lua)?;
-        Ok(asked.then_some(id))
-    });
+    methods.add_method(
+        "ssh_agent_use",
+        |lua, this, (host, key): (Option<String>, Option<String>)| {
+            static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let id = ASKED.fetch_add(1, Ordering::Relaxed) + 1;
+            let asked = seen_by(lua, this.id(), || {
+                super::ssh_agent::ask(lua, id, host.as_deref(), key.as_deref())
+            })?;
+            jobs::settle(lua)?;
+            Ok(asked.then_some(id))
+        },
+    );
     methods.add_method("keys", |lua, this, keys: String| {
         as_client(lua, this.id(), || {
             for key in Key::parse_sequence(&keys).map_err(mlua::Error::external)? {
@@ -765,6 +768,10 @@ fn add_client_methods<M: UserDataMethods<TestContext>>(methods: &mut M) {
             .iter()
             .find(|(asked, _)| *asked == id)
             .map(|(_, allowed)| *allowed))
+    });
+    methods.add_method("ssh_agent_over", |lua, _, id: u64| {
+        super::ssh_agent::give_up(lua, id)?;
+        jobs::settle(lua)
     });
     methods.add_method("notices", |lua, _, NoArgs| {
         let notices = state_mut(lua).editor.take_notices();

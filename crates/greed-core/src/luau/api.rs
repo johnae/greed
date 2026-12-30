@@ -319,6 +319,7 @@ pub const EVENTS: &[&str] = &[
     "plugin.loaded",
     "plugin.unloaded",
     "selection.changed",
+    "ssh_agent.over",
     "ssh_agent.use",
     "terminal.exited",
     "terminal.output",

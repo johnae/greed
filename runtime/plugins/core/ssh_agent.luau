@@ -1,11 +1,12 @@
 -- Asking before a program uses your ssh keys. A session reaches the ssh
 -- agent of each machine you attached from with `greed ssh`; before a
--- program there signs with one of its keys, you're asked on that client,
--- as `ssh-agent-confirm` says, or `ssh-agent-confirm-hosts` for this
--- machine: never, the first time since the client attached, or every time.
+-- program there signs with one of its keys, you're asked on that client and
+-- wherever else you answer questions (questions.luau), as
+-- `ssh-agent-confirm` says, or `ssh-agent-confirm-hosts` for this machine:
+-- never, the first time since the client attached, or every time.
 
 local greed = require("@greed")
-local keys = require("./keys")
+local questions = require("./questions")
 
 greed.option.define({
 	name = "ssh-agent-confirm",
@@ -20,6 +21,13 @@ greed.option.define({
 	needs = "ssh-agent",
 	default = "",
 	doc = 'ssh-agent-confirm for some machines alone, by the name of the machine the session runs on: "bastion=always devbox=never"',
+})
+
+greed.option.define({
+	name = "ssh-agent-confirm-anywhere",
+	needs = "ssh-agent",
+	default = true,
+	doc = "Whether you may allow the use of a forwarded ssh key from your phone and your other sessions too, or only in the session where it's asked",
 })
 
 -- When to ask on this machine: its entry in ssh-agent-confirm-hosts, or
@@ -37,51 +45,34 @@ end
 
 -- The clients you allowed since they attached, for "first".
 local allowed: { [number]: boolean } = {}
--- The requests waiting behind the question on each client's screen,
--- oldest first; a client with a question showing has a list.
-local waiting: { [number]: { greed.Signal } } = {}
 
--- Waits until no other question shows on `client`.
-local function take_turn(client: number)
-	local queue = waiting[client]
-	if queue == nil then
-		waiting[client] = {}
-		return
-	end
-	local turn = greed.signal()
-	table.insert(queue, turn)
-	turn:wait()
-end
+-- A question open about a client's keys, and the requests that wait for
+-- its answer.
+type Use = { asked: questions.Asked, ids: { number } }
+local uses: { Use } = {}
+-- For "first", each client's: its answer goes for every request meanwhile.
+local shared: { [number]: Use } = {}
 
--- Lets the next request waiting on `client` ask.
-local function pass_turn(client: number)
-	local queue = waiting[client]
-	if queue == nil then
-		return
-	end
-	local next_turn = table.remove(queue, 1)
-	if next_turn then
-		next_turn:send(true)
-	else
-		waiting[client] = nil
-	end
-end
-
--- Asks you whether a program may sign with your key from `host`; only a
--- key you press answers, never keys a plugin feeds, and only once you've
--- paused: the program may be an agent's, asking while you type.
-local function ask(host: string?, until_detach: boolean): boolean
+-- What to ask about `event`, a yes to which holds `until_detach`.
+local function question(event: greed.SshAgentUse, until_detach: boolean): questions.Question
 	local here = greed.hostname() or "the other machine"
-	local yours = if host then ` on {host}` else ""
-	local scope = if until_detach then " (until you detach)" else ""
-	local question = `a program on {here} asks to sign with your ssh key{yours}: allow{scope}? y/n`
-	greed.echo(question)
-	keys.wait_for_pause()
-	-- Again, as a key pressed meanwhile takes the message away.
-	greed.echo(question)
-	local yes = greed.next_key() == "y"
-	greed.echo(if yes then "" else "refused the ssh key")
-	return yes
+	local host = event.host
+	local key = if event.key then ` "{event.key}"` else ""
+	local where = if host then ` on {host}` else ""
+	local whose = if host then `{host} has` else "you forward"
+	local holds = if host then `until {host} detaches` else "until you detach"
+	return {
+		title = `A program on {here} asks to sign with your ssh key{key}{where}`,
+		why = if until_detach
+			then `Allowing it goes for every key {whose}, {holds}.`
+			else "Allowing it goes for this once.",
+		notice = "Your ssh key is asked for",
+		choices = {
+			{ key = "y", name = if until_detach then `Allow {holds}` else "Allow once" },
+			{ key = "n", name = "Refuse", refuses = true },
+		},
+		only_here = greed.option.get("ssh-agent-confirm-anywhere") ~= true,
+	}
 end
 
 greed.on("ssh_agent.use", function(event: greed.SshAgentUse)
@@ -91,19 +82,48 @@ greed.on("ssh_agent.use", function(event: greed.SshAgentUse)
 		greed.ssh_agent.answer(event.id, true)
 		return
 	end
-	take_turn(event.client)
-	-- You may have allowed one waiting before this.
-	local yes = if first and allowed[event.client] then true else ask(event.host, first)
+	local together = if first then shared[event.client] else nil
+	if together then
+		table.insert(together.ids, event.id)
+		return
+	end
+	local use: Use = { asked = questions.open(question(event, first)), ids = { event.id } }
+	table.insert(uses, use)
+	if first then
+		shared[event.client] = use
+	end
+	local answer = use.asked.wait()
+	table.remove(uses, table.find(uses, use))
+	if shared[event.client] == use then
+		shared[event.client] = nil
+	end
+	local yes = answer == 1
 	if yes and first then
 		allowed[event.client] = true
+	elseif answer and not yes then
+		greed.echo("refused the ssh key")
 	end
-	greed.ssh_agent.answer(event.id, yes)
-	pass_turn(event.client)
+	for _, id in use.ids do
+		greed.ssh_agent.answer(id, yes)
+	end
+end)
+
+-- A program that gave up, or whose client went, needs no answer.
+greed.on("ssh_agent.over", function(event: greed.SshAgentOver)
+	for _, use in uses do
+		local at = table.find(use.ids, event.id)
+		if at then
+			table.remove(use.ids, at)
+			if #use.ids == 0 then
+				use.asked.withdraw()
+			end
+			return
+		end
+	end
 end)
 
 greed.on("client.detached", function(event: greed.ClientDetached)
 	allowed[event.client] = nil
-	waiting[event.client] = nil
 end)
 
 return {}
