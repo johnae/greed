@@ -538,8 +538,8 @@ end
 -- Answers kept a little while, by the line and folder they're for.
 local kept: { [string]: { at: number, found: Found? } } = {}
 
--- How long an answer is kept, in milliseconds.
-local KEEP_MS = 5000
+--- How long an answer is kept, in milliseconds.
+M.keep_ms = 5000
 
 --- What the sources say could complete the last of `request.words`, or
 --- nil when none knows. It runs programs, so it waits.
@@ -547,14 +547,14 @@ function M.complete(request: Request): Found?
 	local key = `{request.cwd}\0{request.line}\0{request.explicit}`
 	local now = greed.now()
 	local hit = kept[key]
-	if hit and now - hit.at < KEEP_MS then
+	if hit and now - hit.at < M.keep_ms then
 		return hit.found
 	end
 	latest += 1
 	local mine = latest
 	local found = ask(request, M.find(request.words[1], search_path(request)), mine)
 	for other, entry in kept do
-		if now - entry.at >= KEEP_MS then
+		if now - entry.at >= M.keep_ms then
 			kept[other] = nil
 		end
 	end

@@ -18,6 +18,8 @@ local function open(t: test.TestContext, dir: string): Shell
 	-- The programs asked answer slowly too then; the time they're given
 	-- is tested on its own.
 	greed.option.set("shell-completion-timeout", ASK_MS)
+	-- Nor does an answer go stale before the test asks for it again.
+	sources.keep_ms = 10 * 60 * 1000
 	local sh = assert(shell.of(greed.view():buffer()))
 	sh.cwd = dir
 	return sh
@@ -204,12 +206,15 @@ test("a Cobra program stopped before it answered is asked again", function(t)
 	end
 	local early: { [string]: number } = {}
 	ask("get", early)
-	t:wait_for(function()
-		return greed.fs.stat(`{dir}/slow.log`) ~= nil
-	end, ASK_MS)
-	-- A newer ask stops it.
-	greed.fs.remove(`{dir}/slow`)
-	ask("g", early)
+	-- A newer ask stops it once it runs. The test's own waits would let it
+	-- finish first, so this waits in a spawn of its own.
+	greed.spawn(function()
+		while greed.fs.stat(`{dir}/slow.log`) == nil do
+			greed.sleep(10)
+		end
+		greed.fs.remove(`{dir}/slow`)
+		ask("g", early)
+	end)
 	t:wait_for(function()
 		return early.get ~= nil and early.g ~= nil
 	end, ASK_MS)
