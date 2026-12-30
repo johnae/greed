@@ -224,6 +224,11 @@ releases. That said, I use it daily - for code, notes and mail. If something
 breaks, create an issue or a pull request ([CONTRIBUTING.md](CONTRIBUTING.md) says
 how I like them). Thanks!
 
+**Why "Greed"?** I wanted one place for programming, writing and working with agents,
+across several machines, with chat, email and really anything else within reach, all on
+one core with Luau as the glue. That seemed a bit greedy. Also, every other name I came
+up with was already taken.
+
 Thanks to Helix, (Neo)vim, Emacs and org-mode, zellij, Obsidian and Logseq, which
 much of this borrows from. Greed is licensed under the
 [Mozilla Public License 2.0](LICENSE); parts from other projects keep their own
