@@ -68,7 +68,7 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 
-button, input, textarea { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: 0.5; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -132,7 +132,7 @@ body:not([data-chat]) .chat { display: none; }
 .view > header, dialog > header { display: flex; align-items: center; gap: 8px; min-height: 48px; margin-bottom: 8px; }
 .view > header h1, dialog > header h1 { flex: 1; }
 /* In line with what's under it. */
-.view > :is(header, .quiet), #machines :is(h2, .quiet) { padding-left: calc(var(--gutter) - 16px); }
+.view > :is(header, .quiet), #todo-list h2, #machines :is(h2, .quiet) { padding-left: calc(var(--gutter) - 16px); }
 #no-chat { display: none; }
 
 .rows { list-style: none; margin: 0 -16px; padding: 0; }
@@ -173,6 +173,8 @@ body:not([data-chat]) .chat { display: none; }
 .row.waiting .says { color: var(--waiting); -webkit-line-clamp: 4; }
 .row.failed .says { color: var(--failed); -webkit-line-clamp: 4; }
 .row[aria-current] { background: var(--high); }
+/* On a machine that can't be reached now. */
+.row.away { opacity: 0.6; }
 button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 
 /* What an agent does now, a wave of light going through it, as Greed's own
@@ -206,6 +208,8 @@ button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 .session { display: flex; flex-direction: column; padding: 8px 16px 8px var(--gutter); }
 .session .name { font-family: var(--mono); font-size: 15px; }
 .session .where { overflow-wrap: anywhere; }
+.paired { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; }
+.paired button { grid-area: 1 / 2 / span 2; align-self: center; }
 
 /* An agent: its transcript, what it asks, and what you write to it. The
    transcript has its marks in a gutter, and all that's said starts right
@@ -476,7 +480,9 @@ button.pill::after { content: ""; position: absolute; inset: -9px -2px; }
 .count:empty { display: none; }
 .tab:not([aria-current]) .count { color: var(--waiting); }
 .host { margin-left: auto; color: var(--muted); overflow: hidden; text-overflow: ellipsis; display: block; flex: 0 1 auto; line-height: 28px; }
-.host.live { flex-shrink: 0; max-width: 40%; background: var(--host); color: var(--bg); font-weight: 600; }
+.host.live { max-width: 40%; background: var(--host); color: var(--bg); font-weight: 600; }
+/* The project gives way first. */
+[data-chat] .host.live { flex-shrink: 0; }
 .state { background: var(--idle); font-weight: 600; }
 .state.working { background: var(--working); }
 .state.waiting { background: var(--waiting); }
@@ -557,8 +563,8 @@ dialog.small { height: fit-content; max-height: 70dvh; }
   .views { overflow-y: auto; background: var(--sunk); }
   body:not([data-view="pair"]) .view:not(#pair) { display: block; flex: none; overflow: visible; padding-block: 8px 16px; }
   .view > header { min-height: 44px; margin-bottom: 0; }
-  .view > header h1, #machines h2 { font: 14px/22px var(--mono); color: var(--muted); }
-  #machines h2 { margin-top: 8px; color: var(--text); }
+  .view > header h1, :is(#machines, #todo-list) h2 { font: 14px/22px var(--mono); color: var(--muted); }
+  :is(#machines, #todo-list) h2 { margin-top: 8px; color: var(--text); }
   .view > header :is(.button, .quiet-button) { padding: 0 4px; background: none; }
   .view > header .button { color: var(--accent); }
   .row.waiting:not([aria-current]), .ask { background: none; }

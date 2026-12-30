@@ -27,9 +27,13 @@ export function count(agent) {
   send({ type: "docs", agent });
 }
 
-/** Takes what the hub says it can as this device signs in. */
-export function welcomed(message) {
-  files = message.doc_files === true;
+/** Takes what the hub of the agent open said it can. */
+export function learn(said) {
+  files = said.doc_files === true;
+}
+
+/** Connected again: asks for what was on its way. */
+export function again() {
   media.again();
 }
 

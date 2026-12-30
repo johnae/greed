@@ -1,27 +1,15 @@
-// The web page: connects to the hub (connect.js) and shows your agents on
+// The web page: connects to your machines (hubs.js) and shows your agents on
 // every machine, your todos, and the machines. Opening an agent is chat.js,
 // starting one start.js.
 
 import * as asks from "./asks.js";
 import * as chat from "./chat.js";
-import { connect as reach, paired } from "./connect.js";
 import { $, ago, basename, button, el, keep, kept, mark, onMachine, tell, tilde } from "./dom.js";
+import { pairingOf } from "./connect.js";
+import * as hubs from "./hubs.js";
 import * as push from "./push.js";
 import * as start from "./start.js";
 import * as todos from "./todos.js";
-
-// The connection, once it's there, and whether one is being made.
-let link = null;
-let connecting = false;
-let retry = 1000;
-let timer = null;
-let signedIn = false;
-
-function send(message) {
-  if (!link) return false;
-  link.send(message);
-  return true;
-}
 
 function deviceName() {
   const agent = navigator.userAgent;
@@ -32,11 +20,22 @@ function deviceName() {
   return `${browser} on ${system}`;
 }
 
-// The machine at the end of the connection, or how making one goes.
-function setLink(text, live) {
-  const line = $("link");
-  line.textContent = text;
-  line.classList.toggle("live", live);
+// How the connections go, at the end of the status line: with an agent open,
+// the machine it's on; else the machine, or how many of them are there.
+function showLink(machines) {
+  const all = hubs.list();
+  const live = all.filter((hub) => hub.live);
+  const open = chat.current() && all.find((hub) => hub.id === hubs.hubOf(chat.current()));
+  const there = open ? open.live : live.length > 0;
+  let text = "reconnecting";
+  if (all.length === 0) text = "not paired";
+  else if (all.length === 1 && all[0].problem) text = "refused";
+  else if (there && open) text = chat.machine() || open.name;
+  else if (there && all.length === 1) text = machines.find((machine) => machine.here)?.name || "connected";
+  else if (there) text = `${live.length} of ${all.length}`;
+  $("link").textContent = text;
+  $("link").title = all.length > 1 ? `${live.length} of ${all.length} machines connected` : "";
+  $("link").classList.toggle("live", there);
 }
 
 function showPairing(problem) {
@@ -84,16 +83,18 @@ const ORDER = { waiting: 0, working: 1 };
 // A line of Markdown as plain words.
 const plain = (text) => text.replace(/^[#>\s-]+/, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`]/g, "");
 
-function agentRow({ agent, about, state }) {
+function agentRow({ agent, about, state, away }) {
   const item = el("li");
   const row = agent.key ? button("row", undefined, () => openAgent(agent.key, about)) : el("div", "row");
   row.classList.add(state || "idle");
+  row.classList.toggle("away", away);
   if (agent.key) row.dataset.key = agent.key;
   if (agent.key && agent.key === chat.current()) row.setAttribute("aria-current", "true");
   const body = el("span", "body");
   const top = el("span", "top");
   top.append(el("span", "name", agent.label), el("span", "when", ago(agent.since)));
-  const says = state === "waiting" ? agent.question || "Waits for you"
+  const says = away ? "Out of reach"
+    : state === "waiting" ? agent.question || "Waits for you"
     : state === "working" ? agent.doing || "Working"
     : state === "failed" ? agent.failed || "Failed"
     : agent.said ? plain(agent.said) : "";
@@ -112,14 +113,35 @@ function sessionRow(session) {
   return item;
 }
 
-// What the list was drawn from last.
-let last = null;
+// A machine this page is paired with, and how to let go of it.
+function pairedRow({ id, name, live, away, problem }) {
+  const item = el("li", "session paired");
+  item.append(el("span", "name", name));
+  item.append(el("span", "where", problem || (live ? "connected" : away ? "out of reach, trying again" : "connecting")));
+  const forget = button("quiet-button", "Forget", () => {
+    if (!confirm(`Forget ${name}? This page shows it again once you pair it with :web-pair there.`)) return;
+    push.forget(id);
+    hubs.forget(id);
+  });
+  forget.setAttribute("aria-label", `Forget ${name}`);
+  item.append(forget);
+  return item;
+}
 
-function render(status) {
-  last = status;
+function render() {
+  const machines = hubs.machines();
+  showLink(machines);
+  const paired = hubs.list();
+  $("paired-list").replaceChildren(...paired.map(pairedRow));
+  if (paired.length === 0) {
+    if (document.body.dataset.view !== "pair") showPairing();
+    return;
+  }
+  todos.draw();
+  // Nothing to show until one said what it has.
+  if (machines.length === 0) return;
   if (document.body.dataset.view === "pair") show("agents");
-  recolor(status.colors);
-  const { machines } = status;
+  recolor(hubs.colors());
   const several = machines.length > 1;
   const agents = [];
   const forms = [];
@@ -128,16 +150,26 @@ function render(status) {
       const project = session.root && !session.service ? basename(session.root) : session.name;
       const place = { project, machine: several ? machine.name : null };
       for (const agent of session.agents) {
-        const state = agent.question ? "waiting" : agent.status;
+        const state = machine.away ? "idle" : agent.question ? "waiting" : agent.status;
         const about = { label: agent.label, ...place };
-        agents.push({ agent, state, about });
+        agents.push({ agent, state, about, away: machine.away });
         if (agent.key && agent.key === chat.current()) chat.renamed(about);
       }
       const who = onMachine(project, place.machine);
-      for (const asked of session.asking) forms.push(asks.askForm(asked, who));
+      if (!machine.away) for (const asked of session.asking) forms.push(asks.askForm(asked, who));
     }
   }
-  const rank = (one) => ORDER[one.state] ?? 2;
+  // The one open may be reached through another machine by now.
+  const open = chat.current();
+  if (open && !agents.some((one) => one.agent.key === open)) {
+    const now = agents.find((one) => one.agent.key && hubs.isSame(one.agent.key, open));
+    if (now) {
+      history.replaceState({ ...history.state, agent: now.agent.key, about: now.about }, "");
+      chat.moved(now.agent.key, now.about);
+      showLink(machines);
+    }
+  }
+  const rank = (one) => (one.away ? 3 : ORDER[one.state] ?? 2);
   agents.sort((a, b) => rank(a) - rank(b) || (b.agent.since || 0) - (a.agent.since || 0));
   // Not while you write an answer in it: the list waits until you're done.
   const focused = $("agent-list").contains(document.activeElement) ? document.activeElement : null;
@@ -157,14 +189,13 @@ function render(status) {
   $("machine-list").replaceChildren(...machines.map((machine) => {
     const block = el("section");
     const list = el("ul", "rows");
-    list.append(...machine.sessions.map(sessionRow));
+    if (!machine.away) list.append(...machine.sessions.map(sessionRow));
     block.append(el("h2", null, machine.name), list);
-    if (machine.sessions.length === 0) block.append(el("p", "quiet", "No sessions running."));
+    if (machine.away) block.append(el("p", "quiet", "Out of reach."));
+    else if (machine.sessions.length === 0) block.append(el("p", "quiet", "No sessions running."));
     return block;
   }));
-  // With an agent open, the machine it's on.
-  setLink(chat.machine() || machines.find((machine) => machine.here)?.name || "connected", true);
-  start.status(machines);
+  start.status(machines.filter((machine) => !machine.away));
 }
 
 // Views -------------------------------------------------------------------
@@ -193,14 +224,8 @@ function openAgent(key, about) {
   if (chat.current()) history.replaceState(state, "");
   else history.pushState(state, "");
   chat.open(key, about);
-  redraw();
-}
-
-// Draws the list again, to mark the row of the agent open.
-function redraw() {
-  if (!last) return;
-  render(last);
-  if (!link) setLink("reconnecting", false);
+  // Its row is marked.
+  render();
 }
 
 // The sheet ---------------------------------------------------------------
@@ -285,42 +310,44 @@ window.addEventListener("popstate", ({ state }) => {
   if (picked) history.replaceState(picked, "");
   step(picked ?? state);
   picked = null;
-  redraw();
+  render();
 });
 
-// Tells the hub whether the page is on screen; once it is, asks for the
-// todos again and clears the notices it pushed.
-function tellVisible() {
-  const shown = document.visibilityState === "visible";
-  send({ type: "visible", visible: shown });
-  if (!shown) return;
-  send({ type: "todos" });
+const isShown = () => document.visibilityState === "visible";
+
+// Tells the hubs whether the page is on screen; once it is, asks for the
+// todos again and clears the notices they pushed.
+document.addEventListener("visibilitychange", () => {
+  hubs.sendAll({ type: "visible", visible: isShown() });
+  if (!isShown()) return;
+  hubs.sendAll({ type: "todos" });
   push.clear();
-}
+});
 
 // How often, while the page is on screen, it asks for the todos again.
 const TODOS_EVERY = 30000;
 setInterval(() => {
-  if (signedIn && document.visibilityState === "visible") send({ type: "todos" });
+  if (isShown()) hubs.sendAll({ type: "todos" });
 }, TODOS_EVERY);
 
-// The connection ----------------------------------------------------------
+// What the hubs say -------------------------------------------------------
 
 function heard(message) {
   if (start.heard(message) || chat.heard(message)) return;
-  const { type, of } = message;
-  if (type === "status") render(message);
-  else if (type === "paired" || type === "welcome") {
-    signedIn = true;
-    chat.welcomed(message);
-    push.signedIn(message.device);
-    tellVisible();
-    send({ type: "projects" });
+  const { type, of, hub } = message;
+  if (type === "paired" || type === "welcome") {
+    push.signedIn(hub, message.device);
+    chat.welcomed(hub, message);
+    hubs.send({ type: "visible", visible: isShown(), hub });
+    hubs.send({ type: "todos", hub });
+    hubs.send({ type: "projects", hub });
+    if (isShown()) push.clear();
+    render();
   } else if (type === "todos") todos.renderTodos(message);
-  else if (type === "push") push.turned(message.on);
+  else if (type === "push") push.turned(hub, message.on);
   else if (type === "done" && todos.isTodoWrite(of)) {
     todos.todoProblem(null);
-    if (of === "todo-add") $("todo-add").reset();
+    if (of === "todo-add") todos.added();
   } else if (type === "done" && of === "reply") {
     asks.answered(message.ask);
     tell("list-note", null);
@@ -329,53 +356,23 @@ function heard(message) {
   else if (type === "error" && message.ask !== undefined) {
     tell("list-note", message.message);
     asks.sendAgain();
-  } else if (type === "error" && (message.kind === "unpaired" || message.kind === "refused")) {
-    // A link that didn't pair: it signs in as it was paired before.
-    if (message.kind === "unpaired" && paired()) return;
-    setLink(message.kind === "unpaired" ? "not paired" : "refused", false);
-    showPairing(message.message);
-  }
+  } else if (type === "error" && (message.kind === "unpaired" || message.kind === "refused")) refused(message);
 }
 
-function lost() {
-  link = null;
-  connecting = false;
-  if (!paired()) return;
-  setLink("reconnecting", false);
-  clearTimeout(timer);
-  timer = setTimeout(connect, retry);
-  retry = Math.min(retry * 2, 30000);
+// The hub of a machine doesn't let this page in.
+function refused({ hub, kind, message }) {
+  // A link that didn't pair: it signs in as it was paired before.
+  if (kind === "unpaired" && pairingOf(hub)) return;
+  const all = hubs.list();
+  const about = all.find((one) => one.id === hub);
+  if (all.length > 1) tell("list-note", about ? `${about.name}: ${message}` : message);
+  else showPairing(message);
 }
 
-async function connect() {
-  if (link || connecting) return;
-  if (!paired()) {
-    setLink("not paired", false);
-    showPairing();
-    return;
-  }
-  connecting = true;
-  const made = await reach(deviceName(), heard, lost);
-  if (!made) return;
-  link = made;
-  connecting = false;
-  retry = 1000;
-  // Back after a drop: follow the agent that was open again.
-  chat.follow();
-}
-
-// Back from the background, look again at once rather than at the next try.
-document.addEventListener("visibilitychange", () => {
-  tellVisible();
-  if (document.visibilityState === "visible" && !link && paired()) {
-    clearTimeout(timer);
-    connect();
-  }
-});
-
-for (const part of [asks, push, todos]) part.setup(send);
-chat.setup(send, openAgent);
-start.setup(send, openAgent);
-// Reloaded with an agent open: open it again once connected.
+for (const part of [asks, push, todos]) part.setup(hubs.send);
+chat.setup(hubs.send, openAgent);
+start.setup(hubs.send, hubs.sendAll, openAgent);
+hubs.start(deviceName(), heard, render);
+// Reloaded with an agent open: open it again; it's followed once connected.
 step(history.state);
-connect();
+render();

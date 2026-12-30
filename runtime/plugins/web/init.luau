@@ -215,8 +215,9 @@ export type Session = {
 	asking: { Asked },
 }
 
---- A machine as the page shows it, its sessions by name.
-export type Machine = { name: string, here: boolean, sessions: { Session } }
+--- A machine as the page shows it, its sessions by name. By its `id` a page
+--- paired with several machines knows one that more than one of them reaches.
+export type Machine = { id: string?, name: string, here: boolean, sessions: { Session } }
 
 local function text_or_nil(value: any): string?
 	return if type(value) == "string" and value ~= "" then value else nil
@@ -370,27 +371,30 @@ function M.snapshot(): {
 			M.places[key] = one.where
 		end
 	end
-	local here = agent.host().name
+	local host = agent.host()
+	local here = host.name
 	local by: { [string]: Machine } = {}
 	local machines: { Machine } = {}
-	local function add(machine: string, session: string, status: any, place: hub.Place)
+	local function add(machine: string, id: string?, session: string, status: any, place: hub.Place)
 		if type(status) ~= "table" then
 			return
 		end
 		local found = by[machine]
 		if found == nil then
-			found = { name = machine, here = machine == here, sessions = {} }
+			found = { id = id, name = machine, here = machine == here, sessions = {} }
 			by[machine] = found
 			table.insert(machines, found)
 		end
+		found.id = found.id or id
 		table.insert(found.sessions, session_of(session, status, place, machine))
 	end
 	local me = greed.session.current()
 	if me then
-		add(here, me, agent.status(), { session = me })
+		add(here, host.id, me, agent.status(), { session = me })
 	end
 	for _, found in hub.sessions() do
-		add(found.machine or here, found.session, found.status, found)
+		local id = if found.machine then found.machine_id else host.id
+		add(found.machine or here, id, found.session, found.status, found)
 	end
 	table.sort(machines, function(a: Machine, b: Machine): boolean
 		if a.here ~= b.here then
@@ -405,11 +409,13 @@ function M.snapshot(): {
 		machine.sessions = greed.json.array(machine.sessions)
 	end
 	if by[here] == nil then
-		table.insert(
-			machines,
-			1,
-			{ name = here, here = true, sessions = greed.json.array({} :: { Session }) }
-		)
+		local own: Machine = {
+			id = host.id,
+			name = here,
+			here = true,
+			sessions = greed.json.array({} :: { Session }),
+		}
+		table.insert(machines, 1, own)
 	end
 	return { type = "status", machines = greed.json.array(machines), colors = M.colors() }
 end

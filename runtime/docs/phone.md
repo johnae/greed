@@ -135,6 +135,25 @@ That's all of it: the phone needs no app and doesn't have to be on your
 network. [From anywhere](#from-anywhere) says how, and what you trust with
 it.
 
+### Several machines
+
+The hub you pair with shows the agents on the machines it's linked to, so
+one pairing may be enough. If you have machines that don't know of each
+other, like a laptop and one at home, run `:web-pair` on each and open the
+links in the same browser. The page connects to all of them and shows their
+agents in one list:
+
+- A machine that several of them are linked to shows once. The page goes
+  through one of them, and through another if that one goes away.
+- Todos are grouped by the machine whose notes they're in, and you pick
+  where a new one goes.
+- When a machine can't be reached, what it last had stays in the list,
+  dimmed and marked "Out of reach".
+
+`machines` on the status line lists the ones you paired. Forget takes one
+off the page; to stop it from letting this browser in, let the browser go
+there too, with `:web-devices`.
+
 In Chrome on Android, "Add to Home screen" from the menu installs the page
 as an app.
 
@@ -202,8 +221,9 @@ the folder it makes on any https server and set `web-page` to its address.
   app.greed.rs that's Greed's author and GitHub, which serves it.
   [built-from.txt](https://app.greed.rs/built-from.txt) says which commit
   it was built from.
-- A link you didn't make can pair the phone with someone else's machine. The
-  page asks first if it's paired with another already.
+- A link you didn't make can pair the phone with someone else's machine, and
+  its agents would show among yours. The page asks before it adds another
+  machine to the ones it has.
 - The relay is Greed's own, in Helsinki. If it can't be reached, devices
   use one of [n0](https://n0.computer)'s in Germany, which are shared and
   meant for trying things out.
@@ -230,7 +250,9 @@ The notice says only "Something waits for you". It goes through your
 browser's push service (Google's for Chrome and Android, Mozilla's for
 Firefox, Apple's for Safari), which sees that Greed sent something and
 nothing more; the page shows what it is. Greed sends to no other address.
-Tap Notifying to turn them off.
+Tap Notifying to turn them off. With several machines paired, it's on or off
+for all of them, and each sends its own. That part is new and hasn't been
+tried on many phones yet.
 
 ## Devices
 

@@ -39,19 +39,23 @@
     <form class="todo-add" id="todo-add">
       <input type="text" class="field" id="todo-text" placeholder="Add a todo" aria-label="New todo" autocomplete="off">
       <div class="todo-when">
+        <select class="field" id="todo-on" aria-label="In the notes of" hidden></select>
         <label>Due <input type="date" class="field" id="todo-due"></label>
         <label>Remind <input type="datetime-local" class="field" id="todo-remind"></label>
         <button type="submit" class="button">Add</button>
       </div>
     </form>
     <p class="note problem" id="todo-note" role="alert" hidden></p>
-    <ul class="rows" id="todo-list"></ul>
+    <div id="todo-list"></div>
     <p class="quiet" id="no-todos" hidden>Nothing to do.</p>
   </section>
 
   <section class="view" id="machines" aria-labelledby="machines-title">
     <header><h1 id="machines-title">Machines</h1></header>
     <div id="machine-list"></div>
+    <h2>Paired with this page</h2>
+    <ul class="rows" id="paired-list"></ul>
+    <p class="quiet">To add another machine, run <code>:web-pair</code> there and open its link here.</p>
   </section>
   </div>
 
@@ -118,6 +122,7 @@
     <button type="button" class="quiet-button" id="new-cancel">Cancel</button>
   </header>
   <div class="chips" id="new-agents" role="radiogroup" aria-label="Which agent"></div>
+  <div class="chips" id="new-machines" role="radiogroup" aria-label="On which machine" hidden></div>
   <input type="search" class="field" id="new-find" placeholder="Find a project, or type ~/ for a folder" aria-label="Find a project, or type a folder" autocomplete="off" autocapitalize="off" spellcheck="false">
   <p class="note problem" id="new-note" role="alert" hidden></p>
   <ul class="rows" id="new-projects"></ul>

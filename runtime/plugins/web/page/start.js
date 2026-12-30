@@ -1,21 +1,27 @@
 // Starting an agent: pick which, tap a project, and its chat opens. The
 // projects are the sessions running and, from each machine as it answers,
 // the ones a session could be started for. Typing a path (`~/` or `/`)
-// goes through the folders of this machine instead, to start one anywhere
-// in your home folder.
+// goes through the folders of a machine instead, to start one anywhere in
+// your home folder there.
 
 import { $, basename, el, keep, kept, onMachine, tapRows, tell, tilde } from "./dom.js";
 
 let send = null;
+let sendAll = null;
 let opened = null;
-// What each machine said: its agents and projects, by its name.
+// What each machine said: its agents and projects, by its hub and name.
 const known = new Map();
+const said = (machine) => known.get(`${machine.hub}|${machine.name}`);
 // The machines and their sessions, as last shown.
 let machines = [];
 // The project an agent is being started in, and the agent's title.
 let starting = null;
 // The folders of the folder last asked about, as the hub said them.
 let folders = null;
+// The machine whose folders a path goes through, once picked.
+let among = null;
+const isAmong = (machine) => machine.hub === among?.hub && machine.name === among.name;
+const foldersOn = () => machines.find(isAmong) ?? machines[0];
 
 // The path typed, split into the folder it's in and the start of a name;
 // null when it isn't a path.
@@ -28,10 +34,11 @@ function typedPath() {
 
 // Asks for the folders of the folder being typed in, unless they're here.
 function askFolders(typed) {
-  const machine = machines[0]?.name;
-  if (!machine || folders?.asked === typed.folder) return;
-  folders = { asked: typed.folder, waiting: true };
-  send({ type: "folders", machine, path: typed.folder });
+  const machine = foldersOn();
+  if (!machine) return;
+  if (folders?.asked === typed.folder && folders.machine === machine.name && folders.hub === machine.hub) return;
+  folders = { asked: typed.folder, machine: machine.name, hub: machine.hub, waiting: true };
+  send({ type: "folders", hub: machine.hub, machine: machine.name, path: typed.folder });
 }
 
 // The rows for a path: open the folder typed in, or go into one of its own.
@@ -39,7 +46,7 @@ function folderRows(typed, agent) {
   if (folders?.asked !== typed.folder || folders.waiting || folders.why) return [];
   const rows = [];
   if (typed.name === "") {
-    const project = { key: folders.key, name: basename(folders.path), root: folders.path, machine: machines[0]?.name };
+    const project = { key: folders.key, name: basename(folders.path), root: folders.path, machine: folders.machine };
     rows.push({ name: `Open ${project.name || project.root}`, where: tilde(project.root), when: "starts a session", mine: starting?.key === project.key, run: () => start(project, agent) });
   }
   // Hidden ones once a dot is typed.
@@ -58,7 +65,7 @@ function folderRows(typed, agent) {
 // The titles of the agents there are on any machine, by name.
 function agents() {
   const all = new Map();
-  for (const said of known.values()) for (const agent of said.agents) all.set(agent.name, agent.title);
+  for (const machine of machines) for (const agent of said(machine)?.agents ?? []) all.set(agent.name, agent.title);
   return all;
 }
 
@@ -72,45 +79,58 @@ function picked() {
 // Every project an agent can be started in, those with a session first.
 function projects() {
   const list = [];
-  const running = new Set();
+  const others = [];
   for (const machine of machines) {
+    const running = new Set();
+    const here = said(machine);
+    const runs = (name) => here?.agents.some((agent) => agent.name === name);
     for (const session of machine.sessions) {
       if (!session.key || session.service) continue;
-      if (session.root) running.add(`${machine.name}:${session.root}`);
+      if (session.root) running.add(session.root);
       const name = session.root ? basename(session.root) : session.name;
-      list.push({ key: session.key, name, root: session.root || "", machine: machine.name, running: true });
+      list.push({ key: session.key, name, root: session.root || "", machine: machine.name, runs, running: true });
+    }
+    for (const { key, root } of here?.projects ?? []) {
+      if (!running.has(root)) others.push({ key, name: basename(root), root, machine: machine.name, runs, running: false });
     }
   }
-  for (const [machine, said] of known) {
-    for (const { key, root } of said.projects) {
-      if (!running.has(`${machine}:${root}`)) list.push({ key, name: basename(root), root, machine, running: false });
-    }
-  }
-  return list;
+  return [...list, ...others];
 }
 
 // Whether there's more than one machine to tell apart.
-const isSeveral = () => known.size > 1 || machines.length > 1;
+const isSeveral = () => machines.length > 1;
+
+// One of the choices `group`, called `title`; `pick()` when it's tapped.
+function chip(group, title, checked, pick) {
+  const row = el("label", "chip");
+  const input = el("input");
+  input.type = "radio";
+  input.name = group;
+  input.checked = checked;
+  input.disabled = starting !== null;
+  input.addEventListener("change", () => {
+    pick();
+    render();
+  });
+  row.append(input, title);
+  return row;
+}
 
 function render() {
   if (!$("new").open) return;
   const agent = picked();
-  $("new-agents").replaceChildren(...[...agents()].map(([name, title]) => {
-    const row = el("label", "chip");
-    const pick = el("input");
-    pick.type = "radio";
-    pick.name = "agent";
-    pick.checked = name === agent;
-    pick.disabled = starting !== null;
-    pick.addEventListener("change", () => {
-      keep("greed.agent", name);
-      render();
-    });
-    row.append(pick, title);
-    return row;
-  }));
+  $("new-agents").replaceChildren(...[...agents()].map(([name, title]) => (
+    chip("agent", title, name === agent, () => keep("greed.agent", name))
+  )));
   const none = $("new-none");
   const typed = typedPath();
+  $("new-machines").hidden = !typed || !isSeveral();
+  $("new-machines").replaceChildren(...machines.map((machine) => (
+    chip("machine", machine.name, machine === foldersOn(), () => {
+      among = machine;
+      folders = null;
+    })
+  )));
   if (typed) {
     askFolders(typed);
     const rows = folderRows(typed, agent);
@@ -122,9 +142,8 @@ function render() {
   const words = $("new-find").value.toLowerCase().split(/\s+/).filter(Boolean);
   const several = isSeveral();
   const shown = projects().filter((project) => {
-    const said = known.get(project.machine);
     const text = `${project.root || project.name} ${project.machine}`.toLowerCase();
-    return said?.agents.some((a) => a.name === agent) && words.every((word) => text.includes(word));
+    return project.runs(agent) && words.every((word) => text.includes(word));
   });
   showRows(shown.map((project) => ({
     name: project.name,
@@ -164,22 +183,22 @@ function show() {
   $("new-own").checked = false;
   $("new").showModal();
   render();
-  send({ type: "projects" });
+  sendAll({ type: "projects" });
 }
 
-/** The machines changed. */
+/** The machines there are to start one on changed. */
 export function status(now) {
   machines = now;
   render();
 }
 
-/** Handles what the hub says about starting; false for anything else. */
+/** Handles what a hub says about starting; false for anything else. */
 export function heard(message) {
   if (message.type === "projects") {
-    known.set(message.machine, message);
+    known.set(`${message.hub}|${message.machine}`, message);
     render();
   } else if (message.type === "folders") {
-    if (folders?.asked !== message.asked) return true;
+    if (folders?.asked !== message.asked || folders.machine !== message.machine || folders.hub !== message.hub) return true;
     folders = message;
     render();
   } else if (message.type === "started") {
@@ -196,9 +215,13 @@ export function heard(message) {
   return true;
 }
 
-/** Asks with `sender`; `open(key, about)` shows the agent once started. */
-export function setup(sender, open) {
+/**
+ * Asks one hub with `sender` and every one with `everyone`; `open(key, about)`
+ * shows the agent once started.
+ */
+export function setup(sender, everyone, open) {
   send = sender;
+  sendAll = everyone;
   opened = open;
   $("new-open").addEventListener("click", show);
   $("new-cancel").addEventListener("click", () => $("new").close());

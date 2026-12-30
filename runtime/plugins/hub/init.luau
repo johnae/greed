@@ -515,6 +515,7 @@ export type Session = {
 	session: string,
 	status: Status?,
 	machine: string?,
+	machine_id: string?,
 	via: string?,
 	home: boolean?,
 }
@@ -772,6 +773,7 @@ function M.sessions(all: boolean?): { Session }
 				session = name,
 				status = status,
 				machine = there.host.name,
+				machine_id = there.host.id,
 				via = if there.home then nil else there.via or there.host.name,
 				home = there.home,
 			})

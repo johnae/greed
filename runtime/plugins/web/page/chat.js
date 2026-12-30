@@ -4,6 +4,7 @@ import { $, ago, button, clock, el, mark, onMachine, tell, visible } from "./dom
 import * as choose from "./choose.js";
 import * as docs from "./docs.js";
 import * as files from "./files.js";
+import { hubOf } from "./hubs.js";
 import { markdown } from "./markdown.js";
 import * as photos from "./photos.js";
 
@@ -13,7 +14,9 @@ let send = null;
 // are open and the lines the runs show. The entries are those from `first`
 // on; the ones before come when asked for.
 let chat = null;
-// Whether the hub hands out images and takes photos; an older one doesn't.
+// What each hub said it can, by its id, and what the agent's does.
+const can = new Map();
+// Whether it hands out images and takes photos; an older one doesn't.
 let images = false;
 // Whether it takes other files.
 let takesFiles = false;
@@ -75,6 +78,7 @@ export function open(key, about) {
   // One open beside the chat was the last agent's.
   docs.close();
   chat = { key, about, first: 0, entries: [], nodes: [], open: new Set(), steps: new Set(), lines: new Map(), shown: new Map(), asking: "", session: null };
+  learn();
   atEnd = true;
   photos.reset((image) => send({ type: "image", agent: key, image }));
   files.reset((piece) => send({ type: "file", agent: key, ...piece }));
@@ -112,15 +116,25 @@ export function follow() {
 }
 
 /** Takes what the hub says it can as this device signs in. */
-export function welcomed(message) {
-  images = message.images === true;
-  takesFiles = message.files === true;
-  choices = message.choices === true;
-  written = message.docs === true;
-  unqueues = message.unqueue === true;
-  docs.welcomed(message);
-  if (chat && written) docs.count(chat.key);
+export function welcomed(hub, message) {
+  can.set(hub, message);
+  if (!chat || hubOf(chat.key) !== hub) return;
+  learn();
+  docs.again();
+  // Back after a drop, or here for the first time.
+  follow();
   showState();
+}
+
+// Takes what the hub of the agent open said it can.
+function learn() {
+  const said = can.get(hubOf(chat.key)) ?? {};
+  images = said.images === true;
+  takesFiles = said.files === true;
+  choices = said.choices === true;
+  written = said.docs === true;
+  unqueues = said.unqueue === true;
+  docs.learn(said);
 }
 
 export function close() {
@@ -134,6 +148,14 @@ export function close() {
   delete document.body.dataset.chat;
   showState();
   showSlash();
+}
+
+/** The agent open is reached through another hub now, which has it as `key`. */
+export function moved(key, about) {
+  const text = $("message").value;
+  open(key, about);
+  $("message").value = text;
+  grow();
 }
 
 /** Takes the name the list has for it now. */

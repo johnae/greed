@@ -81,6 +81,7 @@ test("a connection hears nothing until it signs in, then what the page shows", f
 		local status = sent[3][2]
 		assert(status and status.type == "status" and #status.machines >= 1, "then the status")
 		assert(status.machines[1].here, "this machine first")
+		assert(status.machines[1].id == require("@agent").host().id, "by its id")
 		assert(not closed[3], "and stays open")
 
 		-- Signing in again later with the token.
@@ -777,7 +778,13 @@ test("the page hears which projects each machine has and what can start there", 
 	hub.sessions = function(): any
 		return {
 			{ session = "chat.service", machine = "eris", via = "eris", status = {} },
-			{ session = "greed", machine = "eris", via = "eris", status = { root = "/src/greed" } },
+			{
+				session = "greed",
+				machine = "eris",
+				machine_id = "e715",
+				via = "eris",
+				status = { root = "/src/greed" },
+			},
 			{ session = "old", machine = "attic", via = "attic", status = {} },
 		}
 	end
@@ -794,6 +801,11 @@ test("the page hears which projects each machine has and what can start there", 
 		captured(function(sent, _)
 			web.receive(1, message({ type = "pair", code = web.devices.code(), name = "phone" }))
 			for _, machine in web.snapshot().machines do
+				if machine.name == "eris" then
+					assert(machine.id == "e715", "known by its own id")
+				elseif machine.name == "attic" then
+					assert(machine.id == nil, "an older one says none, which isn't this one's")
+				end
 				for _, session in machine.sessions do
 					assert(session.service == (session.name == "chat.service"), session.name)
 				end

@@ -1,11 +1,16 @@
-// The open todos in your notes, as the hub sees them. A change names the
-// todo by its note, line and text, so the hub doesn't touch a line that
-// changed since.
+// The open todos in your notes, each machine's as its hub sees them. A change
+// names the todo by its note, line and text, so the hub doesn't touch a line
+// that changed since.
 
-import { $, button, el, tell } from "./dom.js";
+import { $, button, el, keep, kept, tell } from "./dom.js";
+import { list } from "./hubs.js";
 
-// How the page sends to the hub, set by `setup`.
+// How the page sends to a hub, set by `setup`.
 let send = null;
+// What each hub said last, by its id.
+const said = new Map();
+// What the list shows, to draw it only when that changes.
+let drawn = null;
 
 function isoDay(date) {
   const pad = (n) => String(n).padStart(2, "0");
@@ -22,7 +27,7 @@ function dueWords(due) {
 }
 
 function changeTodo(todo, change) {
-  return send({ type: "todo-change", note: todo.note, line: todo.line, text: todo.text, ...change });
+  return send({ type: "todo-change", hub: todo.hub, note: todo.note, line: todo.line, text: todo.text, ...change });
 }
 
 function todoItem(todo) {
@@ -59,13 +64,52 @@ function todoItem(todo) {
   return item;
 }
 
+/** A hub said which todos it has. */
 export function renderTodos(message) {
-  $("todo-list").replaceChildren(...message.todos.map(todoItem));
-  $("no-todos").hidden = message.todos.length > 0;
-  $("todo-text").placeholder = message.adds_to ? `Add a todo to ${message.adds_to}` : "Add a todo";
+  said.set(message.hub, message);
+  // Again even if they're the same: one that wasn't ticked after all comes back.
+  drawn = null;
+  draw();
+}
+
+// The hub a new todo goes to: the one picked last, if it's there.
+const addsTo = (hubs) => hubs.find((hub) => hub.id === kept("greed.todos-on")) ?? hubs[0];
+
+/** Draws the todos of the machines that can be reached. */
+export function draw() {
+  const several = list().length > 1;
+  const hubs = list().filter((hub) => said.has(hub.id) && !hub.away);
+  const now = JSON.stringify([several, kept("greed.todos-on"), hubs.map((hub) => [hub.id, hub.name, said.get(hub.id)])]);
+  // Not while you set a reminder in it.
+  const focused = document.activeElement;
+  if (now === drawn || (focused.tagName === "INPUT" && $("todo-list").contains(focused))) return;
+  drawn = now;
+  $("todo-list").replaceChildren(...hubs.map((hub) => {
+    const block = el("section");
+    const rows = el("ul", "rows");
+    const { todos } = said.get(hub.id);
+    rows.append(...todos.map((todo) => todoItem({ ...todo, hub: hub.id })));
+    if (several && todos.length > 0) block.append(el("h2", null, hub.name));
+    block.append(rows);
+    return block;
+  }));
+  const on = addsTo(hubs);
+  $("todo-on").hidden = hubs.length < 2;
+  $("todo-on").replaceChildren(...hubs.map((hub) => new Option(hub.name, hub.id, false, hub === on)));
+  const note = on && said.get(on.id).adds_to;
+  $("todo-text").placeholder = note ? `Add a todo to ${note}` : "Add a todo";
+  const all = hubs.flatMap((hub) => said.get(hub.id).todos);
+  $("no-todos").hidden = hubs.length === 0 || all.length > 0;
   const today = isoDay(new Date());
-  const due = message.todos.filter((todo) => todo.due && todo.due <= today).length;
+  const due = all.filter((todo) => todo.due && todo.due <= today).length;
   $("todo-count").textContent = due > 0 ? String(due) : "";
+}
+
+/** The new one is in the notes. */
+export function added() {
+  $("todo-add").reset();
+  drawn = null;
+  draw();
 }
 
 /** Says why a write failed, or with null that one went well. */
@@ -81,6 +125,11 @@ export function setup(sender) {
     event.preventDefault();
     const text = $("todo-text").value.trim();
     if (!text) return;
-    send({ type: "todo-add", text, due: $("todo-due").value, remind: $("todo-remind").value });
+    const sent = send({ type: "todo-add", hub: $("todo-on").value, text, due: $("todo-due").value, remind: $("todo-remind").value });
+    if (!sent) todoProblem("Not connected. Try again once it is.");
+  });
+  $("todo-on").addEventListener("change", ({ target }) => {
+    keep("greed.todos-on", target.value);
+    draw();
   });
 }

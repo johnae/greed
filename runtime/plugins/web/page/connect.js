@@ -1,7 +1,7 @@
-// How the page reaches the hub: a WebSocket to the server the page came
-// from, or iroh to the machine this browser paired with from anywhere. A
-// device pairs once with a code from :web-pair (in the link's #pair=...),
-// and signs in with the token it got from then on.
+// Reaching one machine's hub: a WebSocket to the server the page came from,
+// or iroh to a machine this browser paired with from anywhere. A device pairs
+// once with a code from :web-pair (in the link's #pair=...), and signs in with
+// the token it got from then on. hubs.js holds a connection to each.
 
 import { keep, kept } from "./dom.js";
 
@@ -9,10 +9,12 @@ import { keep, kept } from "./dom.js";
 // see. Greed's own server forbids it in a header; not every host can.
 if (window.top !== window) throw new Error("Greed's page doesn't show inside another");
 
-// The pairing: the token, and for a browser that reaches it over iroh the
-// machine and its relays. Kept as one, so a token goes to no other machine.
+// The machines this browser is paired with, oldest first, each `{ token, name }`
+// and for one reached over iroh its `machine` and `relays`. A token is kept
+// with its machine, so it goes to no other.
+const PAIRINGS = "greed.pairings";
+// How the only one was kept before there could be several.
 const PAIRING = "greed.pairing";
-// How they were kept before.
 const TOKEN = "greed.token";
 const MACHINE = "greed.machine";
 
@@ -24,10 +26,9 @@ function parsed(name) {
   }
 }
 
-// The pairing, `{ token, machine, relays }`, or null.
-function pairing() {
-  const now = parsed(PAIRING);
-  if (now) return now;
+function before() {
+  const one = parsed(PAIRING);
+  if (one) return one;
   const token = kept(TOKEN);
   if (!token) return null;
   const far = parsed(MACHINE);
@@ -35,69 +36,93 @@ function pairing() {
   return far ? { token, machine: far.machine, relays: far.relays ?? [far.relay] } : { token };
 }
 
-function keepPairing(now) {
-  keep(PAIRING, now && JSON.stringify(now));
-  keep(TOKEN, null);
-  keep(MACHINE, null);
+/** The pairings kept. */
+export function pairings() {
+  const now = parsed(PAIRINGS);
+  if (Array.isArray(now)) return now;
+  const one = before();
+  // Its notices came through the page's own service worker (push.js).
+  return one ? [{ ...one, first: true }] : [];
 }
 
-// What the link says, taken out of the address so it isn't kept: the code,
-// and from anywhere the machine.
-function takeLink() {
+/** What a pairing is known by: its machine's key, or "here" for the page's own server. */
+export const idOf = (pairing) => pairing.machine ?? "here";
+
+/** The pairing known by `id`, if there is one. */
+export const pairingOf = (id) => pairings().find((one) => idOf(one) === id);
+
+/** Keeps `now` as the pairing known by `id`, or forgets it when it's null. */
+export function keepPairing(id, now) {
+  const all = pairings();
+  const at = all.findIndex((one) => idOf(one) === id);
+  if (at < 0) {
+    if (now) all.push(now);
+  } else if (now) all[at] = now;
+  else all.splice(at, 1);
+  keep(PAIRINGS, JSON.stringify(all));
+  for (const old of [PAIRING, TOKEN, MACHINE]) keep(old, null);
+}
+
+/** Calls `changed()` when another tab paired or forgot a machine. */
+export function watchPairings(changed) {
+  window.addEventListener("storage", ({ key }) => {
+    if (key === PAIRINGS || key === null) changed();
+  });
+}
+
+/**
+ * What the link the page was opened with says, taken out of the address so
+ * it isn't kept: `{ code }`, and from anywhere the `machine` and its `relays`.
+ */
+export function takeLink() {
   const said = new URLSearchParams(location.hash.slice(1));
   const [code, machine, relay] = ["pair", "machine", "relay"].map((name) => said.get(name));
   if (!code) return null;
   history.replaceState(null, "", location.pathname);
-  // The machine says its other relays once this browser signed in.
-  const far = machine && relay ? { machine, relays: [relay] } : null;
-  // Anyone can send a link, and what's typed here goes to the machine in it.
-  const known = pairing();
+  const known = pairings();
   // One without a machine is for the page that machine serves itself.
-  if (!far && known?.machine) return null;
-  if (far && known && known.machine !== machine
-    && !confirm("This link pairs this browser with another machine, instead of the one it knows. Only go on if you made the link.")) return null;
-  return { code, far };
+  if (!machine || !relay) return known.some((one) => one.machine) ? null : { code };
+  // Anyone can send a link, and what's typed here goes to the machine in it.
+  if (known.length > 0 && !known.some((one) => idOf(one) === machine)
+    && !confirm("This link adds another machine to this page. Only go on if you made the link.")) return null;
+  // The machine says its other relays once this browser signed in.
+  return { code, machine, relays: [relay] };
 }
 
-// The link's, until its code is used.
-let link = takeLink();
-
-/** Whether this browser can sign in: it's paired, or its link pairs it. */
-export const paired = () => link !== null || pairing() !== null;
-
 /**
- * Connects and signs in as `name`. `heard(message)` is called with each
- * message, `closed()` once when the connection ends or can't be made.
- * Gives back `{ send(message) }` once messages can go, or null
- * after `closed()` when it can't connect.
+ * Connects to the machine of `to`, a pairing or a link, and signs in as
+ * `name`. `heard(message)` is called with each message, `closed()` once when
+ * the connection ends or can't be made. Gives back `{ send(message), close() }`
+ * once messages can go, or null after `closed()` when it can't connect.
  */
-export async function connect(name, heard, closed) {
-  const known = link ? null : pairing();
-  const far = link ? link.far : known.machine ? known : null;
-  const first = link ? { type: "pair", code: link.code, name } : { type: "hello", token: known.token };
-  let token = known?.token;
+export async function connect(to, name, heard, closed) {
+  const id = idOf(to);
+  const pairing = to.code !== undefined;
+  let token = to.token;
   let signedIn = false;
   // Another tab may have paired anew meanwhile, which isn't this one's to change.
-  const current = () => pairing()?.token === token;
+  const current = () => pairingOf(id)?.token === token;
   const took = (text) => {
     const message = JSON.parse(text);
     if (!signedIn && message.type !== "error") {
       // Until it answers what it was sent, nothing else counts. Only a
-      // machine that took the code replaces the one known.
-      if (message.type !== (known ? "welcome" : "paired")) return;
+      // machine that took the code replaces an earlier pairing with it.
+      if (message.type !== (pairing ? "paired" : "welcome")) return;
       signedIn = true;
-      if (!known) token = message.token;
-      if (!known || current()) {
-        keepPairing(far ? { token, machine: far.machine, relays: message.relays ?? far.relays } : { token });
+      if (pairing) token = message.token;
+      if (pairing || current()) {
+        const now = { ...pairingOf(id), token };
+        if (to.machine) Object.assign(now, { machine: to.machine, relays: message.relays ?? to.relays });
+        keepPairing(id, now);
       }
     }
     // A code that didn't work leaves an earlier pairing as it was.
-    if (message.type === "error" && message.kind === "unpaired" && token && current()) keepPairing(null);
+    if (message.type === "error" && message.kind === "unpaired" && token && current()) keepPairing(id, null);
     heard(message);
   };
-  const reach = far ? overIroh(far) : overSocket;
-  const send = await reach(JSON.stringify(first), took, closed);
-  return send && { send: (message) => send(JSON.stringify(message)) };
+  const first = pairing ? { type: "pair", code: to.code, name } : { type: "hello", token };
+  const line = await (to.machine ? overIroh(to) : overSocket)(JSON.stringify(first), took, closed);
+  return line && { send: (message) => line.send(JSON.stringify(message)), close: line.close };
 }
 
 function overSocket(first, took, closed) {
@@ -106,8 +131,7 @@ function overSocket(first, took, closed) {
     const socket = new WebSocket(`${scheme}://${location.host}/ws`);
     socket.addEventListener("open", () => {
       socket.send(first);
-      link = null;
-      resolve((text) => socket.send(text));
+      resolve({ send: (text) => socket.send(text), close: () => socket.close() });
     });
     socket.addEventListener("message", ({ data }) => took(data));
     socket.addEventListener("close", () => {
@@ -168,8 +192,8 @@ async function dial({ machine, relays }) {
   return Promise.any(tries);
 }
 
-// Ends the connection over iroh, while there is one.
-let hangUp = null;
+// What ends each connection over iroh there is.
+const hangUps = new Set();
 
 const overIroh = (far) => async (first, took, closed) => {
   let line;
@@ -180,31 +204,29 @@ const overIroh = (far) => async (first, took, closed) => {
     return null;
   }
   line.send(first);
-  link = null;
   const end = () => {
-    if (hangUp !== end) return;
-    hangUp = null;
+    if (!hangUps.delete(end)) return;
     line.close();
     closed();
   };
-  hangUp = end;
+  hangUps.add(end);
   // Once whoever connects can send.
   setTimeout(async () => {
     try {
       for (let text = await line.next(); text !== undefined; text = await line.next()) {
-        if (hangUp === end) took(text);
+        if (hangUps.has(end)) took(text);
       }
     } catch { /* However it ended, it did. */ }
     end();
   });
-  return (text) => line.send(text);
+  return { send: (text) => line.send(text), close: end };
 };
 
-// A phone that slept comes back with a connection that's likely dead and
-// takes a while to find out, so it makes a new one at once.
+// A phone that slept comes back with connections that are likely dead and
+// take a while to find out, so it makes new ones at once.
 const SLEPT = 20000;
 let hiddenAt = null;
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") hiddenAt = Date.now();
-  else if (hiddenAt !== null && Date.now() - hiddenAt > SLEPT) hangUp?.();
+  else if (hiddenAt !== null && Date.now() - hiddenAt > SLEPT) for (const end of [...hangUps]) end();
 });
