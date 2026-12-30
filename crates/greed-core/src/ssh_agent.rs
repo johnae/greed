@@ -236,11 +236,13 @@ impl OwnAgent {
             Some(stream) => stream,
             None => connect(&self.socket, WAIT)?,
         };
-        write_message(&mut stream, &LIST)?;
         stream.set_read_timeout(Some(PATIENCE))?;
+        write_message(&mut stream, &LIST)?;
         let mut first = [0];
         let began = stream.read_exact(&mut first);
-        stream.set_read_timeout(Some(WAIT))?;
+        // macOS refuses this once the agent has closed its end, with its
+        // answer still there to read.
+        let _ = stream.set_read_timeout(Some(WAIT));
         if let Err(err) = began {
             let slow = matches!(
                 err.kind(),
