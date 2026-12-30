@@ -465,7 +465,9 @@ its programs' `PATH`, so `greed FILE` in its terminal opens the file there.
 The programs that come beside `greed`, like `greed-mail` for `greed mail`,
 go along with it, built for that machine too; a machine that got its greed
 before they did gets them the next time you connect. The first time takes
-a while, it's some 150 MB; with `--gui` the window says how far it got.
+a while, it's some 150 MB; with `--gui` the window says how far it got. If the
+connection drops meanwhile, nothing half-copied is used and the next one
+starts the copy over.
 
 `GREED_REMOTE` sets the path of `greed` on the other machine, and nothing
 is copied (the two ends check they speak the same protocol, and say so if

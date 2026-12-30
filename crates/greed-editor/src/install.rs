@@ -61,9 +61,17 @@ pub fn ensure(host: &str) -> Result<String, Error> {
         crate::client::say(&format!(
             "putting this greed (build {BUILD}) on {host} ({system})"
         ));
-        if upload_this(host, &system, &folder) {
-            prune(host, &server);
-            return Ok(format!("{folder}/greed"));
+        match upload_this(host, &folder) {
+            Ok(true) => {
+                prune(host, &server);
+                return Ok(format!("{folder}/greed"));
+            }
+            Ok(false) => crate::client::say(&format!(
+                "this greed doesn't run on {host}; getting the static build"
+            )),
+            // One of this version is there to use instead.
+            Err(err) if found.version.is_some() => crate::client::say(&err.to_string()),
+            Err(err) => return Err(err),
         }
     }
     if let Some(path) = found.version {
@@ -87,10 +95,12 @@ pub fn ensure(host: &str) -> Result<String, Error> {
     crate::client::say(&format!(
         "putting greed {VERSION} on {host} ({system}), once for this version"
     ));
-    if let Some(given) = given {
-        upload(host, Path::new(&given), &folder)?;
-    } else {
-        upload(host, &fetched(host, &system)?, &folder)?;
+    let greed = match given {
+        Some(given) => PathBuf::from(given),
+        None => fetched(host, &system)?,
+    };
+    if !upload(host, &greed, &folder)? {
+        return Err(format!("{} doesn't run on {host}", greed.display()).into());
     }
     Ok(format!("{folder}/greed"))
 }
@@ -149,29 +159,35 @@ fn folder_of(path: &str) -> &str {
 }
 
 /// Asks `host` for its system, its home, this build of greed and a greed of
-/// this version: in the folders they're put in, or on its PATH.
+/// this version: in the folders they're put in, or on its PATH. One in a
+/// folder counts once it says it's greed: a file that isn't whole may be
+/// there, and a shell runs an empty one without a word.
 fn probe(host: &str) -> Result<Found, Error> {
     let folder = folder_name();
     let built = build_folder();
     let helpers = HELPERS.join(" ");
-    // The helpers missing in the server folder `dir`, if Greed put a greed there.
-    let missing = |dir: &str| {
+    // The helpers missing in the server folder `dir`, if the greed there is
+    // the one used, as the variable `is` says.
+    let missing = |dir: &str, is: &str| {
         format!(
-            "if [ -x \"$s/{dir}/greed\" ]; then for h in {helpers}; do \
-             [ -x \"$s/{dir}/$h\" ] || printf '%s ' \"$h\"; done; fi; echo"
+            "if [ ${is} ]; then for h in {helpers}; do \
+             [ -x \"$s/{dir}/$h\" ] && [ -s \"$s/{dir}/$h\" ] || printf '%s ' \"$h\"; done; fi; echo"
         )
     };
     let line = format!(
         "uname -s; uname -m; echo \"$HOME\"; \
-         s=\"$HOME/.local/share/greed/server\"; v=$(greed --version 2>/dev/null); \
-         if [ -x \"$s/{built}/greed\" ]; then echo \"$s/{built}/greed\"; \
+         s=\"$HOME/.local/share/greed/server\"; v=$(greed --version 2>/dev/null); b=; r=; \
+         case \"$(\"$s/{built}/greed\" --version 2>/dev/null)\" in \
+         'greed {VERSION} (build {BUILD})'*) b=1;; esac; \
+         case \"$(\"$s/{folder}/greed\" --version 2>/dev/null)\" in 'greed '*) r=1;; esac; \
+         if [ $b ]; then echo \"$s/{built}/greed\"; \
          elif [ \"${{v%%)*}})\" = 'greed {VERSION} (build {BUILD})' ]; then command -v greed; \
          else echo; fi; \
-         if [ -x \"$s/{folder}/greed\" ]; then echo \"$s/{folder}/greed\"; \
+         if [ $r ]; then echo \"$s/{folder}/greed\"; \
          elif [ \"${{v%% (*}}\" = 'greed {VERSION}' ]; then command -v greed; \
          else echo; fi; {}; {}",
-        missing(&built),
-        missing(&folder)
+        missing(&built, "b"),
+        missing(&folder, "r")
     );
     let (mut child, input, mut output) = remote(host, &line)?;
     drop(input);
@@ -232,23 +248,15 @@ fn this_system() -> Option<String> {
     system_name(os, std::env::consts::ARCH)
 }
 
-/// Puts this greed on `host` as `folder/greed`, if the other machine runs
-/// the same system and it runs there: a static build always does, one
-/// linked against glibc where the glibc is new enough.
-fn upload_this(host: &str, system: &str, folder: &str) -> bool {
-    let Ok(me) = std::env::current_exe() else {
-        return false;
-    };
-    if this_system().as_deref() != Some(system) {
-        return false;
+/// Puts this greed on `host`, which runs the same system, as
+/// `folder/greed`, and says whether it runs there: a static build always
+/// does, one linked against glibc where the glibc is new enough.
+fn upload_this(host: &str, folder: &str) -> Result<bool, Error> {
+    match std::env::current_exe() {
+        Ok(me) if me.is_file() => upload(host, &me, folder),
+        // Gone when greed was replaced since it started.
+        _ => Ok(false),
     }
-    if upload(host, &me, folder).is_ok() {
-        return true;
-    }
-    crate::client::say(&format!(
-        "this greed doesn't run on {host}; getting the static build"
-    ));
-    false
 }
 
 /// The release's static build for `system`: the one downloaded before, or
@@ -260,7 +268,7 @@ fn fetched(host: &str, system: &str) -> Result<PathBuf, Error> {
         .join(folder_name())
         .join(system)
         .join("greed");
-    if !cached.is_file() {
+    if !is_whole(&cached) {
         download(system, &cached).map_err(|err| {
             format!(
                 "couldn't get greed {VERSION} for {host} ({system}): {err}. \
@@ -290,15 +298,23 @@ fn helpers_beside(greed: &Path) -> Vec<(&'static str, PathBuf)> {
         .collect()
 }
 
-/// Copies `binary` to `folder` on `host` as `greed`, and checks it runs
-/// there, then the helpers beside it. Each is written beside and renamed
-/// into place, so a greed starting there at the same time never runs half
-/// of one. A helper that doesn't go only means its part of Greed doesn't
-/// work there, which it says when it's used.
-fn upload(host: &str, binary: &Path, folder: &str) -> Result<(), Error> {
-    copy(host, binary, folder, "greed", true)?;
-    upload_helpers(host, binary, folder, HELPERS);
-    Ok(())
+/// Whether there's a program at `path` with something in it. Greed only
+/// puts whole ones in its cache, so that's enough to tell.
+fn is_whole(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|file| file.is_file() && file.len() > 0)
+}
+
+/// Copies `binary` to `folder` on `host` as `greed` and, if it runs there,
+/// the helpers beside it; says whether it runs. A helper that doesn't go
+/// only means its part of Greed doesn't work there, which it says when it's
+/// used.
+fn upload(host: &str, binary: &Path, folder: &str) -> Result<bool, Error> {
+    let runs = copy(host, binary, folder, "greed", true)
+        .map_err(|err| format!("couldn't put {} on {host}: {err}", binary.display()))?;
+    if runs {
+        upload_helpers(host, binary, folder, HELPERS);
+    }
+    Ok(runs)
 }
 
 /// Copies the helpers named in `wanted` from beside `greed` to `folder` on
@@ -314,33 +330,49 @@ fn upload_helpers(host: &str, greed: &Path, folder: &str, wanted: &[impl AsRef<s
     }
 }
 
-/// Copies `binary` to `folder/name` on `host`; with `check`, only once it
-/// says its version there.
-fn copy(host: &str, binary: &Path, folder: &str, name: &str, check: bool) -> Result<(), Error> {
-    let part = format!("{folder}/{name}.part");
+/// Copies `binary` to `folder/name` on `host`; with `check`, only if it
+/// says there that it's greed, and `Ok(false)` if it doesn't. It's written
+/// beside, under a name no other copy uses, and renamed into place once all
+/// of it is there: a greed starting there meanwhile never runs half of one,
+/// and a copy that's cut off leaves nothing.
+fn copy(host: &str, binary: &Path, folder: &str, name: &str, check: bool) -> Result<bool, Error> {
+    // Before connecting: the other end takes no input for an empty file.
+    let mut file = std::fs::File::open(binary)?;
+    let size = file.metadata()?.len();
+    if size == 0 {
+        return Err("it's empty".into());
+    }
     let check = if check {
-        format!("&& \"{part}\" --version >/dev/null ")
+        "case \"$(\"$p\" --version)\" in 'greed '*) ;; *) echo no; exit;; esac; "
     } else {
-        String::new()
+        ""
     };
+    // PIPE too: with the connection gone, saying so would end some shells
+    // before they remove it.
     let line = format!(
-        "mkdir -p \"{folder}\" && cat > \"{part}\" && chmod +x \"{part}\" \
-         {check}&& mv \"{part}\" \"{folder}/{name}\" && echo copied"
+        "p=\"{folder}/{name}.$$.part\"; trap 'rm -f \"$p\"' EXIT; trap 'exit 1' HUP INT TERM PIPE; \
+         mkdir -p \"{folder}\" && cat > \"$p\" || exit 1; \
+         [ $(wc -c < \"$p\") -eq {size} ] || {{ echo cut; exit; }}; \
+         chmod +x \"$p\" || exit 1; {check}mv \"$p\" \"{folder}/{name}\" && echo copied"
     );
     let (mut child, mut input, mut output) = remote(host, &line)?;
-    sending(
-        &mut std::fs::File::open(binary)?,
-        &mut input,
-        &format!("putting {name} on {host}"),
-    )?;
+    // One that ended before reading it all says why itself.
+    let sent = sending(&mut file, &mut input, &format!("putting {name} on {host}"));
     drop(input);
     let mut said = String::new();
     output.read_to_string(&mut said)?;
     let status = child.wait()?;
-    if status.success() && said.trim() == "copied" {
-        Ok(())
-    } else {
-        Err(format!("it didn't run there ({status})").into())
+    match said.trim() {
+        "copied" => Ok(true),
+        "no" => Ok(false),
+        "cut" => Err(match sent {
+            Ok(()) => "only part of it got there".into(),
+            Err(err) => format!("only part of it got there: {err}").into(),
+        }),
+        _ => {
+            sent?;
+            Err(format!("it ended before it was there ({status})").into())
+        }
     }
 }
 
@@ -394,12 +426,21 @@ fn download(system: &str, to: &Path) -> Result<(), Error> {
         return Err(format!("{archive} doesn't match its checksum").into());
     }
     let folder = to.parent().ok_or("no folder to unpack into")?;
-    let unpacking = folder.with_extension("part");
+    // Another greed may be getting it too, so each unpacks in its own.
+    let unpacking = folder.with_extension(format!("{}.part", std::process::id()));
+    let placed = unpack(&bytes, &name, &unpacking).and_then(|()| place(&unpacking, folder));
+    // Still there if that failed, or another greed got it first.
     let _ = std::fs::remove_dir_all(&unpacking);
-    std::fs::create_dir_all(&unpacking)?;
+    placed
+}
+
+/// Unpacks the programs in the release archive `bytes`, whose top folder is
+/// `name`, into the folder `to`.
+fn unpack(bytes: &[u8], name: &str, to: &Path) -> Result<(), Error> {
+    std::fs::create_dir_all(to)?;
     let mut tar = Command::new("tar")
         .arg("-C")
-        .arg(&unpacking)
+        .arg(to)
         .args([
             "-xzf",
             "-",
@@ -409,13 +450,25 @@ fn download(system: &str, to: &Path) -> Result<(), Error> {
         ])
         .stdin(Stdio::piped())
         .spawn()?;
-    std::io::Write::write_all(tar.stdin.as_mut().ok_or("tar has no input")?, &bytes)?;
+    std::io::Write::write_all(tar.stdin.as_mut().ok_or("tar has no input")?, bytes)?;
     drop(tar.stdin.take());
     if !tar.wait()?.success() {
-        return Err(format!("couldn't unpack {archive}").into());
+        return Err(format!("couldn't unpack {name}.tar.gz").into());
     }
-    let _ = std::fs::remove_dir_all(folder);
-    std::fs::rename(&unpacking, folder)?;
+    if !is_whole(&to.join("greed")) {
+        return Err(format!("{name}.tar.gz has no greed in it").into());
+    }
+    Ok(())
+}
+
+/// Renames the folder `unpacked` to `folder`, in place of one there without
+/// a whole greed. One with it stays: another greed got it meanwhile and may
+/// be copying it.
+fn place(unpacked: &Path, folder: &Path) -> Result<(), Error> {
+    if std::fs::rename(unpacked, folder).is_err() && !is_whole(&folder.join("greed")) {
+        let _ = std::fs::remove_dir_all(folder);
+        std::fs::rename(unpacked, folder)?;
+    }
     Ok(())
 }
 

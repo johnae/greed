@@ -1141,7 +1141,16 @@ fn ssh_once(
         opening,
         agent.is_some(),
     )
-    .map_err(attach_failed)?;
+    .map_err(|err| {
+        // Not ssh's own end (255), which says why itself.
+        if err.is::<Closed>()
+            && let Ok(status) = child.wait()
+            && status.code() != Some(255)
+        {
+            return format!("{greed} on {host} ended without an answer ({status})").into();
+        }
+        attach_failed(err)
+    })?;
     remember_host(host);
     let ended = show(reader, writer, true, agent.clone(), problem, heartbeat)?;
     // The session lives on the other end, so closing ssh loses nothing,
@@ -1170,6 +1179,18 @@ fn remember_host(host: &str) {
     let _ = std::fs::create_dir_all(&data);
     let _ = std::fs::write(&file, Value::Object(hosts).to_string());
 }
+
+/// The other end went before it answered.
+#[derive(Debug)]
+struct Closed;
+
+impl std::fmt::Display for Closed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the other end closed the connection (see above for why)")
+    }
+}
+
+impl std::error::Error for Closed {}
 
 /// Asks to attach over `reader` and `writer`, already connected to the
 /// session `session` (or whichever the other end picks), with a heartbeat,
@@ -1201,12 +1222,20 @@ fn handshake(
         "method": "attach",
         "params": params,
     });
-    writeln!(writer, "{request}")?;
-    writer.flush()?;
+    writeln!(writer, "{request}")
+        .and_then(|()| writer.flush())
+        .map_err(|err| -> Error {
+            // It can be gone before it's asked.
+            if err.kind() == std::io::ErrorKind::BrokenPipe {
+                Closed.into()
+            } else {
+                err.into()
+            }
+        })?;
     let (mut reader, writer) = link::client(reader, writer)?;
     let mut line = String::new();
     if reader.read_line(&mut line)? == 0 {
-        return Err("the other end closed the connection (see above for why)".into());
+        return Err(Closed.into());
     }
     let response: Value = serde_json::from_str(&line)?;
     if let Some(error) = response.get("error") {
@@ -1272,7 +1301,7 @@ fn remote_with(
     loop {
         said.clear();
         if output.read_line(&mut said)? == 0 {
-            return Err("the other end closed the connection (see above for why)".into());
+            return Err(Closed.into());
         }
         if said.trim_end() == READY {
             return Ok((child, input, output));
