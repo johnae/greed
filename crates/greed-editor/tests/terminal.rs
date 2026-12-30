@@ -547,6 +547,7 @@ fn greed_ssh_brings_your_ssh_agent_to_the_session_on_the_other_machine() {
              [ \"$1\" = -G ] && {{ echo 'forwardagent yes'; exit 0; }}\n\
              while [ \"$1\" = -o ]; do shift 2; done\nshift 2\n\
              [ \"$*\" = 'sh -s' ] || {{ echo \"not plain words: $*\" >&2; exit 9; }}\n\
+             unset SSH_AUTH_SOCK\n\
              HOME={root}/remote-home exec sh -s\n",
             root = world.root.display()
         ),
@@ -612,6 +613,44 @@ fn greed_ssh_brings_your_ssh_agent_to_the_session_on_the_other_machine() {
         "ssh's own forwarding is off: {args}"
     );
     world.eval("remote", "require('@greed').quit()");
+}
+
+#[test]
+fn a_session_started_here_reaches_the_ssh_agent_here_and_so_does_one_it_starts() {
+    let Some(world) = World::new("own-agent") else {
+        return;
+    };
+    let project = world.project("here", &[("main.rs", "fn main() {}")]);
+    let other = world.project("other", &[("lib.rs", "fn lib() {}")]);
+    let agent = world.root.join("agent.sock");
+    fake_agent(&world, &agent);
+    let out = world.terminal(
+        &project,
+        "main.rs",
+        &[("SSH_AUTH_SOCK", agent.to_str().unwrap())],
+        &[Step::Shows("main"), Step::Keys(":detach\r")],
+    );
+    assert!(out.contains("detached"), "{out}");
+    world.eval(
+        "here",
+        &format!(
+            "require('@greed').spawn(function() \
+             require('@greed').session.start(nil, '{}') end)",
+            other.display()
+        ),
+    );
+    for name in ["here", "other"] {
+        let mut socket = String::new();
+        common::wait_until("the agent socket", || {
+            let out = world.greed(&["ctl", "agent-socket", name]);
+            socket = String::from_utf8(out.stdout).unwrap().trim().to_owned();
+            out.status.success()
+        });
+        assert_ne!(std::path::Path::new(&socket), agent);
+        let answer = greed_core::ssh_agent::ask(std::path::Path::new(&socket), &[11]).unwrap();
+        assert_eq!(answer, [12, 0, 0, 0, 0], "{name}");
+        world.eval(name, "require('@greed').quit()");
+    }
 }
 
 #[test]

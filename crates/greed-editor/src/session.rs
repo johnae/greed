@@ -15,7 +15,10 @@ use greed_core::control::{self, Attachment, Opening};
 use greed_core::project;
 use greed_core::server::{self, Input, Output};
 use greed_core::session_log;
-use greed_core::starting::{AGENT_ENV, log_path, restore_flags, session_for, spawn_server};
+use greed_core::starting::{
+    AGENT_ENV, OWN_AGENT_ENV, StartedFrom, log_path, path_in_env, restore_flags, session_for,
+    spawn_server,
+};
 use serde_json::{Value, json};
 
 use crate::link;
@@ -50,11 +53,10 @@ pub fn serve(name: &str, path: Option<&Path>) -> Result<(), Error> {
     ));
     note_ending_signals();
     let mut session = control::listen(name, Some(&root))?;
-    // A session `greed ssh` started reaches your ssh agent through you.
-    if let Some(agent) = std::env::var_os(AGENT_ENV).filter(|path| !path.is_empty())
-        && let Err(err) = session.serve_ssh_agent(Path::new(&agent))
+    if let Some(agent) = path_in_env(AGENT_ENV)
+        && let Err(err) = session.serve_ssh_agent(&agent, path_in_env(OWN_AGENT_ENV))
     {
-        eprintln!("greed: programs in this session won't reach your ssh agent: {err}");
+        eprintln!("greed: programs in this session won't reach an ssh agent: {err}");
     }
     let requests = session.sender().clone();
     let conn =
@@ -514,12 +516,12 @@ fn settle(
             wait_gone(name)?;
             // It was quit only to start again with this version.
             control::set_restore();
-            spawn_server(name, stale.root.as_deref(), false)?;
+            spawn_server(name, stale.root.as_deref(), StartedFrom::Here)?;
             Ok(Some(name.to_owned()))
         }
         Choice::Beside => {
             let beside = new_name(stale.root.as_deref())?;
-            spawn_server(&beside, stale.root.as_deref(), false)?;
+            spawn_server(&beside, stale.root.as_deref(), StartedFrom::Here)?;
             Ok(Some(beside))
         }
         Choice::Old => {
@@ -567,7 +569,7 @@ fn wait_gone(name: &str) -> Result<(), Error> {
 fn resolve(to: &SwitchTo) -> Result<(String, Option<PathBuf>), Error> {
     if let Some(name) = &to.session {
         if !ctl::live_sessions()?.contains(name) {
-            spawn_server(name, to.path.as_deref().map(Path::new), false)?;
+            spawn_server(name, to.path.as_deref().map(Path::new), StartedFrom::Here)?;
         }
         return Ok((name.clone(), None));
     }
@@ -575,7 +577,7 @@ fn resolve(to: &SwitchTo) -> Result<(String, Option<PathBuf>), Error> {
     if running {
         Ok((name, Some(target)))
     } else {
-        spawn_server(&name, Some(&target), false)?;
+        spawn_server(&name, Some(&target), StartedFrom::Here)?;
         Ok((name, None))
     }
 }
@@ -855,7 +857,7 @@ pub fn start(name: Option<&str>, path: Option<&Path>, opening: Opening) -> Resul
         fresh_does_nothing(&name);
         path.map(|_| target)
     } else {
-        spawn_server(&name, Some(&target), false)
+        spawn_server(&name, Some(&target), StartedFrom::Here)
             .map_err(|err| format!("{err} (GREED_NO_SESSION=1 runs it in this terminal)"))?;
         None
     };
@@ -881,13 +883,15 @@ pub fn bridge(name: Option<&str>, path: Option<&Path>) -> Result<(), Error> {
         .and_then(Value::as_object_mut)
         .ok_or_else(|| std::io::Error::other("the first message isn't an attach request"))?;
     params.insert("remote".into(), Value::Bool(true));
+    // An older greed doesn't say.
+    let ssh_forwards = params.get("ssh_forwards") != Some(&Value::Bool(false));
     if running {
         fresh_does_nothing(&name);
         if path.is_some() {
             params.insert("open".into(), Value::from(target.to_string_lossy()));
         }
     } else {
-        spawn_server(&name, Some(&target), true)?;
+        spawn_server(&name, Some(&target), StartedFrom::Away { ssh_forwards })?;
     }
     let first = format!("{attach}\n");
     let asked = std::env::var_os(link::ASK).is_some();
@@ -1046,16 +1050,9 @@ fn bring_config(host: &str) -> Option<String> {
     })
 }
 
-/// The ssh agent on this machine, from `SSH_AUTH_SOCK`.
-fn local_agent() -> Option<PathBuf> {
-    std::env::var_os("SSH_AUTH_SOCK")
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
-}
-
 /// The ssh agent `greed ssh` relays to the session on `host`, when your ssh
-/// config forwards one there (`ForwardAgent yes`, as `ssh -G` reads it):
-/// `SSH_AUTH_SOCK` if it answers, else the `IdentityAgent` your config
+/// config forwards one there, as `ssh -G` reads it: the one `ForwardAgent`
+/// names or, when it's only `yes`, `SSH_AUTH_SOCK` if it answers, else the `IdentityAgent` your config
 /// names for the host if that does. A shell can keep a socket that's gone,
 /// like a terminal's whose window closed. With neither answering it's still
 /// `SSH_AUTH_SOCK`, so the session can say why requests fail.
@@ -1078,19 +1075,23 @@ fn relays_agent(host: &str) -> Option<PathBuf> {
                 .then(|| value.trim().to_owned())
         })
     };
-    if !setting("forwardagent").is_some_and(|v| v.eq_ignore_ascii_case("yes")) {
-        return None;
+    // A socket as ssh config has them: a path, or `$NAME` for a variable.
+    let socket = |v: String| match (v.strip_prefix('$'), v.strip_prefix("~/")) {
+        (Some(name), _) => path_in_env(name),
+        (_, Some(rest)) => path_in_env("HOME").map(|home| home.join(rest)),
+        _ => Some(PathBuf::from(v)),
+    };
+    let forwards = setting("forwardagent").filter(|v| !v.eq_ignore_ascii_case("no"))?;
+    if !forwards.eq_ignore_ascii_case("yes") {
+        return socket(forwards);
     }
-    let local = local_agent();
+    let local = path_in_env("SSH_AUTH_SOCK");
     if local.as_deref().is_some_and(greed_core::ssh_agent::answers) {
         return local;
     }
     let named = setting("identityagent")
         .filter(|v| !v.eq_ignore_ascii_case("none") && !v.eq_ignore_ascii_case("SSH_AUTH_SOCK"))
-        .map(|v| match (v.strip_prefix("~/"), std::env::var_os("HOME")) {
-            (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
-            _ => PathBuf::from(v),
-        });
+        .and_then(socket);
     named
         .filter(|path| greed_core::ssh_agent::answers(path))
         .or(local)
@@ -1100,8 +1101,7 @@ fn relays_agent(host: &str) -> Option<PathBuf> {
 /// switches; returns the session's name, when its greed says it, and which
 /// of those it was, or None when the connection went without the session
 /// saying so. With an agent to relay, an ssh agent's socket here, it
-/// relays that agent to the session, which then has one way to it: ssh's
-/// own forwarding is off. `problem` goes on its status line once it shows.
+/// relays that agent to the session. `problem` goes on its status line once it shows.
 /// Coming back after a lost connection (`again`), ssh gives up connecting
 /// sooner, to try again.
 fn ssh_once(
@@ -1127,9 +1127,6 @@ fn ssh_once(
         format!("couldn't attach on {host}: {err}").into()
     };
     let mut options: Vec<&str> = Vec::new();
-    if agent.is_some() {
-        options.extend(["-o", "ForwardAgent=no"]);
-    }
     if again {
         options.extend(["-o", "ConnectTimeout=15"]);
     }
@@ -1213,6 +1210,8 @@ fn handshake(
     params["heartbeat"] = Value::Bool(true);
     params["home"] = Value::Bool(true);
     params["links"] = Value::Bool(true);
+    // As [`remote_with`] has it.
+    params["ssh_forwards"] = Value::Bool(false);
     if agent {
         params["ssh_agent"] = Value::Bool(true);
     }
@@ -1278,7 +1277,8 @@ pub(crate) fn remote(
     remote_with(host, &[], line)
 }
 
-/// [`remote`], giving ssh `options` too.
+/// [`remote`], giving ssh `options` too. ssh never forwards your agent:
+/// the session there reaches it through Greed, which asks you first.
 fn remote_with(
     host: &str,
     options: &[&str],
@@ -1289,7 +1289,7 @@ fn remote_with(
     }
     let mut child = ssh_command()
         .args(options)
-        .args(["-T", host, "sh", "-s"])
+        .args(["-o", "ForwardAgent=no", "-T", host, "sh", "-s"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;

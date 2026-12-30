@@ -526,7 +526,7 @@ a capability in its `plugin.toml`, and it gets only what it declared:
 | `plugins` | Load, approve and unload other plugins, which can then do anything |
 | `commands` | Run any command or keys as if you typed them |
 | `control` | Answer agents and editors connected to the session, as Greed |
-| `ssh-agent` | Let programs in the session sign with your ssh keys |
+| `ssh-agent` | Let programs in the session sign with your forwarded ssh keys |
 
 [Writing plugins](plugins.md#capabilities) has what each one opens in the
 API and how capabilities follow code from one plugin to another.
@@ -622,7 +622,7 @@ until you've run it.
 | `agent-workspace-edits` | Whether agents in a workspace of their own edit there without asking (`true`) |
 | `agent-tool-groups` | The [tool groups](agents.md#tool-groups) agents get from the start (`plan`), or `all` |
 | `agent-greed-tools` | Whether agents over ACP get Greed's own tools (`true`) |
-| `ssh-agent-confirm`, `ssh-agent-confirm-hosts` | When a program in a `greed ssh` session must ask before signing with your ssh key (see [Your ssh agent](using.md#your-ssh-agent)) |
+| `ssh-agent-confirm`, `ssh-agent-confirm-hosts` | When a program must ask before signing with an ssh key forwarded by `greed ssh` (see [Your ssh agent](using.md#your-ssh-agent)) |
 | `shell-production-contexts` | Kubernetes contexts shown in red in the shell's prompt, and named as production when an action that deletes or stops something asks (see [The shell](shell.md)) |
 
 Some options decide what code may do, so only code holding a capability

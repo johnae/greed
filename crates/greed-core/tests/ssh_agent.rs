@@ -18,12 +18,12 @@ use greed_text::ClientId;
 mod sessions;
 
 const LIST_KEYS: [u8; 1] = [11];
-/// What the fake agent answers to listing keys: none.
-const NO_KEYS: [u8; 5] = [12, 0, 0, 0, 0];
-const SIGN: [u8; 3] = [13, 1, 2];
-/// What the fake agent answers to signing.
-const SIGNED: [u8; 3] = [14, 9, 9];
 const FAILURE: [u8; 1] = [5];
+/// A plugin that lets every program sign.
+const ALLOW: &str = "local greed = require('@greed')
+    greed.on('ssh_agent.use', function(event)
+        greed.ssh_agent.answer(event.id, event.host ~= nil)
+    end)";
 
 /// A session listening for agent requests, with `plugin` loaded if given,
 /// and its agent socket and a way to attach to it, relaying an agent or not.
@@ -36,11 +36,16 @@ struct Session {
 
 impl Session {
     fn start(label: &str, plugin: Option<&'static str>) -> Self {
+        Self::start_with(label, plugin, None)
+    }
+
+    /// One on a machine that has an ssh agent of its own, at `own`.
+    fn start_with(label: &str, plugin: Option<&'static str>, own: Option<PathBuf>) -> Self {
         sessions::private();
         let name = format!("agent-{label}-{}", std::process::id());
         let mut session = control::listen(&name, None).unwrap();
         let agent = ssh_agent::socket_of(&name);
-        session.serve_ssh_agent(&agent).unwrap();
+        session.serve_ssh_agent(&agent, own).unwrap();
         let socket = session.socket.clone();
         let token = std::fs::read_to_string(control::session_files(&name).1).unwrap();
         let conn = server::spawn_with_session(
@@ -121,36 +126,78 @@ impl Drop for Session {
     }
 }
 
-/// A fake ssh agent on this machine, answering listing keys and signing,
-/// and how many requests it got.
-fn fake_agent(label: &str) -> (PathBuf, Arc<AtomicUsize>) {
+/// An ssh agent's message part: a string's length and then the string.
+fn string(text: &str) -> Vec<u8> {
+    let mut out = u32::try_from(text.len()).unwrap().to_be_bytes().to_vec();
+    out.extend(text.as_bytes());
+    out
+}
+
+/// An agent's answer listing the keys `names`.
+fn keys(names: &[&str]) -> Vec<u8> {
+    let mut answer = vec![12];
+    answer.extend(u32::try_from(names.len()).unwrap().to_be_bytes());
+    for name in names {
+        answer.extend(string(name));
+        answer.extend(string(&format!("{name}'s comment")));
+    }
+    answer
+}
+
+/// A request to sign with the key `name`.
+fn sign(name: &str) -> Vec<u8> {
+    let mut request = vec![13];
+    request.extend(string(name));
+    request.extend(string("what to sign"));
+    request.extend([0; 4]);
+    request
+}
+
+/// What the fake agent `label` answers to signing.
+fn signed(label: &str) -> Vec<u8> {
+    let mut answer = vec![14];
+    answer.extend(string(label));
+    answer
+}
+
+/// A fake ssh agent on this machine with the keys `names`, and how many
+/// times it signed. Any other request gets how many came before it on the
+/// same connection.
+fn fake_agent(label: &'static str, names: &'static [&'static str]) -> (PathBuf, Arc<AtomicUsize>) {
     let dir = std::env::temp_dir().join(format!("greed-fake-agent-{label}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("agent.sock");
     let listener = UnixListener::bind(&path).unwrap();
-    let asked = Arc::new(AtomicUsize::new(0));
-    let count = asked.clone();
+    let signs = Arc::new(AtomicUsize::new(0));
+    let count = signs.clone();
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
-            let mut length = [0; 4];
-            if stream.read_exact(&mut length).is_err() {
-                continue;
-            }
-            let mut body = vec![0; u32::from_be_bytes(length) as usize];
-            stream.read_exact(&mut body).unwrap();
-            count.fetch_add(1, Ordering::SeqCst);
-            let answer: &[u8] = match body[0] {
-                11 => &NO_KEYS,
-                13 => &SIGNED,
-                _ => &FAILURE,
-            };
-            let mut message = u32::try_from(answer.len()).unwrap().to_be_bytes().to_vec();
-            message.extend_from_slice(answer);
-            stream.write_all(&message).unwrap();
+            let count = count.clone();
+            std::thread::spawn(move || {
+                let mut length = [0; 4];
+                for before in 0u8.. {
+                    if stream.read_exact(&mut length).is_err() {
+                        return;
+                    }
+                    let mut body = vec![0; u32::from_be_bytes(length) as usize];
+                    stream.read_exact(&mut body).unwrap();
+                    let answer = match body[0] {
+                        11 => keys(names),
+                        13 if names.iter().any(|name| body == sign(name)) => {
+                            count.fetch_add(1, Ordering::SeqCst);
+                            signed(label)
+                        }
+                        13 => FAILURE.to_vec(),
+                        _ => vec![6, before],
+                    };
+                    let length = u32::try_from(answer.len()).unwrap().to_be_bytes();
+                    stream.write_all(&[&length[..], &answer].concat()).unwrap();
+                }
+            });
         }
     });
-    (path, asked)
+    (path, signs)
 }
 
 fn remove(agent: &Path) {
@@ -158,24 +205,131 @@ fn remove(agent: &Path) {
 }
 
 #[test]
-fn a_request_goes_to_the_agent_of_the_client_that_relays_it() {
-    let (agent, asked) = fake_agent("list");
+fn listing_keys_asks_only_the_clients_that_relay_an_agent() {
+    let (agent, _) = fake_agent("list", &["laptop"]);
     let session = Session::start("list", None);
     let relaying = session.attach(Some(agent.clone()));
     let other = session.attach(None);
-    assert_eq!(session.ask(&LIST_KEYS), NO_KEYS);
-    assert_eq!(
-        session.ask(&LIST_KEYS),
-        NO_KEYS,
-        "again on a new connection"
-    );
-    assert_eq!(asked.load(Ordering::SeqCst), 2);
+    for _ in 0..2 {
+        assert_eq!(session.ask(&LIST_KEYS), keys(&["laptop"]));
+    }
     assert_eq!(relaying.load(Ordering::SeqCst), 2);
-    assert_eq!(
-        other.load(Ordering::SeqCst),
-        0,
-        "one that doesn't relay isn't asked"
+    assert_eq!(other.load(Ordering::SeqCst), 0);
+    remove(&agent);
+}
+
+#[test]
+fn the_keys_of_every_client_show_and_each_signs_where_it_is() {
+    let (first, first_signs) = fake_agent("first", &["first", "both"]);
+    let (second, second_signs) = fake_agent("second", &["second", "both"]);
+    let session = Session::start("several", Some(ALLOW));
+    session.attach(Some(first.clone()));
+    session.attach(Some(second.clone()));
+    let listed = session.ask(&LIST_KEYS);
+    assert!(
+        listed == keys(&["second", "both", "first"])
+            || listed == keys(&["first", "both", "second"]),
+        "each once: {listed:?}"
     );
+    assert_eq!(session.ask(&sign("first")), signed("first"));
+    assert_eq!(session.ask(&sign("second")), signed("second"));
+    assert_eq!(session.ask(&sign("nobody's")), FAILURE);
+    assert_eq!(first_signs.load(Ordering::SeqCst), 1);
+    assert_eq!(second_signs.load(Ordering::SeqCst), 1);
+    remove(&first);
+    remove(&second);
+}
+
+#[test]
+fn a_client_whose_agent_never_answers_holds_the_others_keys_up_only_shortly() {
+    let (agent, _) = fake_agent("awake", &["awake"]);
+    // It takes connections, and that's all.
+    let asleep = agent.with_file_name("asleep.sock");
+    let _asleep = UnixListener::bind(&asleep).unwrap();
+    let session = Session::start("asleep", None);
+    session.attach(Some(agent.clone()));
+    session.attach(Some(asleep));
+    let began = std::time::Instant::now();
+    assert_eq!(session.ask(&LIST_KEYS), keys(&["awake"]));
+    assert!(began.elapsed() < std::time::Duration::from_secs(30));
+    remove(&agent);
+}
+
+#[test]
+fn the_machines_own_keys_come_first_and_sign_without_asking() {
+    let (own, own_signs) = fake_agent("own", &["own", "both"]);
+    let (theirs, their_signs) = fake_agent("theirs", &["both", "theirs"]);
+    // No plugin may allow anything here.
+    let session = Session::start_with("own", None, Some(own.clone()));
+    assert_eq!(session.ask(&LIST_KEYS), keys(&["own", "both"]), "alone");
+    session.attach(Some(theirs.clone()));
+    assert_eq!(session.ask(&LIST_KEYS), keys(&["own", "both", "theirs"]));
+    assert_eq!(session.ask(&sign("own")), signed("own"));
+    assert_eq!(session.ask(&sign("both")), signed("own"));
+    assert_eq!(
+        session.ask(&sign("theirs")),
+        FAILURE,
+        "that has to be asked"
+    );
+    assert_eq!(own_signs.load(Ordering::SeqCst), 2);
+    assert_eq!(their_signs.load(Ordering::SeqCst), 0);
+    remove(&own);
+    remove(&theirs);
+}
+
+#[test]
+fn a_silent_agent_hides_nobody_elses_keys() {
+    let (own, _) = fake_agent("loud", &["own"]);
+    let (theirs, _) = fake_agent("there", &["theirs"]);
+    let silent = own.with_file_name("silent.sock");
+    let _silent = UnixListener::bind(&silent).unwrap();
+
+    // One of the clients' agents.
+    let session = Session::start_with("silent", Some(ALLOW), Some(own.clone()));
+    session.attach(Some(theirs.clone()));
+    session.attach(Some(silent.clone()));
+    assert_eq!(session.ask(&LIST_KEYS), keys(&["own", "theirs"]));
+
+    // The machine's own, on one connection as ssh has it.
+    let session = Session::start_with("silent-own", Some(ALLOW), Some(silent));
+    session.attach(Some(theirs.clone()));
+    let mut program = std::os::unix::net::UnixStream::connect(&session.agent).unwrap();
+    let mut ask = |request: &[u8], expected: Vec<u8>| {
+        let length = u32::try_from(request.len()).unwrap().to_be_bytes();
+        program.write_all(&[&length[..], request].concat()).unwrap();
+        let mut answer = vec![0; 4 + expected.len()];
+        program.read_exact(&mut answer).unwrap();
+        assert_eq!(answer[4..], expected);
+    };
+    ask(&LIST_KEYS, keys(&["theirs"]));
+    ask(&sign("theirs"), signed("there"));
+    remove(&own);
+    remove(&theirs);
+}
+
+#[test]
+fn the_machines_own_agent_gets_one_connection_for_each_a_program_makes() {
+    let (own, _) = fake_agent("kept", &["own"]);
+    let session = Session::start_with("kept", None, Some(own.clone()));
+    let mut program = std::os::unix::net::UnixStream::connect(&session.agent).unwrap();
+    // Like session-bind, which the agent remembers for the connection.
+    for before in 0..3 {
+        program.write_all(&[0, 0, 0, 1, 27]).unwrap();
+        let mut answer = [0; 6];
+        program.read_exact(&mut answer).unwrap();
+        assert_eq!(answer, [0, 0, 0, 2, 6, before]);
+    }
+    remove(&own);
+}
+
+#[test]
+fn with_the_machines_own_agent_gone_the_clients_still_answer() {
+    let (agent, _) = fake_agent("left", &["laptop"]);
+    let session = Session::start_with("left", Some(ALLOW), Some(agent.with_file_name("gone")));
+    assert_eq!(session.ask(&LIST_KEYS), FAILURE);
+    session.attach(Some(agent.clone()));
+    assert_eq!(session.ask(&LIST_KEYS), keys(&["laptop"]));
+    assert_eq!(session.ask(&sign("laptop")), signed("left"));
     remove(&agent);
 }
 
@@ -190,35 +344,29 @@ fn with_no_client_relaying_an_agent_a_request_fails_at_once() {
 
 #[test]
 fn signing_with_no_plugin_to_ask_is_refused() {
-    let (agent, asked) = fake_agent("unasked");
+    let (agent, signs) = fake_agent("unasked", &["laptop"]);
     let session = Session::start("unasked", None);
     session.attach(Some(agent.clone()));
-    assert_eq!(session.ask(&SIGN), FAILURE);
-    assert_eq!(asked.load(Ordering::SeqCst), 0, "the agent never saw it");
+    assert_eq!(session.ask(&sign("laptop")), FAILURE);
+    assert_eq!(signs.load(Ordering::SeqCst), 0, "the agent never saw it");
     remove(&agent);
 }
 
 #[test]
 fn signing_goes_on_once_a_plugin_allows_it() {
-    let (agent, asked) = fake_agent("allowed");
-    let session = Session::start(
-        "allowed",
-        Some(
-            "local greed = require('@greed')
-             greed.on('ssh_agent.use', function(event)
-                 greed.ssh_agent.answer(event.id, event.host ~= nil)
-             end)",
-        ),
-    );
+    let (agent, signs) = fake_agent("allowed", &["laptop"]);
+    let session = Session::start("allowed", Some(ALLOW));
     session.attach(Some(agent.clone()));
-    assert_eq!(session.ask(&SIGN), SIGNED);
-    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    // The keys weren't listed before.
+    assert_eq!(session.ask(&sign("laptop")), signed("allowed"));
+    assert_eq!(signs.load(Ordering::SeqCst), 1);
+    assert_eq!(session.ask(&[13, 1, 2]), FAILURE, "it names no key");
     remove(&agent);
 }
 
 #[test]
 fn signing_a_plugin_refuses_is_refused() {
-    let (agent, asked) = fake_agent("refused");
+    let (agent, signs) = fake_agent("refused", &["laptop"]);
     let session = Session::start(
         "refused",
         Some(
@@ -230,14 +378,14 @@ fn signing_a_plugin_refuses_is_refused() {
         ),
     );
     session.attach(Some(agent.clone()));
-    assert_eq!(session.ask(&SIGN), FAILURE);
-    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    assert_eq!(session.ask(&sign("laptop")), FAILURE);
+    assert_eq!(signs.load(Ordering::SeqCst), 0);
     remove(&agent);
 }
 
 #[test]
 fn an_agent_that_answers_is_told_from_one_whose_socket_is_gone() {
-    let (agent, _) = fake_agent("answers");
+    let (agent, _) = fake_agent("answers", &[]);
     assert!(ssh_agent::answers(&agent));
     let gone = agent.with_file_name("gone.sock");
     assert!(!ssh_agent::answers(&gone));

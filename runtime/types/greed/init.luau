@@ -1321,7 +1321,7 @@ export type Control = {
 	notify: (method: string, params: any) -> (),
 }
 
---- A program in a session `greed ssh` started asks to sign with one of your ssh keys, through the client relaying your agent. Answer with `greed.ssh_agent.answer`; with no answer, or no handler, it may not.
+--- A program in the session asks to sign with an ssh key of yours that a client attached with `greed ssh` relays. Answer with `greed.ssh_agent.answer`; with no answer, or no handler, it may not.
 export type SshAgentUse = {
 	--- The request, for `greed.ssh_agent.answer`.
 	id: number,

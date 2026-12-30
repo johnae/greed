@@ -123,8 +123,8 @@ fn start(name: Option<String>, path: Option<&Path>) -> Result<String, String> {
         starting::session_for(path).map_err(|err| err.to_string())?
     };
     if !running {
-        let mut child =
-            starting::spawn_server(&name, path, false).map_err(|err| err.to_string())?;
+        let mut child = starting::spawn_server(&name, path, starting::StartedFrom::Here)
+            .map_err(|err| err.to_string())?;
         // Waited for, so it doesn't linger once it ends.
         std::thread::spawn(move || child.wait());
     }

@@ -569,15 +569,14 @@ fn canonical(path: PathBuf) -> PathBuf {
 }
 
 /// `greed ctl agent-socket`: the socket the session `name` (or
-/// `$GREED_SESSION`, or the only one) reaches your ssh agent on, for
-/// shells outside it to use as `SSH_AUTH_SOCK`. Only a session `greed ssh`
-/// started has one.
+/// `$GREED_SESSION`, or the only one) reaches your ssh agents on, for
+/// shells outside it to use as `SSH_AUTH_SOCK`.
 fn agent_socket(name: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
     let name = session_name(name)?;
     let socket = greed_core::ssh_agent::socket_of(&name);
     if UnixStream::connect(&socket).is_err() {
         return Err(format!(
-            "the session {name} has no ssh agent socket; sessions greed ssh starts have one"
+            "the session {name} has no ssh agent socket; one an older greed started gets it once restarted"
         )
         .into());
     }

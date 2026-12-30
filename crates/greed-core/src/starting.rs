@@ -9,9 +9,16 @@ use std::time::{Duration, Instant};
 
 use crate::{control, project};
 
-/// Where a session `greed ssh` started listens for its programs' ssh agent
-/// requests, set for `greed serve`.
+/// Where a session listens for its programs' ssh agent requests, set for
+/// `greed serve`.
 pub const AGENT_ENV: &str = "GREED_AGENT_SOCK";
+
+/// The socket of the ssh agent on the session's own machine, if there's
+/// one, set along with [`AGENT_ENV`].
+pub const OWN_AGENT_ENV: &str = "GREED_OWN_AGENT_SOCK";
+
+/// The longest path a socket can have, on the systems with the least room.
+const LONGEST_SOCKET: usize = 103;
 
 /// How long starting waits for the server to listen. It listens before it
 /// loads anything, so this is only long for a loaded machine.
@@ -62,11 +69,38 @@ pub fn restore_flags() -> impl Iterator<Item = &'static str> {
     .flatten()
 }
 
+/// The path in the environment variable `name`, if it's set to one.
+pub fn path_in_env(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+}
+
+/// The ssh agent on this machine: `SSH_AUTH_SOCK`, or in a session, where
+/// that's the session's socket, the one the session knows of.
+fn own_agent() -> Option<PathBuf> {
+    let session = path_in_env(AGENT_ENV);
+    path_in_env("SSH_AUTH_SOCK")
+        .filter(|path| Some(path) != session.as_ref())
+        .filter(|path| !path.starts_with(control::sessions_dir()))
+        .or_else(|| path_in_env(OWN_AGENT_ENV))
+}
+
+/// Who a session is started for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartedFrom {
+    /// Someone on this machine.
+    Here,
+    /// Someone on another, through `greed ssh`. With `ssh_forwards`, ssh
+    /// may have brought their agent along by itself.
+    Away { ssh_forwards: bool },
+}
+
 /// Starts `greed serve` for the session called `name` in the background, its
 /// output going to a log, and waits until it listens. A service's session
 /// gets neither `--fresh` nor `--restore`: those were asked of the session
 /// you see, not of the services it uses.
-pub fn spawn_server(name: &str, file: Option<&Path>, remote: bool) -> std::io::Result<Child> {
+pub fn spawn_server(name: &str, file: Option<&Path>, from: StartedFrom) -> std::io::Result<Child> {
     control::make_sessions_dir(&control::sessions_dir())?;
     let log_path = log_path(name);
     // The last session's log stays beside it, to say how that one ended.
@@ -101,15 +135,26 @@ pub fn spawn_server(name: &str, file: Option<&Path>, remote: bool) -> std::io::R
     for name in control::AGENT_VARIABLES {
         command.env_remove(name);
     }
-    if remote {
+    if from != StartedFrom::Here {
         command.env(control::REMOTE_ENV, "1");
-        // Its programs reach your ssh agent through the session, at a
-        // path that stays the same however often you come back.
-        let agent = crate::ssh_agent::socket_of(name);
+    }
+    // Its programs reach ssh agents through the session, at a path that
+    // stays the same however often you attach, and from where.
+    // An agent ssh forwarded isn't this machine's: its keys need asking for.
+    let own = own_agent().filter(|_| from != StartedFrom::Away { ssh_forwards: true });
+    let agent = crate::ssh_agent::socket_of(name);
+    if agent.as_os_str().len() <= LONGEST_SOCKET {
         command.env(AGENT_ENV, &agent).env("SSH_AUTH_SOCK", &agent);
+        match own {
+            Some(own) => command.env(OWN_AGENT_ENV, own),
+            None => command.env_remove(OWN_AGENT_ENV),
+        };
     } else {
-        // Started from a terminal of a session that has one: that's its.
-        command.env_remove(AGENT_ENV);
+        command.env_remove(AGENT_ENV).env_remove(OWN_AGENT_ENV);
+        match own {
+            Some(own) => command.env("SSH_AUTH_SOCK", own),
+            None => command.env_remove("SSH_AUTH_SOCK"),
+        };
     }
     // Out of the session of what started it, so a hangup there, or a
     // signal to its process group, doesn't end it.

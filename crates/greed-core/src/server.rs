@@ -4,6 +4,8 @@
 //! Clients send input and get back frames, over channels in the same
 //! process or as JSON lines over a session socket.
 
+mod agent;
+
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::Write;
 use std::ops::Range;
@@ -233,8 +235,7 @@ where
             owed: false,
             key_at: None,
             reuse_status: false,
-            agent_asks: HashMap::new(),
-            agent_asked: 0,
+            agents: agent::Agents::default(),
             logs: session.is_some(),
         };
         if let Some(session) = &session {
@@ -360,22 +361,11 @@ struct Server<'a> {
     /// Whether all that happened since the last frame was a parse, so each
     /// client's status line can be drawn again as it was.
     reuse_status: bool,
-    /// Programs' ssh agent requests on their way, by id, and the last id.
-    agent_asks: HashMap<u64, AgentAsk>,
-    agent_asked: u64,
+    /// Programs' ssh agent requests on their way.
+    agents: agent::Agents,
     /// Whether problems go to the session's log, which its output is. An
     /// editor in a terminal has none, and keeps the screen clean.
     logs: bool,
-}
-
-/// A program's ssh agent request on its way to the agent: the client
-/// relaying it, whether it waits for plugins to allow it first, and
-/// since when it waits.
-struct AgentAsk {
-    request: crate::ssh_agent::Request,
-    client: ClientId,
-    allowing: bool,
-    since: Instant,
 }
 
 /// How often watched files are looked at.
@@ -666,9 +656,8 @@ impl Server<'_> {
                 self.say_error(problem);
             }
             // Wake up in time for the next timer a command is waiting on.
-            let timer = self
-                .host
-                .next_timer()
+            let timer = [self.host.next_timer(), self.agents.deadline()];
+            let timer = (timer.into_iter().flatten().min())
                 .map_or_else(crossbeam_channel::never, crossbeam_channel::at);
             let look = self.watch_timer();
             // What clients send is drawn at once; other work waits its turn.
@@ -1096,7 +1085,7 @@ impl Server<'_> {
             return;
         }
         self.note_client(id, &format!("left: {why}"));
-        self.fail_agent_asks(|ask| ask.client == id);
+        self.agent_gone(id);
         let others = !self.clients.is_empty();
         let detached = self.host.client_detached(id, others);
         self.report(detached);
@@ -1124,125 +1113,6 @@ impl Server<'_> {
             .with_editor(|ed| ed.client_state(id).map(|c| c.name().to_owned()))
             .unwrap_or_default();
         crate::session_log::note(format_args!("client {} ({name}) {what}", id.0));
-    }
-
-    /// The client that relays your ssh agent and was used most recently.
-    fn agent_client(&self) -> Option<ClientId> {
-        self.host.with_editor(|ed| {
-            self.clients
-                .iter()
-                .filter(|(_, c)| c.answers.ssh_agent)
-                .max_by_key(|(id, _)| ed.client_state(**id).map(crate::ClientState::active_at))
-                .map(|(id, _)| *id)
-        })
-    }
-
-    /// Passes a program's ssh agent `request` on to the client relaying
-    /// your agent. One to sign with a key waits for plugins to allow it
-    /// first, with `ssh_agent.use`. With no such client, or no plugin to
-    /// ask, it fails at once.
-    fn agent_request(&mut self, request: crate::ssh_agent::Request) {
-        let Some(client) = self.agent_client() else {
-            crate::debug!(
-                Client,
-                "an ssh agent request, and no client relays an agent"
-            );
-            request.respond(None);
-            return;
-        };
-        self.agent_asked += 1;
-        let id = self.agent_asked;
-        let allowing = request.is_sign();
-        if allowing {
-            // The machine the client is on, from its name ("tui@laptop").
-            let host = self.host.with_editor(|ed| {
-                ed.client_state(client)
-                    .and_then(|c| c.name().split_once('@'))
-                    .map(|(_, host)| host.split('#').next().unwrap_or(host).to_owned())
-            });
-            let asked = self.host.ask_ssh_agent_use(id, client, host.as_deref());
-            let asked = match asked {
-                Ok(asked) => asked,
-                Err(err) => {
-                    self.report(Err(err));
-                    false
-                }
-            };
-            if !asked {
-                request.respond(None);
-                return;
-            }
-        } else {
-            self.relay_agent_request(id, client, &request);
-        }
-        let ask = AgentAsk {
-            request,
-            client,
-            allowing,
-            since: Instant::now(),
-        };
-        self.agent_asks.insert(id, ask);
-    }
-
-    fn relay_agent_request(&self, id: u64, client: ClientId, request: &crate::ssh_agent::Request) {
-        use base64::Engine;
-        let body = base64::engine::general_purpose::STANDARD.encode(&request.body);
-        self.send_to(client, Output::SshAgentRequest(id, body));
-    }
-
-    /// Sends on the requests plugins allowed, and fails those they refused
-    /// and those that waited longer than a program waits.
-    fn follow_agent_answers(&mut self) {
-        for (id, allowed) in self.host.take_ssh_agent_answers() {
-            let Some(ask) = self.agent_asks.get_mut(&id).filter(|ask| ask.allowing) else {
-                continue;
-            };
-            if allowed && self.clients.contains_key(&ask.client) {
-                ask.allowing = false;
-                let ask = &self.agent_asks[&id];
-                self.relay_agent_request(id, ask.client, &ask.request);
-            } else if let Some(ask) = self.agent_asks.remove(&id) {
-                ask.request.respond(None);
-            }
-        }
-        if !self.agent_asks.is_empty() {
-            self.fail_agent_asks(|ask| ask.since.elapsed() >= crate::ssh_agent::WAIT);
-        }
-    }
-
-    /// Client `by`'s answer to ssh agent request `id`, in base64, or none.
-    /// Only the client that was asked answers.
-    fn agent_reply(&mut self, by: ClientId, id: u64, answer: Option<&str>) {
-        use base64::Engine;
-        if self
-            .agent_asks
-            .get(&id)
-            .is_some_and(|ask| ask.client == by && !ask.allowing)
-            && let Some(ask) = self.agent_asks.remove(&id)
-        {
-            let answer =
-                answer.and_then(|a| base64::engine::general_purpose::STANDARD.decode(a).ok());
-            ask.request.respond(answer);
-        }
-    }
-
-    /// Fails the ssh agent requests on their way that `which` picks, and
-    /// tells plugins to stop asking about them.
-    fn fail_agent_asks(&mut self, which: impl Fn(&AgentAsk) -> bool) {
-        let failed: Vec<u64> = self
-            .agent_asks
-            .iter()
-            .filter(|(_, ask)| which(ask))
-            .map(|(id, _)| *id)
-            .collect();
-        for id in failed {
-            if let Some(ask) = self.agent_asks.remove(&id) {
-                if ask.allowing {
-                    self.host.forget_ssh_agent_ask(id);
-                }
-                ask.request.respond(None);
-            }
-        }
     }
 
     /// Adds `attachment` as a client: the one that left by its name, back

@@ -478,15 +478,26 @@ program to use. It's run as one program, so for options like a port use
 
 ### Your ssh agent
 
-For a host your `~/.ssh/config` forwards the agent to (`ForwardAgent
-yes`, as `ssh -G HOST` shows it), Greed forwards your ssh agent itself.
-The session there has its own agent socket, which its shells and
-terminals get as `SSH_AUTH_SOCK`; each request on it goes to the agent on
-the machine you're attached from. The socket stays the same across
-reconnects, so `git push` in a shell open for a week reaches your keys
-after you come back, from this machine or another. With nobody attached, a
-request fails at once. Greed turns ssh's own forwarding off for its
-connection, so the session has one way to your keys.
+Every session has its own agent socket, which its shells, terminals and
+agents get as `SSH_AUTH_SOCK`. It holds the keys of all the ssh agents the
+session can reach:
+
+- The one on the session's own machine, if `SSH_AUTH_SOCK` was set when the
+  session started. Its keys come first and are used without asking.
+- The ones forwarded from each machine you're attached from with `greed ssh`.
+
+So attach from a laptop and from another machine at once, and both
+machines' keys work. Signing goes to the machine that has the key, and
+you're asked there. If several have the same key, it's the session's own
+machine, or else the one you used last.
+
+For a host your `~/.ssh/config` forwards an agent to (`ForwardAgent`, as
+`ssh -G HOST` shows it), Greed forwards your ssh agent itself.
+The session's socket stays the same across reconnects, so `git push` in a
+shell open for a week reaches your keys after you come back, from this
+machine or another. Your forwarded keys are only there while you're
+attached. Greed turns ssh's own forwarding off for its connection, so the
+session has one way to your keys.
 
 The agent used is the one `SSH_AUTH_SOCK` names where you run `greed ssh`,
 if it answers; otherwise (a shell can keep a stale one, say from a closed
@@ -494,8 +505,9 @@ terminal window) the `IdentityAgent` your ssh config names for the host.
 When neither answers, the status line says so and why, instead of only
 "agent refused operation" in the program that asked.
 
-Before a program there signs with one of your keys, Greed asks on your
-screen, and `y` allows it. Listing your keys doesn't ask. The
+Before a program there signs with one of your forwarded keys, Greed asks on
+the screen of the machine the key is on, and `y` allows it. A phone or
+browser can't answer that yet. Listing your keys doesn't ask. The
 `ssh-agent-confirm` option says when to ask: `first` (the default) once
 each time you attach, `always` every time, `never` not at all.
 

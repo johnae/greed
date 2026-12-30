@@ -737,11 +737,11 @@ impl Session {
         &self.closed
     }
 
-    /// Listens on `path` for programs' ssh agent requests, which the
-    /// session passes on to a client that relays your agent (see
-    /// [`crate::ssh_agent`]).
-    pub fn serve_ssh_agent(&mut self, path: &Path) -> io::Result<()> {
-        self.ssh_agent = Some(crate::ssh_agent::listen(path)?);
+    /// Listens on `path` for programs' ssh agent requests, which the agent
+    /// on this machine at `own` answers, and those of clients that relay
+    /// theirs (see [`crate::ssh_agent`]).
+    pub fn serve_ssh_agent(&mut self, path: &Path, own: Option<PathBuf>) -> io::Result<()> {
+        self.ssh_agent = Some(crate::ssh_agent::listen(path, own)?);
         Ok(())
     }
 

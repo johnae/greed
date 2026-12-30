@@ -1,6 +1,6 @@
--- Asking before a program uses your ssh keys. A session `greed ssh` started
--- reaches your ssh agent through the client you attached with; before a
--- program there signs with one of your keys, you're asked on that client,
+-- Asking before a program uses your ssh keys. A session reaches the ssh
+-- agent of each machine you attached from with `greed ssh`; before a
+-- program there signs with one of its keys, you're asked on that client,
 -- as `ssh-agent-confirm` says, or `ssh-agent-confirm-hosts` for this
 -- machine: never, the first time since the client attached, or every time.
 
@@ -12,7 +12,7 @@ greed.option.define({
 	needs = "ssh-agent",
 	default = "first",
 	choices = { "never", "first", "always" },
-	doc = "When to ask before a program in a session from greed ssh signs with your ssh key: never, first (once each time you attach) or always",
+	doc = "When to ask before a program signs with an ssh key forwarded by greed ssh: never, first (once each time you attach) or always",
 })
 
 greed.option.define({
