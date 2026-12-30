@@ -3,7 +3,7 @@
 What changed in each release of Greed. The commits behind each line are in
 the repository's history.
 
-## 0.6.0 - 2026-12-29
+## 0.6.0 - 2026-12-30
 
 ### Highlights
 
