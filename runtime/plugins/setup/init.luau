@@ -359,24 +359,9 @@ end
 
 -- Moves to the choice or button `step` away from the cursor, round the page.
 local function move(ctx: greed.Context, step: number)
-	if here(ctx) == nil then
-		return
+	if here(ctx) then
+		core.buttons.step(ctx.view, stops(ctx.buffer), step)
 	end
-	local list = stops(ctx.buffer)
-	if #list == 0 then
-		return
-	end
-	local cursor = ctx.view:cursor()
-	local current = 0
-	for i, at in list do
-		if cursor >= at then
-			current = i
-		end
-	end
-	if current == 0 and step < 0 then
-		current = 1
-	end
-	ctx.view:set_cursor(list[(current - 1 + step) % #list + 1])
 end
 
 greed.command({

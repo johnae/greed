@@ -256,7 +256,7 @@ pub(super) fn stop_owned_by(lua: &Lua, owner: &str) -> LuaResult<()> {
         let (dropped, waiters) = state.tasks.stop_owned_by(owner);
         state
             .key_waiter
-            .retain(|_, (token, _)| !dropped.contains(token));
+            .retain(|_, waiter| !dropped.contains(&waiter.token));
         waiters
     };
     for token in waiters {
@@ -641,6 +641,26 @@ pub(super) fn sleep_function(lua: &Lua) -> LuaResult<Function> {
     .call(start)
 }
 
+/// A command waiting for a client's next key (`greed.next_key`).
+pub(crate) struct KeyWaiter {
+    pub token: u64,
+    /// What the code waiting may do.
+    pub limit: super::capabilities::Limit,
+    /// What the client had focused as the wait began.
+    pub view: crate::ViewId,
+}
+
+/// Whether `key`, pressed by the acting client, goes to a command waiting
+/// for one. Not when its focus went elsewhere since, to something with a
+/// key of its own for it, like a question: the wait goes on then.
+pub(super) fn awaits_key(state: &super::State, key: super::Key) -> bool {
+    let editor = &state.editor;
+    state
+        .key_waiter
+        .get(&editor.client())
+        .is_some_and(|waiter| waiter.view == editor.focus() || !editor.focus_binds(key))
+}
+
 /// `greed.next_key()`: waits for the next key the acting client presses and
 /// returns its name, e.g. "g" or "ctrl-s". The key doesn't go through the
 /// keymap.
@@ -649,9 +669,12 @@ pub(super) fn next_key_function(lua: &Lua) -> LuaResult<Function> {
         let state = &mut *state_mut(lua);
         let token = state.tasks.token();
         let client = state.editor.client();
-        state
-            .key_waiter
-            .insert(client, (token, state.limit.clone()));
+        let waiter = KeyWaiter {
+            token,
+            limit: state.limit.clone(),
+            view: state.editor.focus(),
+        };
+        state.key_waiter.insert(client, waiter);
         Ok(token)
     })?;
     lua.load(

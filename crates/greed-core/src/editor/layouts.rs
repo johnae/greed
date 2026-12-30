@@ -281,7 +281,7 @@ impl Editor {
                 .find(|v| Some(self.view(*v).buffer) == was_in);
             let to = same.unwrap_or_else(|| self.main());
             let client = self.acting_client_mut();
-            client.focus = to;
+            client.focus_on(to);
             client.moved_under();
             self.activate(to);
         }

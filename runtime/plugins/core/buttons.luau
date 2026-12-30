@@ -72,6 +72,22 @@ function M.at(buffer: greed.Buffer, pos: number): { Button }
 	return buttons
 end
 
+--- Moves `view`'s cursor to the place `step` on among `places`, sorted,
+--- round the ends: from above them all, to the first or the last.
+function M.step(view: greed.View, places: { number }, step: number)
+	if #places == 0 then
+		return
+	end
+	local cursor = view:cursor()
+	local current = if step > 0 then 0 else 1
+	for i, at in places do
+		if cursor >= at then
+			current = i
+		end
+	end
+	view:set_cursor(places[(current - 1 + step) % #places + 1])
+end
+
 greed.command({
 	name = "press-button",
 	doc = "Run the button under the cursor, as clicking it does",

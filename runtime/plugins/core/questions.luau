@@ -34,8 +34,9 @@ export type Question = {
 
 -- One that's open: since when (seconds, like `os.time()`). Its answer comes
 -- through `done`, a choice's place or false for none, `over` tells the queue
--- it's in to go on, and `shown` are the floats it shows in.
-type Shown = { view: greed.View, client: number, at: number }
+-- it's in to go on, and `shown` are the floats it shows in, each with the
+-- place of the choice highlighted there, which enter picks.
+type Shown = { view: greed.View, client: number, at: number, index: number }
 type Open = {
 	id: string,
 	since: number,
@@ -113,8 +114,45 @@ end
 -- The most cells a question's lines take.
 local WIDTH = 64
 
--- Shows `o` in a float to the acting client.
+-- The line (0-based) of the first choice in the float `buffer`, of `count`.
+local function first_choice(buffer: greed.Buffer, count: number): number
+	return buffer:line_count() - count
+end
+
+-- Draws the `count` choices in `buffer`, the one at `index` highlighted.
+local function draw_choices(buffer: greed.Buffer, count: number, index: number)
+	local marks: { greed.Mark } = {}
+	for i = 1, count do
+		local line = first_choice(buffer, count) + i - 1
+		table.insert(marks, {
+			from = buffer:line_start(line),
+			to = buffer:line_end(line),
+			style = if i == index then "ui.menu.selected" else "text",
+			action = "question-click",
+		})
+	end
+	buffer:decorate("question", marks)
+end
+
+-- The keys that move the highlight and pick it, where no choice has them.
+local MOVES = {
+	up = "question-previous",
+	down = "question-next",
+	k = "question-previous",
+	j = "question-next",
+	["shift-tab"] = "question-previous",
+	tab = "question-next",
+	enter = "question-enter",
+}
+
+-- Shows `o` in a float to the acting client, or goes to the one it has.
 local function show(o: Open)
+	for _, one in o.shown do
+		if one.client == greed.client.id() and one.view:valid() then
+			one.view:focus()
+			return
+		end
+	end
 	local q = o.question
 	local function lines_of(said: string): { string }
 		return string.split(text.reflow(said, WIDTH), "\n")
@@ -127,8 +165,8 @@ local function show(o: Open)
 		end
 	end
 	table.insert(lines, "")
-	local bound: { [string]: string } = { esc = "question-refuse" }
-	local first = #lines
+	local bound: { [string]: string } = table.clone(MOVES)
+	bound.esc = "question-refuse"
 	for _, choice in q.choices do
 		table.insert(lines, `{choice.key}  {choice.name}`)
 		bound[choice.key] = "question-pick"
@@ -139,16 +177,7 @@ local function show(o: Open)
 	end
 	local buffer = greed.create_buffer("question", table.concat(lines, "\n"), { readonly = true })
 	buffer:set_line_numbers(false)
-	local marks: { greed.Mark } = {}
-	for line = first, first + #q.choices - 1 do
-		table.insert(marks, {
-			from = buffer:line_start(line),
-			to = buffer:line_end(line),
-			style = "ui.button",
-			action = "question-click",
-		})
-	end
-	buffer:decorate("question", marks)
+	draw_choices(buffer, #q.choices, 1)
 	keys.hold(buffer, bound)
 	local view = greed.float(buffer, {
 		title = "Asks you",
@@ -156,7 +185,8 @@ local function show(o: Open)
 		height = #lines + 2,
 		anchor = "center",
 	})
-	table.insert(o.shown, { view = view, client = greed.client.id(), at = greed.now() })
+	view:set_cursor(buffer:line_start(first_choice(buffer, #q.choices)))
+	table.insert(o.shown, { view = view, client = greed.client.id(), at = greed.now(), index = 1 })
 end
 
 -- Shows `client` the questions queued for it, each once the one before is
@@ -335,17 +365,72 @@ function M.answer(id: string, name: string): boolean
 	return true
 end
 
--- The question the float `buffer` shows, and since when it does.
-local function shown_in(buffer: greed.Buffer): (Open?, number)
+-- The question the float `buffer` shows, and how it does.
+local function shown_in(buffer: greed.Buffer): (Open?, Shown?)
 	for _, o in opened do
 		for _, one in o.shown do
 			if one.view:valid() and one.view:buffer() == buffer then
-				return o, one.at
+				return o, one
 			end
 		end
 	end
-	return nil, 0
+	return nil, nil
 end
+
+-- Moves the highlight in the float `buffer` by `step`, around the ends.
+local function move(buffer: greed.Buffer, step: number)
+	local o, one = shown_in(buffer)
+	if o and one then
+		local count = #o.question.choices
+		one.index = (one.index - 1 + step) % count + 1
+		draw_choices(buffer, count, one.index)
+		one.view:set_cursor(buffer:line_start(first_choice(buffer, count) + one.index - 1))
+	end
+end
+
+greed.command({
+	name = "question-next",
+	doc = "Highlight the next choice of the question shown",
+	run = function(ctx)
+		move(ctx.buffer, 1)
+	end,
+})
+
+greed.command({
+	name = "question-previous",
+	doc = "Highlight the choice before of the question shown",
+	run = function(ctx)
+		move(ctx.buffer, -1)
+	end,
+})
+
+greed.command({
+	name = "question-enter",
+	doc = "Answer the question shown with the choice highlighted",
+	run = function(ctx)
+		only_you()
+		local o, one = shown_in(ctx.buffer)
+		if o and one then
+			finish(o, one.index)
+		end
+	end,
+})
+
+greed.command({
+	name = "question-go",
+	doc = "Go to the question that waits for you, to answer it",
+	run = function()
+		local asking = keys.asking()
+		if asking then
+			asking:focus()
+		elseif opened[1] then
+			show(opened[1])
+		else
+			greed.echo("nothing waits for an answer here")
+		end
+	end,
+})
+greed.keymap.bind({ layer = "leader" }, { ["i q"] = "question-go" })
 
 greed.command({
 	name = "question-pick",
@@ -369,11 +454,11 @@ greed.command({
 	doc = "Answer the question shown with the choice clicked",
 	run = function(ctx)
 		only_you()
-		local o, at = shown_in(ctx.buffer)
+		local o, one = shown_in(ctx.buffer)
 		-- Not a click meant for what was there before.
-		if o and greed.now() - at >= keys.pause() then
+		if o and one and greed.now() - one.at >= keys.pause() then
 			local line = ctx.buffer:line_of(ctx.view:cursor())
-			local i = line - (ctx.buffer:line_count() - #o.question.choices) + 1
+			local i = line - first_choice(ctx.buffer, #o.question.choices) + 1
 			if o.question.choices[i] then
 				finish(o, i)
 			end
@@ -393,7 +478,7 @@ greed.command({
 	end,
 })
 
-for _, name in { "question-pick", "question-click", "question-refuse" } do
+for _, name in { "question-pick", "question-enter", "question-click", "question-refuse" } do
 	risk.editor_command(name, "answers for the user what they're asked")
 end
 

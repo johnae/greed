@@ -331,7 +331,8 @@ lines, and the right one updates as you edit, accept and reject.
 `ask` shows an agent's questions as a page in a float. (Questions about
 whether it may do something are in [Permissions and
 sandboxing](permissions.md).) Each question may have choices, and has an
-`Answer:` line for your own words, alone or with a choice.
+`Answer:` line for your own words, alone or with a choice. The page opens on
+the first answer, so with one question `enter` `enter` picks and sends.
 
 | Key | |
 |---|---|

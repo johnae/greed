@@ -506,7 +506,8 @@ When neither answers, the status line says so and why, instead of only
 "agent refused operation" in the program that asked.
 
 Before a program there signs with one of your forwarded keys, Greed asks you,
-naming the key and the machine it's on. `y` allows it, `n` or `esc` doesn't.
+naming the key and the machine it's on. `y` allows it, `n` or `esc` doesn't,
+or go to a choice with the arrows or `tab` and press `enter`.
 The question shows on the screen of the machine the key is on, and you can
 answer it from [your phone](phone.md#questions) or another session too: the
 first answer counts. The program waits for two minutes. Listing your keys

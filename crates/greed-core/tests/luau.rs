@@ -2588,6 +2588,58 @@ fn what_a_selection_handler_changes_is_told_in_the_same_frame() {
 }
 
 #[test]
+fn another_view_taking_focus_drops_half_typed_keys() {
+    let h = host("text");
+    h.eval("greed = require('@greed')").unwrap();
+    h.load_str(
+        "keys",
+        r#"
+        local greed = require("@greed")
+        local seen = {}
+        local function note(name)
+            return function(ctx) table.insert(seen, `{name}{ctx.count or ""}`) end
+        end
+        greed.command({ name = "go", run = note("go") })
+        greed.command({ name = "yes", run = note("yes") })
+        greed.keymap.bind({ mode = "helix" }, { ["g g"] = "go" })
+        greed.on("keys.pending", function(e) table.insert(seen, `[{e.keys}]`) end)
+        greed.on("view.focused", function(e) table.insert(seen, `yours:{e.yours}`) end)
+        greed.command({ name = "move", run = function() greed.view():split("right"):focus() end })
+        greed.keymap.bind({ mode = "helix" }, { m = "move" })
+        return seen
+        "#,
+    )
+    .unwrap();
+    let seen = || h.eval("table.concat(require('@keys'), ' ')").unwrap();
+    h.report_selections().unwrap();
+    // A float that doesn't take focus leaves them.
+    h.press_keys("g").unwrap();
+    h.eval("greed.float(greed.create_buffer('b', 'b'), { focus = false })")
+        .unwrap();
+    h.press_keys("g").unwrap();
+    h.report_selections().unwrap();
+    assert_eq!(seen(), "[g] [] go");
+
+    h.press_keys("3 g").unwrap();
+    h.eval(
+        "local b = greed.create_buffer('b', 'b'); b:set_keys({ g = 'yes' }); \
+         float = greed.float(b)",
+    )
+    .unwrap();
+    h.report_selections().unwrap();
+    assert_eq!(seen(), "[g] [] go [g] [] yours:false");
+    h.press_keys("g").unwrap();
+    assert_eq!(seen(), "[g] [] go [g] [] yours:false yes");
+
+    // A key of its own that moves it says so.
+    h.eval("float:close()").unwrap();
+    h.report_selections().unwrap();
+    h.press_keys("m").unwrap();
+    h.report_selections().unwrap();
+    assert!(seen().ends_with("yes yours:false yours:true"), "{}", seen());
+}
+
+#[test]
 fn plugins_hear_when_another_view_has_focus() {
     let h = host("text");
     h.eval("greed = require('@greed')").unwrap();

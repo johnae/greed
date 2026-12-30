@@ -168,7 +168,7 @@ fn invoke_running(lua: &Lua, name: &str, how: Invocation) -> Result<Option<usize
 /// for while it's at work, unless one before still is. A key a command
 /// waited for leaves that as it was.
 pub(super) fn press(lua: &Lua, key: Key) -> Result<(), HostError> {
-    let (client, answers) = {
+    let (client, answers, focus) = {
         let state = &mut *state_mut(lua);
         state.key_at = Some(state.tasks.now());
         let client = state.editor.client();
@@ -176,10 +176,13 @@ pub(super) fn press(lua: &Lua, key: Key) -> Result<(), HostError> {
         for recording in recordings.flat_map(HashMap::values_mut) {
             recording.keys.push(key);
         }
-        (client, state.key_waiter.contains_key(&client))
+        let answers = tasks::awaits_key(state, key);
+        (client, answers, state.editor.focus())
     };
     let was_at_work = tasks::key_command_at_work(lua, client);
-    let running = press_key(lua, key, None)?;
+    let running = press_key(lua, key, None);
+    state_mut(lua).editor.moved_from(focus);
+    let running = running?;
     if !answers && !was_at_work {
         tasks::ran_for_key(lua, running);
     }
@@ -194,10 +197,9 @@ pub(super) fn press(lua: &Lua, key: Key) -> Result<(), HostError> {
 pub(super) fn press_or_type(lua: &Lua, key: Key, text: &str) -> Result<(), HostError> {
     let typed = {
         let state = state(lua);
-        let client = state.editor.client();
         !text.is_empty()
             && (text.chars().all(|c| c.is_ascii_graphic())
-                || state.key_waiter.contains_key(&client)
+                || tasks::awaits_key(&state, key)
                 || !state.editor.binds(key))
     };
     if !typed {
@@ -232,17 +234,21 @@ fn press_key(lua: &Lua, key: Key, limit: Option<Limit>) -> Result<Option<usize>,
     let waiter = {
         let state = &mut *state_mut(lua);
         let client = state.editor.client();
-        state.key_waiter.remove(&client).map(|w| (client, w))
+        if tasks::awaits_key(state, key) {
+            state.key_waiter.remove(&client).map(|w| (client, w))
+        } else {
+            None
+        }
     };
-    if let Some((client, (token, waiting))) = waiter {
+    if let Some((client, waiter)) = waiter {
         let fed = limit.unwrap_or_else(|| state(lua).floor.clone());
-        if let Some(by) = capabilities::refused_answer(&fed, &waiting) {
+        if let Some(by) = capabilities::refused_answer(&fed, &waiter.limit) {
             let error = format!("keys {by} feeds can't answer what waits for you to press a key");
-            state_mut(lua).key_waiter.insert(client, (token, waiting));
+            state_mut(lua).key_waiter.insert(client, waiter);
             return Err(HostError::Lua(mlua::Error::runtime(error)));
         }
         crate::debug!(Keys, "{key} answers a command waiting for a key");
-        tasks::wake(lua, token, key.to_string())?;
+        tasks::wake(lua, waiter.token, key.to_string())?;
         return Ok(None);
     }
     let outcome = state_mut(lua).editor.press(key);
@@ -280,7 +286,7 @@ fn press_key(lua: &Lua, key: Key, limit: Option<Limit>) -> Result<Option<usize>,
 }
 
 /// Emits "keys.pending" with the unfinished key sequence, or "" once it ends.
-fn keys_pending(lua: &Lua, keys: &str) -> LuaResult<()> {
+pub(super) fn keys_pending(lua: &Lua, keys: &str) -> LuaResult<()> {
     let payload = lua.create_table()?;
     payload.set("keys", keys)?;
     emit_for_client(lua, "keys.pending", &payload)

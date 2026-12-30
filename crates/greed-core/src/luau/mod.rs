@@ -191,7 +191,7 @@ pub(crate) struct State {
     pub tasks: tasks::Tasks,
     /// The command waiting for each client's next key press, and the limit
     /// it runs within.
-    pub key_waiter: HashMap<ClientId, (u64, capabilities::Limit)>,
+    pub key_waiter: HashMap<ClientId, tasks::KeyWaiter>,
     /// Files sandboxed code doesn't get to read in the buffers showing them,
     /// links followed; see [`eval_sandboxed`].
     pub private_files: Vec<PathBuf>,
@@ -1619,7 +1619,10 @@ fn mouse_event(lua: &Lua, mouse: Mouse, hit: &Hit) -> mlua::Result<()> {
     }
     payload.set("action", hit.action.as_deref())?;
     payload.set("tab", hit.tab.map(|t| t.0))?;
-    api::emit_for_client(lua, "mouse", &payload)
+    let before = state(lua).editor.focus();
+    let emitted = api::emit_for_client(lua, "mouse", &payload);
+    state_mut(lua).editor.moved_from(before);
+    emitted
 }
 
 /// Runs `report` acting for each client in turn, then for the one acting
@@ -1741,15 +1744,19 @@ fn report_selections(lua: &Lua) -> mlua::Result<()> {
 /// One round of [`report_selections`] for `client`, the acting one; whether
 /// a handler heard it.
 fn report_selections_of(lua: &Lua, client: ClientId) -> mlua::Result<bool> {
-    let (focused, changed) = {
+    let (focused, changed, dropped_keys) = {
         let state = &mut *state_mut(lua);
         // Taken every round, so a move it isn't told of (a client that
         // just attached) isn't told with a later focus change of its own.
         let moved = state.editor.take_moved();
+        let yours = state.editor.take_chose();
+        let dropped_keys = state.editor.take_dropped_keys();
         let editor = &state.editor;
         let focus = editor.focus();
         let focused = match state.told.focus.insert(client, focus) {
-            Some(old) if old != focus => Some((focus, editor.find_view(old).map(|_| old), moved)),
+            Some(old) if old != focus => {
+                Some((focus, editor.find_view(old).map(|_| old), moved, yours))
+            }
             _ => None,
         };
         let now: HashMap<_, _> = editor
@@ -1768,8 +1775,11 @@ fn report_selections_of(lua: &Lua, client: ClientId) -> mlua::Result<bool> {
             .map(|((_, id), _)| *id)
             .collect();
         replace_client_views(&mut state.told.selections, client, now);
-        (focused, changed)
+        (focused, changed, dropped_keys)
     };
+    if dropped_keys {
+        api::keys_pending(lua, "")?;
+    }
     let author = greed_text::Author::User(client);
     let view = |id| handles::ViewRef {
         id,
@@ -1778,11 +1788,12 @@ fn report_selections_of(lua: &Lua, client: ClientId) -> mlua::Result<bool> {
     let heard = |event: &str| !state(lua).registry.handlers(event).is_empty();
     let reported = (focused.is_some() && heard("view.focused"))
         || (!changed.is_empty() && heard("selection.changed"));
-    if let Some((id, from, moved)) = focused {
+    if let Some((id, from, moved, yours)) = focused {
         let payload = lua.create_table()?;
         payload.set("view", view(id))?;
         payload.set("from", from.map(&view))?;
         payload.set("moved", moved)?;
+        payload.set("yours", yours)?;
         api::emit_for_client(lua, "view.focused", &payload)?;
     }
     for id in changed {

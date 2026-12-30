@@ -52,8 +52,8 @@ local function plain(text: string): string
 end
 
 -- How to answer, under the title.
-local HINT = "enter picks a choice or goes on to the next question; type your answer "
-	.. "after Answer:; ctrl-s sends, or Send at the end"
+local HINT = "up and down go between choices, enter picks one and goes on; type your answer "
+	.. "after Answer:; ctrl-s sends, or enter at the end"
 
 -- The page for `questions`.
 local function page(title: string, questions: { Question }): string
@@ -190,6 +190,31 @@ core.actions.action({
 })
 core.actions.set_default("questions", "show")
 
+-- The line after `line` where the next question is answered: its first
+-- choice or its Answer: line, or the last line, where Send is.
+local function next_answer(buffer: greed.Buffer, line: number): number
+	local last = buffer:line_count() - 1
+	local past_question = false
+	for n = line + 1, last do
+		local text = buffer:line_text(n)
+		if string.match(text, "^### %d+%. ") then
+			past_question = true
+		elseif
+			past_question and (string.match(text, "^Answer:") or markdown.choices.at(buffer, n))
+		then
+			return n
+		end
+	end
+	return last
+end
+
+-- The mode to answer in on `line`: typing after Answer:, else the style's own.
+local function mode_at(buffer: greed.Buffer, line: number): string
+	return if string.match(buffer:line_text(line), "^Answer:")
+		then core.style.typing_mode()
+		else core.style.home()
+end
+
 --- Shows `questions` as a page and waits until you send or cancel it.
 --- Returns the answers by id and whether you cancelled. With `until_gone`,
 --- the page also goes, as if cancelled, once that says so: the questions
@@ -236,11 +261,17 @@ function M.ask(
 	for line = 0, buffer:line_count() - 1 do
 		widest = math.max(widest, core.text.width(buffer:line_text(line)))
 	end
-	a.view = greed.float(buffer, {
-		title = "Questions",
-		width = math.max(widest + 24, 50),
-		height = buffer:line_count() + 3,
-	})
+	-- On the first question's answer, so enter or typing answers it.
+	local start = next_answer(buffer, 0)
+	local view = core.keys.float_in(mode_at(buffer, start), function()
+		return greed.float(buffer, {
+			title = "Questions",
+			width = math.max(widest + 24, 50),
+			height = buffer:line_count() + 3,
+		})
+	end)
+	view:set_cursor(buffer:line_end(start))
+	a.view = view
 	if until_gone then
 		greed.spawn(function()
 			while table.find(asking, a) do
@@ -263,24 +294,6 @@ function M.ask(
 		end
 	end)
 	return result.answers, result.cancelled
-end
-
--- The line after `line` where the next question is answered: its first
--- choice or its Answer: line, or the last line, where Send is.
-local function next_answer(buffer: greed.Buffer, line: number): number
-	local last = buffer:line_count() - 1
-	local past_question = false
-	for n = line + 1, last do
-		local text = buffer:line_text(n)
-		if string.match(text, "^### %d+%. ") then
-			past_question = true
-		elseif
-			past_question and (string.match(text, "^Answer:") or markdown.choices.at(buffer, n))
-		then
-			return n
-		end
-	end
-	return last
 end
 
 greed.command({
@@ -308,11 +321,7 @@ greed.command({
 		end
 		local after = next_answer(buffer, line)
 		view:set_cursor(buffer:line_end(after))
-		greed.mode.set(
-			if string.match(buffer:line_text(after), "^Answer:")
-				then core.style.typing_mode()
-				else core.style.home()
-		)
+		greed.mode.set(mode_at(buffer, after))
 	end,
 })
 

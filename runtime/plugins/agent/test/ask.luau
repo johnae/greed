@@ -227,3 +227,24 @@ test("any question that waits is in the status, and no agent or plugin answers i
 	asked.withdraw()
 	assert(#agent.status().asking == 0)
 end)
+
+test("the page opens on the first answer: enter picks and sends, or you type it", function(t)
+	t:buffer("|")
+	local choose: { Question } = { { id = "q", question = "Which?", choices = { "a", "b" } } }
+	local result = ask({ questions = choose })
+	t:wait(10)
+	t:keys("down enter enter")
+	t:wait_for(function()
+		return result() ~= nil
+	end)
+	assert(result().answers.q == "b", greed.json.encode(result()))
+	local write: { Question } = { { id = "q", question = "Called?" } }
+	result = ask({ questions = write })
+	t:wait(10)
+	t:keys("h i enter enter")
+	t:wait_for(function()
+		return result() ~= nil
+	end)
+	assert(result().answers.q == "hi", greed.json.encode(result()))
+	assert(greed.mode.get() == core.style.home(), greed.mode.get())
+end)

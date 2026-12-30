@@ -1168,9 +1168,9 @@ impl Editor {
     /// if `options.focus` says so.
     pub fn float(&mut self, buffer: BufferId, options: FloatOptions) -> ViewId {
         let previous = self.focus();
-        let view = self.add_view(buffer, Selection::point(0));
-        if !options.focus || options.hidden {
-            self.acting_client_mut().focus = previous;
+        let view = self.new_view(buffer, Selection::point(0));
+        if options.focus && !options.hidden {
+            self.acting_client_mut().focus_on(view);
         }
         let tab = options.tab.then(|| self.current_tab().id());
         let owner = self.owner_for(&options);
@@ -1226,10 +1226,9 @@ impl Editor {
     /// Shows `buffer` in a new panel beside the main view, focusing it if
     /// `options.focus` says so. Later panels go inside earlier ones.
     pub fn panel(&mut self, buffer: BufferId, options: PanelOptions) -> ViewId {
-        let previous = self.focus();
-        let view = self.add_view(buffer, Selection::point(0));
-        if !options.focus {
-            self.acting_client_mut().focus = previous;
+        let view = self.new_view(buffer, Selection::point(0));
+        if options.focus {
+            self.acting_client_mut().focus_on(view);
         }
         self.arrangement_mut().panels.push(Panel { view, options });
         view
@@ -1396,15 +1395,15 @@ impl Editor {
     }
 
     /// Moves the acting client's focus to `view`. When that's another
-    /// client's doing, it was moved under it: what it typed halfway is
-    /// dropped, and it's told so with the focus change.
+    /// client's doing, it was moved under it, and it's told so with the
+    /// focus change.
     fn move_focus(&mut self, view: ViewId) {
         let under = self.acting != self.doer;
         let client = self.acting_client_mut();
         if client.focus == view {
             return;
         }
-        client.focus = view;
+        client.focus_on(view);
         if under {
             client.moved_under();
         }
@@ -1414,6 +1413,28 @@ impl Editor {
     /// last asked: by another client's doing, or by its following again.
     pub fn take_moved(&mut self) -> bool {
         std::mem::take(&mut self.acting_client_mut().moved)
+    }
+
+    /// Whether the acting client had typed keys halfway when its focus moved
+    /// since this was last asked: they were dropped.
+    pub(crate) fn take_dropped_keys(&mut self) -> bool {
+        std::mem::take(&mut self.acting_client_mut().dropped_keys)
+    }
+
+    /// Notes that the acting client moved its focus itself, with a key or
+    /// the mouse, if it isn't on `before` any more.
+    pub(crate) fn moved_from(&mut self, before: ViewId) {
+        let client = self.acting_client_mut();
+        if client.focus != before {
+            client.chose = Some(client.focus);
+        }
+    }
+
+    /// Whether the acting client's focus is where a key or the mouse of its
+    /// own put it since this was last asked.
+    pub(crate) fn take_chose(&mut self) -> bool {
+        let client = self.acting_client_mut();
+        client.chose.take() == Some(client.focus)
     }
 
     /// Closes a view. Focus moves to the top floating view, or the main view.
@@ -1617,7 +1638,7 @@ impl Editor {
         if let Some(float) = self.floats.iter_mut().find(|f| f.view == view) {
             float.options.hidden = false;
         }
-        self.acting_client_mut().focus = view;
+        self.acting_client_mut().focus_on(view);
         self.activate(view);
     }
 
@@ -2016,22 +2037,27 @@ impl Editor {
         self.acting_client_mut().overlay = keys;
     }
 
+    /// Whether what the acting client has focused binds `key` itself, over
+    /// every layer of the keymap.
+    pub(crate) fn focus_binds(&self, key: Key) -> bool {
+        let view = self.view(self.focus());
+        view.keys.contains_key(&key) || self.buffer(view.buffer).key(key).is_some()
+    }
+
     /// Whether `key`, pressed next by the acting client, would do something
     /// of its own: run a command or go on with a sequence, rather than fall
     /// to the mode's default (typing it) or to nothing.
     #[must_use]
     pub fn binds(&self, key: Key) -> bool {
         let client = &self.clients[&self.acting];
-        let view = &client.views[&client.focus];
-        let buffer = &self.buffers[&view.buffer];
+        let buffer = &self.buffers[&client.views[&client.focus].buffer];
         let fresh = client.pending.is_empty() && client.count.is_none();
         if fresh
             && (client
                 .overlay
                 .as_ref()
                 .is_some_and(|o| o.contains_key(&key))
-                || view.keys.contains_key(&key)
-                || buffer.key(key).is_some())
+                || self.focus_binds(key))
         {
             return true;
         }
@@ -2312,7 +2338,7 @@ impl Editor {
     /// focuses it for the acting one.
     fn add_view(&mut self, buffer: BufferId, selection: Selection) -> ViewId {
         let id = self.new_view(buffer, selection);
-        self.acting_client_mut().focus = id;
+        self.acting_client_mut().focus_on(id);
         id
     }
 

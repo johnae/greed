@@ -56,10 +56,75 @@ greed.command({
 	run = function() end,
 })
 
---- Binds `keys` for `buffer`, a page an agent just put in front of you,
---- once you've paused (`wait_for_pause`). Until then what you type does
---- nothing there, but esc does what `keys` says.
+-- The buffers that ask you something (`hold`), by id.
+local asks: { [number]: boolean } = {}
+
+greed.on("buffer.closed", function(event: greed.BufferClosed)
+	asks[event.id] = nil
+end)
+
+-- Whether `view` is a float that asks you something.
+local function asks_in(view: greed.View): boolean
+	return view:valid() and asks[view:buffer():id()] == true and view:float_spec() ~= nil
+end
+
+--- The float in front that asks you something, if one is showing.
+function M.asking(): greed.View?
+	local found: greed.View? = nil
+	for _, view in greed.floats() do
+		if asks_in(view) then
+			found = view
+		end
+	end
+	return found
+end
+
+-- A question keeps the focus until it's answered or you go somewhere else
+-- yourself: an agent opening a file meanwhile doesn't take your keys away
+-- from it. A float over it may, as closing that comes back.
+greed.on("view.focused", function(event: greed.ViewFocused)
+	local from = event.from
+	if event.yours or from == nil or not asks_in(from) then
+		return
+	end
+	if not (event.view:valid() and event.view:float_spec()) then
+		from:focus()
+	end
+end)
+
+-- What to go back to once a float that changed the mode closes, by the
+-- float's id: the client, the view it had focused and its mode there.
+local before: { [number]: { client: number, view: greed.View, mode: string } } = {}
+
+--- Shows a float with `open` and goes to `mode` for it. Back where you
+--- were once it closes, so is the mode you were in.
+function M.float_in(mode: string, open: () -> greed.View): greed.View
+	local was = { client = greed.client.id(), view = greed.view(), mode = greed.mode.get() }
+	local view = open()
+	before[view:id()] = was
+	greed.mode.set(mode)
+	return view
+end
+
+greed.on("view.closed", function(event: greed.ViewClosed)
+	local was = before[event.view]
+	before[event.view] = nil
+	if was == nil then
+		return
+	end
+	pcall(greed.client.as, was.client, function()
+		if was.view:valid() and greed.view() == was.view then
+			greed.mode.set(was.mode)
+		end
+	end)
+end)
+
+--- Binds `keys` for `buffer`, a page that asks you something you didn't
+--- ask for, once you've paused (`wait_for_pause`). Until then what you type
+--- does nothing there, but esc does what `keys` says. In a float it keeps
+--- the focus until you answer or go elsewhere yourself.
 function M.hold(buffer: greed.Buffer, keys: { [string]: string })
+	asks[buffer:id()] = true
 	if M.pause() <= 0 then
 		buffer:set_keys(keys)
 		return

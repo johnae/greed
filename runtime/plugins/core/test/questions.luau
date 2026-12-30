@@ -179,3 +179,57 @@ test("a click as it comes doesn't count", function(t)
 	t:run("question-click")
 	assert(got() == 1)
 end)
+
+test("arrows and tab highlight a choice, and enter picks it", function(t)
+	local got = open("Now?")
+	t:keys("enter")
+	assert(got() == 1, "the first, to begin with")
+	got = open("Now?")
+	t:keys("down j up tab enter")
+	assert(got() == 3, tostring(got()))
+	got = open("Now?")
+	t:keys("shift-tab enter")
+	assert(got() == 3, "around the ends")
+end)
+
+test("keys typed halfway before it came don't take its answer", function(t)
+	t:buffer("|a b c")
+	t:keys("3 g")
+	local got = open("Now?")
+	t:keys("y")
+	assert(got() == 1, tostring(got()))
+	-- As after f, which waits for the character to find.
+	local char: string? = nil
+	greed.command({
+		name = "questions-char",
+		run = function()
+			char = greed.next_key()
+		end,
+	})
+	t:run("questions-char")
+	got = open("Now?")
+	t:keys("n")
+	assert(got() == 3 and char == nil, tostring(got()))
+	t:keys("b")
+	assert(char == "b", "it waits on, back where it was")
+end)
+
+test("a key goes back to a question you left, in the float it has", function(t)
+	t:buffer("|a b c")
+	local file = greed.view()
+	local got = open("Now?")
+	greed.command({
+		name = "questions-leave",
+		run = function()
+			file:focus()
+		end,
+	})
+	greed.keymap.bind({}, { ["ctrl-alt-l"] = "questions-leave" })
+	t:keys("ctrl-alt-l")
+	t:wait(0)
+	assert(greed.view() == file)
+	t:keys("space i q")
+	assert(#t:floats() == 1, "no second float")
+	t:keys("y")
+	assert(got() == 1, tostring(got()))
+end)

@@ -1472,8 +1472,10 @@ export type ViewFocused = {
 	client: number,
 	view: View,
 	from: View?,
-	--- The focus was moved under the client rather than by it: what it had focused went out of sight by another client's doing (another tab shown, a pane closed), or it followed the others again. Its half-typed keys were dropped.
+	--- The focus was moved under the client rather than by it: what it had focused went out of sight by another client's doing (another tab shown, a pane closed), or it followed the others again.
 	moved: boolean,
+	--- A key or the mouse of the client's own moved it, at once, rather than an agent, a timer or a command that finished later.
+	yours: boolean,
 }
 
 --- An option was set, with `greed.option.set` or `:set`.
@@ -2231,7 +2233,7 @@ export type Greed = {
 	--- Works in commands and event handlers.
 	animate: (ms: number, step: (t: number) -> ()) -> (),
 	--- Waits for the next key press and returns its name, e.g. "g" or "ctrl-s".
-	--- The key doesn't run anything. Works in commands and event handlers.
+	--- The key doesn't run anything, except one that a view focused since the wait began binds itself (`set_keys`): that runs, and the wait goes on. Works in commands and event handlers.
 	next_key: () -> string,
 	keys: Keys,
 	process: Process,

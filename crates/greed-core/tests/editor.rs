@@ -1794,15 +1794,14 @@ mod clients {
             )
             .unwrap();
         ed.set_acting(SECOND);
-        assert_eq!(
-            ed.press(greed_core::keymap::Key::char('g')),
-            greed_core::KeyOutcome::Pending
-        );
         // Its own moves aren't moves under it.
         let pane = ed.focus();
         ed.split_pane(pane, Direction::Right, None).unwrap();
         assert!(!ed.take_moved());
-        assert_eq!(ed.pending().len(), 1, "still half typed");
+        assert_eq!(
+            ed.press(greed_core::keymap::Key::char('g')),
+            greed_core::KeyOutcome::Pending
+        );
         // The first shows another tab, so the second's focus moves under it.
         ed.set_acting(FIRST_CLIENT);
         ed.new_tab(None);

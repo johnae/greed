@@ -285,17 +285,25 @@ local function ask_you(code: string, needs: string, why: string?, lasting: boole
 		at += #b.label + #GAP
 	end
 	buffer:decorate("eval", marks)
-	local keys = { r = "eval-run", d = "eval-deny", enter = "press-button", space = "press-button" }
+	local keys = {
+		r = "eval-run",
+		d = "eval-deny",
+		enter = "press-button",
+		space = "press-button",
+		tab = "eval-next-button",
+		["shift-tab"] = "eval-previous-button",
+	}
 	if lasting then
 		keys.s = "eval-allow-session"
 	end
 	core.keys.hold(buffer, keys)
-	local view = greed.float(buffer, { title = "Run this?", width = "80%", height = "70%" })
-	a.view = view
-	view:set_selection({ ranges = { { anchor = first, head = first } }, primary = 1 })
 	-- Out of typing, as you may have been in the agent's chat, so the
 	-- cursor moves and r, s and d answer.
-	greed.mode.set(core.style.home())
+	local view = core.keys.float_in(core.style.home(), function()
+		return greed.float(buffer, { title = "Run this?", width = "80%", height = "70%" })
+	end)
+	a.view = view
+	view:set_selection({ ranges = { { anchor = first, head = first } }, primary = 1 })
 	-- Nobody answering, like a session no one is looking at, is denying.
 	greed.spawn(function()
 		greed.sleep(UNANSWERED)
@@ -350,6 +358,30 @@ do
 		doc = spec[2],
 		run = function(ctx)
 			answer(ctx.buffer, spec[1])
+		end,
+	})
+end
+
+-- Moves the cursor `step` buttons on.
+local function hop(ctx: greed.Context, step: number)
+	local starts: { number } = {}
+	for _, mark in ctx.buffer:decorations("eval") do
+		if mark.action then
+			table.insert(starts, mark.from)
+		end
+	end
+	table.sort(starts)
+	core.buttons.step(ctx.view, starts, step)
+end
+
+for name, step in
+	{ ["eval-next-button"] = 1, ["eval-previous-button"] = -1 } :: { [string]: number }
+do
+	greed.command({
+		name = name,
+		doc = `Go to the {if step > 0 then "next" else "previous"} button under an agent's code`,
+		run = function(ctx)
+			hop(ctx, step)
 		end,
 	})
 end

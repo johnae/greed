@@ -491,8 +491,8 @@ can answer it too. **Allow for this session** lets its later runs through
 until the session ends.
 
 Any other agent, like Claude Code in a terminal, gets a page of its own.
-The cursor starts on **Run**; move to a button and press `enter` or
-`space`, or use its key:
+The cursor starts on **Run**; move to a button, with `tab` say, and press
+`enter` or `space`, or use its key:
 
 | Key | |
 |---|---|
@@ -502,7 +502,9 @@ The cursor starts on **Run**; move to a button and press `enter` or
 
 Pages like this show one at a time; a second waits until you've answered
 the first. They wait while you're typing, and their keys answer once
-you've paused, as in the chat. `:eval-log` lists every run past the
+you've paused, as in the chat. A page keeps your keys until you answer or go
+elsewhere yourself, whatever an agent opens meanwhile, and `space i q` goes
+back to one you left. `:eval-log` lists every run past the
 sandbox and who let it.
 
 What `eval` edits is one operation you can review and undo in one step

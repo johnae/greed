@@ -51,6 +51,12 @@ pub struct ClientState {
     /// Its focus was moved under it, by another client's doing or by
     /// following again, since it was last told of a focus change.
     pub(super) moved: bool,
+    /// Where a key or the mouse of its own put its focus, since it was last
+    /// told of a focus change.
+    pub(super) chose: Option<ViewId>,
+    /// Keys it had typed halfway were dropped as its focus moved, since it
+    /// was last told of that.
+    pub(super) dropped_keys: bool,
     /// Every open view as this client sees it: its selection and scroll.
     /// Each client has every view.
     pub(super) views: BTreeMap<ViewId, View>,
@@ -100,6 +106,8 @@ impl ClientState {
             parked: false,
             focus: ViewId(0),
             moved: false,
+            chose: None,
+            dropped_keys: false,
             views: BTreeMap::new(),
             tabs: HashMap::new(),
             mode: "helix".into(),
@@ -132,13 +140,22 @@ impl ClientState {
         }
     }
 
-    /// Its focus was moved under it: keys it typed halfway are dropped, as
-    /// they were meant for what it had focused.
-    pub(super) fn moved_under(&mut self) {
-        self.moved = true;
+    /// Puts its focus on `view`. Keys it typed halfway are dropped, as they
+    /// were meant for what it had focused.
+    pub(super) fn focus_on(&mut self, view: ViewId) {
+        if self.focus == view {
+            return;
+        }
+        self.focus = view;
+        self.dropped_keys |= !self.pending.is_empty();
         self.pending.clear();
         self.count = None;
         self.overlay = None;
+    }
+
+    /// Its focus was moved under it.
+    pub(super) fn moved_under(&mut self) {
+        self.moved = true;
     }
 
     pub fn id(&self) -> ClientId {

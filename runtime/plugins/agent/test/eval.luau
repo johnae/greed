@@ -114,6 +114,11 @@ test("the page's buttons are text the cursor is on and enter presses", function(
 	t:wait(10)
 	t:keys("enter")
 	assert(settle(t, result) == "done", tostring(result()))
+	-- Tab goes from button to button, around the ends.
+	result = call(NEEDS_MORE)
+	t:wait(10)
+	t:keys("tab tab tab shift-tab enter")
+	assert(settle(t, result) == "error: the user didn't let this run", tostring(result()))
 	greed.option.set("indent", "    ")
 	restore()
 end)
