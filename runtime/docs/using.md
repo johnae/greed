@@ -454,26 +454,34 @@ and `tar` there. Where commands over ssh come without `XDG_RUNTIME_DIR`,
 a session it starts uses `/run/user/<uid>` like a login would, and so do
 the programs in its terminals.
 
-Greed doesn't have to be installed there. The first time you connect with
-a version, `greed ssh` puts the same version in
-`~/.local/share/greed/server` and uses it from then on: a copy of the greed
-you run when it runs there, otherwise (NixOS, or an arm machine) that
-version's static build from the releases, checked against the release's
-checksums. A greed of the same version already on that machine's `PATH` is
-used as it is. Where there's no greed on its `PATH`, a session puts its own at the end of
+Greed doesn't have to be installed there. `greed ssh` puts the build you run
+in `~/.local/share/greed/server` the first time you connect with it, and uses
+it from then on. Where it gets it:
+
+- A greed of the same build already on that machine's `PATH` is used as it
+  is.
+- When the two machines run the same system, it's a copy of the greed you
+  run, if that runs there.
+- Otherwise (a Mac connecting to Linux, NixOS, an arm machine) it downloads
+  the same build. Releases are there for all systems, and so are the last
+  few builds of Greed's `main` branch for Linux, some 40 minutes after a
+  push. Both are checked against their checksums.
+- A build of your own has no download. Then the released greed of the same
+  version goes there, and the status line says it isn't the one you run.
+  Build one for that machine (`nix build .#static` on Linux) and name it in
+  `GREED_REMOTE_BINARY` to have that one put there.
+
+Where there's no greed on its `PATH`, a session puts its own at the end of
 its programs' `PATH`, so `greed FILE` in its terminal opens the file there.
 The programs that come beside `greed`, like `greed-mail` for `greed mail`,
-go along with it, built for that machine too; a machine that got its greed
-before they did gets them the next time you connect. The first time takes
-a while, it's some 150 MB; with `--gui` the window says how far it got. If the
+go along with it, built for that machine too. The first time takes a while,
+it's some 150 MB; with `--gui` the window says how far it got. If the
 connection drops meanwhile, nothing half-copied is used and the next one
 starts the copy over.
 
 `GREED_REMOTE` sets the path of `greed` on the other machine, and nothing
 is copied (the two ends check they speak the same protocol, and say so if
-they don't); `GREED_REMOTE_BINARY` names a greed built for it to copy (like
-`nix build .#static`'s, between releases). `GREED_SSH` sets the ssh
-program to use. It's run as one program, so for options like a port use
+they don't). `GREED_SSH` sets the ssh program to use. It's run as one program, so for options like a port use
 `~/.ssh/config` or a small wrapper script.
 
 ### Your ssh agent

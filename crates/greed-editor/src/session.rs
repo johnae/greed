@@ -21,6 +21,7 @@ use greed_core::starting::{
 };
 use serde_json::{Value, json};
 
+use crate::install::Ready;
 use crate::link;
 use crate::versions::{self, Choice, Stale};
 use crate::{client, ctl, host};
@@ -218,16 +219,21 @@ struct Machine {
     host: String,
     config: Option<String>,
     greed: String,
+    /// What to say about that greed once a session there shows.
+    note: Option<String>,
     agent: Option<PathBuf>,
 }
 
 impl Machine {
     fn reach(host: &str) -> Result<Self, Error> {
         crate::client::show(&format!("connecting to {host}…"));
+        let config = bring_config(host);
+        let Ready { greed, note } = remote_greed(host)?;
         Ok(Self {
             host: host.to_owned(),
-            config: bring_config(host),
-            greed: remote_greed(host)?,
+            config,
+            greed,
+            note,
             agent: relays_agent(host),
         })
     }
@@ -275,7 +281,8 @@ fn travel(mut next: Next, mut opening: Opening) -> Result<(), Error> {
                 if machine.as_ref().is_none_or(|m| m.host != *host) {
                     machine = Some(Machine::reach(host)?);
                 }
-                let there = machine.as_ref().expect("just reached");
+                let there = machine.as_mut().expect("just reached");
+                problem = problem.or_else(|| there.note.take());
                 set_away(Some(host.clone()));
                 match ssh_once(there, to, opening, *new, problem.take(), tries > 0) {
                     Ok((session, Some(ended))) => {
@@ -1016,7 +1023,7 @@ static NO_QUESTIONS: AtomicBool = AtomicBool::new(false);
 /// would have to, as a program like a hub following another machine needs.
 pub fn ssh_ctl(host: &str, args: &[String]) -> Result<(), Error> {
     NO_QUESTIONS.store(true, Ordering::Relaxed);
-    let greed = remote_greed(host)?;
+    let greed = remote_greed(host)?.greed;
     let mut line = format!("exec {} ctl", quote(&greed));
     for arg in args {
         line.push(' ');
@@ -1032,9 +1039,9 @@ pub fn ssh_ctl(host: &str, args: &[String]) -> Result<(), Error> {
 
 /// The greed to run on `host`: `$GREED_REMOTE`, or this version, put there
 /// if it isn't (see [`crate::install`]).
-fn remote_greed(host: &str) -> Result<String, Error> {
+fn remote_greed(host: &str) -> Result<Ready, Error> {
     match std::env::var("GREED_REMOTE") {
-        Ok(greed) => Ok(greed),
+        Ok(greed) => Ok(Ready::as_asked(greed)),
         Err(_) => crate::install::ensure(host),
     }
 }
@@ -1117,6 +1124,7 @@ fn ssh_once(
         config,
         greed,
         agent,
+        ..
     } = machine;
     let line = bridge_command(greed, to, config.as_deref(), new);
     let attach_failed = |err: Error| -> Error {

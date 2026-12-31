@@ -1,6 +1,10 @@
 # Builds the flake's packages, the window build and the static one, and
 # pushes them to the greed.cachix.org binary cache, so `nix run` and NixOS
 # configurations using the flake download Greed instead of building it.
+#
+# The static Linux builds of main also go on the `builds` prerelease, named
+# by their build (`greed --version` says it), where `greed ssh` gets them for
+# a machine that runs another system than yours. The last few are kept.
 name: nix
 
 on:
@@ -31,10 +35,12 @@ jobs:
           # Two link-time-optimized builds side by side run a Linux runner
           # out of memory, so one at a time there.
           - system: x86_64-linux
+            arch: x86_64
             runner: ubuntu-24.04
             packages: .#default .#static
             flags: --max-jobs 1
           - system: aarch64-linux
+            arch: aarch64
             runner: ubuntu-24.04-arm
             packages: .#default .#static
             flags: --max-jobs 1
@@ -42,6 +48,8 @@ jobs:
             runner: macos-latest
             packages: .#default
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -58,3 +66,30 @@ jobs:
           for result in result*; do
             "$result/bin/greed" --version
           done
+      - name: for greed ssh
+        if: matrix.arch && github.ref == 'refs/heads/main' && !inputs.ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          KEEP: 15
+        run: |
+          nix build .#static
+          build=$(result/bin/greed --version | sed -n 's/.*(build \([0-9a-f]*\)).*/\1/p')
+          system=linux-${{ matrix.arch }}
+          name=greed-$build-$system
+          dist/pack-static.sh "$name"
+          (cd target/packages && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+          # The other system's job may be making it too.
+          gh release view builds > /dev/null 2>&1 ||
+            gh release create builds --prerelease --title "Builds of main" \
+              --notes "Static Linux builds of main, by build, for \`greed ssh\`. For a release, see the others." ||
+            gh release view builds > /dev/null
+          # The checksum last: greed asks for it first.
+          gh release upload builds "target/packages/$name.tar.gz" --clobber
+          gh release upload builds "target/packages/$name.tar.gz.sha256" --clobber
+          gh api --paginate "repos/$GH_REPO/releases/tags/builds" --jq '.assets[] | [.created_at, .name] | @tsv' |
+            grep -- "-$system.tar.gz$" | sort -r | tail -n +$((KEEP + 1)) | cut -f2 |
+            while read -r old; do
+              gh release delete-asset builds "$old.sha256" --yes || true
+              gh release delete-asset builds "$old" --yes
+            done
