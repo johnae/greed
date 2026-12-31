@@ -25,6 +25,8 @@ export type Saved = {
 	children: { Saved }?,
 	file: string?,
 	terminal: any?,
+	-- The terminal's id, for when another greed goes on with it.
+	running: number?,
 }
 
 local function project_dir(): string
@@ -46,17 +48,21 @@ local function layout_dirs(): { string }
 	return dirs
 end
 
-local function describe(node: any): Saved
+local function describe(node: any, running: boolean?): Saved
 	if type(node) == "table" then
 		local children = {}
 		for _, child in node.children do
-			table.insert(children, describe(child))
+			table.insert(children, describe(child, running))
 		end
 		return { split = node.split, sizes = node.sizes, children = children }
 	end
 	local buffer = node:buffer()
-	if terminal.terminal(buffer) then
-		return { terminal = terminal.asked(buffer) or true }
+	local shown = terminal.terminal(buffer)
+	if shown then
+		return {
+			terminal = terminal.asked(buffer) or true,
+			running = if running then shown:id() else nil,
+		}
 	end
 	local path = buffer:path()
 	-- From the project's root, which opening it goes from too.
@@ -132,6 +138,14 @@ end
 -- Opens `leaf` in a new pane beside `base`, or with `here` in `base`
 -- itself. Returns the pane it's in.
 local function open_leaf(leaf: Saved, base: greed.View, here: boolean): greed.View
+	local taken = if leaf.running then terminal.taken(leaf.running) else nil
+	if taken then
+		if here then
+			base:show(taken.buffer)
+			return base
+		end
+		return base:split("right", taken.buffer)
+	end
 	if leaf.terminal ~= nil then
 		local command = command_of(leaf)
 		if here then
@@ -166,9 +180,11 @@ local function with_views(node: Saved, views: { greed.View }, next: { number }):
 end
 
 --- Tab `id` (the shown one by default) as a layout is saved: its panes'
---- arrangement and what each shows, files relative to the project.
-function M.describe(id: number?): Saved
-	return describe(greed.tab.layout(id))
+--- arrangement and what each shows, files relative to the project. With
+--- `running`, which terminal it is too, so opening it shows that one while
+--- another greed that took this session's place starts.
+function M.describe(id: number?, running: boolean?): Saved
+	return describe(greed.tab.layout(id), running)
 end
 
 --- Opens `saved` (as `describe` gives it) as a new tab, or with `here` in

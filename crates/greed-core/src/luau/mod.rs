@@ -69,6 +69,7 @@ pub use api::EVENTS;
 pub use jobs::Done as FinishedJob;
 pub use modules::keep_bytecode_in;
 pub use plugin::Check;
+pub use terminal::Replacement;
 pub use testing::{TestResult, run_suites, run_tests};
 
 thread_local! {
@@ -1065,6 +1066,7 @@ impl Host {
             let payload = self.lua.create_table()?;
             api::emit(&self.lua, "editor.started", &payload).map_err(HostError::from)
         });
+        state_mut(&self.lua).terminals.end_untaken();
         let unknown = api::unknown_bindings(&self.lua);
         if !unknown.is_empty() {
             state_mut(&self.lua).editor.echo(unknown.join("; "));
@@ -1200,6 +1202,18 @@ impl Host {
     /// [`Host::handle_terminal`].
     pub fn terminal_events(&self) -> crossbeam_channel::Receiver<crate::terminal::Event> {
         state(&self.lua).terminals.events.clone()
+    }
+
+    /// Goes on with the terminals another greed left as this one took its
+    /// place. Before [`Host::started`], for plugins to take them then.
+    pub fn take_over(&self, left: crate::terminal::handover::Left) -> std::io::Result<()> {
+        state_mut(&self.lua).terminals.take_over(left)
+    }
+
+    /// What takes this process's place now that the editor quit, if
+    /// something was asked to.
+    pub fn replacement(&self) -> Option<Replacement> {
+        state_mut(&self.lua).terminals.replacement()
     }
 
     /// Tells plugins about a terminal's output or its program ending.

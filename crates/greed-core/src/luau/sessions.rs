@@ -50,6 +50,12 @@ pub(super) fn module(lua: &Lua) -> LuaResult<Table> {
         lua.create_function(|_, NoArgs| Ok(control::restore()))?,
     )?;
     session.set(
+        "hand_over",
+        lua.create_function(|lua, (program, terminals): (String, Table)| {
+            super::terminal::hand_over(lua, program.into(), &terminals)
+        })?,
+    )?;
+    session.set(
         "remote",
         lua.create_function(|lua, NoArgs| {
             // Before any client attached, whether `greed ssh` started it.

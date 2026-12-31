@@ -104,6 +104,9 @@ export type Term = {
 	-- as they say it (`agent_report`).
 	reports: { [string]: AgentReport },
 	agent: Agent?,
+	-- What its program knows it by (GREED_TERMINAL_ID): its buffer's id,
+	-- or the one it had when another greed ran this session.
+	known: number,
 }
 
 local M = {}
@@ -324,6 +327,29 @@ function M.agent_report(
 	end
 	reconcile(term)
 	return true
+end
+
+--- The terminal whose program was told `id` as its GREED_TERMINAL_ID.
+function M.known(id: number): Term?
+	for _, term in terms do
+		if term.known == id then
+			return term
+		end
+	end
+	return nil
+end
+
+-- What to tell the program of a new terminal in `buffer` as its id: the
+-- buffer's, unless a terminal from before this greed has that one.
+local function free_id(buffer: greed.Buffer): number
+	local id = buffer:id()
+	if M.known(id) == nil then
+		return id
+	end
+	for _, term in terms do
+		id = math.max(id, term.known, term.buffer:id())
+	end
+	return id + 1
 end
 
 --- The terminals an agent runs in now, as their reports say (each one's
@@ -777,9 +803,11 @@ local function track(
 		client: number?,
 		adopted: boolean,
 		return_on_primary: boolean,
+		known: number?,
 	}
 ): Term
 	buffer:set_kept(true)
+	local asked = how.asked
 	local term: Term = {
 		terminal = terminal,
 		buffer = buffer,
@@ -791,7 +819,8 @@ local function track(
 		previous = how.previous,
 		owns = how.owns,
 		command = how.command,
-		asked = how.asked,
+		-- One from JSON, as a saved layout's, won't clone, which `asked` does.
+		asked = asked and table.move(asked, 1, #asked, 1, {}),
 		images = {},
 		reports = {},
 		alternate = false,
@@ -807,6 +836,7 @@ local function track(
 		adopted = how.adopted,
 		return_on_primary = how.return_on_primary,
 		giving_back = false,
+		known = how.known or buffer:id(),
 	}
 	terms[buffer:id()] = term
 	name(term)
@@ -886,13 +916,14 @@ function M.open(command: { string }?, options: OpenOptions?): Term
 	-- A new view hasn't been drawn yet; it says its size once it is.
 	local rows, cols = view:size()
 	local given = if command and #command > 0 then command else shell()
+	local told = free_id(buffer)
 	local spawned, started = pcall(function()
 		return M.spawn(command, {
 			cwd = opts.cwd or here,
 			env = opts.env,
 			rows = rows or 24,
 			cols = cols or 80,
-			id = buffer:id(),
+			id = told,
 		})
 	end)
 	if not spawned then
@@ -908,12 +939,12 @@ function M.open(command: { string }?, options: OpenOptions?): Term
 		previous = previous,
 		owns = previous == nil,
 		command = opts.title or if given then table.concat(given, " ") else "shell",
-		-- A saved layout's command is a JSON array, which won't clone.
-		asked = if command and #command > 0 then table.move(command, 1, #command, 1, {}) else nil,
+		asked = if command and #command > 0 then command else nil,
 		keep = opts.keep == true,
 		client = greed.client.id(),
 		adopted = false,
 		return_on_primary = false,
+		known = told,
 	})
 	M.enter(view)
 	return term
@@ -999,6 +1030,106 @@ function M.toggle_float()
 		end
 	end
 	M.enter(greed.float(term.buffer, float_specs[tab] or FLOAT))
+end
+
+-- What goes along with a terminal when another greed takes this session's
+-- place, as JSON. Another version may have written it.
+type About = {
+	plugin: string,
+	command: string,
+	asked: { string }?,
+	keep: boolean,
+	known: number,
+	-- The float it was in, whether that was hidden or the tab's alt-f one,
+	-- and in which tab, counting from the first.
+	float: greed.FloatSpec?,
+	hidden: boolean?,
+	toggled: boolean?,
+	tab: number?,
+	reports: { { source: string, trusted: boolean, name: string, state: AgentState } },
+}
+
+local PLUGIN = "terminal"
+
+-- Says in `about` which float `term` is in, if it's in one.
+local function describe_float(term: Term, about: About)
+	for place, tab in greed.tab.list() do
+		if floats[tab.id] == term then
+			about.toggled = true
+			about.tab = place
+			about.float = float_specs[tab.id]
+			about.hidden = #term.buffer:views() == 0
+		end
+		for _, view in tab.panes do
+			local spec = if view:buffer() == term.buffer then view:float_spec() else nil
+			if spec then
+				about.tab = place
+				about.float = spec
+			end
+		end
+	end
+end
+
+core.file.goes_on("terminals", function()
+	local given = {}
+	for _, term in terms do
+		-- An adopted one is another plugin's, which ends.
+		if not term.adopted and term.terminal:valid() and term.terminal:exit_code() == nil then
+			local about: About = {
+				plugin = PLUGIN,
+				command = term.command,
+				asked = term.asked,
+				keep = term.keep,
+				known = term.known,
+				reports = {},
+			}
+			for _, report in term.reports do
+				table.insert(about.reports, {
+					source = report.source,
+					trusted = report.trusted,
+					name = report.name,
+					state = report.state,
+				})
+			end
+			describe_float(term, about)
+			table.insert(given, { terminal = term.terminal, about = greed.json.encode(about) })
+		end
+	end
+	return given
+end)
+
+-- Those taken from the greed before, by the terminal's id, until what the
+-- session had open is back.
+local taken: { [number]: Term } = {}
+
+--- The terminal `id` (`terminal:id()`) of the greed whose place this one
+--- took, to show where it was; nil when there's none, or once the session
+--- has started.
+function M.taken(id: number): Term?
+	return taken[id]
+end
+
+-- Opens the float `about` says `term` was in, in its tab.
+local function reopen_float(term: Term, about: About)
+	local tabs = greed.tab.list()
+	local tab = if about.tab then tabs[about.tab] else nil
+	local id = if tab then tab.id else greed.tab.current().id
+	if about.toggled then
+		floats[id] = term
+		if about.float then
+			float_specs[id] = about.float
+		end
+	end
+	if about.hidden or #term.buffer:views() > 0 then
+		return
+	end
+	local shown_tab, focused = greed.tab.current().id, greed.view()
+	greed.tab.switch(id)
+	greed.float(term.buffer, about.float or FLOAT)
+	greed.tab.switch(shown_tab)
+	if focused:valid() then
+		focused:focus()
+	end
 end
 
 local function find(terminal: greed.Terminal): Term?
@@ -1975,5 +2106,47 @@ core.actions.action({
 		M.close(target.value)
 	end,
 })
+
+-- The terminals of the greed whose place this one took go on here.
+greed.on("editor.started", function()
+	local floating: { { term: Term, about: About } } = {}
+	for _, handed in greed.terminal.handed() do
+		local about: any = greed.json.decode(handed.about)
+		local terminal = if type(about) == "table" and about.plugin == PLUGIN
+			then greed.terminal.take(handed.id)
+			else nil
+		if terminal then
+			local term = track(terminal, new_buffer(), {
+				previous = nil,
+				owns = true,
+				command = about.command,
+				asked = about.asked,
+				keep = about.keep == true,
+				client = nil,
+				adopted = false,
+				return_on_primary = false,
+				known = about.known,
+			})
+			taken[handed.id] = term
+			for _, report in about.reports or {} do
+				M.agent_report(term.buffer, report)
+			end
+			M.update(term)
+			if about.float or about.toggled then
+				table.insert(floating, { term = term, about = about })
+			end
+		end
+	end
+	-- Once the tabs they're in are back.
+	greed.spawn(function()
+		greed.sleep(0)
+		table.clear(taken)
+		for _, one in floating do
+			if M.is_open(one.term) then
+				reopen_float(one.term, one.about)
+			end
+		end
+	end)
+end)
 
 return M

@@ -19,7 +19,7 @@ use crate::control::{Attachment, Session, read_line_within};
 use crate::delta::FrameDelta;
 use crate::image::{Image, ImageId};
 use crate::keymap::{Key, KeyCode, Mods};
-use crate::luau::{Host, HostError};
+use crate::luau::{Host, HostError, Replacement};
 use crate::mouse::Mouse;
 use crate::render::{CellWidth, Decorations, Frame, Renderer, Size, Status, StatusLine};
 use crate::syntax::{Highlight, Syntax};
@@ -191,6 +191,9 @@ pub struct Connection {
     pub input: Sender<Input>,
     pub output: Receiver<Output>,
     pub server: JoinHandle<Result<(), HostError>>,
+    /// What takes this process's place, once the server has ended, if
+    /// something does.
+    pub replacement: Receiver<Replacement>,
 }
 
 /// Starts a server on its own thread. `setup` runs on that thread and builds
@@ -214,6 +217,7 @@ where
 {
     let (input, inbox) = crossbeam_channel::unbounded();
     let (outbox, output) = crossbeam_channel::unbounded();
+    let (replaced, replacement) = crossbeam_channel::bounded(1);
     let server = thread::spawn(move || {
         Host::starting_session(session.as_ref().map(|session| session.name.as_str()));
         let host = match setup() {
@@ -247,12 +251,16 @@ where
         for id in server.clients.keys().copied().collect::<Vec<_>>() {
             server.send_to(id, Output::Exit);
         }
+        if let Some(replacement) = host.replacement() {
+            let _ = replaced.send(replacement);
+        }
         Ok(())
     });
     Connection {
         input,
         output,
         server,
+        replacement,
     }
 }
 

@@ -9,8 +9,11 @@
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
+use std::fs::File;
 use std::io::{self, Read, Write};
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStringExt;
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -23,7 +26,7 @@ use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::vte::ansi::{Color as TermColor, NamedColor, Processor, Rgb};
 use crossbeam_channel::Sender;
 use nix::sys::termios::LocalFlags;
-use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{CommandBuilder, PtySize};
 
 use crate::image::{Image, ImageId};
 use crate::keymap::{Key, KeyCode, Mods};
@@ -31,6 +34,7 @@ use crate::mouse::{Button, Mouse, MouseKind};
 use crate::theme::{Color, Style, Underline};
 
 mod graphics;
+pub mod handover;
 
 use graphics::{Graphics, Piece, Splitter};
 
@@ -160,6 +164,17 @@ impl MarkKind {
             _ => return None,
         })
     }
+
+    /// What `OSC 133;` is followed by to mark this.
+    fn sequence(self) -> String {
+        match self {
+            Self::Prompt => "A".to_owned(),
+            Self::Command => "B".to_owned(),
+            Self::Output => "C".to_owned(),
+            Self::Done(None) => "D".to_owned(),
+            Self::Done(Some(code)) => format!("D;{code}"),
+        }
+    }
 }
 
 /// A notification a program sent (`OSC 9;BODY` or
@@ -277,15 +292,22 @@ const OVERFLOW: usize = 100_000;
 pub struct Terminal {
     shared: Arc<Shared>,
     input: Sender<Vec<u8>>,
-    master: Box<dyn MasterPty + Send>,
-    killer: Box<dyn ChildKiller + Send + Sync>,
-    /// The program it started, when the system says.
-    pid: Option<u32>,
+    /// This side of the pseudo terminal.
+    master: OwnedFd,
+    /// The program it started.
+    pid: i32,
+    /// Whether the program was waited for already, so its number may be
+    /// another's.
+    waited: bool,
     title: Arc<Mutex<Option<String>>>,
     copied: Arc<Mutex<Option<String>>>,
     exit: Arc<Mutex<Option<u32>>>,
     /// The name of the program it started, like "nu" or "cargo".
     program: String,
+    /// Closing it stops the thread that reads the output, which gives what
+    /// came of something unfinished, or none if the program ended; none once
+    /// the terminal was handed over.
+    reading: Option<(UnixStream, std::thread::JoinHandle<Option<Vec<u8>>>)>,
 }
 
 struct Shared {
@@ -335,26 +357,49 @@ impl Terminal {
         let pair = portable_pty::native_pty_system()
             .openpty(pty_size(rows, cols, options.cell))
             .map_err(io::Error::other)?;
-        let mut child = pair
+        let child = pair
             .slave
             .spawn_command(command(options))
             .map_err(io::Error::other)?;
         drop(pair.slave);
-        let killer = child.clone_killer();
-        let pid = child.process_id();
-        let reader = pair.master.try_clone_reader().map_err(io::Error::other)?;
-        let mut writer = pair.master.take_writer().map_err(io::Error::other)?;
+        let raw = pair
+            .master
+            .as_raw_fd()
+            .ok_or_else(|| io::Error::other("the terminal has no file"))?;
+        let program = Program {
+            master: handover::owned(raw)?,
+            pid: child
+                .process_id()
+                .and_then(|pid| i32::try_from(pid).ok())
+                .ok_or_else(|| io::Error::other("the program has no process id"))?,
+            name: program_name(options),
+            ended: None,
+        };
+        Self::hold(id, program, options, events, &[])
+    }
 
+    /// Holds `program`, whose output so far is `before`, as `options` say.
+    fn hold(
+        id: TerminalId,
+        program: Program,
+        options: &Options,
+        events: Sender<Event>,
+        before: &[Vec<u8>],
+    ) -> io::Result<Self> {
+        let (rows, cols) = fit(options.rows, options.cols);
+        let Program {
+            master,
+            pid,
+            name,
+            ended: waited,
+        } = program;
+        let mut writer = File::from(master.try_clone()?);
         let (input, inputs) = crossbeam_channel::unbounded::<Vec<u8>>();
         std::thread::Builder::new()
             .name("greed-terminal-in".into())
             .spawn(move || {
                 for bytes in inputs {
-                    if writer
-                        .write_all(&bytes)
-                        .and_then(|()| writer.flush())
-                        .is_err()
-                    {
+                    if writer.write_all(&bytes).is_err() {
                         break;
                     }
                 }
@@ -390,27 +435,35 @@ impl Terminal {
             cell: Mutex::new(options.cell),
         });
         let exit = Arc::new(Mutex::new(None));
-        let (pumped, ended, replies) = (shared.clone(), exit.clone(), input.clone());
-        std::thread::Builder::new()
+        let mut reader = Reading::new(id, shared.clone(), events.clone(), input.clone());
+        for bytes in before.iter().flat_map(|part| part.chunks(64 * 1024)) {
+            reader.take(bytes);
+        }
+        let output = File::from(master.try_clone()?);
+        let (stop, stopped) = UnixStream::pair()?;
+        let ended = exit.clone();
+        let out = std::thread::Builder::new()
             .name("greed-terminal-out".into())
             .spawn(move || {
-                pump(&pumped, reader, id, &events, &replies);
-                let (code, signaled) = child.wait().map_or((1, false), |status| {
-                    (status.exit_code(), status.signal().is_some())
-                });
+                if !pump(&mut reader, output, &stopped) {
+                    return Some(reader.finish());
+                }
+                let (code, signaled) = waited.unwrap_or_else(|| wait_for(pid));
                 *lock(&ended) = Some(code);
                 let _ = events.send(Event::Exited(id, code, signaled));
+                None
             })?;
         Ok(Terminal {
             shared,
             input,
-            master: pair.master,
-            killer,
+            master,
             pid,
+            waited: waited.is_some(),
             title,
             copied,
             exit,
-            program: program_name(options),
+            program: name,
+            reading: Some((stop, out)),
         })
     }
 
@@ -506,13 +559,14 @@ impl Terminal {
     /// terminal's settings, and count as on where the system can't say.
     pub fn modes(&self) -> Modes {
         let mode = *lock(&self.shared.term).mode();
-        let (canonical, echo) = self.master.get_termios().map_or((true, true), |termios| {
-            let flags = termios.local_flags;
-            (
-                flags.contains(LocalFlags::ICANON),
-                flags.contains(LocalFlags::ECHO),
-            )
-        });
+        let (canonical, echo) =
+            nix::sys::termios::tcgetattr(&self.master).map_or((true, true), |termios| {
+                let flags = termios.local_flags;
+                (
+                    flags.contains(LocalFlags::ICANON),
+                    flags.contains(LocalFlags::ECHO),
+                )
+            });
         Modes {
             alternate: mode.contains(TermMode::ALT_SCREEN),
             canonical,
@@ -561,12 +615,28 @@ impl Terminal {
     pub fn resize(&self, rows: u16, cols: u16, cell: (u16, u16)) -> io::Result<()> {
         let (rows, cols) = fit(rows, cols);
         *lock(&self.shared.cell) = cell;
-        self.master
-            .resize(pty_size(rows, cols, cell))
-            .map_err(io::Error::other)?;
+        self.set_size(pty_size(rows, cols, cell))?;
         lock(&self.shared.term).resize(Size::new(rows, cols));
         self.shared.unread.store(false, Ordering::Release);
         Ok(())
+    }
+
+    fn set_size(&self, size: PtySize) -> io::Result<()> {
+        let size = rustix::termios::Winsize {
+            ws_row: size.rows,
+            ws_col: size.cols,
+            ws_xpixel: size.pixel_width,
+            ws_ypixel: size.pixel_height,
+        };
+        Ok(rustix::termios::tcsetwinsize(&self.master, size)?)
+    }
+
+    /// The process group in the foreground.
+    fn foreground(&self) -> Option<i32> {
+        nix::unistd::tcgetpgrp(&self.master)
+            .ok()
+            .map(nix::unistd::Pid::as_raw)
+            .filter(|group| *group > 0)
     }
 
     /// The image placed with id `id`, which rows name.
@@ -605,14 +675,14 @@ impl Terminal {
         if self.exit_code().is_some() {
             return false;
         }
-        match (self.master.process_group_leader(), self.pid) {
-            (Some(leader), Some(pid)) => u32::try_from(leader).ok() != Some(pid),
-            _ => false,
-        }
+        self.foreground().is_some_and(|leader| leader != self.pid)
     }
 
     pub fn kill(&mut self) {
-        let _ = self.killer.kill();
+        use nix::sys::signal::{Signal, kill};
+        if self.exit_code().is_none() && !self.waited {
+            let _ = kill(nix::unistd::Pid::from_raw(self.pid), Signal::SIGHUP);
+        }
     }
 
     /// Interrupts the program as ctrl-c does: SIGINT to what runs in the
@@ -625,25 +695,19 @@ impl Terminal {
         if self.exit_code().is_some() {
             return false;
         }
-        let pid = self
-            .pid
-            .and_then(|pid| i32::try_from(pid).ok())
-            .map(Pid::from_raw);
-        let foreground = self
-            .master
-            .process_group_leader()
-            .filter(|leader| *leader > 0)
-            .map(Pid::from_raw);
-        foreground.is_some_and(|group| killpg(group, Signal::SIGINT).is_ok())
-            || pid.is_some_and(|pid| {
-                killpg(pid, Signal::SIGINT).is_ok() || kill(pid, Signal::SIGINT).is_ok()
-            })
+        let pid = Pid::from_raw(self.pid);
+        self.foreground()
+            .is_some_and(|group| killpg(Pid::from_raw(group), Signal::SIGINT).is_ok())
+            || !self.waited
+                && (killpg(pid, Signal::SIGINT).is_ok() || kill(pid, Signal::SIGINT).is_ok())
     }
 }
 
 impl Drop for Terminal {
     fn drop(&mut self) {
-        self.kill();
+        if self.reading.is_some() {
+            self.kill();
+        }
     }
 }
 
@@ -694,31 +758,138 @@ fn pty_size(rows: u16, cols: u16, cell: (u16, u16)) -> PtySize {
     }
 }
 
-/// Feeds the program's output to the emulator until it ends, with images
-/// cut out and placed, and the replies they call for sent to `replies`.
-fn pump(
-    shared: &Shared,
-    mut reader: Box<dyn Read + Send>,
-    id: TerminalId,
-    events: &Sender<Event>,
-    replies: &Sender<Vec<u8>>,
-) {
-    let mut processor: Processor = Processor::new();
-    let mut splitter = Splitter::default();
+/// A program running in a pseudo terminal: this side of the terminal, its
+/// process, which is this one's child, and its name.
+struct Program {
+    master: OwnedFd,
+    pid: i32,
+    name: String,
+    /// How it ended, if it was waited for already.
+    ended: Option<(u32, bool)>,
+}
+
+/// Waits for the child `pid` to end: its exit code, and whether a signal
+/// ended it.
+fn wait_for(pid: i32) -> (u32, bool) {
+    use nix::errno::Errno;
+    loop {
+        match nix::sys::wait::waitpid(nix::unistd::Pid::from_raw(pid), None) {
+            Ok(status) => {
+                if let Some(how) = how_it_ended(status) {
+                    return how;
+                }
+            }
+            Err(Errno::EINTR) => {}
+            Err(_) => return (1, false),
+        }
+    }
+}
+
+/// The exit code, and whether a signal ended it, of a program that has.
+fn how_it_ended(status: nix::sys::wait::WaitStatus) -> Option<(u32, bool)> {
+    use nix::sys::wait::WaitStatus;
+    match status {
+        WaitStatus::Exited(_, code) => Some((u32::try_from(code).unwrap_or(1), false)),
+        WaitStatus::Signaled(..) => Some((1, true)),
+        _ => None,
+    }
+}
+
+/// Feeds `reader` what comes from `output` until the program ends, which
+/// is true, or `stopped` is closed or written to.
+fn pump(reader: &mut Reading, mut output: File, stopped: &UnixStream) -> bool {
+    use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
     let mut buf = vec![0; 64 * 1024];
     loop {
-        let n = match reader.read(&mut buf) {
-            Ok(0) => return,
-            Ok(n) => n,
-            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+        let mut waiting = [
+            PollFd::new(stopped.as_fd(), PollFlags::POLLIN),
+            PollFd::new(output.as_fd(), PollFlags::POLLIN),
+        ];
+        match poll(&mut waiting, PollTimeout::NONE) {
+            Ok(_) => {}
+            Err(nix::errno::Errno::EINTR) => continue,
+            Err(_) => return true,
+        }
+        if waiting[0].any() != Some(false) {
+            return false;
+        }
+        match output.read(&mut buf) {
+            Ok(0) => return true,
+            Ok(n) => reader.take(&buf[..n]),
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
             // EIO once the program and everything it started have gone.
-            Err(_) => return,
-        };
+            Err(_) => return true,
+        }
+    }
+}
+
+/// Feeds the program's output to the emulator, with images cut out and
+/// placed, and the replies they call for sent to `replies`.
+struct Reading {
+    id: TerminalId,
+    shared: Arc<Shared>,
+    events: Sender<Event>,
+    replies: Sender<Vec<u8>>,
+    processor: Processor,
+    splitter: Splitter,
+    /// The end of what came last.
+    tail: Vec<u8>,
+}
+
+/// How much of the end of the output is kept, for a sequence cut in two.
+const TAIL: usize = 256;
+
+impl Reading {
+    fn new(
+        id: TerminalId,
+        shared: Arc<Shared>,
+        events: Sender<Event>,
+        replies: Sender<Vec<u8>>,
+    ) -> Self {
+        Self {
+            id,
+            shared,
+            events,
+            replies,
+            processor: Processor::new(),
+            splitter: Splitter::default(),
+            tail: Vec::new(),
+        }
+    }
+
+    /// Shows what the emulator holds back for a program that draws in one
+    /// go, and gives the start of what hasn't ended yet, for the next
+    /// reader.
+    fn finish(mut self) -> Vec<u8> {
+        let mut term = lock(&self.shared.term);
+        let graphics = lock(&self.shared.graphics);
+        self.processor.stop_sync(&mut *term);
+        keep_scrollback(&mut term, &graphics, &mut lock(&self.shared.scrollback));
+        let mut rest = graphics.unfinished();
+        match self.splitter.unfinished() {
+            Some(held) => rest.extend(held),
+            None => rest.extend_from_slice(handover::unfinished(&self.tail)),
+        }
+        rest
+    }
+
+    fn take(&mut self, bytes: &[u8]) {
+        let end = &bytes[bytes.len().saturating_sub(TAIL)..];
+        self.tail
+            .drain(..(self.tail.len() + end.len()).saturating_sub(TAIL));
+        self.tail.extend_from_slice(end);
+        let Self {
+            shared,
+            replies,
+            processor,
+            splitter,
+            ..
+        } = self;
         {
             let mut term = lock(&shared.term);
             let mut graphics = lock(&shared.graphics);
             let cell = *lock(&shared.cell);
-            splitter.split(&buf[..n], |piece| match piece {
+            splitter.split(bytes, |piece| match piece {
                 Piece::Bytes(bytes) => processor.advance(&mut *term, bytes),
                 Piece::Kitty(command) => {
                     if let Some(reply) = graphics.kitty(&command, &mut term, cell) {
@@ -728,7 +899,7 @@ fn pump(
                 Piece::Iterm(command) => graphics.iterm(&command, &mut term, cell),
                 Piece::Prompt(sequence) => {
                     if let Some(kind) = MarkKind::parse(&sequence) {
-                        mark(&term, &graphics, &lock(&shared.scrollback), shared, kind);
+                        mark(&term, &graphics, &lock(&shared.scrollback), &*shared, kind);
                     }
                 }
                 Piece::Cwd(uri) => {
@@ -751,7 +922,7 @@ fn pump(
             keep_scrollback(&mut term, &graphics, &mut lock(&shared.scrollback));
         }
         if !shared.unread.swap(true, Ordering::AcqRel) {
-            let _ = events.send(Event::Output(id));
+            let _ = self.events.send(Event::Output(self.id));
         }
     }
 }

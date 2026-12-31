@@ -83,7 +83,7 @@ capabilities = ["proc", "fs.read"]
 
 | Capability | What it opens |
 |---|---|
-| `proc` | Running programs: `greed.process.run` and `spawn`, `greed.terminal.spawn`, `greed.lsp.server`, typing into a terminal, and a language server's `workspace/executeCommand`. A program can do anything you can, so this is full access |
+| `proc` | Running programs: `greed.process.run` and `spawn`, `greed.terminal.spawn`, `greed.session.hand_over`, `greed.lsp.server`, typing into a terminal, and a language server's `workspace/executeCommand`. A program can do anything you can, so this is full access |
 | `fs.read` | Files by path: `greed.fs` reads, `greed.fs.copy`, `greed.hash.sha256_file`, `greed.files`, `greed.load`, `greed.open`, `greed.image.load`, `greed.pdf.open`, `greed.syntax.tags`, `greed.syntax.load_grammar` |
 | `fs.write` | `greed.fs.write`, `mkdir`, `remove`, `rename` and `copy`, `greed.http.request` with `save`, and `buffer:save(path)` to a path other than the buffer's own file |
 | `clipboard` | Reading what you copied (`greed.clipboard.get`, `history`, and `image` for the image on the system clipboard of the client you're at); setting it needs nothing |

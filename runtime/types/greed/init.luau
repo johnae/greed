@@ -878,6 +878,10 @@ export type Terminals = {
 	--- size is kept to between 1 by 1 and 1024 rows by 2048 columns. In
 	--- `env`, `false` leaves a variable out of what the program inherits.
 	spawn: (spec: { command: { string }?, cwd: string?, env: { [string]: string | false }?, rows: number, cols: number, scrollback: number? }) -> Terminal,
+	--- The terminals the greed whose place this one took handed over (`greed.session.hand_over`) that no plugin took yet, by id. Those still there once every "editor.started" handler has run end.
+	handed: () -> { { id: number, about: string } },
+	--- Takes a handed over terminal, which is the plugin's from then on, as if it had started it; nil when there's none with that id.
+	take: (id: number) -> Terminal?,
 }
 
 --- A place a shell marked in a terminal, from `terminal:marks()`.
@@ -1230,6 +1234,8 @@ export type Sessions = {
 	fresh: () -> boolean,
 	--- Whether the session was started with `greed --restore`, or for an upgrade, to open what it had open before even after it was quit.
 	restoring: () -> boolean,
+	--- Quits, as `greed.quit` does, and has `program`, another greed, take this session's place: same name and project, started as with `--restore`. The programs in `terminals` go on, and it finds them, with what `about` says, in `greed.terminal.handed()`; every other program Greed started ends. An error when there's no such program or this isn't a session.
+	hand_over: (program: string, terminals: { { terminal: Terminal, about: string } }) -> (),
 	--- Whether the attached client (or the last one) came over `greed ssh`; before any attached, whether `greed ssh` started the session.
 	remote: () -> boolean,
 	--- Whether a terminal or window is attached to the session.

@@ -42,6 +42,7 @@ use greed_core::control::{Opening, Request};
 use greed_core::dirs;
 use greed_core::luau::{Host, HostError, run_suites};
 use greed_core::server;
+use greed_core::terminal::handover::Left;
 use greed_text::ClientId;
 
 /// The service `greed chat` shows the session of, where the chat plugin
@@ -120,8 +121,14 @@ fn dispatch(args: &[String], opening: Opening) -> ExitCode {
             let path = rest.first().map(PathBuf::from);
             session::new_name(path.as_deref()).and_then(|name| edit(Some(&name), path, opening))
         }
+        // Run by the session whose place it takes, in the same process.
+        [cmd, flag, name, taking]
+            if cmd == "serve" && flag == "--session" && taking == session::TAKING_OVER =>
+        {
+            session::take_over(name)
+        }
         [cmd, flag, name, rest @ ..] if cmd == "serve" && flag == "--session" => {
-            session::serve(name, rest.first().map(Path::new))
+            session::serve(name, rest.first().map(Path::new), None)
         }
         [cmd, rest @ ..] if cmd == "serve" => session::serve_project(rest.first().map(Path::new)),
         [cmd, rest @ ..] if cmd == "restart" => restart::command(rest),
@@ -326,8 +333,14 @@ fn plugin_dirs(dir: &Path) -> io::Result<Vec<PathBuf>> {
 
 /// An editor with `file` open (or an empty buffer) and the default plugins
 /// loaded. The file opens as any opened file does: one that isn't text
-/// too, for a plugin like the image viewer to show once it's there.
-fn host(file: Option<&Path>, requests: Option<Sender<Request>>) -> Result<Host, HostError> {
+/// too, for a plugin like the image viewer to show once it's there. It
+/// goes on with the terminals another greed `left` when this one took its
+/// place.
+fn host(
+    file: Option<&Path>,
+    requests: Option<Sender<Request>>,
+    left: Option<Left>,
+) -> Result<Host, HostError> {
     runtime::keep_bytecode();
     let mut editor = Editor::new(ClientId(1));
     match file.map(|path| (path, editor.open_path(path))) {
@@ -341,6 +354,11 @@ fn host(file: Option<&Path>, requests: Option<Sender<Request>>) -> Result<Host, 
         }
     }
     let host = Host::new(editor)?;
+    if let Some(left) = left
+        && let Err(err) = host.take_over(left)
+    {
+        host.with_editor_mut(|ed| ed.echo(format!("the terminals didn't come along: {err}")));
+    }
     // Before plugins load, so they can start transports like the IDE
     // connection.
     if let Some(requests) = requests {
@@ -401,7 +419,7 @@ fn edit(
 
 /// The editor in this process, for when a background session can't start.
 fn edit_here(file: Option<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
-    let conn = server::spawn(move || host(file.as_deref(), None));
+    let conn = server::spawn(move || host(file.as_deref(), None, None));
     // Closing a window leaves the editor; here that means quitting it.
     if matches!(
         client::run(&conn.input, &conn.output)?,
@@ -414,7 +432,7 @@ fn edit_here(file: Option<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn repl(file: Option<&Path>) -> Result<(), Box<dyn std::error::Error>> {
-    let host = host(file, None)?;
+    let host = host(file, None, None)?;
 
     let interactive = io::stdin().is_terminal();
     if interactive {
@@ -645,7 +663,7 @@ fn plugin_command(
     args: &[String],
     opening: Opening,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let host = host(None, None)?;
+    let host = host(None, None, None)?;
     if !host.cli_commands().iter().any(|(n, _, _)| n == name) {
         if args.is_empty() {
             return edit(None, Some(PathBuf::from(name)), opening);
@@ -668,7 +686,7 @@ fn plugin_command(
 /// `greed commands`: Greed's own commands, then the ones plugins add.
 fn commands() -> Result<(), Box<dyn std::error::Error>> {
     println!("{USAGE}");
-    let commands = host(None, None)?.cli_commands();
+    let commands = host(None, None, None)?.cli_commands();
     if !commands.is_empty() {
         println!("\nfrom plugins:");
     }

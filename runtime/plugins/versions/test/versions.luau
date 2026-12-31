@@ -132,13 +132,17 @@ test(
 		local unsaved = { unsaved = { "notes.md" } }
 		assert(answers(about("a", { one("a", unsaved), one("b") })) == "all leave")
 
-		local asked = about("a", { one("a", busy), one("b"), one("c", unsaved) })
+		local asked = about("a", {
+			one("a", { busy = { "cargo test" }, keeps = { "htop in a terminal" } }),
+			one("b", { keeps = { "vim in a terminal" } }),
+			one("c", unsaved),
+		})
 		local text = versions.text(asked)
 		assert(string.find(text, "This is Greed 0.1.3 (build bbbb)", 1, true), text)
 		assert(
 			string.find(
 				text,
-				"**a** runs Greed 0.6.0 (build aaaa); running in it: `cargo test`",
+				"**a** runs Greed 0.6.0 (build aaaa); stops: `cargo test`; goes on: `htop in a terminal`",
 				1,
 				true
 			),
@@ -148,7 +152,7 @@ test(
 		assert(
 			string.find(
 				text,
-				'button="1  Restart a and b with this Greed, stopping what runs in them"',
+				'button="1  Restart a and b with this Greed, stopping one thing"',
 				1,
 				true
 			),

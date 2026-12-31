@@ -407,6 +407,11 @@ impl<T> Term<T> {
         }
     }
 
+    /// The lines that scroll, set by the program (added for Greed).
+    pub fn scroll_region(&self) -> &Range<Line> {
+        &self.scroll_region
+    }
+
     pub fn new<D: Dimensions>(config: Config, dimensions: &D, event_proxy: T) -> Term<T> {
         let num_cols = dimensions.columns();
         let num_lines = dimensions.screen_lines();

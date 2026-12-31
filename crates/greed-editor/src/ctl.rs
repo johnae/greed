@@ -339,6 +339,9 @@ pub(crate) struct State {
     pub unsaved: Vec<String>,
     /// What's running in it, as `core.file.busy` says.
     pub busy: Vec<String>,
+    /// What of that ends when another greed takes the session's place: all
+    /// of it in a session of a greed that can't hand its terminals over.
+    pub stops: Vec<String>,
 }
 
 /// What's unsaved and running in the session `name`, asked through the
@@ -355,11 +358,54 @@ pub(crate) fn state_within(
     state_through(client_within(name, wait)?)
 }
 
+/// Has the greed at `program` take the place of the session `name`, whose
+/// terminals go on in it, or says that it can't, as in an older greed's.
+/// It has `wait` for each answer.
+pub(crate) fn hand_over(
+    name: &str,
+    program: &str,
+    wait: Duration,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let code = format!(
+        "local ok, core = pcall(require, '@core')
+        if not ok or core.file.hand_over == nil then return 'no' end
+        core.file.hand_over({})
+        return 'yes'",
+        crate::versions::in_luau(&json!(program))
+    );
+    match eval(&mut client_within(name, wait)?, &code) {
+        Ok(said) => Ok(said == "yes"),
+        // It went before it answered.
+        Err(err)
+            if err
+                .downcast_ref::<io::Error>()
+                .is_some_and(|err| err.kind() == io::ErrorKind::UnexpectedEof) =>
+        {
+            Ok(true)
+        }
+        Err(err) => Err(err),
+    }
+}
+
+/// What `code` returns in the session `client` is connected to.
+fn eval(client: &mut Client, code: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let call = json!({ "name": "eval", "arguments": { "code": code } });
+    let result = client
+        .call("tools/call", &call)?
+        .map_err(io::Error::other)?;
+    let text = result_text(&result);
+    if result["isError"].as_bool() == Some(true) {
+        return Err(text.into());
+    }
+    // The tool may quote what the code returned.
+    Ok(serde_json::from_str::<String>(&text).unwrap_or(text))
+}
+
 fn state_through(mut client: Client) -> Result<State, Box<dyn std::error::Error>> {
     let code = r#"
         local greed = require("@greed")
         local ok, core = pcall(require, "@core")
-        local out = { unsaved = {}, busy = {} }
+        local out = { unsaved = {}, busy = {}, stops = {} }
         local home = greed.fs.dirs().home
         if ok then
             for _, buffer in greed.buffers() do
@@ -374,20 +420,12 @@ fn state_through(mut client: Client) -> Result<State, Box<dyn std::error::Error>
             local got, busy = pcall(core.file.busy)
             if got then
                 out.busy = busy
+                out.stops = core.file.busy(true)
             end
         end
         return greed.json.encode(out)
     "#;
-    let call = json!({ "name": "eval", "arguments": { "code": code } });
-    let result = client
-        .call("tools/call", &call)?
-        .map_err(io::Error::other)?;
-    let text = result_text(&result);
-    if result["isError"].as_bool() == Some(true) {
-        return Err(text.into());
-    }
-    // The tool may quote what the code returned.
-    let json = serde_json::from_str::<String>(&text).unwrap_or(text);
+    let json = eval(&mut client, code)?;
     Ok(State::from_json(&serde_json::from_str(&json)?))
 }
 
@@ -405,6 +443,7 @@ impl State {
         Self {
             unsaved: list("unsaved"),
             busy: list("busy"),
+            stops: list("stops"),
         }
     }
 }

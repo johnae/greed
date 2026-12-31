@@ -17,7 +17,8 @@ local greed = require("@greed")
 local M = {}
 
 --- A session that runs another build than this Greed: whether it said
---- what's open in it, its unsaved files and what's running in it.
+--- what's open in it, its unsaved files, and what's running in it that
+--- stops when it starts again (`busy`) and that goes on (`keeps`).
 export type Behind = {
 	name: string,
 	version: string?,
@@ -25,6 +26,7 @@ export type Behind = {
 	answers: boolean,
 	unsaved: { string },
 	busy: { string },
+	keeps: { string }?,
 }
 
 --- What Greed found: the session you're opening (nil for `greed restart`)
@@ -72,7 +74,7 @@ local function quoted(list: { string }): string
 end
 
 -- The sessions in `info` that can start again, those with nothing unsaved,
--- and the ones of them nothing runs in.
+-- and the ones of them where that stops nothing.
 local function movable(info: Info): ({ string }, { string })
 	local all: { string }, idle: { string } = {}, {}
 	for _, one in info.behind or {} :: { Behind } do
@@ -86,12 +88,19 @@ local function movable(info: Info): ({ string }, { string })
 	return all, idle
 end
 
--- What starting `all` again stops, when only `idle` have nothing running.
-local function stopping(all: { string }, idle: { string }): string
-	if #idle == #all then
-		return ""
+-- What starting the sessions `all` again stops, in a few words.
+local function stopping(info: Info, all: { string }): string
+	local count, silent = 0, false
+	for _, one in info.behind or {} :: { Behind } do
+		if table.find(all, one.name) then
+			count += #one.busy
+			silent = silent or not one.answers
+		end
 	end
-	return if #all == 1 then ", stopping what runs in it" else ", stopping what runs in them"
+	if count == 0 then
+		return if silent then ", stopping whatever runs in the one that doesn't answer" else ""
+	end
+	return if count == 1 then ", stopping one thing" else `, stopping {count} things`
 end
 
 -- What to start again when this Greed can show the session, or shows none.
@@ -104,14 +113,14 @@ local function behind_choices(info: Info): { Choice }
 		local which = if few then listed(all) else `all {#all}`
 		table.insert(
 			out,
-			{ answer = "all", label = `Restart {which} with this Greed{stopping(all, idle)}` }
+			{ answer = "all", label = `Restart {which} with this Greed{stopping(info, all)}` }
 		)
 	end
 	if #all > 1 then
 		if #idle > 0 and #idle < #all then
 			table.insert(
 				out,
-				{ answer = "idle", label = `Only those nothing runs in: {listed(idle)}` }
+				{ answer = "idle", label = `Only those where nothing stops: {listed(idle)}` }
 			)
 		end
 		local session = info.session
@@ -136,11 +145,11 @@ function M.choices(info: Info): { Choice }
 	local unsaved: { string } = info.unsaved or {}
 	local losing = if #unsaved > 0 then ", losing those changes," else ""
 	table.insert(out, { answer = "end", label = `End it{losing} and start Greed {info.ours}` })
-	local all, idle = movable(info)
+	local all = movable(info)
 	if #unsaved == 0 and #all > 1 then
 		table.insert(
 			out,
-			{ answer = "all", label = `The same for {listed(all)}{stopping(all, idle)}` }
+			{ answer = "all", label = `The same for {listed(all)}{stopping(info, all)}` }
 		)
 	end
 	if info.old then
@@ -166,7 +175,10 @@ local function line(one: Behind): string
 		table.insert(said, "it doesn't answer, so it may be stuck")
 	end
 	if #one.busy > 0 then
-		table.insert(said, `running in it: {quoted(one.busy)}`)
+		table.insert(said, `stops: {quoted(one.busy)}`)
+	end
+	if one.keeps and #one.keeps > 0 then
+		table.insert(said, `goes on: {quoted(one.keeps)}`)
 	end
 	if #one.unsaved > 0 then
 		table.insert(said, `stays as it is until you save {quoted(one.unsaved)}`)

@@ -133,6 +133,19 @@ impl Splitter {
         }
     }
 
+    /// What came of a sequence that hasn't ended, or none between them.
+    pub fn unfinished(&self) -> Option<Vec<u8>> {
+        let (start, end): (&[u8], &[u8]) = match self.state {
+            State::Text => return None,
+            State::Escape => (b"\x1b", b""),
+            State::Apc => (b"\x1b_", b""),
+            State::ApcEscape => (b"\x1b_", b"\x1b"),
+            State::Osc => (b"\x1b]", b""),
+            State::OscEscape => (b"\x1b]", b"\x1b"),
+        };
+        Some([start, &self.held, end].concat())
+    }
+
     fn begin(&mut self, state: State) {
         self.state = state;
         self.held.clear();
@@ -190,6 +203,23 @@ pub struct Placed {
     client: Option<u32>,
 }
 
+impl Placed {
+    /// The kitty command that places it at the cursor, which stays.
+    pub fn command(&self) -> String {
+        let client = self.client.map_or(String::new(), |id| format!(",i={id}"));
+        let Self {
+            image, cols, rows, ..
+        } = self;
+        kitty_png(&format!("a=T,C=1,c={cols},r={rows}{client}"), image)
+    }
+}
+
+/// The kitty command with `keys` for `image`, wanting no answer.
+fn kitty_png(keys: &str, image: &Image) -> String {
+    let data = base64::engine::general_purpose::STANDARD.encode(&image.png);
+    format!("\x1b_G{keys},f=100,q=2;{data}\x1b\\")
+}
+
 /// The images programs sent and placed in one terminal.
 #[derive(Debug, Default)]
 pub struct Graphics {
@@ -240,6 +270,35 @@ fn decode_base64(data: &[u8]) -> Option<Vec<u8>> {
 }
 
 impl Graphics {
+    /// The kitty commands that send the images a program can place again by
+    /// their ids.
+    pub fn stored(&self) -> String {
+        self.images
+            .iter()
+            .map(|(id, image)| kitty_png(&format!("a=t,i={id}"), image))
+            .collect()
+    }
+
+    /// What came of an image sent in chunks, the last of them not here yet,
+    /// as one chunk.
+    pub fn unfinished(&self) -> Vec<u8> {
+        let Some((keys, data)) = &self.pending else {
+            return Vec::new();
+        };
+        let mut out = b"\x1b_G".to_vec();
+        for (key, value) in &keys.0 {
+            out.push(*key);
+            out.push(b'=');
+            out.extend_from_slice(value);
+            out.push(b',');
+        }
+        out.pop();
+        out.push(b';');
+        out.extend_from_slice(data);
+        out.extend_from_slice(b"\x1b\\");
+        out
+    }
+
     /// Carries out a kitty command at the cursor. Returns the reply for the
     /// program, if it wants one.
     pub fn kitty<T: EventListener>(

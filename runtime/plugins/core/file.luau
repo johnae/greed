@@ -275,6 +275,11 @@ greed.option.define({
 -- What keeps a session worth keeping, by name: each says what of it runs.
 local running: { [string]: () -> { string } } = {}
 
+-- The terminals that go on when another greed takes this session's place,
+-- by name.
+type HandedOver = { terminal: greed.Terminal, about: string }
+local going_on: { [string]: () -> { HandedOver } } = {}
+
 --- Makes `check` say what of yours is running ("cargo test in a
 --- terminal", "an agent at work"), for :q to keep the session while
 --- anything does. Replaces any check called `name`; it goes when the
@@ -283,12 +288,22 @@ function M.running(name: string, check: () -> { string })
 	greed.plugin.cleanup(registry.set(running, name, check))
 end
 
---- Everything the checks say is running.
-function M.busy(): { string }
+--- Makes `give` say which terminals of yours go on when another greed
+--- takes this session's place (`hand_over`), each with what you need to
+--- know `about` it there, where `greed.terminal.handed()` has them. What
+--- the check called `name` says is running then doesn't stop. It goes when
+--- the plugin that added it does.
+function M.goes_on(name: string, give: () -> { HandedOver })
+	greed.plugin.cleanup(registry.set(going_on, name, give))
+end
+
+--- Everything the checks say is running, or with `stops`, what of it ends
+--- when another greed takes this session's place.
+function M.busy(stops: boolean?): { string }
 	local found = {}
-	for _, check in running do
+	for name, check in running do
 		local ok, said = pcall(check)
-		if ok then
+		if ok and not (stops and going_on[name]) then
 			for _, what in said do
 				table.insert(found, what)
 			end
@@ -311,6 +326,20 @@ end
 local function end_session(force: boolean)
 	go_on(all_unsaved(), force, { forced = ":qa!" })
 	greed.quit()
+end
+
+--- Ends the session, unless files have unsaved changes, and has the greed
+--- at `program` take its place, with the terminals `goes_on` gives.
+function M.hand_over(program: string)
+	go_on(all_unsaved(), false, { forced = ":qa!" })
+	local given: { HandedOver } = {}
+	for _, give in going_on do
+		local ok, terminals = pcall(give)
+		if ok then
+			table.move(terminals, 1, #terminals, #given + 1, given)
+		end
+	end
+	greed.session.hand_over(program, given)
 end
 
 -- Runs the command `name` if a plugin has it; says whether it did.

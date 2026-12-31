@@ -32,7 +32,7 @@ pub enum Choice {
     Beside,
     /// Start every session that's behind again with this greed.
     All,
-    /// The same for those nothing runs in.
+    /// The same for those where it stops nothing.
     Idle,
     /// Show it as it is.
     Leave,
@@ -187,7 +187,7 @@ pub fn tell(message: &str) -> Result<(), Error> {
 /// `value` as Luau code. Names in it can come from another machine, and none
 /// may end the string and go on as code: a `]=` only ever is in a JSON
 /// string, where it can be spelled otherwise.
-fn in_luau(value: &serde_json::Value) -> String {
+pub fn in_luau(value: &serde_json::Value) -> String {
     let json = value.to_string().replace("]=", "\\u005d=");
     format!("require('@greed').json.decode([==[{json}]==])")
 }
@@ -196,7 +196,7 @@ fn in_luau(value: &serde_json::Value) -> String {
 /// page is closed.
 fn run_page(name: &'static str, code: String) -> Result<(), Error> {
     let conn = server::spawn(move || {
-        let host = host(None, None)?;
+        let host = host(None, None, None)?;
         host.load_str(name, &code)?;
         Ok(host)
     });

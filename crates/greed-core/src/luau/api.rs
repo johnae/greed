@@ -2375,12 +2375,14 @@ fn eval_function(lua: &Lua) -> LuaResult<Function> {
 
 /// `greed.quit`, which tells plugins with "editor.quitting" first.
 fn quit_function(lua: &Lua) -> LuaResult<Function> {
-    lua.create_function(|lua, NoArgs| {
-        crate::session_log::note(format_args!("quitting, as {} asked", called_from(lua)));
-        emit(lua, "editor.quitting", &lua.create_table()?)?;
-        state_mut(lua).editor.request_quit();
-        Ok(())
-    })
+    lua.create_function(|lua, NoArgs| quit(lua))
+}
+
+pub(super) fn quit(lua: &Lua) -> LuaResult<()> {
+    crate::session_log::note(format_args!("quitting, as {} asked", called_from(lua)));
+    emit(lua, "editor.quitting", &lua.create_table()?)?;
+    state_mut(lua).editor.request_quit();
+    Ok(())
 }
 
 /// `greed.keys`: recording what's typed and feeding keys back, for macros.

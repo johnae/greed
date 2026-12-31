@@ -39,16 +39,19 @@ behind. Open one, here or over `greed ssh`, and Greed lists the ones on that
 machine, with what's running in each, and asks what to do:
 
 - restart them all with this Greed,
-- only those nothing runs in,
+- only those where nothing would stop,
 - only the one you're opening,
 - not now (`esc`), which opens it as it is. It isn't asked again until you
   run yet another build; the status line still says so.
 
-One started again opens the files, tabs and terminals it had. What ran in a
-terminal is stopped and run again, and an agent's conversation is there to
-take up (`space i l`), but what it was in the middle of stops. A session with
-unsaved changes always stays as it is. Services, like chat, follow by
-themselves once no older session uses them.
+One started again opens the files and tabs it had, and what runs in its
+terminals goes on, right where it was. Commands in Greed's shell stop, and
+so does what an agent is in the middle of, though its conversation is there
+to take up (`space i l`). Your terminals only go on when the session's own
+Greed knows how to hand them over, so not from 0.6.0 or earlier: there they
+stop and are run again. A session with unsaved changes always stays as it
+is. Services, like chat, follow by themselves once no older session uses
+them.
 
 `greed restart` asks the same without opening anything, and `greed restart
 --idle`, `--all` or `greed restart NAME` does it right away. To try a build
@@ -60,7 +63,8 @@ can't be shown: the two speak different protocols. Greed shows a page with
 the session's unsaved files and what's running, in the terminal, the window
 or over `greed ssh`, and offers to:
 
-- end it and start your version in its place,
+- end it and start your version in its place, with its terminals if it can
+  hand them over,
 - open it with the version it runs, to save your work first (when that
   greed is still on this machine),
 - start your version beside it.

@@ -1,6 +1,7 @@
 -- Session restore: a session remembers the files open and where the cursor
 -- was, and its tabs: their panes, what those show, and the terminals in
--- them (run again, unless what they ran is risky; then a shell). It opens
+-- them (the same ones, when another greed took this session's place;
+-- otherwise run again, unless what they ran is risky; then a shell). It opens
 -- them again when it starts, unless it was quit: then it starts clean,
 -- except with `restore-after-quit` or after an upgrade. Written down when
 -- it starts and quits and when a file is opened, closed or saved, per
@@ -69,7 +70,7 @@ end
 local function shown_tabs(): { any }
 	local out = {}
 	for _, tab in greed.tab.list() do
-		table.insert(out, saved_layouts.describe(tab.id))
+		table.insert(out, saved_layouts.describe(tab.id, true))
 	end
 	return out
 end

@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use greed_core::SwitchTo;
 use greed_core::control::{self, Attachment, Opening};
+use greed_core::luau::Replacement;
 use greed_core::project;
 use greed_core::server::{self, Input, Output};
 use greed_core::session_log;
@@ -19,6 +20,7 @@ use greed_core::starting::{
     AGENT_ENV, OWN_AGENT_ENV, StartedFrom, log_path, path_in_env, restore_flags, session_for,
     spawn_server,
 };
+use greed_core::terminal::handover::{self, Left};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -33,7 +35,7 @@ type Error = Box<dyn std::error::Error>;
 /// `greed serve`: runs the editor with no terminal until something quits it.
 /// A service's session works from a folder of its own, wherever it was
 /// started from.
-pub fn serve(name: &str, path: Option<&Path>) -> Result<(), Error> {
+pub fn serve(name: &str, path: Option<&Path>, left: Option<Left>) -> Result<(), Error> {
     let target = absolute(path)?;
     let root = match control::service_of(name) {
         Some(service) => {
@@ -62,18 +64,63 @@ pub fn serve(name: &str, path: Option<&Path>) -> Result<(), Error> {
         eprintln!("greed: programs in this session won't reach an ssh agent: {err}");
     }
     let requests = session.sender().clone();
-    let conn =
-        server::spawn_with_session(move || host(file.as_deref(), Some(requests)), Some(session));
+    let conn = server::spawn_with_session(
+        move || host(file.as_deref(), Some(requests), left),
+        Some(session),
+    );
     // Nothing is drawn until a client attaches and says how big it is.
     let ended: Result<(), Error> = match conn.server.join() {
         Ok(done) => done.map_err(Error::from),
         Err(_) => Err("the editor crashed".into()),
     };
+    if ended.is_ok()
+        && let Ok(replacement) = conn.replacement.try_recv()
+    {
+        return Err(replace(name, replacement));
+    }
     match &ended {
         Ok(()) => session_log::note("ended: the editor quit"),
         Err(err) => session_log::note(format_args!("ended: {err}")),
     }
     ended
+}
+
+/// The flag `greed serve --session NAME` has when it takes the place of the
+/// session that runs it.
+pub const TAKING_OVER: &str = "--taking-over";
+
+/// Runs another greed in place of this one, which has ended the session
+/// `name`, with the terminals it keeps. If that one doesn't start, this one
+/// does again, so what runs in them goes on either way. Returns only when
+/// neither did.
+fn replace(name: &str, replacement: Replacement) -> Error {
+    use std::os::unix::process::CommandExt;
+    let Replacement { program, terminals } = replacement;
+    if let Err(err) = handover::give(terminals) {
+        session_log::note(format_args!("ended: can't hand the terminals over: {err}"));
+        return err.into();
+    }
+    let run = |program: &Path| {
+        session_log::note(format_args!("{} takes over", program.display()));
+        let err = std::process::Command::new(program)
+            .args(["serve", "--session", name, TAKING_OVER, "--restore"])
+            .exec();
+        session_log::note(format_args!("{} didn't start: {err}", program.display()));
+        err
+    };
+    let err = run(&program);
+    match greed_core::starting::program() {
+        Ok(me) => run(&me).into(),
+        Err(_) => err.into(),
+    }
+}
+
+/// `greed serve` in the place of the session `name`, which ran this and
+/// left its terminals.
+pub fn take_over(name: &str) -> Result<(), Error> {
+    // Before anything is started from here.
+    let left = handover::receive_all()?;
+    serve(name, None, Some(left))
 }
 
 /// Writes to the log when the session is told to end with SIGHUP or
@@ -521,8 +568,16 @@ fn settle(
     let stale = versions::here(name, refused);
     let choice = versions::ask(&stale)?;
     match choice {
+        // In its place when that greed can, so what runs in it goes on.
+        Choice::End if stale.state.unsaved.is_empty() => {
+            let done = restart::restart(&Which::Named(vec![name.to_owned()]), StartedFrom::Here)?;
+            match done.stayed.first() {
+                Some(why) if done.restarted.is_empty() => Err(why.as_str().into()),
+                _ => Ok(Some(name.to_owned())),
+            }
+        }
         Choice::End => {
-            ctl::quit(Some(name), !stale.state.unsaved.is_empty())?;
+            ctl::quit(Some(name), true)?;
             if !restart::gone(name)? {
                 return Err(format!("the session {name} didn't end").into());
             }
@@ -1115,15 +1170,12 @@ fn settle_remote(
     };
     match versions::ask(&stale)? {
         Choice::End => {
-            let force = if stale.state.unsaved.is_empty() {
-                ""
+            let what = if stale.state.unsaved.is_empty() {
+                "restart --for-ssh"
             } else {
-                " --force"
+                "ctl quit --force"
             };
-            remote_run(
-                host,
-                &format!("{} ctl quit{force} {}", quote(greed), quote(&name)),
-            )?;
+            remote_run(host, &format!("{} {what} {}", quote(greed), quote(&name)))?;
             // The bridge starts it again with this version, restored.
             control::set_restore();
             Ok(Some(false))
@@ -1483,7 +1535,7 @@ pub fn serve_project(path: Option<&Path>) -> Result<(), Error> {
     if running {
         return Err(format!("the session {name} is already running for that project").into());
     }
-    serve(&name, path)
+    serve(&name, path, None)
 }
 
 /// The sh line that runs `greed bridge` (in its place) on the other machine for `to`,

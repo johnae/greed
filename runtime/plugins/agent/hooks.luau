@@ -86,13 +86,12 @@ end
 -- or nil when the hook says nothing about that. Gives back the terminal and
 -- the hook's input.
 local function report(args: { [string]: any }): (terminal.Term, { [string]: any }, any)
-	local found = core.objects.get(`terminal:{args.terminal}`)
-	if found == nil then
+	local term = terminal.known(tonumber(args.terminal) or -1)
+	if term == nil then
 		error(`there's no terminal {args.terminal}`, 0)
 	end
 	local hook: { [string]: any } = if type(args.hook) == "table" then args.hook :: any else {}
 	local state = M.state_of(hook)
-	local term: terminal.Term = found.value
 	local id = term.buffer:id()
 	if M.session_file(hook) and transcripts[id] ~= hook.transcript_path then
 		transcripts[id] = hook.transcript_path

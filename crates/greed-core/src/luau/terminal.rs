@@ -4,6 +4,7 @@
 //! plugin that started it and ends with it.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use crossbeam_channel::{Receiver, Sender};
 use mlua::{Lua, MetaMethod, Table, UserData, UserDataMethods, Value};
@@ -16,6 +17,7 @@ use crate::image::ImageId;
 use crate::keymap::Key;
 use crate::mouse::{Mouse, MouseKind};
 use crate::registry::PluginId;
+use crate::terminal::handover::{Going, Left};
 use crate::terminal::{Event, Mark, MarkKind, Modes, Options, Row, Terminal, TerminalId};
 
 type LuaResult<T> = mlua::Result<T>;
@@ -25,12 +27,43 @@ const SCROLLBACK: usize = 10_000;
 
 pub struct Terminals {
     open: HashMap<u64, (Terminal, PluginId)>,
+    /// Those the greed whose place this one took left, until a plugin takes
+    /// them.
+    handed: HashMap<u64, Going>,
+    /// What takes this process's place when it quits, if something does.
+    replacement: Option<Replacement>,
     next: u64,
     sender: Sender<Event>,
     pub events: Receiver<Event>,
 }
 
+/// The greed that takes this process's place, and the terminals it goes on
+/// with.
+pub struct Replacement {
+    pub program: PathBuf,
+    pub terminals: Vec<Going>,
+}
+
 impl Terminals {
+    /// Goes on with the terminals another greed `left`, for plugins to take.
+    pub fn take_over(&mut self, left: Left) -> std::io::Result<()> {
+        for going in left.start(&self.sender)? {
+            self.next = self.next.max(going.id.0 + 1);
+            self.handed.insert(going.id.0, going);
+        }
+        Ok(())
+    }
+
+    /// Ends the terminals left by another greed that no plugin took.
+    pub fn end_untaken(&mut self) {
+        self.handed.clear();
+    }
+
+    /// What takes this process's place, if something was to when it quits.
+    pub fn replacement(&mut self) -> Option<Replacement> {
+        self.replacement.take()
+    }
+
     /// Whether a program runs in any terminal, so what tests wait for may
     /// come from it.
     pub(super) fn running(&self) -> bool {
@@ -45,6 +78,8 @@ impl Default for Terminals {
         let (sender, events) = crossbeam_channel::unbounded();
         Self {
             open: HashMap::new(),
+            handed: HashMap::new(),
+            replacement: None,
             next: 1,
             sender,
             events,
@@ -62,6 +97,34 @@ impl Terminals {
 pub(super) fn module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
     let terminal = lua.create_table()?;
     let owner = owner.clone();
+    terminal.set(
+        "handed",
+        lua.create_function(|lua, NoArgs| {
+            let state = state(lua);
+            let mut handed: Vec<_> = state.terminals.handed.values().collect();
+            handed.sort_by_key(|going| going.id.0);
+            let list = lua.create_table()?;
+            for going in handed {
+                let entry = lua.create_table()?;
+                entry.set("id", going.id.0)?;
+                entry.set("about", going.about.as_str())?;
+                list.push(entry)?;
+            }
+            Ok(list)
+        })?,
+    )?;
+    let taker = owner.clone();
+    terminal.set(
+        "take",
+        lua.create_function(move |lua, id: u64| {
+            let terminals = &mut state_mut(lua).terminals;
+            let Some(going) = terminals.handed.remove(&id) else {
+                return Ok(None);
+            };
+            terminals.open.insert(id, (going.terminal, taker.clone()));
+            Ok(Some(TerminalRef(id, Some(taker.clone()))))
+        })?,
+    )?;
     terminal.set(
         "spawn",
         lua.create_function(move |lua, spec: Table| {
@@ -87,6 +150,45 @@ pub(super) fn module(lua: &Lua, owner: &PluginId) -> LuaResult<Table> {
         })?,
     )?;
     Ok(terminal)
+}
+
+/// `greed.session.hand_over`: quits, and has `program`, another greed, take
+/// this process's place, with `terminals` going on there.
+pub(super) fn hand_over(lua: &Lua, program: PathBuf, terminals: &Table) -> LuaResult<()> {
+    if state(lua).session_name.is_none() {
+        return Err(mlua::Error::runtime("this isn't a session"));
+    }
+    if !program.is_file() {
+        return Err(mlua::Error::runtime(format!(
+            "there's no greed at {}",
+            program.display()
+        )));
+    }
+    let mut going = Vec::new();
+    for entry in terminals.sequence_values::<Table>() {
+        let entry = entry?;
+        let terminal = entry.get::<mlua::UserDataRef<TerminalRef>>("terminal")?;
+        going.push((terminal.0, entry.get::<String>("about")?));
+    }
+    // Plugins still use their terminals as they write down what's open.
+    super::api::quit(lua)?;
+    let mut state = state_mut(lua);
+    let terminals = &mut state.terminals;
+    terminals.replacement = Some(Replacement {
+        program,
+        terminals: going
+            .into_iter()
+            .filter_map(|(id, about)| {
+                let (terminal, _) = terminals.open.remove(&id)?;
+                Some(Going {
+                    id: TerminalId(id),
+                    terminal,
+                    about,
+                })
+            })
+            .collect(),
+    });
+    Ok(())
 }
 
 /// Tells plugins about output or a program ending.

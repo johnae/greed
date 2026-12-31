@@ -74,6 +74,10 @@ const GATED: &[(&str, &str)] = &[
     ("rpc.start", "proc"),
     ("web.serve", "web"),
     ("terminal.spawn", "proc"),
+    ("terminal.handed", "proc"),
+    ("terminal.take", "proc"),
+    // It runs the program it's given in this one's place.
+    ("session.hand_over", "proc"),
     ("lsp.server", "proc"),
     ("lsp.restart", "proc"),
     ("lsp.trust", "proc"),
@@ -1089,6 +1093,18 @@ mod tests {
         "which",
         // `run` runs commands within what the plugin's calling chain may do.
         "run",
+        // Greed's own sessions, which run nothing else.
+        "session.attached",
+        "session.build",
+        "session.current",
+        "session.fresh",
+        "session.list",
+        "session.program",
+        "session.remote",
+        "session.restoring",
+        "session.start",
+        "session.status",
+        "session.switch",
         // Copying, hashing text and images already in hand.
         "clipboard.set",
         "hash.es256_key",

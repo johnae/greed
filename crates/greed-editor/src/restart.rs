@@ -28,6 +28,9 @@ const ANSWER: Duration = Duration::from_secs(5);
 /// How long a session gets to end once told to.
 const ENDING: Duration = Duration::from_secs(10);
 
+/// How long this greed gets to start in a session's place.
+const STARTING: Duration = Duration::from_secs(30);
+
 /// A running session of another build.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Behind {
@@ -38,21 +41,36 @@ pub struct Behind {
     /// Whether it said what's open in it. One that doesn't may be stuck.
     pub answers: bool,
     pub unsaved: Vec<String>,
+    /// What's running in it that starting it again stops.
     pub busy: Vec<String>,
+    /// What's running in it that goes on.
+    #[serde(default)]
+    pub keeps: Vec<String>,
 }
 
 impl Behind {
     fn new(info: &SessionInfo) -> Self {
         let state = ctl::state_within(&info.name, ANSWER).ok();
         let answers = state.is_some();
-        let State { unsaved, busy } = state.unwrap_or_default();
+        let State {
+            unsaved,
+            busy: mut keeps,
+            stops,
+        } = state.unwrap_or_default();
+        // One of each, as two terminals may run the same.
+        for what in &stops {
+            if let Some(at) = keeps.iter().position(|one| one == what) {
+                keeps.remove(at);
+            }
+        }
         Self {
             name: info.name.clone(),
             version: info.version.clone(),
             build: info.build.clone(),
             answers,
             unsaved,
-            busy,
+            busy: stops,
+            keeps,
         }
     }
 
@@ -66,7 +84,7 @@ impl Behind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Which {
     All,
-    /// Those nothing runs in.
+    /// Those where it stops nothing.
     Idle,
     Named(Vec<String>),
 }
@@ -209,14 +227,60 @@ pub fn restart(which: &Which, from: StartedFrom) -> Result<Done, Error> {
     Ok(done)
 }
 
-/// Ends the session `name` and starts it again with this greed, for the same
-/// project and with what it had open.
+/// Starts the session `name` again with this greed, for the same project and
+/// with what it had open. This one takes its place if it can, so what runs
+/// in its terminals goes on; otherwise it ends first.
 fn again(name: &str, info: Option<&SessionInfo>, from: StartedFrom) -> Result<(), Error> {
-    end(name, info.and_then(|info| info.pid))?;
     let _ = std::fs::remove_file(left_file(name));
+    if take_place(name, info.and_then(|info| info.build.as_deref()))? {
+        return Ok(());
+    }
+    end(name, info.and_then(|info| info.pid))?;
     control::set_restore();
     spawn_server(name, info.and_then(|info| info.root.as_deref()), from)?;
     Ok(())
+}
+
+/// Has this greed take the place of the session `name`, which runs `build`,
+/// and waits until it answers. False when the session can't do that, as one
+/// of an older greed.
+fn take_place(name: &str, build: Option<&str>) -> Result<bool, Error> {
+    let program = greed_core::starting::program()?;
+    let Some(program) = program.to_str() else {
+        return Ok(false);
+    };
+    match ctl::hand_over(name, program, ENDING) {
+        Ok(true) => {}
+        Ok(false) => return Ok(false),
+        // Stuck: ending it says what to do.
+        Err(err) if timed_out(&err) => return Ok(false),
+        Err(err) => return Err(err),
+    }
+    let deadline = Instant::now() + STARTING;
+    let mut went = false;
+    while Instant::now() < deadline {
+        match control::sessions()?.iter().find(|info| info.name == name) {
+            Some(info)
+                if info.build.as_deref() == Some(control::build())
+                    && (went || info.build.as_deref() != build) =>
+            {
+                return Ok(true);
+            }
+            Some(_) if went => {
+                return Err(
+                    "this greed didn't start in its place, so it goes on with its own".into(),
+                );
+            }
+            Some(_) => {}
+            None => went = true,
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    Err(format!(
+        "it ended, and this greed didn't start in its place: {} says why",
+        greed_core::starting::log_path(name).display()
+    )
+    .into())
 }
 
 /// Ends the session `name`, process `pid`, unless something in it is unsaved.
@@ -293,7 +357,7 @@ fn running(name: &str) -> Result<bool, Error> {
 
 const USAGE: &str = "usage: greed restart [--idle | --all | NAME...]\n       \
     starts running sessions again with this greed, with what they had open: asks which without\n       \
-    arguments; --idle those nothing runs in, --all every one of another build, or those named.\n       \
+    arguments; --idle those where nothing stops, --all every one of another build, or those named.\n       \
     One with unsaved changes stays as it is";
 
 /// `greed restart`. `--for-ssh`, first, is how `greed ssh` runs it on the
