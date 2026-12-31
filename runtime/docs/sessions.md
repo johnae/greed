@@ -41,6 +41,11 @@ greed.option.set("services-at-start", "mail hoard chat")
 Each one still waits until it's set up, so mail won't start without a
 `mail.toml`.
 
+A service ends by itself about a minute after the last session it could
+serve. One you've shown yourself, as `greed chat` does, goes on like any
+other session. After an upgrade a service starts again with the new Greed
+once no older session uses it.
+
 ## The hub: one session follows the others
 
 Each session wants to know what the others are doing: which agents wait

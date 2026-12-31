@@ -19,10 +19,12 @@ use greed_core::starting::{
     AGENT_ENV, OWN_AGENT_ENV, StartedFrom, log_path, path_in_env, restore_flags, session_for,
     spawn_server,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::install::Ready;
 use crate::link;
+use crate::restart::{self, Behind, Which};
 use crate::versions::{self, Choice, Stale};
 use crate::{client, ctl, host};
 
@@ -255,6 +257,8 @@ fn travel(mut next: Next, mut opening: Opening) -> Result<(), Error> {
     loop {
         let (place, ended) = match &mut next {
             Next::Here { name, open } => {
+                let stayed = settle_behind(name)?;
+                problem = both(problem, stayed);
                 let Some(Attachment { reader, writer, .. }) =
                     attach_here(name, open.as_deref(), opening)?
                 else {
@@ -282,11 +286,14 @@ fn travel(mut next: Next, mut opening: Opening) -> Result<(), Error> {
                     machine = Some(Machine::reach(host)?);
                 }
                 let there = machine.as_mut().expect("just reached");
-                problem = problem.or_else(|| there.note.take());
+                // The note stays until a session shows: another greed there may
+                // need asking about first.
+                let saying = both(problem.clone(), there.note.clone());
                 set_away(Some(host.clone()));
-                match ssh_once(there, to, opening, *new, problem.take(), tries > 0) {
+                match ssh_once(there, to, opening, *new, saying, tries > 0) {
                     Ok((session, Some(ended))) => {
                         tries = 0;
+                        there.note = None;
                         let place = Place {
                             host: Some(host.clone()),
                             session: session.or_else(|| to.session.clone()),
@@ -301,25 +308,20 @@ fn travel(mut next: Next, mut opening: Opening) -> Result<(), Error> {
                         wait_to_retry(host, &mut tries, &mut problem);
                         continue;
                     }
-                    Err(err) if tries > 0 && versions::other_version(&err).is_none() => {
+                    Err(err) if tries > 0 && !another_greed(&err) => {
                         eprintln!("greed: can't reach {host} yet: {err}");
                         wait_to_retry(host, &mut tries, &mut problem);
                         continue;
                     }
-                    Err(err) => {
-                        let Some(refused) = versions::other_version(&err) else {
-                            return Err(err);
-                        };
-                        // Another version runs it there: what to do is the
-                        // user's to say, and it's done there.
-                        match settle_remote(host, &there.greed, &refused)? {
-                            Some(beside) => {
-                                *new = beside;
-                                continue;
-                            }
-                            None => return Ok(()),
+                    Err(err) => match settle_there(host, &there.greed, err)? {
+                        Some(settled) => {
+                            *new = settled.beside;
+                            to.session = settled.session.or_else(|| to.session.take());
+                            problem = both(problem, settled.stayed);
+                            continue;
                         }
-                    }
+                        None => return Ok(()),
+                    },
                 }
             }
         };
@@ -517,10 +519,13 @@ fn settle(
     open: Option<&Path>,
 ) -> Result<Option<String>, Error> {
     let stale = versions::here(name, refused);
-    match versions::ask(&stale)? {
+    let choice = versions::ask(&stale)?;
+    match choice {
         Choice::End => {
             ctl::quit(Some(name), !stale.state.unsaved.is_empty())?;
-            wait_gone(name)?;
+            if !restart::gone(name)? {
+                return Err(format!("the session {name} didn't end").into());
+            }
             // It was quit only to start again with this version.
             control::set_restore();
             spawn_server(name, stale.root.as_deref(), StartedFrom::Here)?;
@@ -540,8 +545,144 @@ fn settle(
                 .exec()
                 .into())
         }
-        Choice::Cancel => Ok(None),
+        Choice::All | Choice::Idle => {
+            for line in restart::restart(&which_of(choice, name), StartedFrom::Here)?.stayed {
+                client::say(&line);
+            }
+            Ok(Some(name.to_owned()))
+        }
+        Choice::Leave | Choice::Cancel => Ok(None),
     }
+}
+
+/// The sessions `choice` starts again, picked as the session `name` was
+/// about to be shown.
+fn which_of(choice: Choice, name: &str) -> Which {
+    match choice {
+        Choice::All => Which::All,
+        Choice::Idle => Which::Idle,
+        _ => Which::Named(vec![name.to_owned()]),
+    }
+}
+
+/// Before showing the session `name` here: when it runs another build, asks
+/// whether to start it, and others that do, again with this greed, and does
+/// it. What to say of the ones that stayed as they were.
+fn settle_behind(name: &str) -> Result<Option<String>, Error> {
+    let Some(behind) = restart::before_showing(name) else {
+        return Ok(None);
+    };
+    let choice = versions::ask_behind(name, &behind)?;
+    let stayed = match choice {
+        Choice::Leave | Choice::Cancel => Vec::new(),
+        _ => restart::restart(&which_of(choice, name), StartedFrom::Here)?.stayed,
+    };
+    // Asked once, whatever came of it: about this one, when it was picked.
+    restart::leave((choice == Choice::End).then_some(name))?;
+    Ok(said(&stayed))
+}
+
+/// What there is to say of `one` and `other`.
+fn both(one: Option<String>, other: Option<String>) -> Option<String> {
+    let lines: Vec<String> = [one, other].into_iter().flatten().collect();
+    said(&lines)
+}
+
+/// `lines` as one to say, if there are any.
+fn said(lines: &[String]) -> Option<String> {
+    (!lines.is_empty()).then(|| lines.join("; "))
+}
+
+/// The session `greed ssh` would show runs another build than this greed,
+/// as others there may: the bridge says so rather than attach, when the
+/// client can ask what to do.
+#[derive(Debug, Serialize, Deserialize)]
+struct BehindThere {
+    session: String,
+    /// The greed they'd start again with, the bridge's.
+    version: String,
+    build: String,
+    behind: Vec<Behind>,
+}
+
+impl std::fmt::Display for BehindThere {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the session {} runs another build of greed",
+            self.session
+        )
+    }
+}
+
+impl std::error::Error for BehindThere {}
+
+/// The error code of a bridge's answer that says [`BehindThere`].
+const BEHIND: i64 = -32002;
+
+/// Whether `err` says another greed runs the session on the other machine,
+/// which is for you to say what to do about.
+fn another_greed(err: &Error) -> bool {
+    versions::other_version(err).is_some() || err.is::<BehindThere>()
+}
+
+/// How to attach again after asking about another greed there: to a session
+/// beside the one there, or to `session` if it was named, and what to say
+/// of the ones that stayed as they were.
+#[derive(Default)]
+struct Settled {
+    beside: bool,
+    session: Option<String>,
+    stayed: Option<String>,
+}
+
+/// Asks what to do when attaching on `host` failed with `err` because
+/// another greed runs the session, and does it there with `greed`, this
+/// one there. None to stop; any other error is given back.
+fn settle_there(host: &str, greed: &str, err: Error) -> Result<Option<Settled>, Error> {
+    if let Some(refused) = versions::other_version(&err) {
+        let beside = settle_remote(host, greed, &refused)?;
+        return Ok(beside.map(|beside| Settled {
+            beside,
+            ..Settled::default()
+        }));
+    }
+    let asked = err.downcast::<BehindThere>()?;
+    let stayed = settle_behind_there(host, greed, &asked)?;
+    Ok(Some(Settled {
+        beside: false,
+        session: Some(asked.session),
+        stayed,
+    }))
+}
+
+/// [`settle_behind`] for the session on `host`, done there with `greed`, this
+/// build there.
+fn settle_behind_there(
+    host: &str,
+    greed: &str,
+    asked: &BehindThere,
+) -> Result<Option<String>, Error> {
+    let name = &asked.session;
+    let there = |args: &str| -> Result<String, Error> {
+        remote_run(host, &format!("{} restart --for-ssh {args}", quote(greed)))
+    };
+    let choice =
+        versions::ask_behind_on(host, (&asked.version, &asked.build), name, &asked.behind)?;
+    let stayed = match choice {
+        Choice::Leave | Choice::Cancel => String::new(),
+        Choice::All => there("--all")?,
+        Choice::Idle => there("--idle")?,
+        _ => there(&quote(name))?,
+    };
+    // As in [`settle_behind`].
+    if choice == Choice::End {
+        there(&format!("--leave {}", quote(name)))?;
+    } else {
+        there("--leave")?;
+    }
+    let stayed: Vec<String> = stayed.lines().map(str::to_owned).collect();
+    Ok(said(&stayed))
 }
 
 /// The command for `greed`, another version, to show session `name`,
@@ -557,18 +698,6 @@ fn other_greed(greed: &Path, name: &str, open: Option<&Path>, gui: bool) -> Comm
         command.arg("--gui");
     }
     command
-}
-
-/// Waits until the session `name` has gone, as after it was told to quit.
-fn wait_gone(name: &str) -> Result<(), Error> {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while ctl::live_sessions()?.iter().any(|live| live == name) {
-        if Instant::now() > deadline {
-            return Err(format!("the session {name} didn't end").into());
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    Ok(())
 }
 
 /// The session `to` points at, started if it isn't running, and what to
@@ -892,6 +1021,24 @@ pub fn bridge(name: Option<&str>, path: Option<&Path>) -> Result<(), Error> {
     params.insert("remote".into(), Value::Bool(true));
     // An older greed doesn't say.
     let ssh_forwards = params.get("ssh_forwards") != Some(&Value::Bool(false));
+    if running
+        && params.get("asks_behind") == Some(&Value::Bool(true))
+        && let Some(behind) = restart::before_showing(&name)
+    {
+        let behind = BehindThere {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            build: control::build().to_owned(),
+            session: name,
+            behind,
+        };
+        let answer = json!({
+            "jsonrpc": "2.0",
+            "id": attach["id"],
+            "error": { "code": BEHIND, "message": behind.to_string(), "data": behind },
+        });
+        println!("{answer}");
+        return Ok(());
+    }
     if running {
         fresh_does_nothing(&name);
         if path.is_some() {
@@ -964,6 +1111,7 @@ fn settle_remote(
         state: open_there,
         root: None,
         greed: None,
+        behind: Vec::new(),
     };
     match versions::ask(&stale)? {
         Choice::End => {
@@ -981,7 +1129,7 @@ fn settle_remote(
             Ok(Some(false))
         }
         Choice::Beside => Ok(Some(true)),
-        Choice::Old | Choice::Cancel => Ok(None),
+        _ => Ok(None),
     }
 }
 
@@ -1128,8 +1276,8 @@ fn ssh_once(
     } = machine;
     let line = bridge_command(greed, to, config.as_deref(), new);
     let attach_failed = |err: Error| -> Error {
-        // Another version there is for the caller to ask about.
-        if versions::other_version(&err).is_some() {
+        // Another greed there is for the caller to ask about.
+        if another_greed(&err) {
             return err;
         }
         format!("couldn't attach on {host}: {err}").into()
@@ -1218,6 +1366,7 @@ fn handshake(
     params["heartbeat"] = Value::Bool(true);
     params["home"] = Value::Bool(true);
     params["links"] = Value::Bool(true);
+    params["asks_behind"] = Value::Bool(true);
     // As [`remote_with`] has it.
     params["ssh_forwards"] = Value::Bool(false);
     if agent {
@@ -1246,6 +1395,11 @@ fn handshake(
     }
     let response: Value = serde_json::from_str(&line)?;
     if let Some(error) = response.get("error") {
+        if error["code"].as_i64() == Some(BEHIND)
+            && let Ok(behind) = serde_json::from_value::<BehindThere>(error["data"].clone())
+        {
+            return Err(behind.into());
+        }
         let said = error["message"].as_str().unwrap_or("refused");
         return Err(control::Refused::new(session, said).into());
     }

@@ -27,15 +27,33 @@ machines, is in [Sessions, machines and the hub](sessions.md).
 | `:q` | Close the pane, as Vim closes a window, when the tab has others; the tab, when it's the last pane and there are other tabs. Otherwise end the session, unless something is running in it (see below). In a panel or a float (an agent's transcript, help) it closes only that |
 | `:quit-session`, `:qa` | End the session, whatever runs in it. With unsaved files it lists them and stops; `:wa` saves them, `:wqa` saves them and ends it, `:qa!` ends it anyway |
 | `greed edit [--wait] FILE...` | Open files in the running editor; with `--wait`, return once each is closed with `:q` or `:wq` (`:cq` fails it), as `$EDITOR` for `git commit`. Greed's own shells set this up already |
+| `greed restart [--idle \| --all \| NAME...]` | Start running sessions again with this greed, as after an upgrade, with what they had open; asks which without arguments |
 | `greed ctl quit [--force] [NAME]` | End a session from a shell, unless it has unsaved changes (`--force` ends it anyway) |
 
 A session keeps running the greed it started with. `greed --version` names
 the build (`greed 0.2.0 (build b5432b407145)`, a hash of what it was built
-from). Attaching to a session of another build, as after rebuilding greed
-while it ran, says so on the status line: `greed --new` starts a session of
-your build beside it, and `greed ctl quit NAME` ends the old one. `greed
-ssh` puts your build on the other machine when it runs the same system, and
-keeps the last few builds there.
+from).
+
+After an upgrade, or with a build you want to try, the sessions that run are
+behind. Open one, here or over `greed ssh`, and Greed lists the ones on that
+machine, with what's running in each, and asks what to do:
+
+- restart them all with this Greed,
+- only those nothing runs in,
+- only the one you're opening,
+- not now (`esc`), which opens it as it is. It isn't asked again until you
+  run yet another build; the status line still says so.
+
+One started again opens the files, tabs and terminals it had. What ran in a
+terminal is stopped and run again, and an agent's conversation is there to
+take up (`space i l`), but what it was in the middle of stops. A session with
+unsaved changes always stays as it is. Services, like chat, follow by
+themselves once no older session uses them.
+
+`greed restart` asks the same without opening anything, and `greed restart
+--idle`, `--all` or `greed restart NAME` does it right away. To try a build
+and leave everything running as it is, `greed --new` starts a session of
+yours beside the others.
 
 A session of another version of Greed, as after upgrading while it ran,
 can't be shown: the two speak different protocols. Greed shows a page with
@@ -46,6 +64,8 @@ or over `greed ssh`, and offers to:
 - open it with the version it runs, to save your work first (when that
   greed is still on this machine),
 - start your version beside it.
+
+With other sessions behind too, it offers to take them along.
 
 A number picks, `esc` leaves it as it is. From a shell, `greed ctl state
 NAME` prints what's unsaved and running in a session of any version, and

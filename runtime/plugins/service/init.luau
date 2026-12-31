@@ -101,9 +101,65 @@ function M.here(): string?
 	return if here then string.match(here, "^(.+)%.service$") else nil
 end
 
---- Starts the session `session` in the background unless it runs. Tests
---- put theirs in its place.
+--- The sessions running here. Tests put theirs in its place.
+function M.sessions(): { greed.SessionInfo }
+	return greed.session.list()
+end
+
+local function runs(session: string): boolean
+	for _, s in M.sessions() do
+		if s.name == session then
+			return true
+		end
+	end
+	return false
+end
+
+--- Quits the session `session` and waits until it's gone. Tests put theirs
+--- in its place.
+function M.quit(session: string): (boolean?, string?)
+	local program = greed.session.program()
+	if not program then
+		return nil, "can't tell where greed is"
+	end
+	local opts: greed.RunOptions = { timeout = 10000 }
+	local ran, err = greed.vouch(greed.process.run, { program, "ctl", "quit", session }, opts)
+	if not ran then
+		return nil, err
+	end
+	-- Gone once it doesn't answer.
+	for _ = 1, 100 do
+		if not runs(session) then
+			return true, nil
+		end
+		greed.sleep(100)
+	end
+	return nil, `{session} didn't end`
+end
+
+-- Whether the service's session `session` is a leftover: another build of
+-- Greed runs it, and no session of another build is there to use it, as
+-- after an upgrade.
+local function leftover(session: string): boolean
+	local mine, other, used = greed.session.build(), false, false
+	for _, s in M.sessions() do
+		-- One that hasn't said yet is just starting.
+		if s.build and s.build ~= mine then
+			other = other or s.name == session
+			used = used or s.service == nil
+		end
+	end
+	return other and not used
+end
+
+--- Starts the session `session` in the background unless it runs; one an
+--- earlier Greed left is started again with this one. Tests put theirs in
+--- its place.
 function M.start(session: string): (boolean?, string?)
+	if leftover(session) then
+		-- Still there, it's used as it is.
+		M.quit(session)
+	end
 	local started, why = greed.session.start(session)
 	return started ~= nil, why
 end
@@ -571,26 +627,10 @@ end
 --- Quits the owner's session of `name` and starts it again, as after an
 --- upgrade; views here connect again.
 function M.restart(name: string): (boolean?, string?)
-	local program = greed.session.program()
-	if not program then
-		return nil, "can't tell where greed is"
-	end
 	local session = M.session_of(name)
-	local opts: greed.RunOptions = { timeout = 10000 }
-	local ran, err = greed.vouch(greed.process.run, { program, "ctl", "quit", session }, opts)
-	if not ran then
-		return nil, err
-	end
-	-- Gone once it doesn't answer; then it starts with this greed.
-	for _ = 1, 100 do
-		local running = false
-		for _, s in greed.session.list() do
-			running = running or s.name == session
-		end
-		if not running then
-			break
-		end
-		greed.sleep(100)
+	local ended, why = M.quit(session)
+	if not ended then
+		return nil, why
 	end
 	return M.start(session)
 end
@@ -682,6 +722,55 @@ greed.on("editor.started", function()
 		if M.starts_with_greed(name) then
 			greed.spawn(M.start, M.session_of(name))
 		end
+	end
+end)
+
+--- How often an owner looks whether anything is left to serve, in
+--- milliseconds. Tests make it short.
+M.ALONE = 30000
+
+--- Ends this session once `done` says so twice in a row, `M.ALONE` apart: a
+--- session started again is gone for a moment.
+function M.end_when(done: () -> boolean, quit: () -> ())
+	local before = false
+	while true do
+		greed.sleep(M.ALONE)
+		local now = done()
+		if now and before then
+			quit()
+			return
+		end
+		before = now
+	end
+end
+
+-- Whether someone showed the owner's session itself, as `greed chat` does.
+-- Then it's a session like any other, which goes on when they leave.
+local shown = false
+greed.on("client.attached", function()
+	shown = true
+end)
+
+--- Whether no session but services' runs here, nobody has shown this one,
+--- and nothing goes on in it.
+function M.alone(): boolean
+	if shown or #core.file.busy() > 0 then
+		return false
+	end
+	for _, s in M.sessions() do
+		if s.service == nil then
+			return false
+		end
+	end
+	return true
+end
+
+-- An owner goes with the last session it could serve.
+greed.on("editor.started", function()
+	if M.here() then
+		greed.spawn(M.end_when, M.alone, function()
+			greed.run("quit-session")
+		end)
 	end
 end)
 

@@ -302,7 +302,16 @@ fn tool_help(name: &str) -> Result<(), Box<dyn std::error::Error>> {
 /// the `eval` tool, which a session of an older greed answers too, since a
 /// client of this one can't attach to that.
 pub(crate) fn quit(name: Option<&str>, force: bool) -> Result<(), Box<dyn std::error::Error>> {
-    let mut client = session_client(name, true)?;
+    quit_through(session_client(name, true)?, force)
+}
+
+/// [`quit`] for the session `name`, not forced, which has `wait` for each
+/// answer: one that's stuck fails as timed out.
+pub(crate) fn quit_within(name: &str, wait: Duration) -> Result<(), Box<dyn std::error::Error>> {
+    quit_through(client_within(name, wait)?, false)
+}
+
+fn quit_through(mut client: Client, force: bool) -> Result<(), Box<dyn std::error::Error>> {
     let code = format!("require('@greed').run('quit-session', {{ force = {force}, wait = true }})");
     let call = json!({ "name": "eval", "arguments": { "code": code } });
     let result = match client.call("tools/call", &call) {
@@ -335,6 +344,18 @@ pub(crate) struct State {
 /// What's unsaved and running in the session `name`, asked through the
 /// `eval` tool, which a session of an older greed answers too.
 pub(crate) fn state(name: &str) -> Result<State, Box<dyn std::error::Error>> {
+    state_through(session_client(Some(name), true)?)
+}
+
+/// [`state`], for a session that may be stuck: it has `wait` for each answer.
+pub(crate) fn state_within(
+    name: &str,
+    wait: Duration,
+) -> Result<State, Box<dyn std::error::Error>> {
+    state_through(client_within(name, wait)?)
+}
+
+fn state_through(mut client: Client) -> Result<State, Box<dyn std::error::Error>> {
     let code = r#"
         local greed = require("@greed")
         local ok, core = pcall(require, "@core")
@@ -357,7 +378,6 @@ pub(crate) fn state(name: &str) -> Result<State, Box<dyn std::error::Error>> {
         end
         return greed.json.encode(out)
     "#;
-    let mut client = session_client(Some(name), true)?;
     let call = json!({ "name": "eval", "arguments": { "code": code } });
     let result = client
         .call("tools/call", &call)?
@@ -495,6 +515,16 @@ fn session_client(name: Option<&str>, shell: bool) -> Result<Client, Box<dyn std
         return Ok(Client::connect_for_agent(&socket, &token)?);
     }
     Ok(Client::connect_as(&socket, &token, shell)?)
+}
+
+/// A shell's connection to the session `name` that has `wait` for each
+/// answer. An agent's goes on as [`session_client`]'s: you may be asked.
+fn client_within(name: &str, wait: Duration) -> Result<Client, Box<dyn std::error::Error>> {
+    if run_by_agent(|name| std::env::var_os(name)) {
+        return session_client(Some(name), true);
+    }
+    let (socket, token) = socket_and_token(Some(name))?;
+    Ok(Client::connect_within(&socket, &token, true, Some(wait))?)
 }
 
 /// The socket of the session `name` ([`session_name`] picks it), and its

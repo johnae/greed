@@ -21,6 +21,7 @@ sha2 = "0.10"
 signal-hook = "0.3"
 greed-gui = { path = "../greed-gui", optional = true }
 greed-text.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 unicode-segmentation.workspace = true
 unicode-width.workspace = true

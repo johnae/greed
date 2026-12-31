@@ -1437,7 +1437,7 @@ fn other_build(theirs: Option<&str>) -> Option<String> {
     (theirs != ours).then(|| {
         format!(
             "this session runs greed build {ours} and you attached with build {theirs}: \
-             greed --new starts a session of yours, greed ctl quit stops this one"
+             greed restart starts it again with yours"
         )
     })
 }

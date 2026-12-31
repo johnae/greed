@@ -758,7 +758,13 @@ impl Session {
 /// that project finds it and the switcher can list it.
 fn describe(socket: &Path, root: &Path) -> io::Result<()> {
     let greed = std::env::current_exe().ok();
-    let info = json!({ "pid": std::process::id(), "root": root, "build": build(), "greed": greed });
+    let info = json!({
+        "pid": std::process::id(),
+        "root": root,
+        "version": env!("CARGO_PKG_VERSION"),
+        "build": build(),
+        "greed": greed,
+    });
     std::fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -782,7 +788,8 @@ pub struct SessionInfo {
     pub name: String,
     /// The project it was started for, if it said.
     pub root: Option<PathBuf>,
-    /// The build of greed it runs, if it said.
+    /// The version and build of greed it runs, if it said.
+    pub version: Option<String>,
     pub build: Option<String>,
     /// Its process, and the greed it runs, if it said.
     pub pid: Option<u32>,
@@ -846,12 +853,14 @@ pub fn sessions() -> io::Result<Vec<SessionInfo>> {
                 .and_then(|text| serde_json::from_str::<Value>(&text).ok())
                 .unwrap_or_default();
             let root = info["root"].as_str().map(PathBuf::from);
+            let version = info["version"].as_str().map(str::to_owned);
             let build = info["build"].as_str().map(str::to_owned);
             let pid = info["pid"].as_u64().and_then(|pid| u32::try_from(pid).ok());
             let greed = info["greed"].as_str().map(PathBuf::from);
             Some(SessionInfo {
                 name,
                 root,
+                version,
                 build,
                 pid,
                 greed,

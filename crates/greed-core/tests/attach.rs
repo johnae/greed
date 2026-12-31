@@ -131,7 +131,12 @@ impl Attached {
 
     /// The first row of the next frame.
     fn first_row(&mut self) -> String {
-        match self.next() {
+        // A ping can come first when the machine is busy.
+        let mut next = self.next();
+        while matches!(next, Output::Ping) {
+            next = self.next();
+        }
+        match next {
             Output::Frame(frame) => self.1 = Some(frame),
             Output::Delta(delta) => assert!(
                 delta.apply(self.1.as_mut().expect("a whole frame came first")),
@@ -879,7 +884,7 @@ fn a_client_of_another_build_is_told_which_build_the_session_runs() {
     let mut other = attach_built("0123456789ab");
     let said = status(&mut other);
     assert!(
-        said.contains("attached with build 0123456789ab") && said.contains("greed --new"),
+        said.contains("attached with build 0123456789ab") && said.contains("greed restart"),
         "{said}"
     );
     let mut same = attach_built(control::build());

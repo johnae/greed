@@ -7,6 +7,9 @@ local service = require("@service")
 local saved: { [string]: any } = {
 	session = service.session,
 	start = service.start,
+	sessions = service.sessions,
+	quit = service.quit,
+	ALONE = service.ALONE,
 	connect = service.connect,
 	send = service.send,
 	TRIES = service.TRIES,
@@ -383,4 +386,69 @@ test("searching everything starts nothing and says nothing of what isn't set up"
 	restore()
 	assert(ok, tostring(err))
 	assert(#asked == 0, "started " .. table.concat(asked, " "))
+end)
+
+type Running = { name: string, build: string, service: string? }
+local function running(list: { Running })
+	service.sessions = function(): { greed.SessionInfo }
+		local out: { greed.SessionInfo } = {}
+		for _, s in list do
+			table.insert(
+				out,
+				{ name = s.name, build = s.build, service = s.service, current = false }
+			)
+		end
+		return out
+	end
+end
+
+test(
+	"a service an earlier Greed left is quit before it starts, unless a session of that Greed uses it",
+	function(t)
+		local mine = greed.session.build()
+		local quit: { string } = {}
+		service.quit = function(session: string): (boolean?, string?)
+			table.insert(quit, session)
+			return nil, "a test"
+		end
+		-- What starts is the test's own session, which runs or can't start here.
+		local function start()
+			pcall(service.start, "no/session.service")
+		end
+		local old: Running = { name = "no/session.service", build = "old", service = "no/session" }
+		running({ old, { name = "work", build = "old" } })
+		start()
+		assert(#quit == 0, "still used")
+		running({ { name = old.name, build = mine, service = old.service } })
+		start()
+		assert(#quit == 0, "this Greed's")
+		running({ old, { name = "work", build = mine } })
+		start()
+		assert(quit[1] == old.name, "left over")
+	end
+)
+
+test("an owner ends once no project's session has been there twice in a row", function(t)
+	service.ALONE = 5
+	local seen: { boolean } = { true, false, true, true }
+	local looked, ended = 0, false
+	greed.spawn(service.end_when, function(): boolean
+		looked += 1
+		return seen[looked]
+	end, function()
+		ended = true
+	end)
+	t:wait(100)
+	assert(ended and looked == 4, tostring(looked))
+
+	local chat: Running = { name = "chat.service", build = "x", service = "chat" }
+	running({ chat })
+	assert(service.alone())
+	running({
+		chat,
+		{ name = "work", build = "x" },
+	})
+	local alone = service.alone()
+	restore()
+	assert(not alone)
 end)

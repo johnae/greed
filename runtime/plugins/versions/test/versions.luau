@@ -86,3 +86,96 @@ test("an error the window can't say elsewhere shows on a page, closed with esc",
 	assert(string.find(text, "couldn't attach on eris: refused", 1, true), text)
 	assert(string.find(text, 'button="Close"', 1, true), text)
 end)
+
+local function one(name: string, over: { [string]: any }?): versions.Behind
+	local made: any = {
+		name = name,
+		version = "0.6.0",
+		build = "aaaa",
+		answers = true,
+		unsaved = {},
+		busy = {},
+	}
+	local extra: { [string]: any } = over or {}
+	for key, value in extra do
+		made[key] = value
+	end
+	return made
+end
+
+local function answers(asked: versions.Info): string
+	local out: { string } = {}
+	for _, choice in versions.choices(asked) do
+		table.insert(out, choice.answer)
+	end
+	return table.concat(out, " ")
+end
+
+test(
+	"sessions of another build can start again: all, the idle ones, this one, or not now",
+	function(t)
+		local function about(session: string?, behind: { versions.Behind }): versions.Info
+			return info(t, { shows = true, session = session, build = "bbbb", behind = behind })
+		end
+		local busy = { busy = { "cargo test" } }
+		assert(answers(about("a", { one("a") })) == "all leave")
+		assert(answers(about("a", { one("a"), one("b") })) == "all end leave")
+		assert(answers(about("a", { one("a", busy), one("b") })) == "all idle end leave")
+		assert(
+			answers(about("a", { one("a"), one("b", busy) })) == "all idle leave",
+			"idle is only a"
+		)
+		assert(
+			answers(about("a", { one("a", { answers = false }), one("b") })) == "all idle end leave"
+		)
+		-- Unsaved changes are never lost: that one isn't offered.
+		local unsaved = { unsaved = { "notes.md" } }
+		assert(answers(about("a", { one("a", unsaved), one("b") })) == "all leave")
+
+		local asked = about("a", { one("a", busy), one("b"), one("c", unsaved) })
+		local text = versions.text(asked)
+		assert(string.find(text, "This is Greed 0.1.3 (build bbbb)", 1, true), text)
+		assert(
+			string.find(
+				text,
+				"**a** runs Greed 0.6.0 (build aaaa); running in it: `cargo test`",
+				1,
+				true
+			),
+			text
+		)
+		assert(string.find(text, "stays as it is until you save `notes.md`", 1, true), text)
+		assert(
+			string.find(
+				text,
+				'button="1  Restart a and b with this Greed, stopping what runs in them"',
+				1,
+				true
+			),
+			text
+		)
+		assert(string.find(text, "`esc` is not now", 1, true), text)
+		assert(not string.find(text, 'button="Cancel"', 1, true), text)
+		-- `greed restart` opens none, so there's nothing to leave.
+		asked = about(nil, { one("a"), one("b") })
+		asked.session = nil
+		assert(answers(asked) == "all", answers(asked))
+		assert(string.find(versions.text(asked), 'button="Cancel"', 1, true) ~= nil)
+	end
+)
+
+test("esc opens a session that can be shown as it is", function(t)
+	t:buffer("|")
+	local asked = info(t, { shows = true, behind = { one("john") } })
+	versions.ask(asked)
+	t:keys("esc")
+	local answer = greed.fs.read(asked.answer)
+	assert(answer == "leave", tostring(answer))
+end)
+
+test("a session that can't be shown can take the others that are behind along", function(t)
+	local both = { one("john"), one("work") }
+	assert(answers(info(t, { behind = both })) == "end all old beside")
+	assert(answers(info(t, { behind = both, unsaved = { "a" } })) == "end old beside")
+	assert(answers(info(t, { behind = { one("john") } })) == "end old beside")
+end)

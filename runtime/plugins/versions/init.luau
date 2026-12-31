@@ -1,30 +1,50 @@
--- When Greed would show a session that another version of Greed runs, the
--- two can't work together. Greed then runs a Greed of its own for this page,
--- in the terminal or the window you started, which says so and asks what to
--- do: end that session and start one of this version, open it with the
--- version it runs, to save your work first, or start one beside it. Greed
--- does what's picked once the page closes.
+-- When Greed would show a session that another Greed runs, it runs a Greed
+-- of its own for this page, in the terminal or the window you started, which
+-- says so and asks what to do. Greed does what's picked once the page closes.
 --
---   1 2 3       pick that choice
+-- One of another version may speak another protocol, so this one can't show
+-- it: end it and start one of this version, open it with the version it runs,
+-- to save your work first, or start one beside it. One of another build shows
+-- fine, but goes on with the Greed it was started with: start it and the
+-- others that are behind again with this one, or not now.
+--
+--   1 2 3 ...   pick that choice
 --   enter       press the button under the cursor; tab goes to the next
---   esc, q      cancel
+--   esc, q      cancel, or for a session that can be shown, not now
 
 local greed = require("@greed")
 
 local M = {}
 
---- What Greed found: the session and where it runs (`host`, nil for this
---- machine), the version it runs if it said and this one, its unsaved files
---- and what's running in it, whether that version's greed is here to open
---- it with, and the file the answer goes to.
-export type Info = {
-	session: string,
-	host: string?,
-	theirs: string?,
-	ours: string,
+--- A session that runs another build than this Greed: whether it said
+--- what's open in it, its unsaved files and what's running in it.
+export type Behind = {
+	name: string,
+	version: string?,
+	build: string?,
+	answers: boolean,
 	unsaved: { string },
 	busy: { string },
-	old: boolean,
+}
+
+--- What Greed found: the session you're opening (nil for `greed restart`)
+--- and where it runs (`host`, nil for this machine), whether this Greed can
+--- show it (`shows`), this Greed's version and build, the sessions of
+--- another build there, and the file the answer goes to. For a session it
+--- can't show, also the version it runs if it said, its unsaved files and
+--- what's running in it, and whether that version's greed is here to open
+--- it with.
+export type Info = {
+	session: string?,
+	host: string?,
+	shows: boolean?,
+	theirs: string?,
+	ours: string,
+	build: string?,
+	unsaved: { string }?,
+	busy: { string }?,
+	old: boolean?,
+	behind: { Behind }?,
 	answer: string,
 }
 
@@ -36,22 +56,93 @@ local asked: Info? = nil
 
 -- `list` in words: "a", "a and b", "a, b and c".
 local function listed(list: { string }): string
-	local quoted: { string } = {}
-	for _, item in list do
-		table.insert(quoted, `\`{item}\``)
+	if #list <= 1 then
+		return list[1] or ""
 	end
-	if #quoted <= 1 then
-		return quoted[1] or ""
+	return table.concat(list, ", ", 1, #list - 1) .. " and " .. list[#list]
+end
+
+-- `list` in words, each quoted as code.
+local function quoted(list: { string }): string
+	local out: { string } = {}
+	for _, word in list do
+		table.insert(out, `\`{word}\``)
 	end
-	return table.concat(quoted, ", ", 1, #quoted - 1) .. " and " .. quoted[#quoted]
+	return listed(out)
+end
+
+-- The sessions in `info` that can start again, those with nothing unsaved,
+-- and the ones of them nothing runs in.
+local function movable(info: Info): ({ string }, { string })
+	local all: { string }, idle: { string } = {}, {}
+	for _, one in info.behind or {} :: { Behind } do
+		if #one.unsaved == 0 then
+			table.insert(all, one.name)
+			if one.answers and #one.busy == 0 then
+				table.insert(idle, one.name)
+			end
+		end
+	end
+	return all, idle
+end
+
+-- What starting `all` again stops, when only `idle` have nothing running.
+local function stopping(all: { string }, idle: { string }): string
+	if #idle == #all then
+		return ""
+	end
+	return if #all == 1 then ", stopping what runs in it" else ", stopping what runs in them"
+end
+
+-- What to start again when this Greed can show the session, or shows none.
+local function behind_choices(info: Info): { Choice }
+	local out: { Choice } = {}
+	local all, idle = movable(info)
+	if #all > 0 then
+		-- By name, unless that's a long list of simply all of them.
+		local few = #all <= 3 or #all < #(info.behind or {})
+		local which = if few then listed(all) else `all {#all}`
+		table.insert(
+			out,
+			{ answer = "all", label = `Restart {which} with this Greed{stopping(all, idle)}` }
+		)
+	end
+	if #all > 1 then
+		if #idle > 0 and #idle < #all then
+			table.insert(
+				out,
+				{ answer = "idle", label = `Only those nothing runs in: {listed(idle)}` }
+			)
+		end
+		local session = info.session
+		local alone = #idle == 1 and idle[1] == session
+		if session and table.find(all, session) and not alone then
+			table.insert(out, { answer = "end", label = `Only {session}` })
+		end
+	end
+	if info.session then
+		table.insert(out, { answer = "leave", label = `Not now, open {info.session} as it is` })
+	end
+	return out
 end
 
 --- The choices `info` gives, in the order they show.
 function M.choices(info: Info): { Choice }
+	if info.shows then
+		return behind_choices(info)
+	end
 	local theirs = if info.theirs then `Greed {info.theirs}` else "the other version"
 	local out: { Choice } = {}
-	local losing = if #info.unsaved > 0 then ", losing those changes," else ""
+	local unsaved: { string } = info.unsaved or {}
+	local losing = if #unsaved > 0 then ", losing those changes," else ""
 	table.insert(out, { answer = "end", label = `End it{losing} and start Greed {info.ours}` })
+	local all, idle = movable(info)
+	if #unsaved == 0 and #all > 1 then
+		table.insert(
+			out,
+			{ answer = "all", label = `The same for {listed(all)}{stopping(all, idle)}` }
+		)
+	end
 	if info.old then
 		table.insert(
 			out,
@@ -65,10 +156,51 @@ function M.choices(info: Info): { Choice }
 	return out
 end
 
---- The page's text for `info`.
-function M.text(info: Info): string
+-- One line on a session that's behind.
+local function line(one: Behind): string
+	local runs = if one.version
+		then `Greed {one.version} (build {one.build or "?"})`
+		else `build {one.build or "?"}`
+	local said = { `- **{one.name}** runs {runs}` }
+	if not one.answers then
+		table.insert(said, "it doesn't answer, so it may be stuck")
+	end
+	if #one.busy > 0 then
+		table.insert(said, `running in it: {quoted(one.busy)}`)
+	end
+	if #one.unsaved > 0 then
+		table.insert(said, `stays as it is until you save {quoted(one.unsaved)}`)
+	end
+	return table.concat(said, "; ")
+end
+
+-- The page's text when it's about starting sessions again.
+local function behind_text(info: Info): { string }
+	local where = if info.host then ` on {info.host}` else ""
+	local ours = if info.build then `{info.ours} (build {info.build})` else info.ours
+	local lines = {
+		"# Restart with this Greed?",
+		"",
+		`This is Greed {ours}. A session goes on with the Greed it was started with, and`
+			.. ` these run another{where}:`,
+		"",
+	}
+	for _, one in info.behind or {} :: { Behind } do
+		table.insert(lines, line(one))
+	end
+	table.insert(lines, "")
+	table.insert(
+		lines,
+		"One started again opens the files, tabs and terminals it had. Services, like chat, follow."
+	)
+	return lines
+end
+
+-- The page's text when this Greed can't show the session.
+local function other_text(info: Info): { string }
 	local where = if info.host then ` on {info.host}` else ""
 	local theirs = if info.theirs then `Greed {info.theirs}` else "another version of Greed"
+	local unsaved: { string }, busy: { string } = info.unsaved or {}, info.busy or {}
 	local lines = {
 		"# Another Greed is running",
 		"",
@@ -76,16 +208,29 @@ function M.text(info: Info): string
 			.. " They can't work together, so this one can't show it.",
 		"",
 	}
-	if #info.unsaved > 0 then
-		table.insert(lines, `It has unsaved changes in {listed(info.unsaved)}.`)
+	if #unsaved > 0 then
+		table.insert(lines, `It has unsaved changes in {quoted(unsaved)}.`)
 	end
-	if #info.busy > 0 then
-		table.insert(lines, `Still running in it: {listed(info.busy)}.`)
+	if #busy > 0 then
+		table.insert(lines, `Still running in it: {quoted(busy)}.`)
 	end
-	if #info.unsaved > 0 or #info.busy > 0 then
+	return lines
+end
+
+-- What esc and q answer.
+local function dismissed(info: Info): string
+	return if info.shows and info.session then "leave" else "cancel"
+end
+
+--- The page's text for `info`.
+function M.text(info: Info): string
+	local lines = if info.shows then behind_text(info) else other_text(info)
+	if lines[#lines] ~= "" then
 		table.insert(lines, "")
 	end
-	table.insert(lines, "What should happen? A number picks, `esc` cancels.")
+	local leaves = dismissed(info) == "leave"
+	local esc = if leaves then "`esc` is not now" else "`esc` cancels"
+	table.insert(lines, `What should happen? A number picks, {esc}.`)
 	table.insert(lines, "")
 	for i, choice in M.choices(info) do
 		table.insert(lines, `\`\`\`luau button="{i}  {choice.label}"`)
@@ -93,9 +238,11 @@ function M.text(info: Info): string
 		table.insert(lines, "```")
 		table.insert(lines, "")
 	end
-	table.insert(lines, '```luau button="Cancel"')
-	table.insert(lines, 'require("@versions").choose("cancel")')
-	table.insert(lines, "```")
+	if not leaves then
+		table.insert(lines, '```luau button="Cancel"')
+		table.insert(lines, 'require("@versions").choose("cancel")')
+		table.insert(lines, "```")
+	end
 	return table.concat(lines, "\n") .. "\n"
 end
 
@@ -155,7 +302,7 @@ end
 
 greed.command({
 	name = "versions-next",
-	doc = "Go to the next button on the page about another version of Greed",
+	doc = "Go to the next button on the page about sessions another Greed runs",
 	run = function(ctx)
 		local text = ctx.buffer:text()
 		local from = ctx.view:cursor() + 1
@@ -169,16 +316,18 @@ greed.command({
 
 greed.command({
 	name = "versions-cancel",
-	doc = "Leave the session another version of Greed runs as it is, and stop",
+	doc = "Leave the sessions another Greed runs as they are",
 	run = function()
-		M.choose("cancel")
+		if asked then
+			M.choose(dismissed(asked))
+		end
 	end,
 })
 
-for i = 1, 3 do
+for i = 1, 4 do
 	greed.command({
 		name = `versions-{i}`,
-		doc = `Pick choice {i} on the page about another version of Greed`,
+		doc = `Pick choice {i} on the page about sessions another Greed runs`,
 		run = function()
 			local info = asked
 			local choice = info and M.choices(info)[i]
