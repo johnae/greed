@@ -182,7 +182,12 @@ impl World {
         while child.try_wait().unwrap().is_none() {
             if Instant::now() > deadline {
                 let _ = child.kill();
-                panic!("greed {args} didn't exit");
+                panic!(
+                    "greed {args} didn't exit; the end of what was drawn:\n{}\n\
+                     the sessions' logs:\n{}",
+                    visible_tail(&shown(), 1500),
+                    self.session_logs()
+                );
             }
             std::thread::sleep(Duration::from_millis(30));
         }
