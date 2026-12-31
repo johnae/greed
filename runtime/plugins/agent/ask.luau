@@ -16,26 +16,13 @@ local M = {}
 
 --- A question: its `id` (the key of its answer), the question, and
 --- `choices` to pick one of, if any; an answer can be typed in too.
-export type Question = { id: string, question: string, choices: { string }? }
+export type Question = core.QuestionPart
 
--- Questions being asked: a number for each time, its title, its page, its
--- questions, and who waits.
-type Asking = {
-	id: number,
-	since: number,
-	title: string,
-	buffer: greed.Buffer,
-	view: greed.View?,
-	questions: { Question },
-	done: greed.Signal,
-}
+-- Questions that are open, the page they're on once it has shown, and what
+-- waits for the answers.
+type Asking = { questions: { Question }, buffer: greed.Buffer?, asked: core.AskedPage? }
 
 local asking: { Asking } = {}
-local asked = 0
-
-local function object_id(a: Asking): string
-	return `questions:{a.id}`
-end
 
 -- `text` on one line, with what could start Markdown's syntax at its
 -- beginning escaped, so it reads as the words it is.
@@ -117,79 +104,6 @@ local function asked_in(buffer: greed.Buffer): Asking?
 	return nil
 end
 
-local function finish(a: Asking, result: any)
-	table.remove(asking, table.find(asking, a) :: number)
-	local view = a.view
-	if view then
-		pcall(view.close, view)
-	end
-	a.done:send(result)
-	core.objects.changed(object_id(a))
-end
-
---- The questions agents wait on you for now, as the status shows them, so
---- you can answer them from another session or machine (`ask_answer`).
-function M.open(): { { id: string, title: string, since: number, questions: { Question } } }
-	local out = {}
-	for _, a in asking do
-		table.insert(
-			out,
-			{ id = object_id(a), title = a.title, since = a.since, questions = a.questions }
-		)
-	end
-	return out
-end
-
--- The questions asked as `questions:N`, if they wait still.
-local function asking_as(id: string): Asking?
-	for _, a in asking do
-		if object_id(a) == id then
-			return a
-		end
-	end
-	return nil
-end
-
-local function object(a: Asking): core.Object
-	return { kind = "questions", id = object_id(a), label = a.title, value = a }
-end
-
-core.objects.kind({
-	name = "questions",
-	doc = "Questions an agent waits on you for, on a page you answer and send",
-	list = function()
-		local out = {}
-		for _, a in asking do
-			table.insert(out, object(a))
-		end
-		return out
-	end,
-	get = function(key)
-		local a = asking_as(`questions:{key}`)
-		return if a then object(a) else nil
-	end,
-	inspect = function(a: Asking)
-		return { title = a.title, questions = a.questions }
-	end,
-})
-
--- Going to them: the page, brought back if it was moved out of sight.
-core.actions.action({
-	kind = "questions",
-	name = "show",
-	doc = "Show the page to answer them on",
-	run = function(target)
-		local a: Asking = target.value
-		local view = a.view
-		if view and view:valid() then
-			view:focus()
-		else
-			greed.view():show(a.buffer)
-		end
-	end,
-})
-core.actions.set_default("questions", "show")
-
 -- The line after `line` where the next question is answered: its first
 -- choice or its Answer: line, or the last line, where Send is.
 local function next_answer(buffer: greed.Buffer, line: number): number
@@ -215,33 +129,10 @@ local function mode_at(buffer: greed.Buffer, line: number): string
 		else core.style.home()
 end
 
---- Shows `questions` as a page and waits until you send or cancel it.
---- Returns the answers by id and whether you cancelled. With `until_gone`,
---- the page also goes, as if cancelled, once that says so: the questions
---- are being asked somewhere else instead. It comes once you've stopped
---- typing, unless they're gone, or the agent's call taken back, by then.
-function M.ask(
-	title: string,
-	questions: { Question },
-	until_gone: (() -> boolean)?
-): ({ [string]: string }, boolean)
-	core.keys.wait_while_typing()
-	if registry.taken_back() or (until_gone and until_gone()) then
-		return {}, true
-	end
+-- The page's buffer for `questions`, with Send and Cancel after its last
+-- line, which only you can press.
+local function made(title: string, questions: { Question }): greed.Buffer
 	local buffer = greed.create_buffer("file", page(title, questions), { language = "markdown" })
-	asked += 1
-	local a: Asking = {
-		id = asked,
-		since = os.time(),
-		title = title,
-		buffer = buffer,
-		questions = questions,
-		done = greed.signal(),
-	}
-	table.insert(asking, a)
-	core.objects.changed(object_id(a))
-	-- Send and cancel buttons after the last line, which only you can press.
 	local last = buffer:line_start(buffer:line_count() - 1)
 	local function button(text: string, action: string): greed.Mark
 		return {
@@ -255,6 +146,11 @@ function M.ask(
 	end
 	buffer:decorate("ask", { button("Send", "ask-send"), button("Cancel", "ask-cancel") })
 	core.keys.hold(buffer, { enter = "ask-enter", ["ctrl-s"] = "ask-send" })
+	return buffer
+end
+
+-- Shows a page in a float.
+local function float(buffer: greed.Buffer): greed.View
 	-- As big as the questions, with room for the buttons and to type an
 	-- answer; a float bigger than the screen is drawn to fit it.
 	local widest = 0
@@ -271,29 +167,53 @@ function M.ask(
 		})
 	end)
 	view:set_cursor(buffer:line_end(start))
-	a.view = view
+	return view
+end
+
+--- Asks `questions` on a page and waits until you send or cancel it, there
+--- or from anywhere (core.questions). Returns the answers by id and whether
+--- you cancelled. With `until_gone`, the page also goes, as if cancelled,
+--- once that says so: the questions are being asked somewhere else instead.
+function M.ask(
+	title: string,
+	questions: { Question },
+	until_gone: (() -> boolean)?
+): ({ [string]: string }, boolean)
+	if registry.taken_back() or (until_gone and until_gone()) then
+		return {}, true
+	end
+	-- Known before it's opened, as it may show at once.
+	local open: Asking = { questions = questions }
+	table.insert(asking, open)
+	local asked = core.questions.open_page({
+		title = title,
+		parts = questions,
+		show = function(): greed.View
+			-- The same page in every window, with what's on it so far.
+			local had = open.buffer
+			local buffer = if had and had:valid() then had else made(title, questions)
+			open.buffer = buffer
+			return float(buffer)
+		end,
+	})
+	open.asked = asked
 	if until_gone then
 		greed.spawn(function()
-			while table.find(asking, a) do
+			while table.find(asking, open) do
 				if until_gone() then
-					finish(a, { answers = {}, cancelled = true })
+					asked.withdraw()
 					return
 				end
 				greed.sleep(500)
 			end
 		end)
 	end
-	local result = registry.wait_for_user({
-		what = if #questions == 1 then "a question to answer" else "questions to answer",
-		id = object_id(a),
-	}, function(): any
-		return a.done:wait()
-	end, function()
-		if table.find(asking, a) then
-			finish(a, { answers = {}, cancelled = true })
-		end
-	end)
-	return result.answers, result.cancelled
+	local given = core.questions.wait_for_agent(
+		asked,
+		if #questions == 1 then "a question to answer" else "questions to answer"
+	)
+	table.remove(asking, table.find(asking, open))
+	return given or {}, given == nil
 end
 
 greed.command({
@@ -334,7 +254,9 @@ greed.command({
 			greed.echo("there are no questions here")
 			return
 		end
-		finish(a, { answers = answers(ctx.buffer, a.questions), cancelled = false })
+		if a.asked then
+			a.asked.answer(answers(ctx.buffer, a.questions))
+		end
 	end,
 })
 
@@ -343,23 +265,11 @@ greed.command({
 	doc = "Answer none of these questions, telling the agent you didn't",
 	run = function(ctx)
 		local a = asked_in(ctx.buffer)
-		if a then
-			finish(a, { answers = {}, cancelled = true })
+		if a and a.asked then
+			a.asked.withdraw()
 		end
 	end,
 })
-
--- Closing the page without sending is answering none.
-greed.on("view.closed", function(event: greed.ViewClosed)
-	for _, a in asking do
-		local view = a.view
-		if view and view:id() == event.view then
-			a.view = nil
-			finish(a, { answers = {}, cancelled = true })
-			return
-		end
-	end
-end)
 
 registry.tool({
 	name = "ask",
@@ -399,42 +309,25 @@ registry.tool({
 registry.tool({
 	name = "ask_answer",
 	shell_only = true,
-	description = "Answer questions that wait for you (`questions:N` an agent's, `question:N` "
-		.. "any other, as the status lists them), from another session or machine: `answers` by "
-		.. "question id. For you only: `greed ctl --session NAME ask_answer "
-		.. 'id=questions:3 answers=\'{"name": "rope"}\'`',
+	description = "Answer a question that waits for you, as the status lists it, from another "
+		.. "session or machine: `answers` by question id. For you only: `greed ctl --session NAME "
+		.. 'ask_answer id=question:3f9a answers=\'{"name": "rope"}\'`',
 	input = registry.schema.object({
-		id = { type = "string", description = "The questions' id, like questions:3" },
+		id = { type = "string", description = "The question's id, like question:3f9a" },
 		answers = { type = "object", description = "The answers, by question id" },
 	}, { "id", "answers" }),
 	run = function(args, caller)
-		if string.match(tostring(args.id), "^question:") then
-			-- These can let a program use your keys: no agent answers one, not
-			-- even when you let it run this.
-			if not registry.from_shell(caller) then
-				error("only you answer this question", 0)
-			end
-			local answer = type(args.answers) == "table" and args.answers.answer
-			if not core.questions.answer(args.id, tostring(answer)) then
-				error(`no question {args.id} waits now`, 0)
-			end
-			return "sent"
+		-- An answer can let a program use your keys: no agent gives one, not
+		-- even when you let it run this.
+		if not registry.from_shell(caller) then
+			error("only you answer this question", 0)
 		end
-		local a = asking_as(tostring(args.id))
-		if a == nil then
-			error(`no questions {args.id} wait now`, 0)
-		end
-		local given: { [string]: string } = {}
-		local sent: { [string]: any } = if type(args.answers) == "table"
+		local given: { [string]: any } = if type(args.answers) == "table"
 			then args.answers :: any
 			else {}
-		for _, q in a.questions do
-			local answer = sent[q.id]
-			if answer ~= nil then
-				given[q.id] = tostring(answer)
-			end
+		if not core.questions.answer(tostring(args.id), given) then
+			error(`no question {args.id} waits now`, 0)
 		end
-		finish(a, { answers = given, cancelled = false })
 		return "sent"
 	end,
 })

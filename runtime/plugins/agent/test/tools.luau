@@ -627,14 +627,12 @@ end)
 test("a client that says it asks its user itself does so only once you let it", function()
 	-- What Greed asks you here: whether the client may ask, then the call.
 	-- Saying yes is covered with a real client in ctl.rs.
-	local allow = core.questions.allow
+	local ask = core.questions.ask
 	local asked_here: { string } = {}
-	core.questions.allow = function(_question: any, what: string): boolean
-		table.insert(
-			asked_here,
-			if string.find(what, "ask you itself", 1, true) then "client" else "tool"
-		)
-		return false
+	core.questions.ask = function(_question: any, what: string): number?
+		local itself = string.find(what, "ask you itself", 1, true)
+		table.insert(asked_here, if itself then "client" else "tool")
+		return nil
 	end
 	local function asked(caller: agent.Caller): string
 		table.clear(asked_here)
@@ -659,6 +657,6 @@ test("a client that says it asks its user itself does so only once you let it", 
 		assert(asked(let) == "tool", "never")
 	end)
 	greed.option.set("agent-client-asks", "ask")
-	core.questions.allow = allow
+	core.questions.ask = ask
 	assert(ok, tostring(err))
 end)

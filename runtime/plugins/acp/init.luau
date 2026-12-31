@@ -310,6 +310,7 @@ local function changed(s: Session)
 					label = saved.title(s),
 					reason = "waits for your answer",
 					buffer = if shown then buffer else nil,
+					asks = true,
 				}
 				else nil
 		)

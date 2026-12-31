@@ -523,7 +523,13 @@ waits until you do, or until the agent gives up.
 Questions show one at a time. They wait while you're typing, and their keys
 answer once you've paused, as in the chat. One keeps your keys until you
 answer or go elsewhere yourself, whatever an agent opens meanwhile, and
-`space i q` goes back to one you left.
+`space i q` goes back to one you left. With none of these waiting, it goes
+to the chat of an agent that waits for your answer.
+
+Questions an agent has for you ([`ask`](agents.md#questions-on-a-page-ask))
+and a plugin it wants to install wait in the same line, each on its own
+page. A plugin you can reject from anywhere, but installing it takes the
+editor, where you can read all of it.
 
 ## Plugins and the sandbox
 

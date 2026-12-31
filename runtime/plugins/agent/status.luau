@@ -8,7 +8,6 @@ local greed = require("@greed")
 local core = require("@core")
 local agent = require("./registry")
 local hooks = require("./hooks")
-local ask = require("./ask")
 
 local M = {}
 
@@ -106,12 +105,6 @@ function M.status(): { [string]: any }
 			table.insert(clients, client.name)
 		end
 	end
-	-- Questions that wait for you, to answer from anywhere: those agents ask
-	-- on a page, and the rest.
-	local asking: { any } = {}
-	for _, list: { any } in { ask.open(), core.questions.list() } :: { any } do
-		table.move(list, 1, #list, #asking + 1, asking)
-	end
 	local status: { [string]: any } = {
 		schema = M.SCHEMA,
 		session = greed.session.current(),
@@ -121,7 +114,8 @@ function M.status(): { [string]: any }
 		attention = greed.json.array(needs),
 		agents = greed.json.array(agents),
 		clients = greed.json.array(clients),
-		asking = greed.json.array(asking),
+		-- Questions that wait for you, to answer from anywhere.
+		asking = greed.json.array(core.questions.list()),
 	}
 	for name, part in parts do
 		local ok, value = pcall(part)
@@ -245,12 +239,7 @@ end)
 core.attention.on_change(changed)
 core.objects.on_changed(function(id)
 	local kind = string.match(id, "^([^:]+):")
-	if
-		kind == "agent-session"
-		or kind == "terminal"
-		or kind == "questions"
-		or kind == "question"
-	then
+	if kind == "agent-session" or kind == "terminal" or kind == "question" then
 		changed()
 	end
 end)

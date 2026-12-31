@@ -289,3 +289,16 @@ test("a question over a page that asks gives it the focus back", function(t)
 	assert(got() == 1 and greed.view() == under)
 	under:close()
 end)
+
+test("a page nobody could answer elsewhere isn't opened", function()
+	local ok, err = pcall(function()
+		questions.open_page({
+			title = "Well?",
+			show = function(): greed.View
+				return greed.view()
+			end,
+		})
+	end)
+	assert(not ok and string.find(tostring(err), "parts", 1, true), tostring(err))
+	assert(#questions.list() == 0)
+end)

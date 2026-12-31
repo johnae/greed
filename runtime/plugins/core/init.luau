@@ -133,6 +133,8 @@ export type TypingFloat = floats.Typing
 export type FileMark = file.Mark
 export type Question = questions.Question
 export type QuestionChoice = questions.Choice
+export type QuestionPart = questions.Part
+export type AskedPage = questions.AskedPage
 --- A Markdown table's cells, columns and lines (tables.luau).
 export type TableCell = tables.Cell
 export type TableGrid = tables.Grid

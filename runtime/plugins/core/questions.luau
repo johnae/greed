@@ -2,13 +2,16 @@
 -- are, in one list. Whoever needs an answer opens one and waits; it shows
 -- in a float where it came up, and the session's status lists it, so your
 -- phone and your other sessions can show it and answer too. The first
--- answer counts, and the question goes everywhere.
+-- answer counts, and the question goes everywhere. A question that takes
+-- more than choices, like a few to answer in words, brings a page of its
+-- own to show.
 --
 -- Only you answer: a key you press or a choice you click, or `ask_answer`
 -- from your own shell, never an agent or a plugin's code.
 
 local greed = require("@greed")
 local actions = require("./actions")
+local attention = require("./attention")
 local keys = require("./keys")
 local objects = require("./objects")
 local risk = require("./risk")
@@ -39,16 +42,37 @@ export type Question = {
 	only_here: boolean?,
 }
 
+--- One of the questions on a page: its `id` (the key of its answer), the
+--- question, and `choices` to pick one of, if any.
+export type Part = { id: string, question: string, choices: { string }? }
+
+--- A question on a page of its own: `show` puts the page in a float, again
+--- when another window shows it, and gives the view. Elsewhere its `parts`
+--- are what's asked, answered in words, or, for what you say yes to only on
+--- the page, all you can answer is `refuse`, the name of the no.
+export type Page = {
+	title: string,
+	why: string?,
+	shows: string?,
+	notice: string?,
+	only_here: boolean?,
+	show: () -> greed.View,
+	parts: { Part }?,
+	refuse: string?,
+}
+
 -- One that's open: since when (seconds, like `os.time()`). Its answer comes
 -- through `done`, a choice's place or false for none, `over` tells the queue
 -- it's in to go on, and `shown` are the floats it shows in, each with the
 -- place of the choice highlighted there, which enter picks. `first` is the
--- line (0-based) of the first choice.
+-- line (0-based) of the first choice. One with a `page` shows that, and has
+-- the way to say no, if there's one, as its only choice.
 type Shown = { view: greed.View, client: number, at: number, first: number, index: number }
 type Open = {
 	id: string,
 	since: number,
 	question: Question,
+	page: Page?,
 	done: greed.Signal,
 	over: greed.Signal,
 	shown: { Shown },
@@ -58,6 +82,16 @@ type Open = {
 --- the choice you picked, or nil once it was taken back; `withdraw` takes
 --- it back.
 export type Asked = { id: string, wait: () -> number?, withdraw: () -> () }
+
+--- A page that was opened: as `Asked`, but `wait` gives what `answer` was
+--- called with, or the answers from elsewhere by its parts' ids, and nil
+--- when you said no too. Only something you do may call `answer`.
+export type AskedPage = {
+	id: string,
+	wait: () -> any,
+	answer: (answer: any) -> (),
+	withdraw: () -> (),
+}
 
 local opened: { Open } = {}
 
@@ -70,7 +104,7 @@ local function is_open(o: Open): boolean
 end
 
 -- Takes `o` off the list and the screen, with `answer`.
-local function finish(o: Open, answer: number | false)
+local function finish(o: Open, answer: any)
 	local at = table.find(opened, o)
 	if at == nil then
 		return
@@ -160,6 +194,16 @@ local function show(o: Open)
 			one.view:focus()
 			return
 		end
+	end
+	if o.page then
+		table.insert(o.shown, {
+			view = o.page.show(),
+			client = greed.client.id(),
+			at = greed.now(),
+			first = 0,
+			index = 0,
+		})
+		return
 	end
 	local q = o.question
 	local lines: { string } = {}
@@ -300,10 +344,8 @@ local function show_strays()
 	end
 end
 
---- Opens `question`: it shows to the acting client once you've stopped
---- typing, and can be answered elsewhere at once.
-function M.open(question: Question): Asked
-	refusal(question)
+-- Opens `question`, shown as `page` if it has one.
+local function open(question: Question, page: Page?): Open
 	local asked = table.clone(question)
 	asked.title = one_line(question.title)
 	asked.why = if question.why then one_line(question.why) else nil
@@ -315,6 +357,7 @@ function M.open(question: Question): Asked
 		id = `question:{greed.hash.random(8)}`,
 		since = os.time(),
 		question = asked,
+		page = page,
 		done = greed.signal(),
 		over = greed.signal(),
 		shown = {},
@@ -322,6 +365,14 @@ function M.open(question: Question): Asked
 	table.insert(opened, o)
 	objects.changed(o.id)
 	queue_for(greed.client.id(), o)
+	return o
+end
+
+--- Opens `question`: it shows to the acting client once you've stopped
+--- typing, and can be answered elsewhere at once.
+function M.open(question: Question): Asked
+	refusal(question)
+	local o = open(question)
 	return {
 		id = o.id,
 		wait = function(): number?
@@ -333,15 +384,45 @@ function M.open(question: Question): Asked
 	}
 end
 
-type Wrap = (asked: Asked, what: string) -> number?
+--- Opens `page`, as `open` does a question. Closing it says no.
+function M.open_page(page: Page): AskedPage
+	if not (page.parts or page.refuse or page.only_here) then
+		error("a page needs parts or a way to refuse, for answering it elsewhere", 0)
+	end
+	local o = open({
+		title = page.title,
+		why = page.why,
+		shows = page.shows,
+		notice = page.notice,
+		only_here = page.only_here,
+		choices = if page.refuse then { { key = "", name = page.refuse, refuses = true } } else {},
+	}, page)
+	return {
+		id = o.id,
+		wait = function(): any
+			return o.done:wait() or nil
+		end,
+		answer = function(answer: any)
+			only_you()
+			finish(o, answer)
+		end,
+		withdraw = function()
+			finish(o, false)
+		end,
+	}
+end
 
--- What waits for the answers of `ask`, in place of `wait` (`around`).
+-- Either kind that was opened.
+type Waiting = { id: string, wait: () -> any, withdraw: () -> () }
+type Wrap = (asked: Waiting, what: string) -> any
+
+-- What waits for the answers to agents' questions (`around`).
 local around: Wrap? = nil
 
---- Has `wrap` wait for the answer to each question of `ask`, e.g. to show
---- that an agent waits on you and to take the question back when the agent
---- stops. It gets the question and what's waited for, in words. Returns
---- what takes `wrap` out again.
+--- Has `wrap` wait for the answer to each question asked for an agent
+--- (`wait_for_agent`), e.g. to show that it waits on you and to take the
+--- question back when it stops. It gets the question and what's waited for,
+--- in words. Returns what takes `wrap` out again.
 function M.around(wrap: Wrap): () -> ()
 	around = wrap
 	return function()
@@ -351,13 +432,17 @@ function M.around(wrap: Wrap): () -> ()
 	end
 end
 
---- Asks you `question` for an agent and waits: the place of the choice you
---- picked, or nil once it was taken back. `what` says in a few words what
---- the agent waits on you for, like "code to approve".
-function M.ask(question: Question, what: string): number?
-	local asked = M.open(question)
+--- Waits for the answer to `asked`, opened for an agent. `what` says in a
+--- few words what the agent waits on you for, like "code to approve".
+function M.wait_for_agent(asked: Waiting, what: string): any
 	local wrap = around
 	return if wrap then wrap(asked, what) else asked.wait()
+end
+
+--- Asks you `question` for an agent and waits (`wait_for_agent`): the place
+--- of the choice you picked, or nil once it was taken back.
+function M.ask(question: Question, what: string): number?
+	return M.wait_for_agent(M.open(question), what)
 end
 
 --- Asks you `question` for an agent, as `ask` does, with yes or no as the
@@ -402,7 +487,7 @@ greed.on("client.attached", show_strays)
 
 --- What other sessions and your phone show of a question, in the shape an
 --- agent's questions on a page have there: `pick` says that only its
---- choices answer it.
+--- choices answer it, `refuses` being the one that says no.
 export type Listed = {
 	id: string,
 	title: string,
@@ -411,9 +496,9 @@ export type Listed = {
 	shows: string?,
 	notice: string?,
 	since: number,
-	pick: boolean,
-	refuses: string,
-	questions: { { id: string, question: string, choices: { string } } },
+	pick: boolean?,
+	refuses: string?,
+	questions: { Part },
 }
 
 -- The most bytes of what a question shows that go elsewhere: the status,
@@ -439,7 +524,7 @@ function M.list(): { Listed }
 	for _, o in opened do
 		local q = o.question
 		if not q.only_here then
-			local names = names_of(q)
+			local parts = if o.page then o.page.parts else nil
 			table.insert(out, {
 				id = o.id,
 				title = q.title,
@@ -448,9 +533,10 @@ function M.list(): { Listed }
 				shows = sent(q.shows),
 				notice = q.notice,
 				since = o.since,
-				pick = true,
-				refuses = names[refusal(q)],
-				questions = { { id = "answer", question = q.title, choices = names } },
+				pick = if parts then nil else true,
+				refuses = if parts then nil else q.choices[refusal(q)].name,
+				questions = parts
+					or { { id = "answer", question = q.title, choices = names_of(q) } },
 			})
 		end
 	end
@@ -466,10 +552,11 @@ local function open_as(id: string): Open?
 	return nil
 end
 
---- Answers the question `id` from elsewhere with the choice named `name`,
---- as you: false when no such question waits. An error when it has no such
---- choice, or may only be answered here.
-function M.answer(id: string, name: string): boolean
+--- Answers the question `id` from elsewhere, as you: with the name of a
+--- choice, or for a page's parts the answers by their ids. False when no
+--- such question waits. An error when it has no such choice, or may only be
+--- answered here.
+function M.answer(id: string, answer: string | { [string]: any }): boolean
 	only_you()
 	local by = greed.plugin.caller()
 	if by and not keys.types_as_you(by) then
@@ -481,20 +568,33 @@ function M.answer(id: string, name: string): boolean
 	elseif o.question.only_here then
 		error("this question is answered in its own session only", 0)
 	end
+	local parts = if o.page then o.page.parts else nil
+	if parts then
+		local given: { [string]: string } = {}
+		for _, part in parts do
+			local said = if type(answer) == "table" then answer[part.id] else nil
+			if said ~= nil then
+				given[part.id] = tostring(said)
+			end
+		end
+		finish(o, given)
+		return true
+	end
 	local names = names_of(o.question)
-	local picked = table.find(names, name)
+	local picked = table.find(names, if type(answer) == "table" then answer.answer else answer)
 	if picked == nil then
 		error(`it takes one of: {table.concat(names, ", ")}`, 0)
 	end
-	finish(o, picked)
+	finish(o, if o.page then false else picked)
 	return true
 end
 
--- The question the float `buffer` shows, and how it does.
+-- The question the float `buffer` shows, and how it does; a page has keys
+-- of its own.
 local function shown_in(buffer: greed.Buffer): (Open?, Shown?)
 	for _, o in opened do
 		for _, one in o.shown do
-			if one.view:valid() and one.view:buffer() == buffer then
+			if o.page == nil and one.view:valid() and one.view:buffer() == buffer then
 				return o, one
 			end
 		end
@@ -555,11 +655,20 @@ greed.command({
 		local asking = keys.asking()
 		if asking then
 			asking:focus()
+			return
 		elseif opened[1] then
 			show(opened[1])
-		else
-			greed.echo("nothing waits for an answer here")
+			return
 		end
+		-- One asked in a place of its own, like an agent's chat.
+		for _, need in attention.list() do
+			local found = if need.asks then objects.get(need.key) else nil
+			if found then
+				actions.run_default(objects.target(found))
+				return
+			end
+		end
+		greed.echo("nothing waits for an answer here")
 	end,
 })
 greed.keymap.bind({ layer = "leader" }, { ["i q"] = "question-go" })
@@ -614,14 +723,14 @@ for _, name in { "question-pick", "question-enter", "question-click", "question-
 	risk.editor_command(name, "answers for the user what they're asked")
 end
 
--- Closing the last float it shows in says no.
+-- Closing the last float it shows in says no, which for a page is no answer.
 greed.on("view.closed", function(event: greed.ViewClosed)
 	for _, o in opened do
 		for i, one in o.shown do
 			if one.view:id() == event.view then
 				table.remove(o.shown, i)
 				if #o.shown == 0 then
-					finish(o, refusal(o.question))
+					finish(o, if o.page then false else refusal(o.question))
 				end
 				return
 			end
@@ -655,7 +764,13 @@ objects.kind({
 			return {}
 		end
 		local q = o.question
-		return { title = q.title, why = q.why, warning = q.warning, shows = q.shows }
+		return {
+			title = q.title,
+			why = q.why,
+			warning = q.warning,
+			shows = q.shows,
+			questions = if o.page then o.page.parts else nil,
+		}
 	end,
 })
 

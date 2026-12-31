@@ -1152,6 +1152,10 @@ greed.tab.set_layout({
   `core.questions.ask(question, "a deploy to approve")` opens it and waits,
   the agent showing as waiting for the user meanwhile, and
   `core.questions.allow({ title = ... }, what)` is one with yes or no.
+  When choices aren't enough, `core.questions.open_page({ title = ...,
+  parts = questions, show = function() ... end })` brings a page of your
+  own, shown in turn with the rest and answered by its `parts` elsewhere;
+  its commands give the answer with `asked.answer(value)`.
   Only the user answers, never an agent or a plugin's code.
   For a yes or no about something they just did themselves, a plain
   `greed.next_key()` is enough.

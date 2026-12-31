@@ -112,7 +112,7 @@ end)
 test("a key's use is answered from anywhere, unless ssh-agent-confirm-anywhere is off", function(t)
 	local id = assert(t:ssh_agent_use("laptop"))
 	local asked = core.questions.list()[1]
-	assert(core.questions.answer(asked.id, asked.questions[1].choices[1]))
+	assert(core.questions.answer(asked.id, (asked.questions[1].choices or {})[1]))
 	assert(t:ssh_agent_answer(id) == true)
 	assert(#t:floats() == 0, "gone here too")
 	greed.option.set("ssh-agent-confirm", "always")

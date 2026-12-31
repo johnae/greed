@@ -12,7 +12,8 @@ local M = {}
 --- Something that needs you. `key` is the thing's object id, like
 --- "terminal:12"; `buffer` is where to look at it, when it has one; `since`
 --- is when it started needing you, in seconds since the epoch; `tell`
---- asks the hub to tell you of it wherever you are.
+--- asks the hub to tell you of it wherever you are; `asks` says it waits
+--- for an answer, given where its object shows (`question-go` goes there).
 export type Need = {
 	key: string,
 	label: string,
@@ -20,6 +21,7 @@ export type Need = {
 	since: number,
 	buffer: greed.Buffer?,
 	tell: boolean?,
+	asks: boolean?,
 }
 
 local needs: { [string]: Need } = {}
@@ -37,7 +39,13 @@ end
 --- it started.
 function M.set(
 	key: string,
-	need: { label: string, reason: string, buffer: greed.Buffer?, tell: boolean? }?
+	need: {
+		label: string,
+		reason: string,
+		buffer: greed.Buffer?,
+		tell: boolean?,
+		asks: boolean?,
+	}?
 )
 	local had = needs[key]
 	if need == nil then
@@ -53,6 +61,7 @@ function M.set(
 		and had.label == need.label
 		and had.buffer == need.buffer
 		and had.tell == need.tell
+		and had.asks == need.asks
 	then
 		return
 	end
@@ -63,6 +72,7 @@ function M.set(
 		since = if had and had.reason == need.reason then had.since else os.time(),
 		buffer = need.buffer,
 		tell = need.tell,
+		asks = need.asks,
 	}
 	tell()
 end

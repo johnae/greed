@@ -219,8 +219,8 @@ local function out_of_sight(term: Term): boolean
 end
 
 -- Says the terminal showing in `buffer` needs a look and why, or with nil
--- that it no longer does.
-local function needs_look(buffer: greed.Buffer, reason: string?)
+-- that it no longer does; `asks` when it waits for an answer.
+local function needs_look(buffer: greed.Buffer, reason: string?, asks: boolean?)
 	local key = `terminal:{buffer:id()}`
 	if reason == nil then
 		core.attention.set(key, nil)
@@ -229,7 +229,7 @@ local function needs_look(buffer: greed.Buffer, reason: string?)
 	local term = term_of(buffer)
 	local label = (if term then term.terminal:title() or term.command else buffer:name())
 		or "a terminal"
-	core.attention.set(key, { label = label, reason = reason, buffer = buffer })
+	core.attention.set(key, { label = label, reason = reason, buffer = buffer, asks = asks })
 end
 
 --- How an agent running in a terminal says it's doing.
@@ -292,7 +292,8 @@ local function reconcile(term: Term)
 	end
 	needs_look(
 		term.buffer,
-		if now and now.state == "waiting" then `{now.name} waits for your answer` else nil
+		if now and now.state == "waiting" then `{now.name} waits for your answer` else nil,
+		true
 	)
 	core.objects.changed(`terminal:{term.buffer:id()}`)
 end

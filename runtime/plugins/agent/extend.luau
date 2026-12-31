@@ -5,10 +5,9 @@
 -- In the review:  a  install, approve and load it    r  reject it
 
 local greed = require("@greed")
-local answer_keys = require("@core").keys
+local core = require("@core")
 local registry = require("./registry")
 local approvals = require("@approvals")
-local pages = require("./pages")
 
 local M = {}
 
@@ -380,24 +379,18 @@ function M.try(name: string, given: { [string]: string }): (string, boolean)
 	return `files: {table.concat(paths, ", ")}\n{report}`, passed
 end
 
--- The review waiting for the user, if any.
-local review: { name: string, done: greed.Signal, view: greed.View }? = nil
+-- The reviews that wait for the user, each with the page it shows on.
+type Review = { asked: core.AskedPage, buffer: () -> greed.Buffer? }
+local reviews: { Review } = {}
 
-local function finish(accepted: boolean)
-	local r = review
-	if r == nil then
-		return
+local function review_in(buffer: greed.Buffer): Review?
+	for _, review in reviews do
+		if review.buffer() == buffer then
+			return review
+		end
 	end
-	review = nil
-	r.view:close()
-	r.done:send(accepted)
+	return nil
 end
-
-greed.on("view.closed", function(event)
-	if review and review.view:id() == event.view then
-		finish(false)
-	end
-end)
 
 -- What plugin `name` would be and could do, as the review starts.
 local function about(name: string, s: Staged): { string }
@@ -411,9 +404,8 @@ local function about(name: string, s: Staged): { string }
 	return lines
 end
 
--- The review of `s`, the latest try of plugin `name`, and installing it.
-local function review_and_install(name: string, s: Staged): string
-	local target = `{M.dirs.plugins}/{name}`
+-- The page to review `s`, the latest try of plugin `name`, on.
+local function review_page(name: string, s: Staged): greed.Buffer
 	local lines = about(name, s)
 	for _, line in { "", s.shown, "", "a  install, approve and load it    r  reject it" } do
 		table.insert(lines, line)
@@ -430,27 +422,18 @@ local function review_and_install(name: string, s: Staged): string
 	end
 	local buffer =
 		greed.create_buffer("plugin-review", table.concat(lines, "\n"), { readonly = true })
-	-- A float over everything, so it reads at full width whatever panels are open.
-	local view = greed.float(buffer, { title = `Install {name}?`, width = "80%", height = "85%" })
-	answer_keys.hold(buffer, {
+	core.keys.hold(buffer, {
 		a = "plugin-review-accept",
 		r = "plugin-review-reject",
 		q = "plugin-review-reject",
 		esc = "plugin-review-reject",
 	})
-	local r = { name = name, done = greed.signal(), view = view }
-	review = r
-	greed.echo(`an agent wants to install the plugin {name} - a installs it, r rejects it`)
-	local stop = registry.if_taken_back(function()
-		if review == r then
-			finish(false)
-		end
-	end)
-	local accepted = r.done:wait()
-	stop()
-	if not accepted then
-		return `the user rejected {name}`
-	end
+	return buffer
+end
+
+-- Installs `s`, the latest try of plugin `name`, and says so in words.
+local function put(name: string, s: Staged): string
+	local target = `{M.dirs.plugins}/{name}`
 	-- Your config first; when it can't be written, as when Nix manages it,
 	-- the data folder, so a declared config is never written to.
 	if not pcall(write_files, target, s.files) then
@@ -475,8 +458,8 @@ local function review_and_install(name: string, s: Staged): string
 	return said
 end
 
---- Shows the latest try of plugin `name` for review, after any other page
---- asking you, and installs and loads it if you accept. Returns what
+--- Shows the latest try of plugin `name` for review, after any other question
+--- asked you, and installs and loads it if you accept. Returns what
 --- happened, in words.
 function M.install(name: string): string
 	local s = staged[name]
@@ -496,58 +479,85 @@ function M.install(name: string): string
 			0
 		)
 	end
+	if registry.taken_back() then
+		error("the agent stopped before this was asked", 0)
+	end
 	-- The chat of the agent asking, when the editor runs it, says so, and
 	-- you can reject it there, like on the phone page; installing is for
 	-- the editor, where you can read all of it.
 	local call = registry.current_call()
-	local rejected = false
+	local in_chat = call ~= nil and call.agent_session ~= nil
+	local summary = table.concat(about(name, s), "\n")
+	local buffer: greed.Buffer? = nil
+	local asked = core.questions.open_page({
+		title = `Install the plugin {name}?`,
+		why = "You can only reject it here: review it in the editor to install it.",
+		shows = summary,
+		notice = "An agent wants to install a plugin",
+		only_here = in_chat,
+		refuse = "Reject",
+		show = function(): greed.View
+			-- The same page in every window.
+			local shown = if buffer and buffer:valid() then buffer else review_page(name, s)
+			buffer = shown
+			greed.echo(`an agent wants to install the plugin {name} - a installs it, r rejects it`)
+			-- Over everything, so it reads at full width whatever panels are open.
+			return greed.float(shown, { title = `Install {name}?`, width = "80%", height = "85%" })
+		end,
+	})
 	local take_back = function() end
-	if call and call.agent_session then
+	if call and in_chat then
 		greed.spawn(function()
 			local yes = registry.ask_in_session(call, {
 				title = `Install the plugin {name}? Review it in the editor to install it`,
-				preview = table.concat(about(name, s), "\n"),
+				preview = summary,
 				answers = { no = "Reject" },
 				withdraw = function(f)
 					take_back = f
 				end,
 			})
 			if yes == false then
-				rejected = true
-				if review and review.name == name then
-					finish(false)
-				end
+				asked.withdraw()
 			end
 		end)
 	end
-	local said = pages.one_at_a_time(`the plugin {name} to review`, function()
-		if rejected then
-			return `the user rejected {name}`
-		end
-		return review_and_install(name, s)
-	end)
+	local review: Review = {
+		asked = asked,
+		buffer = function(): greed.Buffer?
+			return buffer
+		end,
+	}
+	table.insert(reviews, review)
+	local accepted = core.questions.wait_for_agent(asked, `the plugin {name} to review`)
+	table.remove(reviews, table.find(reviews, review))
 	take_back()
-	return said
+	return if accepted then put(name, s) else `the user rejected {name}`
 end
 
 greed.command({
 	name = "plugin-review-accept",
 	doc = "Install, approve and load the plugin under review",
-	run = function()
+	run = function(ctx)
 		-- Accepting approves it, so keys a plugin feeds can't.
 		if not greed.plugin.started_within("plugins") then
 			greed.echo("a plugin started this; accepting a plugin is yours to do")
 			return
 		end
-		finish(true)
+		local review = review_in(ctx.buffer)
+		if review then
+			review.asked.answer(true)
+		end
 	end,
 })
 
 greed.command({
 	name = "plugin-review-reject",
 	doc = "Reject the plugin under review",
-	run = function()
-		finish(false)
+	run = function(ctx)
+		local review = review_in(ctx.buffer)
+		if review then
+			review.asked.withdraw()
+		end
 	end,
 })
 

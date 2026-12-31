@@ -1346,7 +1346,7 @@ test("an agent whose greed mcp call waits on a page waits for you; stopping clos
 	local object = assert(core.objects.get(`agent-session:{s.id}`))
 	local state = core.objects.inspect(object)
 	assert(state.question == "a question to answer", tostring(state.question))
-	assert(string.find(state.asked_by, "^questions:"), tostring(state.asked_by))
+	assert(string.find(state.asked_by, "^question:"), tostring(state.asked_by))
 	acp.cancel(s)
 	t:wait_for(function()
 		return answers ~= nil and s.status == "idle"
@@ -1418,6 +1418,24 @@ test("a page a stopped agent's call asks for late never shows", function(t)
 		return answers ~= nil
 	end)
 	assert(#t:floats() == 0 and s.status == "idle", s.status)
+	acp.close(s)
+end)
+
+test("space i q goes to a question an agent asks in its chat", function(t)
+	local s = start(t, t:tempdir({}))
+	local chat = greed.view():buffer()
+	greed.spawn(function()
+		session.ask(s, "Run cargo test", "execute", session.ONCE, nil, true)
+	end)
+	t:wait_for(function()
+		return s.status == "waiting"
+	end)
+	t:wait(50)
+	t:buffer("|elsewhere")
+	assert(greed.view():buffer() ~= chat)
+	t:keys("space i q")
+	assert(greed.view():buffer() == chat, "in its chat")
+	acp.choose(s, "no")
 	acp.close(s)
 end)
 

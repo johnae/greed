@@ -18,7 +18,6 @@
 -- is kept with who let it: `:eval-log`.
 
 local greed = require("@greed")
-local core = require("@core")
 local models = require("@models")
 local operations = require("@operations")
 local registry = require("./registry")
@@ -199,54 +198,8 @@ local function run_fully(code: string, needs: string, by: string): string
 	return run_unsandboxed(code)
 end
 
--- Asks you whether `code` may run in the chat of `caller`'s agent, when
--- the editor runs it, where the phone page sees it too: "run", "session"
--- or "deny", or nil when it has no chat here.
-local function asked_in_chat(
-	code: string,
-	needs: string,
-	why: string?,
-	caller: registry.Caller,
-	lasting: boolean
-): string?
-	local yes, _, for_session = registry.ask_in_session(caller, {
-		title = "this code to run",
-		why = `it would {needs}; reviewer: {why or "none set up (see :models)"}`,
-		preview = code,
-		kind = "execute",
-		lasting = lasting,
-	})
-	if yes == nil then
-		return nil
-	end
-	return if for_session then "session" elseif yes then "run" else "deny"
-end
-
--- Asks you about `code` wherever you answer questions: "run", "session"
--- (offered when `lasting`) or "deny".
-local function asked_anywhere(code: string, needs: string, why: string?, lasting: boolean): string
-	local answers = { "run", "deny" }
-	local choices: { core.QuestionChoice } = {
-		{ key = "y", name = "Allow" },
-		{ key = "n", name = "Deny", refuses = true },
-	}
-	if lasting then
-		table.insert(answers, 2, "session")
-		table.insert(choices, 2, { key = "s", name = "Allow for this session" })
-	end
-	local picked = core.questions.ask({
-		title = "An agent asks to run code",
-		why = `It would {needs}. Reviewer: {why or "none set up (see :models)"}`,
-		shows = code,
-		language = "luau",
-		choices = choices,
-	}, "code to approve")
-	return if picked then answers[picked] else "deny"
-end
-
 -- Asks you about `code` and runs it if you let it, offering to allow the
--- rest of `session` (session_of) when there is one: in its agent's chat,
--- else in a question of its own.
+-- rest of `session` (session_of) when there is one.
 local function with_you(
 	code: string,
 	needs: string,
@@ -254,14 +207,19 @@ local function with_you(
 	session: any,
 	caller: registry.Caller
 ): string
-	local lasting = session ~= nil
-	local choice = asked_in_chat(code, needs, why, caller, lasting)
-		or asked_anywhere(code, needs, why, lasting)
-	if choice == "deny" then
+	local yes, for_session = registry.allows(caller, {
+		title = "this code to run",
+		why = `it would {needs}; reviewer: {why or "none set up (see :models)"}`,
+		preview = code,
+		language = "luau",
+		kind = "execute",
+		lasting = session ~= nil,
+	}, "code to approve")
+	if not yes then
 		error("the user didn't let this run", 0)
 	end
 	local by = "you"
-	if choice == "session" and session ~= nil then
+	if for_session then
 		allowed_for[session] = true
 		by = "you, for the session"
 	end

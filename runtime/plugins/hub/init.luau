@@ -1121,14 +1121,14 @@ function M.waiting(
 				end
 			end
 		end
-		-- Questions on a page, which wait for you as much.
+		-- Questions, which wait for you as much.
 		local asking = status.asking
 		if type(asking) == "table" then
 			for _, asked in asking do
 				local first = type(asked.questions) == "table" and asked.questions[1]
 				add(
 					name,
-					-- Sessions number theirs from 1 each time they start.
+					-- An older Greed numbers its own from 1 each time it starts.
 					`{name}|{asked.id}|{asked.since or ""}`,
 					text_or_nil(asked.notice) or "An agent asks you",
 					if first then tostring(first.question) else tostring(asked.title)

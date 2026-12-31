@@ -570,7 +570,7 @@ function M.if_taken_back(gone: () -> ()): () -> ()
 end
 
 --- What a call waits on you for outside its agent's chat: in words, like
---- "code to approve", and the object it is, if it's one ("questions:3").
+--- "code to approve", and the object it is, if it's one ("question:3f9a").
 export type Wait = { what: string, id: string? }
 
 local waits: { (call: Call, wait: Wait, over: boolean) -> () } = {}
@@ -602,7 +602,7 @@ function M.wait_for_user<T>(wait: Wait, ask: () -> T, close: (() -> ())?): T
 	return result
 end
 
--- A question asked for an agent (core.questions.ask) is such a wait too.
+-- A question asked for an agent (core.questions) is such a wait too.
 greed.plugin.cleanup(core.questions.around(function(asked, what)
 	return M.wait_for_user({ what = what, id = asked.id }, asked.wait, asked.withdraw)
 end))
@@ -667,6 +667,8 @@ export type Question = {
 	why: string?,
 	--- All of what it would do, to read before answering.
 	preview: string,
+	--- What to highlight `preview` as where it shows on its own.
+	language: string?,
 	kind: Kind?,
 	--- What yes and no are called, for a `title` that is the whole question
 	--- ("Remember for this project: ..."); without it the user is asked
@@ -740,6 +742,40 @@ function M.ask_in_session(
 	return nil, nil, nil
 end
 
+-- Asks the user whether to allow `question` in a question of its own, which
+-- they answer from anywhere. `what` says what the agent waits for. Whether
+-- they do, and whether for the rest of its session.
+local function ask_apart(question: Question, what: string): (boolean, boolean)
+	local choices: { core.QuestionChoice } = {
+		{ key = "y", name = "Allow" },
+		{ key = "n", name = "Deny", refuses = true },
+	}
+	if question.lasting then
+		table.insert(choices, 2, { key = "s", name = "Allow for this session" })
+	end
+	local picked = core.questions.ask({
+		title = `An agent asks: allow {question.title}?`,
+		why = question.why,
+		shows = question.preview,
+		language = question.language,
+		choices = choices,
+	}, what)
+	local lasting = question.lasting == true and picked == 2
+	return picked == 1 or lasting, lasting
+end
+
+--- Asks the user whether to allow `question`, in the session of `caller`'s
+--- agent when the editor runs it, or else in a question of its own, which
+--- they answer from anywhere. `what` says what the agent waits for then.
+--- Whether they do, and whether for the rest of the agent's session.
+function M.allows(caller: Caller, question: Question, what: string): (boolean, boolean)
+	local yes, _, lasting = M.ask_in_session(caller, question)
+	if yes == nil then
+		return ask_apart(question, what)
+	end
+	return yes, lasting == true
+end
+
 -- Asks the user about `question` where `caller`'s agent works: in its
 -- session in the editor, or in the MCP client itself when it can ask
 -- (elicitation), like Claude Code in a terminal. True or false for the
@@ -800,19 +836,15 @@ function M.call(name: string, arguments: { [string]: any }, caller: Caller)
 	end
 	if why then
 		local label = M.title(tool.name, arguments, greed.project.current().root)
-		local preview = M.preview(tool, arguments)
-		local allowed = asked_where_it_works(caller, {
+		local question: Question = {
 			title = label,
 			why = why,
-			preview = preview,
+			preview = M.preview(tool, arguments),
 			kind = tool.kind,
-		})
+		}
+		local allowed = asked_where_it_works(caller, question)
 		if allowed == nil then
-			allowed = core.questions.allow({
-				title = `An agent asks to use {label}`,
-				why = why,
-				shows = preview,
-			}, label)
+			allowed = ask_apart(question, label)
 		end
 		if not allowed then
 			return M.result(`the user didn't allow it: {label} {why}`, true)

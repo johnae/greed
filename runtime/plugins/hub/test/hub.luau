@@ -56,7 +56,7 @@ test("an agent waiting is told with what it waits on, and once per time it waits
 		{ id = "agent-session:1", label = "Greed", status = "working" },
 		{ id = "agent-session:2", label = "Greed 2", status = "waiting", question = "Edit a.txt" },
 		-- Told with its questions, not twice.
-		{ id = "agent-session:3", label = "Greed 3", status = "waiting", asked_by = "questions:1" },
+		{ id = "agent-session:3", label = "Greed 3", status = "waiting", asked_by = "question:1" },
 	}
 	local statuses: any = {
 		["greed-2"] = { agents = agents },

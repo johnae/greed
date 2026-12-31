@@ -48,6 +48,9 @@ test("a terminal's agent waiting for you needs you, until its hooks say otherwis
 	local need = core.attention.of(term.buffer)
 	assert(need and need.reason == "claude waits for your answer", "waiting")
 	assert(term.agent and term.agent.state == "waiting")
+	greed.view():split("right", greed.create_buffer("text", "elsewhere")):focus()
+	greed.run("question-go")
+	assert(greed.view():buffer() == term.buffer, "going to what asks finds it")
 	hook({ hook_event_name = "PreToolUse" })
 	assert(core.attention.of(term.buffer) == nil and (term.agent :: any).state == "working")
 	hook({ hook_event_name = "SessionEnd" })
@@ -223,14 +226,8 @@ test(
 			end
 		end
 		assert(said == "Do you prefer red or blue?", tostring(said))
-		for _, tool in agent.tools() do
-			if tool.name == "ask_answer" then
-				tool.run(
-					{ id = waiting[1].id, answers = { ["Do you prefer red or blue?"] = "Red" } },
-					agent.caller()
-				)
-			end
-		end
+		local answers = { ["Do you prefer red or blue?"] = "Red" }
+		assert(core.questions.answer(waiting[1].id, answers))
 		t:wait_for(function()
 			return asked.printed ~= nil
 		end)

@@ -169,19 +169,14 @@ test("questions waiting are in the status, and answered from another session as 
 	assert(#asking == 1 and asking[1].questions[1].question == "What should it be called?")
 	local id = asking[1].id
 	assert(core.objects.get(id), "an object, as the inspector and agents see it")
-	-- As `greed ctl --session NAME ask_answer` runs it, from another session.
-	local answer: agent.Tool? = nil
+	-- An agent can't, even one you let run the tool.
 	for _, tool in agent.tools() do
 		if tool.name == "ask_answer" then
-			answer = tool
+			assert(tool.shell_only, "only from a shell")
+			assert(not pcall(tool.run, { id = id, answers = { name = "rope" } }, agent.caller()))
 		end
 	end
-	assert((answer :: agent.Tool).shell_only, "only from a shell: not an agent's to send")
-	local said = (answer :: agent.Tool).run(
-		{ id = id, answers = { name = "rope", other = "x" } },
-		agent.caller()
-	)
-	assert(said == "sent", tostring(said))
+	assert(core.questions.answer(id, { name = "rope", other = "x" }))
 	t:wait_for(function()
 		return result() ~= nil
 	end)
@@ -194,7 +189,7 @@ end)
 test("an agent running greed ctl to act or answer as you is asked about every time", function()
 	local risk = require("@core").risk
 	assert(risk.of("greed ctl act id=agent-session:3 action=allow"))
-	assert(risk.of("greed ctl --session main ask_answer id=questions:1 answers={}"))
+	assert(risk.of("greed ctl --session main ask_answer id=question:3f9a answers={}"))
 	assert(
 		risk.of('"$GREED_BIN" ctl act id=terminal:4 action=close')
 			or risk.of("$GREED_BIN ctl act id=terminal:4 action=close")
@@ -247,4 +242,45 @@ test("the page opens on the first answer: enter picks and sends, or you type it"
 	end)
 	assert(result().answers.q == "hi", greed.json.encode(result()))
 	assert(greed.mode.get() == core.style.home(), greed.mode.get())
+end)
+
+test("a page behind another question waits its turn, and is answered meanwhile", function(t)
+	t:buffer("|")
+	local first = core.questions.open({
+		title = "Now?",
+		choices = { { key = "y", name = "Yes" }, { key = "n", name = "No", refuses = true } },
+	})
+	local one = ask({ questions = { { id = "q", question = "One?" } } })
+	local two = ask({ questions = { { id = "q", question = "Two?" } } })
+	t:wait(10)
+	assert(#t:floats() == 1 and #core.questions.list() == 3, "one shows, all wait")
+	assert(core.questions.answer(core.questions.list()[2].id, { q = "elsewhere" }))
+	t:wait(0)
+	assert(one().answers.q == "elsewhere")
+	t:keys("y")
+	assert(first.wait() == 1)
+	assert(string.find(greed.view():buffer():text(), "Two?", 1, true), "its turn")
+	t:keys("h i enter enter")
+	t:wait_for(function()
+		return two() ~= nil
+	end)
+	assert(two().answers.q == "hi")
+end)
+
+test("another window shows the same page, with what's typed on it", function(t)
+	t:buffer("|")
+	local result = ask({ questions = { { id = "q", question = "Called?" } } })
+	t:wait(10)
+	t:keys("h i")
+	local page = greed.view():buffer()
+	local other = t:client("other")
+	greed.client.as(other:id(), function()
+		core.actions.run_default(core.objects.list("question")[1] :: any)
+		assert(greed.view():buffer() == page)
+	end)
+	other:keys("ctrl-s")
+	t:wait_for(function()
+		return result() ~= nil
+	end)
+	assert(result().answers.q == "hi" and #t:floats() == 0)
 end)

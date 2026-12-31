@@ -340,7 +340,9 @@ the first answer, so with one question `enter` `enter` picks and sends.
 | `ctrl-s` | Send from anywhere on the page |
 
 **Send** gives your answers to the agent; **Cancel**, or closing the page,
-tells it you didn't answer. Clicking a choice picks it.
+tells it you didn't answer. Clicking a choice picks it. The page takes its
+turn with [everything else that's asked](permissions.md#questions-of-their-own),
+and you can answer it from your phone or another session meanwhile.
 
 The agent sends questions as plain data and Greed writes the page, with
 anything that could start Markdown syntax escaped, so a question can't add
@@ -1461,15 +1463,16 @@ choice or type) and sends the answers once all are answered. A
 notification says when one is asked. From a shell:
 
 ```bash
-greed ctl --session NAME ask_answer id=questions:3 answers='{"name": "rope"}'
+greed ctl --session NAME ask_answer id=question:3f9a answers='{"name": "rope"}'
 ```
 
 The same goes for [questions of their own](permissions.md#questions-of-their-own),
 like whether an agent may run some code: the picker shows the code beside
 the choices.
 
-An agent running `greed ctl act` or `ask_answer` in a shell is asked about
-it every time, whatever you allowed always, since it would act as you.
+An agent running `greed ctl act` in a shell is asked about it every time,
+whatever you allowed always, since it would act as you. `ask_answer` it
+can't use at all: only you answer questions.
 
 ## Plugins written by agents
 
