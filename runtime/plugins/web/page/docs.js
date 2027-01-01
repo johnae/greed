@@ -4,6 +4,7 @@
 import { $, ago, button, el, tapRows, tell } from "./dom.js";
 import { markdown } from "./markdown.js";
 import * as media from "./media.js";
+import * as paper from "./paper.js";
 
 let send = null;
 // The agent whose project the docs are in, the name of the one open (null
@@ -16,8 +17,6 @@ let files = false;
 // change.
 const counts = new Map();
 let counted = () => {};
-// Whether there's room to read a doc beside the chat.
-const beside = matchMedia("(min-width: 1200px)");
 
 /** Whether the project `agent` works in has docs, as last heard. */
 export const has = (agent) => (counts.get(agent) || 0) > 0;
@@ -59,16 +58,10 @@ function go(name, listed) {
   ask();
 }
 
-// Beside the chat when there's room, where the chat goes on; else over it.
-function appear() {
-  if (beside.matches) $("docs").show();
-  else $("docs").showModal();
-}
-
 /** Opens the doc `name` of the project `agent` works in, or their list for null. */
 export function show(agent, name) {
   reading = { agent };
-  if (!$("docs").open) appear();
+  paper.show("docs");
   go(name, false);
 }
 
@@ -150,18 +143,7 @@ export function setup(sender, changed) {
   counted = changed;
   $("docs-close").addEventListener("click", close);
   $("docs-back").addEventListener("click", () => go(null, false));
-  // Beside the chat the browser doesn't close it by itself.
-  $("docs").addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !event.isComposing && beside.matches) close();
-  });
-  beside.addEventListener("change", () => {
-    if (!$("docs").open) return;
-    close();
-    appear();
-  });
-  $("docs").addEventListener("close", () => {
-    // It comes a moment later, when it may be open again.
-    if ($("docs").open) return;
+  paper.setup("docs", () => {
     reading = null;
     media.reset(null);
   });

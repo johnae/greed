@@ -7,22 +7,46 @@ your own Greed, only to devices you paired.
 [![An agent asks on the phone before it changes staging, with the laptop's terminal beside it](https://github.com/johnae/greed/releases/download/media/phone.png)](https://github.com/johnae/greed/releases/download/media/phone.mp4)
 
 The line at the bottom is Greed's status line: it takes you to your
-agents, your todos and the machines. In a chat it says how the agent is
+[assistant](#your-assistant), your agents, your todos and the machines. In a chat it says how the agent is
 doing (`working`, `asks you`, `idle` or `failed`), its project, how many
 others wait for you (`◆ 2`) and the machine. The agent's name is at the
 top. Tap how it's doing and your agents, todos and machines come up over
 the chat: pick another agent, or tap outside, press `esc` or go back to
 stay. Going back from the chat itself leads to the list.
 
-In a wide window your agents, todos and machines stay in a drawer beside
-the chat, and in a wider one a doc opens on its other side, so you can read
-it while the chat goes on.
+In a wide window all of it stays in a drawer beside the chat, and in a wider
+one a doc or a report opens on its other side, so you can read it while the
+chat goes on.
 
 ![A chat in a wide window: the agents, todos and machines in a drawer on its left](https://github.com/johnae/greed/releases/download/media/web-desktop.png)
 
 The marks beside a chat are the editor's: `›` you, `✓` done, `●` working,
 `◆` waits for you, `✗` failed, `…` a thought. What the agent does now is
 the last line, with how long it has taken.
+
+## Your assistant
+
+The page starts with [your assistant](agents.md#your-assistant), and everything that
+waits for you is at the top: questions, agents waiting for an answer, and reports.
+
+Type in the box to ask it something, and its answer opens as a chat. Asking is also
+how you get it to look after something: "every weekday at 8, tell me what I have to
+answer". It writes the job, and you get all of it to read before you say yes.
+
+Tap a report to read what it found and what it would do about it, each step with
+a `Do it`. `Do all` runs them together, but not those that can't be undone, which
+take a second tap each. If a report was written again while you read, the page shows
+the new one, and the buttons wait a moment.
+
+Tap a job to see what it did lately, pause it or have it look now. `Change it` starts
+a message for you to finish.
+
+With several machines paired, each has an assistant of its own that only knows its own
+machine. The page shows them together, says which machine something is from, and lets
+you pick who to ask. It remembers the last one. Nothing goes from one machine to
+another through it.
+
+## Your agents
 
 Tap an agent (Greed's own, one over ACP like Claude Code from `space i n`,
 or Claude Code in a terminal from `space i C`) to follow its transcript as
@@ -103,8 +127,8 @@ after its first step, once its hooks say where it keeps it.
 
 ### Questions
 
-Questions an agent asks you with its `ask` tool show at the top of the
-list with their choices and a box for your own words.
+Questions an agent asks you with its `ask` tool show at the top of your
+assistant's view with their choices and a box for your own words.
 
 What an agent without a chat in Greed wants to do, like Claude Code in a
 terminal running code in the editor, shows there too, with all of the code
@@ -265,7 +289,7 @@ the folder it makes on any https server and set `web-page` to its address.
 
 ## Notifications
 
-Tap Notify me at the top, and allow notifications. From then on the hub
+Tap Notify me above your agents, and allow notifications. From then on the hub
 tells the phone when something new waits for you (an agent asks, a
 question comes or a reminder goes off) and the page isn't on screen.
 This needs the page over https, as with `tailscale serve` or from

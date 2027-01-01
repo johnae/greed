@@ -23,6 +23,33 @@
     <p class="note problem" id="problem" hidden></p>
   </section>
 
+  <section class="view" id="assistant" aria-labelledby="assistant-title" hidden>
+    <header><h1 id="assistant-title">Assistant</h1></header>
+    <form class="ask-box" id="ask-box">
+      <textarea id="ask-text" rows="1" placeholder="Ask it something" aria-label="Ask your assistant"></textarea>
+      <select class="field" id="ask-of" aria-label="Which assistant" hidden></select>
+      <button type="submit" class="button" id="ask-send">Ask</button>
+    </form>
+    <p class="note" id="ask-note" role="status" hidden></p>
+    <p class="note problem" id="needs-note" role="alert" hidden></p>
+    <ol class="rows" id="needs" aria-label="What waits for you"></ol>
+    <p class="quiet" id="no-needs" hidden>Nothing waits for you.</p>
+    <h2>Jobs</h2>
+    <div id="tries" hidden>
+      <p class="quiet">It can look after things by itself and tell you what it finds. Ask for something like:</p>
+      <ul id="try-list"></ul>
+    </div>
+    <ul class="rows" id="job-list"></ul>
+    <div id="talks" hidden>
+      <h2>Conversations</h2>
+      <ol class="rows" id="talk-list"></ol>
+    </div>
+    <details id="away" hidden>
+      <summary>Put away</summary>
+      <ul class="rows" id="away-list"></ul>
+    </details>
+  </section>
+
   <section class="view" id="agents" aria-labelledby="agents-title">
     <header>
       <h1 id="agents-title">Agents</h1>
@@ -89,7 +116,7 @@
   </section>
   <p class="quiet" id="no-chat">Pick an agent to follow it here, or start a new one.</p>
 
-  <dialog id="docs" aria-labelledby="docs-title">
+  <dialog class="paper" id="docs" aria-labelledby="docs-title">
     <header>
       <button type="button" class="quiet-button" id="docs-back" hidden>Back</button>
       <h1 id="docs-title" tabindex="-1" autofocus></h1>
@@ -99,10 +126,21 @@
     <ul class="rows" id="docs-list" hidden></ul>
     <article class="doc" id="doc" tabindex="0" aria-labelledby="docs-title" hidden></article>
   </dialog>
+
+  <dialog class="paper" id="sheet-of-assistant" aria-labelledby="sheet-title">
+    <header>
+      <h1 id="sheet-title" tabindex="-1" autofocus></h1>
+      <button type="button" class="quiet-button" id="sheet-close">Close</button>
+    </header>
+    <article class="doc" id="sheet-body" tabindex="0" aria-labelledby="sheet-title"></article>
+    <p class="note problem" id="sheet-note" role="status" hidden></p>
+    <footer id="sheet-foot"></footer>
+  </dialog>
 </main>
 
 <footer class="statusline">
   <nav id="tabs" aria-label="Views">
+    <button type="button" class="pill tab" id="assistant-tab" data-view="assistant" hidden>assistant<span class="count" id="assistant-count"></span></button>
     <button type="button" class="pill tab" data-view="agents" aria-current="page">agents<span class="count" id="agent-count"></span></button>
     <button type="button" class="pill tab" data-view="todos">todos<span class="count" id="todo-count"></span></button>
     <button type="button" class="pill tab" data-view="machines">machines</button>

@@ -55,6 +55,18 @@ export function tapRows(list, rows, disabled) {
   }));
 }
 
+/**
+ * Draws `list` again with `items`. What you're at in it stays so, by its
+ * `data-key`; while you write in it, the list waits until you're done.
+ */
+export function refill(list, items) {
+  const focused = list.contains(document.activeElement) ? document.activeElement : null;
+  if (focused?.tagName === "INPUT") return;
+  list.replaceChildren(...items);
+  const key = focused?.dataset.key;
+  if (key) list.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+}
+
 /** Shows `text` in the line called `id`, or hides the line without any. */
 export function tell(id, text) {
   $(id).hidden = !text;
@@ -74,15 +86,22 @@ const MARKS = {
   failed: ["✗", "failed"],
   folded: ["…", "folded"],
   background: ["◌", "in the background"],
+  on: ["●", "on"],
 };
 
-/** The mark for `state`, called `label` when its own name doesn't say enough. */
+/**
+ * The mark for `state`, called `label` when its own name doesn't say enough,
+ * or nothing (null) when words beside it say it.
+ */
 export function mark(state, label) {
   const known = MARKS[state] ? state : "pending";
   const [glyph, name] = MARKS[known];
   const node = el("span", `mark ${known}`, glyph);
-  node.setAttribute("role", "img");
-  node.setAttribute("aria-label", label || name);
+  if (label === null) node.setAttribute("aria-hidden", "true");
+  else {
+    node.setAttribute("role", "img");
+    node.setAttribute("aria-label", label || name);
+  }
   return node;
 }
 

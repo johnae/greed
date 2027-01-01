@@ -124,6 +124,7 @@ main { flex: 1; min-height: 0; display: grid; }
 .sheet-head { display: none; }
 .view { display: none; flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px 24px; }
 [data-view="pair"] :where(#pair),
+[data-view="assistant"] :where(#assistant),
 [data-view="agents"] :where(#agents),
 [data-view="todos"] :where(#todos),
 [data-view="machines"] :where(#machines) { display: block; }
@@ -132,7 +133,7 @@ body:not([data-chat]) .chat { display: none; }
 .view > header, dialog > header { display: flex; align-items: center; gap: 8px; min-height: 48px; margin-bottom: 8px; }
 .view > header h1, dialog > header h1 { flex: 1; }
 /* In line with what's under it. */
-.view > :is(header, .quiet), #todo-list h2, #machines :is(h2, .quiet) { padding-left: calc(var(--gutter) - 16px); }
+.view > :is(header, .quiet), #assistant > :is(h2, .note), #talks h2, #tries .quiet, #todo-list h2, #machines :is(h2, .quiet) { padding-left: calc(var(--gutter) - 16px); }
 #no-chat { display: none; }
 
 .rows { list-style: none; margin: 0 -16px; padding: 0; }
@@ -208,6 +209,29 @@ button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 .option { background: var(--high); color: var(--text); }
 .option.picked { box-shadow: inset 0 0 0 2px var(--accent); }
 .own-words { background: var(--bg); }
+
+/* Your assistant: what you ask it, what waits for you, its jobs. */
+.ask-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: flex-end;
+  margin: 0 0 8px;
+  padding: 5px;
+  border-left: 3px solid var(--you);
+  border-radius: 0 12px 12px 0;
+  background: var(--high);
+}
+.ask-box:has(textarea:focus-visible) { outline: 2px solid var(--accent); }
+.ask-box textarea { flex: 1 1 10rem; min-width: 0; min-height: 44px; max-height: 30dvh; padding: 9px 6px 9px 12px; border: 0; outline: none; background: none; resize: none; line-height: 26px; }
+.ask-box .field { width: auto; max-width: 50%; background: var(--bg); font-size: 14px; }
+#needs .row .says { color: var(--muted); }
+#needs .row.waiting .says { color: var(--waiting); }
+.mark.on { color: var(--done); }
+#try-list { list-style: none; margin: 0; padding: 0 0 0 calc(var(--gutter) - 16px); }
+.try { display: block; width: 100%; min-height: 44px; margin-bottom: 8px; padding: 9px 14px; border: 0; border-radius: 8px; background: var(--raised); text-align: left; }
+#away { margin-top: 20px; }
+#away > summary { min-height: 44px; padding: 9px 0 9px calc(var(--gutter) - 16px); color: var(--muted); }
 
 .session { display: flex; flex-direction: column; padding: 8px 16px 8px var(--gutter); }
 .session .name { font-family: var(--mono); font-size: 15px; }
@@ -341,7 +365,7 @@ ul.plan { list-style: none; margin: 0; padding: 0; }
 .question .flagged { color: var(--waiting); font-size: 14px; }
 .question .whole { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* In the order it's written, whatever script it's in. */
-.question .command { direction: ltr; unicode-bidi: bidi-override; }
+:is(.question, .step) .command { direction: ltr; unicode-bidi: bidi-override; }
 .question .covers { margin: 8px 0 4px; font-size: 14px; }
 .question .options { margin-top: 12px; }
 .question .chosen { color: var(--muted); font-size: 14px; }
@@ -365,9 +389,31 @@ ul.plan { list-style: none; margin: 0; padding: 0; }
 .doc-card .name { font-weight: 600; overflow-wrap: anywhere; }
 .doc-card .about { color: var(--muted); font: 13px/20px var(--mono); }
 .doc-card .sign { flex: none; color: var(--accent); font-family: var(--mono); }
-#docs { height: 100dvh; border-radius: 0; background: var(--bg); }
+.paper { height: 100dvh; border-radius: 0; background: var(--bg); }
 #docs-back { margin-left: -16px; }
-#docs-close { margin-right: -16px; }
+.paper > header > .quiet-button:last-child { margin-right: -16px; }
+/* A report or a job of your assistant's: read on top, what you can do
+   about it at the bottom, under your thumb. */
+#sheet-foot { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px -16px 0; padding: 12px 16px 0; border-top: 1px solid var(--rule); }
+#sheet-foot:empty { display: none; }
+#sheet-note { margin-top: 16px; }
+#sheet-body .headline { margin: 0 0 2px; font-size: 24px; line-height: 1.3; }
+#sheet-body > .where { margin-bottom: 18px; }
+#sheet-body .about { margin: 30px 0 8px; font-size: 17px; line-height: 1.5; }
+.state-of, .went { display: flex; }
+.state-of .mark, .went .mark { width: auto; margin-right: 10px; }
+.to-do { margin: 0; padding: 0 !important; list-style: none; counter-reset: step; }
+.to-do .step { position: relative; margin: 0; padding: 14px 0 16px 28px; border-top: 1px solid var(--rule); counter-increment: step; }
+.to-do .step::before { content: counter(step) "."; position: absolute; left: 0; color: var(--muted); }
+#sheet-body .step p { margin: 0 0 6px; }
+.step .does { font-weight: 600; }
+.step .why { color: var(--muted); }
+.step .warning, .went.failed { color: var(--failed); }
+.step .act { margin-top: 6px; }
+#sheet-body .whole { margin: 8px 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#sheet-body .log { margin: 0; padding: 0; list-style: none; font: 13px/1.6 var(--mono); color: var(--muted); }
+.log li { display: flex; gap: 12px; }
+.log .when { flex: none; }
 .doc { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -16px -12px; padding: 4px 16px 48px; font-size: 17px; line-height: 1.6; overflow-wrap: anywhere; }
 .doc:focus-visible { outline-offset: -2px; }
 .doc p { margin-bottom: 14px; }
@@ -574,24 +620,26 @@ dialog.small { height: fit-content; max-height: 70dvh; }
   .views { overflow-y: auto; background: var(--sunk); }
   body:not([data-view="pair"]) .view:not(#pair) { display: block; flex: none; overflow: visible; padding-block: 8px 16px; }
   .view > header { min-height: 44px; margin-bottom: 0; }
-  .view > header h1, :is(#machines, #todo-list) h2 { font: 14px/22px var(--mono); color: var(--muted); }
+  .view > header h1, :is(#assistant, #machines, #todo-list) h2 { font: 14px/22px var(--mono); color: var(--muted); }
   :is(#machines, #todo-list) h2 { margin-top: 8px; color: var(--text); }
   .view > header :is(.button, .quiet-button) { padding: 0 4px; background: none; }
   .view > header .button { color: var(--accent); }
   .row.waiting:not([aria-current]), .ask { background: none; }
+  .also { display: none; }
+  .ask-box { margin-top: 4px; }
   .statusline nav { display: none; }
   .chat, #no-chat { grid-area: 1 / 2; border-left: 3px solid var(--accent); }
   body:not([data-chat], [data-view="pair"]) #no-chat { display: block; margin: 0; padding: 20px var(--gutter); border-color: transparent; }
   .statusline { height: 40px; border-top: 1px solid var(--rule); }
   dialog { margin: auto; border-radius: 14px; }
-  #docs { width: min(94vw, 50rem); height: 92dvh; border-radius: 14px; padding-inline: 32px; }
+  .paper { width: min(94vw, 50rem); height: 92dvh; border-radius: 14px; padding-inline: 32px; }
   .doc { margin-inline: -32px; padding-inline: 32px; }
   .views button.row:hover, .project:hover:enabled { background: var(--high); }
 }
 /* And with room for three, a doc beside the chat. */
 @media (min-width: 1200px) {
-  main:has(> #docs[open]:not(:modal)) { grid-template-columns: 300px minmax(0, 1fr) 430px; }
-  #docs:not(:modal) {
+  main:has(> .paper[open]:not(:modal)) { grid-template-columns: 300px minmax(0, 1fr) 430px; }
+  .paper:not(:modal) {
     position: static;
     grid-area: 1 / 3;
     width: auto;
@@ -601,8 +649,8 @@ dialog.small { height: fit-content; max-height: 70dvh; }
     border-radius: 0;
     background: var(--sunk);
   }
-  #docs:not(:modal) h1 { font: 14px/22px var(--mono); color: var(--muted); }
-  #docs:not(:modal) :is(pre, code, .copy) { background: var(--bg); }
+  .paper:not(:modal) h1 { font: 14px/22px var(--mono); color: var(--muted); }
+  .paper:not(:modal) :is(pre, code, .copy) { background: var(--bg); }
 }
 @media (max-width: 899px) {
   body[data-chat]:not([data-sheet]) .views { display: none; }
@@ -625,11 +673,25 @@ dialog.small { height: fit-content; max-height: 70dvh; }
   .sheet-head .tab { padding: 0 4px; border-radius: 0; background: none; }
   .sheet-head .tab[aria-current] { color: var(--text); font-weight: 600; }
   .sheet-head .tab .count { color: var(--waiting); }
+  .sheet-head:has(#assistant-tab:not([hidden])) { font-size: 13px; }
+  .sheet-head:has(#assistant-tab:not([hidden])) nav { gap: 6px; }
   .sheet-head .new { margin-left: auto; color: var(--accent); font-weight: 600; }
 }
 /* No room to say what the number is of; its name still does. */
 @media (max-width: 599px) {
   .wide { display: none; }
+  /* With the assistant's there's no room for the machine as well, unless
+     it's gone. */
+  .statusline:has(#assistant-tab:not([hidden])) .tab { padding: 0 9px; }
+  body:not([data-chat]) .statusline:has(#assistant-tab:not([hidden])) .host.live { display: none; }
+}
+@media (max-width: 419px) {
+  /* Four views with their numbers, on the smallest phones too. */
+  .statusline:has(#assistant-tab:not([hidden])) { padding: 0 6px; font-size: 13px; }
+  .statusline:has(#assistant-tab:not([hidden])) .tab { gap: 4px; padding: 0 7px; }
+  [data-sheet] .sheet-head:has(#assistant-tab:not([hidden])) { padding: 0 6px 0 10px; }
+  .sheet-head:has(#assistant-tab:not([hidden])) nav { gap: 0; }
+  .sheet-head:has(#assistant-tab:not([hidden])) .tab { gap: 3px; padding: 0 3px; }
 }
 /* With the keyboard up on a small screen, the chat and the box get what room
    there is. */

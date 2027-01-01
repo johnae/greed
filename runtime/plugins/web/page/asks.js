@@ -21,9 +21,9 @@ const sent = new Set();
 
 function choicesOf(asked, who) {
   const item = el("li", "ask");
-  item.append(el("p", "question", asked.title), el("p", "where", who));
-  if (asked.why) item.append(el("p", "asked why", asked.why));
-  if (asked.warning) item.append(el("p", "warning", asked.warning));
+  item.append(el("p", "question", visible(asked.title)), el("p", "where", who));
+  if (asked.why) item.append(el("p", "asked why", visible(asked.why)));
+  if (asked.warning) item.append(el("p", "warning", visible(asked.warning)));
   // As it's written: Markdown would show a link without where it goes.
   if (asked.shows) item.append(el("pre", "whole", visible(asked.shows)));
   const row = el("div", "options asked");
@@ -33,11 +33,13 @@ function choicesOf(asked, who) {
   const [question] = asked.questions;
   for (const choice of question.choices) {
     const main = choice === question.choices[0] && choice !== asked.refuses;
-    row.append(button(main ? "option allow" : "option", choice, () => {
+    const answer = button(main ? "option allow" : "option", choice, () => {
       if (!send({ type: "reply", ask: asked.key, answers: { [question.id]: choice } })) return;
       sent.add(asked.key);
       disable();
-    }));
+    });
+    answer.dataset.key = `${asked.key}|${choice}`;
+    row.append(answer);
   }
   if (sent.has(asked.key)) disable();
   else settled(shown, asked.key, [...row.children]);
@@ -61,6 +63,7 @@ export function askForm(asked, who) {
         for (const other of row.children) mark(other, other === option);
         own.value = "";
       });
+      option.dataset.key = `${asked.key}|${q.id}|${choice}`;
       mark(option, draft[q.id] === choice);
       row.append(option);
     }
@@ -92,6 +95,7 @@ export function askForm(asked, who) {
       submit.textContent = "Sending…";
     }
   });
+  submit.dataset.key = asked.key;
   item.append(submit);
   return item;
 }

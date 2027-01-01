@@ -1456,3 +1456,88 @@ test("a question that only its choices answer keeps them, and why it's asked", f
 	hub.sessions, hub.answer = sessions, answer
 	assert(ok, tostring(err))
 end)
+
+test("the page gets what the assistant has, and has it do only what it offers", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local assistant: any = require("@assistant")
+	local sessions, call = hub.sessions, assistant.call
+	local has = {
+		name = "Assistant",
+		jobs = {},
+		reports = { { id = "r1", title = "Disk b is full", job = "disks", at = 5, open = 1 } },
+	}
+	local faked: any = hub
+	faked.sessions = function(): any
+		return {
+			{ session = assistant.SESSION, status = { assistant = has } },
+			{
+				session = assistant.SESSION,
+				machine = "eris",
+				via = "eris",
+				status = { assistant = has },
+			},
+			{
+				session = assistant.SESSION,
+				machine = require("@agent").host().name,
+				via = "namesake",
+				status = { assistant = { name = "Another", jobs = {}, reports = {} } },
+			},
+		}
+	end
+	local called: { any } = {}
+	local let_go: string? = nil
+	assistant.call = function(method: string, params: any): (any, string?)
+		if method == "assistant/ready" then
+			if let_go then
+				web.devices.revoke(let_go)
+			end
+			return true, nil
+		end
+		table.insert(called, { method = method, params = params })
+		if method == "assistant/ask" then
+			return { id = "agent-session:7" }, nil
+		elseif method == "assistant/run" then
+			return nil, "the report changed since you opened it: read it again"
+		end
+		return { id = params.id }, nil
+	end
+	local ok, err = pcall(function()
+		captured(function(sent)
+			local function asked(what: string, params: any): any
+				web.receive(1, message({ type = "assistant", n = 3, what = what, params = params }))
+				return sent[1][#sent[1]]
+			end
+			assert(asked("report", { id = "r1" }).type == "error" and #called == 0, "not signed in")
+			web.closed(1)
+			web.receive(2, message({ type = "pair", code = web.devices.code(), name = "phone" }))
+			assert(sent[2][1].assistant == "Assistant", "what it's called")
+			sent[1], sent[2] = sent[2], nil
+			web.receive(1, message({ type = "hello", token = sent[1][1].token }))
+
+			local shown = web.snapshot()
+			assert(shown.machines[1].assistant == has, "this machine's")
+			assert(shown.machines[2].assistant == nil, "and only this machine's")
+			assert(web.waiting(shown)["report:r1\n5"], "a report waits for you")
+			has.reports[1].done = true
+			assert(not web.waiting(shown)["report:r1\n5"], "until you put it away")
+
+			local got = asked("ask", { question = "what broke?", about = { id = "x" } })
+			assert(got.n == 3 and string.find(got.opens, "agent-session:7", 1, true), got.why)
+			assert(called[1].params.about == nil, "only the question goes along")
+			assert(web.places[got.opens].place.session == assistant.SESSION, "to open at once")
+			got = asked("report", { id = "r1" })
+			assert(got.got.id == "r1" and got.opens == nil, got.why)
+			got = asked("run", { id = "r1", rev = 1 })
+			assert(got.got == nil and string.find(got.why, "read it again", 1, true), got.why)
+			local before = #called
+			assert(asked("ready", {}).why and asked("../object/run", {}).why, "nothing else")
+			assert(asked("report", "r1").why and #called == before, "nor anything odd")
+
+			let_go = sent[1][1].device.id
+			asked("run", { id = "r1", rev = 1 })
+			assert(#called == before, "nor for a device let go while its session starts")
+		end)
+	end)
+	faked.sessions, assistant.call = sessions, call
+	assert(ok, tostring(err))
+end)

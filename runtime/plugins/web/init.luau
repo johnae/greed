@@ -16,6 +16,7 @@ local agent = require("@agent")
 local picker = require("@picker")
 local projects = require("@projects")
 local theme = require("@theme")
+local assistant = require("@assistant")
 local anywhere = require("@self/anywhere")
 local devices = require("@self/devices")
 local push = require("@self/push")
@@ -225,7 +226,14 @@ export type Session = {
 
 --- A machine as the page shows it, its sessions by name. By its `id` a page
 --- paired with several machines knows one that more than one of them reaches.
-export type Machine = { id: string?, name: string, here: boolean, sessions: { Session } }
+--- `assistant` is what this machine's assistant has: its jobs and reports.
+export type Machine = {
+	id: string?,
+	name: string,
+	here: boolean,
+	sessions: { Session },
+	assistant: { [string]: any }?,
+}
 
 local function text_or_nil(value: any): string?
 	return if type(value) == "string" and value ~= "" then value else nil
@@ -414,11 +422,19 @@ function M.snapshot(): {
 		end
 		local found = by[machine]
 		if found == nil then
-			found = { id = id, name = machine, here = machine == here, sessions = {} }
+			found = { id = id, name = machine, here = machine == here, sessions = {} } :: Machine
 			by[machine] = found
 			table.insert(machines, found)
 		end
 		found.id = found.id or id
+		-- Another machine may be called the same; what it has isn't this one's to act on.
+		if
+			place.machine == nil
+			and session == assistant.SESSION
+			and type(status.assistant) == "table"
+		then
+			found.assistant = status.assistant
+		end
 		table.insert(found.sessions, session_of(session, status, place, machine))
 	end
 	local me = greed.session.current()
@@ -986,6 +1002,44 @@ function M.reply(connection: number, message: { [string]: any })
 	end
 end
 
+-- What the page may have the assistant of this machine do, by the session
+-- method's name after `assistant/`.
+local ASSISTS =
+	{ ask = true, report = true, run = true, done = true, job = true, ["job-do"] = true }
+
+--- Has this machine's assistant do something, as you, for `connection`:
+--- `{ type = "assistant", n, what, params }`, `what` being one of its session
+--- methods (the assistant plugin's methods.luau) or `ask` with a `question`. It
+--- hears `{ type = "assistant", n, got }`, with `opens`, the key of the
+--- conversation when there's one to open, or `why` not.
+function M.assist(connection: number, message: { [string]: any })
+	local what, params = tostring(message.what), message.params
+	local device = signed[connection]
+	local got: any, why: string? = nil, nil
+	if not ASSISTS[what] or type(params) ~= "table" then
+		why = "Greed doesn't know that"
+	else
+		-- Starting its session takes a while, and the device may be let go meanwhile.
+		assistant.call("assistant/ready", {})
+		if not devices.paired(device.id) then
+			return
+		end
+		-- Asked from here, it's about nothing in particular.
+		got, why = assistant.call(
+			`assistant/{what}`,
+			if what == "ask" then { question = params.question } else params
+		)
+	end
+	local id = if type(got) ~= "table" then nil elseif what == "ask" then got.id else got.run
+	send(connection, {
+		type = "assistant",
+		n = message.n,
+		got = if type(got) == "table" then got else nil,
+		why = why,
+		opens = if type(id) == "string" then begin({ session = assistant.SESSION }, id) else nil,
+	})
+end
+
 -- What a device hears as it signs in, `type` being "paired" or "welcome".
 -- One from anywhere keeps `relays`, so it finds the machine after
 -- `web-relay` changed, as long as one it knew is still there.
@@ -1009,6 +1063,8 @@ local function greeting(type: string, device: devices.Device): { [string]: any }
 		unqueue = true,
 		-- And the themes the page can pick from.
 		themes = true,
+		-- And what this machine's assistant is called, which it can ask.
+		assistant = assistant.name(),
 	}
 end
 
@@ -1077,6 +1133,8 @@ function M.receive(connection: number, text: string)
 		M.folders(connection, message)
 	elseif message.type == "themes" then
 		send(connection, { type = "themes", themes = greed.json.array(M.themes()) })
+	elseif message.type == "assistant" then
+		M.assist(connection, message)
 	elseif message.type == "new" then
 		M.start(connection, message)
 	elseif
@@ -1208,7 +1266,8 @@ function M.subscribe(connection: number, endpoint: any)
 end
 
 --- What waits for you in `status` (a snapshot), one key for each thing:
---- an agent waiting or asking something, and questions asked on a page.
+--- an agent waiting or asking something, questions asked on a page, and
+--- the assistant's reports, again when one's written anew.
 function M.waiting(status: { machines: { Machine } }): { [string]: boolean }
 	local out: { [string]: boolean } = {}
 	for _, machine in status.machines do
@@ -1221,6 +1280,12 @@ function M.waiting(status: { machines: { Machine } }): { [string]: boolean }
 			end
 			for _, asked in session.asking do
 				out[asked.key] = true
+			end
+		end
+		local reports = if machine.assistant then machine.assistant.reports else nil
+		for _, report in (if type(reports) == "table" then reports else {}) :: { any } do
+			if not report.done then
+				out[`report:{report.id}\n{report.at}`] = true
 			end
 		end
 	end

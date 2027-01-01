@@ -1,10 +1,11 @@
-// The web page: connects to your machines (hubs.js) and shows your agents on
-// every machine, your todos, and the machines. Opening an agent is chat.js,
-// starting one start.js.
+// The web page: connects to your machines (hubs.js) and shows your
+// assistants, your agents on every machine, your todos, and the machines.
+// Opening an agent is chat.js, starting one start.js.
 
 import * as asks from "./asks.js";
+import * as assistant from "./assistant.js";
 import * as chat from "./chat.js";
-import { $, ago, basename, button, el, mark, onMachine, tell, tilde } from "./dom.js";
+import { $, ago, basename, button, el, mark, onMachine, refill, tell, tilde } from "./dom.js";
 import { pairingOf } from "./connect.js";
 import * as hubs from "./hubs.js";
 import * as push from "./push.js";
@@ -51,7 +52,7 @@ const ORDER = { waiting: 0, working: 1 };
 // A line of Markdown as plain words.
 const plain = (text) => text.replace(/^[#>\s-]+/, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`]/g, "");
 
-function agentRow({ agent, about, state, away }) {
+function agentRow({ agent, about, state, away, its }) {
   const item = el("li");
   const row = agent.key ? button("row", undefined, () => openAgent(agent.key, about)) : el("div", "row");
   row.classList.add(state || "idle");
@@ -68,7 +69,8 @@ function agentRow({ agent, about, state, away }) {
     : agent.said ? plain(agent.said) : "";
   body.append(top);
   if (says) body.append(el("span", state === "working" ? "says wave" : "says", says));
-  body.append(el("span", "where", onMachine(about.project, about.machine)));
+  // Under your assistant's own, whose it is says itself.
+  if (!its || about.machine) body.append(el("span", "where", onMachine(about.project, about.machine)));
   row.append(mark(state || "idle"), body);
   item.append(row);
   return item;
@@ -101,6 +103,7 @@ function render() {
   showLink(machines);
   const paired = hubs.list();
   $("paired-list").replaceChildren(...paired.map(pairedRow));
+  assistant.linked(paired);
   if (paired.length === 0) {
     if (document.body.dataset.view !== "pair") showPairing();
     return;
@@ -108,19 +111,26 @@ function render() {
   todos.draw();
   // Nothing to show until one said what it has.
   if (machines.length === 0) return;
-  if (document.body.dataset.view === "pair") show("agents");
+  const { view } = document.body.dataset;
+  if (view === "pair" || !arrived || (view === "assistant" && !assistant.there())) show(home());
+  arrived = true;
   themes.begin(hubs.colors());
   const several = machines.length > 1;
   const agents = [];
+  // Those you talk to your assistants in, which are theirs rather than a
+  // project's.
+  const talks = [];
   const forms = [];
   for (const machine of machines) {
     for (const session of machine.sessions) {
-      const project = session.root && !session.service ? basename(session.root) : session.name;
+      const its = assistant.isIts(machine, session.name);
+      const project = its ? assistant.nameOf(machine.hub)
+        : session.root && !session.service ? basename(session.root) : session.name;
       const place = { project, machine: several ? machine.name : null };
       for (const agent of session.agents) {
         const state = machine.away ? "idle" : agent.question ? "waiting" : agent.status;
         const about = { label: agent.label, ...place };
-        agents.push({ agent, state, about, away: machine.away });
+        (its ? talks : agents).push({ agent, state, about, away: machine.away, its });
         if (agent.key && agent.key === chat.current()) chat.renamed(about);
       }
       const who = onMachine(project, place.machine);
@@ -129,8 +139,9 @@ function render() {
   }
   // The one open may be reached through another machine by now.
   const open = chat.current();
-  if (open && !agents.some((one) => one.agent.key === open)) {
-    const now = agents.find((one) => one.agent.key && hubs.isSame(one.agent.key, open));
+  const all = [...talks, ...agents];
+  if (open && !all.some((one) => one.agent.key === open)) {
+    const now = all.find((one) => one.agent.key && hubs.isSame(one.agent.key, open));
     if (now) {
       history.replaceState({ ...history.state, agent: now.agent.key, about: now.about }, "");
       chat.moved(now.agent.key, now.about);
@@ -138,19 +149,24 @@ function render() {
     }
   }
   const rank = (one) => (one.away ? 3 : ORDER[one.state] ?? 2);
-  agents.sort((a, b) => rank(a) - rank(b) || (b.agent.since || 0) - (a.agent.since || 0));
-  // Not while you write an answer in it: the list waits until you're done.
-  const focused = $("agent-list").contains(document.activeElement) ? document.activeElement : null;
-  if (focused?.tagName !== "INPUT") {
-    $("agent-list").replaceChildren(...forms, ...agents.map(agentRow));
-    const key = focused?.dataset.key;
-    if (key) $("agent-list").querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
-  }
-  $("no-agents").hidden = agents.length + forms.length > 0;
+  for (const some of [agents, talks]) some.sort((a, b) => rank(a) - rank(b) || (b.agent.since || 0) - (a.agent.since || 0));
+  const asking = all.filter((one) => one.state === "waiting");
+  // All that needs you is with your assistant, where there is one.
+  const first = assistant.there();
+  const also = first ? asking.map((one) => {
+    const item = agentRow(one);
+    // With the lists side by side it's in its own already.
+    item.classList.add("also");
+    return item;
+  }) : [];
+  assistant.draw(machines, first ? [...forms, ...also] : [], talks.map(agentRow));
+  refill($("agent-list"), [...(first ? [] : forms), ...agents.map(agentRow)]);
+  $("no-agents").hidden = agents.length + (first ? 0 : forms.length) > 0;
 
-  const asking = agents.filter((one) => one.state === "waiting");
-  const waiting = forms.length + asking.length;
-  $("agent-count").textContent = waiting > 0 ? `◆${waiting}` : "";
+  const waiting = forms.length + asking.length + (first ? assistant.count() : 0);
+  const count = (n) => (n > 0 ? `◆${n}` : "");
+  $("assistant-count").textContent = count(waiting);
+  $("agent-count").textContent = count(agents.filter((one) => one.state === "waiting").length + (first ? 0 : forms.length));
   chat.others(waiting - asking.filter((one) => one.agent.key === chat.current()).length);
   document.title = waiting > 0 ? `(${waiting}) Greed` : "Greed";
 
@@ -167,6 +183,13 @@ function render() {
 }
 
 // Views -------------------------------------------------------------------
+
+// Whether the page went to the view it starts at, and the one an agent was
+// opened from, to come back to.
+let arrived = false;
+let from = null;
+
+const home = () => (assistant.there() ? "assistant" : "agents");
 
 function show(view) {
   document.body.dataset.view = view;
@@ -188,6 +211,7 @@ function openAgent(key, about) {
     closeSheet();
     return;
   }
+  from = document.body.dataset.view;
   // One step back is always the list.
   if (chat.current()) history.replaceState(state, "");
   else history.pushState(state, "");
@@ -234,18 +258,25 @@ function closeSheet() {
   history.back();
 }
 
+// Whether the one open is a conversation with an assistant.
+const talksNow = () => $("talk-list").querySelector("[aria-current]") !== null;
+
+// Goes to `view`, which comes up over the chat when one is open on a phone.
+function raise(view) {
+  show(view);
+  if (sheet || wide.matches || !chat.current()) return;
+  history.pushState({ ...history.state, sheet: true }, "");
+  setSheet(true);
+}
+
 // The pill that says how the agent is doing leads to the others.
 $("chat-state").addEventListener("click", () => {
   if (sheet) {
     closeSheet();
     return;
   }
-  show("agents");
-  if (!wide.matches) {
-    history.pushState({ ...history.state, sheet: true }, "");
-    setSheet(true);
-  }
-  const list = $("agent-list");
+  raise(talksNow() ? "assistant" : "agents");
+  const list = $(talksNow() ? "talk-list" : "agent-list");
   (list.querySelector("[aria-current]") ?? list.querySelector("button"))?.focus();
 });
 $("main").addEventListener("click", ({ target }) => {
@@ -258,14 +289,19 @@ document.addEventListener("keydown", (event) => {
 wide.addEventListener("change", closeSheet);
 $("sheet-new").addEventListener("click", () => $("new-open").click());
 
-for (const tab of document.querySelectorAll(".tab")) tab.addEventListener("click", () => show(tab.dataset.view));
+for (const tab of document.querySelectorAll(".tab")) {
+  tab.addEventListener("click", () => {
+    arrived = true;
+    show(tab.dataset.view);
+  });
+}
 
 // Shows what the step `state` of the history is.
 function step(state) {
   setSheet(Boolean(state?.sheet) && !wide.matches);
   if (!state?.agent) {
-    // Whatever was looked at in the sheet, a phone goes back to the agents.
-    if (chat.current() && !wide.matches) show("agents");
+    // Whatever was looked at in the sheet, a phone goes back to the list.
+    if (chat.current() && !wide.matches) show(from ?? home());
     chat.close();
   } else if (!chat.current() || (!state.sheet && state.agent !== chat.current())) {
     // The sheet comes up over the agent open now, also when another was picked
@@ -301,10 +337,11 @@ setInterval(() => {
 // What the hubs say -------------------------------------------------------
 
 function heard(message) {
-  if (start.heard(message) || chat.heard(message) || themes.heard(message)) return;
+  if (assistant.heard(message) || start.heard(message) || chat.heard(message) || themes.heard(message)) return;
   const { type, of, hub } = message;
   if (type === "paired" || type === "welcome") {
     push.signedIn(hub, message.device);
+    assistant.welcomed(hub, message);
     chat.welcomed(hub, message);
     themes.welcomed(hub, message);
     hubs.send({ type: "visible", visible: isShown(), hub });
@@ -319,13 +356,18 @@ function heard(message) {
     if (of === "todo-add") todos.added();
   } else if (type === "done" && of === "reply") {
     asks.answered(message.ask);
-    tell("list-note", null);
+    answerProblem(null);
   } else if (type === "error" && todos.isTodoWrite(of)) todos.todoProblem(message.message);
   else if (type === "error" && of === "push") push.showNotify("Can't notify here");
   else if (type === "error" && message.ask !== undefined) {
-    tell("list-note", message.message);
+    answerProblem(message.message);
     asks.sendAgain();
   } else if (type === "error" && (message.kind === "unpaired" || message.kind === "refused")) refused(message);
+}
+
+// Says by the questions why an answer didn't go, or with null that one did.
+function answerProblem(text) {
+  tell(assistant.there() ? "needs-note" : "list-note", text);
 }
 
 // The hub of a machine doesn't let this page in.
@@ -340,6 +382,7 @@ function refused({ hub, kind, message }) {
 
 for (const part of [asks, push, themes, todos]) part.setup(hubs.send);
 chat.setup(hubs.send, openAgent);
+assistant.setup(hubs.send, openAgent, () => raise("assistant"));
 start.setup(hubs.send, hubs.sendAll, openAgent);
 hubs.start(deviceName(), heard, render);
 // Reloaded with an agent open: open it again; it's followed once connected.
