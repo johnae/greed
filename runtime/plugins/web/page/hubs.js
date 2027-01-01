@@ -119,7 +119,7 @@ export function machines() {
   return all.sort((a, b) => b.here - a.here || (a.here ? at.indexOf(a.hub) - at.indexOf(b.hub) : a.name.localeCompare(b.name)));
 }
 
-/** The colours to show the page in: those of the first machine that has some. */
+/** The colours of the editor on the first machine that says some. */
 export function colors() {
   const all = [...hubs.values()].filter((hub) => hub.status?.colors);
   return (all.find((hub) => hub.signedIn) ?? all[0])?.status.colors;

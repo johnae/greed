@@ -15,6 +15,7 @@ local hub = require("@hub")
 local agent = require("@agent")
 local picker = require("@picker")
 local projects = require("@projects")
+local theme = require("@theme")
 local anywhere = require("@self/anywhere")
 local devices = require("@self/devices")
 local push = require("@self/push")
@@ -344,18 +345,37 @@ local COLORS: { [string]: { style: string, field: "fg" | "bg" } } = {
 	glow = { style = "ui.glow", field = "fg" },
 }
 
---- The colours of the theme in use, for the page to look like the editor;
---- nil for a theme that leaves them to the terminal, which the page can't
---- see.
-function M.colors(): { [string]: string }?
+-- The page's colours, `style` giving the theme's styles by name; nil when it
+-- leaves them to the terminal, which the page can't see.
+local function colors_from(style: (name: string) -> any): { [string]: string }?
 	local out: { [string]: string } = {}
 	for name, from in COLORS do
-		local entry: any = greed.theme.get(from.style)
+		local entry = style(from.style)
 		local color = entry and ((entry.gui and entry.gui[from.field]) or entry[from.field])
 		if type(color) ~= "string" or not string.match(color, "^#%x%x%x%x%x%x$") then
 			return nil
 		end
 		out[name] = color
+	end
+	return out
+end
+
+--- The colours of the theme in use, which a page new here starts out with.
+function M.colors(): { [string]: string }?
+	return colors_from(greed.theme.get)
+end
+
+--- Every theme the page can show itself in, by name.
+function M.themes(): { { name: string, colors: { [string]: string } } }
+	local out = {}
+	for _, name in theme.list() do
+		local styles = theme.styles(name)
+		local colors = colors_from(function(style)
+			return styles[style]
+		end)
+		if colors then
+			table.insert(out, { name = name, colors = colors })
+		end
 	end
 	return out
 end
@@ -987,6 +1007,8 @@ local function greeting(type: string, device: devices.Device): { [string]: any }
 		-- And the images and videos in them.
 		doc_files = true,
 		unqueue = true,
+		-- And the themes the page can pick from.
+		themes = true,
 	}
 end
 
@@ -1053,6 +1075,8 @@ function M.receive(connection: number, text: string)
 		M.list_projects(connection)
 	elseif message.type == "folders" then
 		M.folders(connection, message)
+	elseif message.type == "themes" then
+		send(connection, { type = "themes", themes = greed.json.array(M.themes()) })
 	elseif message.type == "new" then
 		M.start(connection, message)
 	elseif

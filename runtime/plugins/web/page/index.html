@@ -56,6 +56,9 @@
     <h2>Paired with this page</h2>
     <ul class="rows" id="paired-list"></ul>
     <p class="quiet">To add another machine, run <code>:web-pair</code> there and open its link here.</p>
+    <h2>Theme</h2>
+    <p class="quiet">For this browser only. Your editor keeps its own.</p>
+    <button type="button" class="button" id="themes-open">Pick a theme</button>
   </section>
   </div>
 
@@ -141,6 +144,15 @@
   <p class="note" id="choose-about" hidden></p>
   <ul class="rows" id="choose-list"></ul>
   <p class="quiet" id="choose-none" hidden></p>
+</dialog>
+
+<dialog id="themes" class="small" aria-labelledby="themes-title">
+  <header>
+    <h1 id="themes-title" tabindex="-1" autofocus>Theme</h1>
+    <button type="button" class="quiet-button" id="themes-close">Close</button>
+  </header>
+  <ul class="rows" id="theme-list"></ul>
+  <p class="quiet" id="theme-none" hidden></p>
 </dialog>
 
 <dialog id="background" class="small" aria-labelledby="background-title">

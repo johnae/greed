@@ -880,6 +880,37 @@ test("the page gets the theme's colours, unless they're the terminal's", functio
 	assert(none == nil, "the terminal's own aren't known")
 end)
 
+test("the page picks from the machine's themes, in the colours the editor has them in", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local theme = require("@theme")
+	local before = theme.current()
+	local styles: any = { ["ui.text"] = { bg = "#010203" } }
+	theme.define("web-test", { inherits = "nord", styles = styles })
+	local said: any = nil
+	captured(function(sent, _)
+		web.receive(1, message({ type = "pair", code = web.devices.code(), name = "phone" }))
+		assert(sent[1][1].themes, "it says it has them")
+		web.receive(1, message({ type = "themes" }))
+		said = sent[1][#sent[1]]
+	end)
+	assert(said.type == "themes", said.type)
+	local by: { [string]: any } = {}
+	for _, one in said.themes do
+		by[one.name] = one.colors
+	end
+	assert(theme.current() == before, "the editor keeps its own")
+	assert(by.default == nil, "the terminal's own aren't known")
+	assert(by["web-test"] and by["web-test"].bg == "#010203", "one a plugin added")
+	for name, colors in by do
+		theme.use(name)
+		local worn = assert(web.colors(), name)
+		for color, value in worn do
+			assert(colors[color] == value, `{name}'s {color}: {colors[color]}, in use {value}`)
+		end
+	end
+	theme.use(before)
+end)
+
 test("questions asked on a page are answered from the page", function(t)
 	web.devices.dirs.data = t:tempdir()
 	local hub = require("@hub")

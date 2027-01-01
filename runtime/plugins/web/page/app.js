@@ -4,11 +4,12 @@
 
 import * as asks from "./asks.js";
 import * as chat from "./chat.js";
-import { $, ago, basename, button, el, keep, kept, mark, onMachine, tell, tilde } from "./dom.js";
+import { $, ago, basename, button, el, mark, onMachine, tell, tilde } from "./dom.js";
 import { pairingOf } from "./connect.js";
 import * as hubs from "./hubs.js";
 import * as push from "./push.js";
 import * as start from "./start.js";
+import * as themes from "./themes.js";
 import * as todos from "./todos.js";
 
 function deviceName() {
@@ -41,39 +42,6 @@ function showLink(machines) {
 function showPairing(problem) {
   document.body.dataset.view = "pair";
   tell("problem", problem);
-}
-
-// The colours -----------------------------------------------------------
-//
-// The theme the editor uses, kept so the page opens in it next time; the
-// stylesheet's own until one is known.
-
-const COLORS = ["bg", "text", "raised", "high", "sunk", "rule", "accent", "idle", "host", "you", "working", "waiting", "done", "failed", "glow"];
-
-// Whether `colors` are colours for the page, and nothing else.
-const wearable = (colors) => colors?.bg !== undefined
-  && Object.entries(colors).every(([name, color]) => COLORS.includes(name) && /^#[0-9a-f]{6}$/i.test(color));
-
-function wear(colors) {
-  const root = document.documentElement;
-  for (const [name, color] of Object.entries(colors)) root.style.setProperty(`--${name}`, color);
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(colors.bg.slice(i, i + 2), 16));
-  root.style.colorScheme = 0.3 * r + 0.59 * g + 0.11 * b < 128 ? "dark" : "light";
-  document.querySelector("meta[name=theme-color]").content = colors.bg;
-}
-
-let worn = kept("greed.colors");
-try {
-  const colors = JSON.parse(worn);
-  if (wearable(colors)) wear(colors);
-} catch { /* The stylesheet's own do. */ }
-
-function recolor(colors) {
-  const now = colors ? JSON.stringify(colors) : null;
-  if (!now || now === worn || !wearable(colors)) return;
-  wear(colors);
-  worn = now;
-  keep("greed.colors", now);
 }
 
 // The list ----------------------------------------------------------------
@@ -141,7 +109,7 @@ function render() {
   // Nothing to show until one said what it has.
   if (machines.length === 0) return;
   if (document.body.dataset.view === "pair") show("agents");
-  recolor(hubs.colors());
+  themes.begin(hubs.colors());
   const several = machines.length > 1;
   const agents = [];
   const forms = [];
@@ -333,11 +301,12 @@ setInterval(() => {
 // What the hubs say -------------------------------------------------------
 
 function heard(message) {
-  if (start.heard(message) || chat.heard(message)) return;
+  if (start.heard(message) || chat.heard(message) || themes.heard(message)) return;
   const { type, of, hub } = message;
   if (type === "paired" || type === "welcome") {
     push.signedIn(hub, message.device);
     chat.welcomed(hub, message);
+    themes.welcomed(hub, message);
     hubs.send({ type: "visible", visible: isShown(), hub });
     hubs.send({ type: "todos", hub });
     hubs.send({ type: "projects", hub });
@@ -369,7 +338,7 @@ function refused({ hub, kind, message }) {
   else showPairing(message);
 }
 
-for (const part of [asks, push, todos]) part.setup(hubs.send);
+for (const part of [asks, push, themes, todos]) part.setup(hubs.send);
 chat.setup(hubs.send, openAgent);
 start.setup(hubs.send, hubs.sendAll, openAgent);
 hubs.start(deviceName(), heard, render);

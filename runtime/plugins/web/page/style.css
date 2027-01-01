@@ -1,5 +1,5 @@
-/* The web page for phones and browsers. It wears the theme the editor uses:
-   app.js sets these colours from it. Until it's known, Catppuccin Frappé.
+/* The web page for phones and browsers. themes.js sets these colours to the
+   theme you picked. Until one is known, Catppuccin Frappé.
 
    Two voices: mono for what the machine says (steps, folders, commands, the
    status line), a serif for what you and the agents say. */
@@ -531,6 +531,13 @@ dialog.small { height: fit-content; max-height: 70dvh; }
 .project .name { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 15px/1.5 var(--mono); }
 .project[aria-current] .name, .project[aria-current] .when { color: var(--accent); }
 .project .where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The page shows as it is behind it, in the theme you try. */
+#themes { box-shadow: 0 0 0 1px var(--rule); }
+#themes::backdrop { background: none; }
+.theme { align-items: center; gap: 12px; }
+.swatch { display: flex; flex: none; overflow: hidden; border: 1px solid var(--rule); border-radius: 4px; }
+.swatch i { width: 16px; height: 18px; }
+#themes-open { margin-left: calc(var(--gutter) - 16px); }
 /* What a choice is, whole. */
 #choose-list .where { white-space: normal; }
 #choose-back { margin-left: -16px; }

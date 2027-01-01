@@ -2,8 +2,7 @@
 
 The hub of a machine can serve a page for phones and browsers: your agents
 on every machine, the ones waiting for you first. What it shows comes from
-your own Greed, only to devices you paired, and it wears the theme you use
-(one that leaves the colours to your terminal shows as Catppuccin).
+your own Greed, only to devices you paired.
 
 [![An agent asks on the phone before it changes staging, with the laptop's terminal beside it](https://github.com/johnae/greed/releases/download/media/phone.png)](https://github.com/johnae/greed/releases/download/media/phone.mp4)
 
@@ -167,6 +166,18 @@ agents in one list:
 `machines` on the status line lists the ones you paired. Forget takes one
 off the page; to stop it from letting this browser in, let the browser go
 there too, with `:web-devices`.
+
+### Themes
+
+The page has a theme of its own, for each browser. A new one starts out in
+the theme your editor has on the machine you pair it with (or Catppuccin,
+when that one leaves the colours to your terminal), and stays in it: picking
+another in the editor doesn't change the page.
+
+"Pick a theme" is under your machines (`machines` on the status line, on a
+phone). The list has the themes of all your machines, those from plugins too,
+and the page changes as you tap them. It takes the theme's colours only, not
+its bold or italics.
 
 In Chrome on Android, "Add to Home screen" from the menu installs the page
 as an app.
