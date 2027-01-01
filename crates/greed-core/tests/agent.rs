@@ -615,3 +615,60 @@ fn a_window_keeps_up_as_an_agent_changes_its_views_under_it() {
     conn.input.send(Input::Quit).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A plugin may make the caller of an agent's session ahead: the client that
+/// says it's for it gets those tools and no others.
+#[test]
+fn an_agent_served_its_own_tools_gets_no_others() {
+    let dir = std::env::temp_dir().join(format!("greed-served-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("plugin.toml"),
+        "name = \"served\"\ndescription = \"test\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("init.luau"),
+        r#"local agent = require("@agent")
+local caller = agent.caller()
+caller.serves = {
+	offered = function()
+		return { { name = "look", description = "Looks", input = { type = "object" }, kind = "execute" } }
+	end,
+	call = function(name, input)
+		if name == "look" then
+			return `looked at {input.at}, {caller.connection ~= nil}`, false
+		end
+		return `no {name} here`, true
+	end,
+}
+agent.adopt("served-key", caller)
+return nil
+"#,
+    )
+    .unwrap();
+    let (conn, mut other) = start_with("served", "text", vec![dir.clone()]);
+    let name = format!("agent-served-{}", std::process::id());
+    let (socket, token_file) = control::session_files(&name);
+    let token = std::fs::read_to_string(token_file).unwrap();
+    let mut agent = Client::connect_for_session(&socket, &token, "served-key").unwrap();
+    assert_eq!(tool_names(&mut agent), ["look"]);
+    assert_eq!(
+        call(&mut agent, "look", &json!({ "at": "it" })),
+        ("looked at it, true".to_owned(), false)
+    );
+    assert_eq!(
+        call(&mut agent, "read", &json!({})),
+        ("no read here".to_owned(), true)
+    );
+    assert!(tool_names(&mut other).contains(&"read".to_owned()));
+    // One whose session is over, as a late `greed mcp` of it, gets none.
+    let mut late = Client::connect_for_session(&socket, &token, "served-gone").unwrap();
+    assert!(tool_names(&mut late).is_empty());
+    assert_eq!(
+        call(&mut late, "read", &json!({})),
+        ("its session is over".to_owned(), true)
+    );
+    conn.input.send(Input::Quit).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}

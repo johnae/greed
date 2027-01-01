@@ -239,6 +239,8 @@ type State = {
 	--- The only tools it has, and how many more calls each may take, as a
 	--- helper with one job (`limit`).
 	only: { [string]: number }?,
+	--- Another agent runs the session and is served these tools (`lend`).
+	lent: boolean?,
 }
 
 --- The tool groups Greed's own agent has from the start, besides those
@@ -315,10 +317,21 @@ end
 
 local states: { [number]: State } = {}
 
---- Who Greed's agent in `s` calls Greed's tools as, or nil for another
---- agent's session.
+-- Those of other agents' sessions that are served Greed's tools (`lend`),
+-- and what ends that, by session id.
+local lent: { [number]: State } = {}
+local unadopt: { [number]: () -> () } = {}
+
+-- The state of `s`, a session of Greed's own agent or one that's served its
+-- tools; nil for any other.
+local function state_of(s: Session): State?
+	return states[s.id] or lent[s.id]
+end
+
+--- Who the agent in `s` calls Greed's tools as: Greed's own, or one that's
+--- served them (`lend`). Nil for any other.
 function M.caller(s: Session): agent.Caller?
-	local state = states[s.id]
+	local state = state_of(s)
 	return if state then state.caller else nil
 end
 
@@ -1291,6 +1304,8 @@ function M.introduce(text: string): () -> ()
 	return remove
 end
 
+local TIMED = "A user's message starts with a <time> tag, when they sent it, and may have an "
+
 local function system(
 	s: Session,
 	env: string?,
@@ -1323,7 +1338,8 @@ local function system(
 		)
 			.. folders_note(s)
 			.. (if env and env ~= "" then " " .. env else ""),
-		"A user's message starts with a <time> tag, when they sent it, and may have an "
+		-- Another agent is sent no time.
+		(if s.served then "A user's message may have an " else TIMED)
 			.. "<editor-context> block: what they had on screen as they wrote it, and a "
 			.. "<pinned-context> block: what they pinned for you, as it is now. They're left out "
 			.. "when nothing changed since their last message.",
@@ -1416,6 +1432,13 @@ local function tools(state: State): ({ models.ToolSpec }, { [string]: Own | agen
 		end
 		if state.also and state.also[tool.name] then
 			return true
+		end
+		if state.alone and tool.name == "ask" then
+			return false
+		end
+		-- What another agent leaves running can't wake it, nor show on its row.
+		if state.lent and tool.group and table.find(M.GROUPS, tool.group) then
+			return false
 		end
 		return not LEFT_OUT[tool.name] and not (state.reads_only and kind_of(tool) ~= "read")
 	end
@@ -1685,8 +1708,11 @@ local function call(
 		output = {},
 		open = false,
 	}
-	s.tools[c.id] = tool
-	table.insert(s.entries, { kind = "tool", tool = tool })
+	-- Another agent reports its calls itself, so this row isn't shown.
+	if not state.lent then
+		s.tools[c.id] = tool
+		table.insert(s.entries, { kind = "tool", tool = tool })
+	end
 	s.tool = tool.title
 	if locations then
 		s.where = { path = locations[1] }
@@ -1845,6 +1871,13 @@ local function call(
 	local calls = state.calls or {}
 	state.calls = calls
 	calls[call] = true
+	-- One that came over MCP is taken back with the client's.
+	local over = agent.current_call()
+	local unhook = if over
+		then agent.on_cancel(over, function()
+			agent.cancel_call(call)
+		end)
+		else nil
 	local ok, result = pcall(agent.within_call, call, function(): string
 		if own then
 			return own.run(s, c.input)
@@ -1868,7 +1901,9 @@ local function call(
 			input.path = core.project.resolve(path, s.cwd)
 		end
 		local thread = coroutine.running()
-		calling[thread] = { session = s, tool = tool }
+		if not state.lent then
+			calling[thread] = { session = s, tool = tool }
+		end
 		-- In a workspace of its own, Greed's tools search and read there.
 		local ran, value = pcall(function()
 			return if s.workspace
@@ -1889,6 +1924,9 @@ local function call(
 		return said
 	end)
 	calls[call] = nil
+	if unhook then
+		unhook()
+	end
 	local text = if ok then result else agent.error_text(result)
 	-- The turn was stopped while it ran, and its row says so already.
 	if state.run ~= run then
@@ -1926,12 +1964,22 @@ local function doing(s: Session, what: string)
 	end
 end
 
--- Writes `s` down to take up again, once it has been asked something.
+-- The names in `also`, sorted, to write down.
+local function names_of(also: { [string]: boolean }?): { string }
+	local names: { string } = {}
+	for name in also or {} :: { [string]: boolean } do
+		table.insert(names, name)
+	end
+	table.sort(names)
+	return names
+end
+
 -- When each session was last written down, so a long tool loop writes its
 -- whole conversation every couple of seconds rather than at every step.
 local kept_at: { [number]: number } = {}
 local KEEP_EVERY = 2000
 
+-- Writes `s` down to take up again, once it has been asked something.
 local function keep(s: Session, state: State, soon: boolean?)
 	if saved.first_asked(s) == nil then
 		return
@@ -1948,19 +1996,12 @@ local function keep(s: Session, state: State, soon: boolean?)
 		end
 	end
 	table.sort(groups)
-	local looks_only: { string }? = nil
-	if state.reads_only then
-		local names: { string } = {}
-		for name in state.also or {} :: { [string]: boolean } do
-			table.insert(names, name)
-		end
-		table.sort(names)
-		looks_only = names
-	end
-	saved.store(
-		s,
-		{ role = state.role, groups = groups, looks_only = looks_only, said = state.said }
-	)
+	saved.store(s, {
+		role = state.role,
+		groups = groups,
+		looks_only = if state.reads_only then names_of(state.also) else nil,
+		said = state.said,
+	})
 end
 
 -- About how many tokens the next request takes, with `extra` characters
@@ -2761,7 +2802,7 @@ end
 --- it's told no instead, until this is called without it. It has the tools
 --- named in `also` too, whose groups are switched on.
 function M.read_only(s: Session, also: { [string]: boolean }?, alone: Alone?)
-	local state = states[s.id]
+	local state = state_of(s)
 	if state == nil then
 		return
 	end
@@ -2771,21 +2812,110 @@ function M.read_only(s: Session, also: { [string]: boolean }?, alone: Alone?)
 		state.also = also
 		switch_on_for(state, also)
 	end
+	if state.lent then
+		s.looks_with = names_of(state.also)
+	end
 end
 
 --- Whether `s` only looks (`read_only`).
 function M.looks_only(s: Session): boolean
-	local state = states[s.id]
+	local state = state_of(s)
 	return state ~= nil and state.reads_only == true
 end
 
---- Has `s` only look if `before`, the session it starts over, did, with the
---- same tools besides.
-function M.look_as(s: Session, before: Session)
-	local was = states[before.id]
-	if was and was.reads_only then
-		M.read_only(s, was.also)
+--- The tools `s` has besides those that look, when it only looks; else nil.
+function M.looking(s: Session): { [string]: boolean }?
+	local state = state_of(s)
+	return if state and state.reads_only then state.also or {} else nil
+end
+
+-- How many calls other agents made of the tools they're served.
+local served = 0
+
+--- Serves another agent's session `s`, about to start with `key` for its
+--- `greed mcp`, the tools Greed's own agent has when it only looks
+--- (`read_only`), by the same rules: what it may run, what it's told no to
+--- and what it asks you. It's to have no others. `unlend` ends it.
+function M.lend(s: Session, key: string, also: { [string]: boolean }?, alone: Alone?)
+	local caller = agent.caller()
+	local state: State = {
+		said = {},
+		role = models.playing(M.ROLE),
+		cancelled = false,
+		allowed = {},
+		covered = {},
+		caller = caller,
+		order = {},
+		run = 0,
+		lent = true,
+	}
+	lent[s.id] = state
+	s.shows = function(name, input)
+		return M.shown(s, name, input)
 	end
+	caller.agent_session = key
+	caller.serves = {
+		offered = function()
+			local specs, by_name = tools(state)
+			local out: { agent.Served } = {}
+			for _, spec in specs do
+				table.insert(out, {
+					name = spec.name,
+					description = spec.description,
+					input = spec.input,
+					kind = kind_of(by_name[spec.name]),
+				})
+			end
+			return out
+		end,
+		call = function(name, input)
+			if lent[s.id] ~= state or s.status == "exited" then
+				return "its session is over", true
+			end
+			local _, by_name = tools(state)
+			served += 1
+			return call(s, state, by_name, { id = `served-{served}`, name = name, input = input })
+		end,
+	}
+	M.read_only(s, also, alone)
+	unadopt[s.id] = agent.adopt(key, caller)
+end
+
+--- Stops serving `s`, a session that's over.
+function M.unlend(s: Session)
+	local remove = unadopt[s.id]
+	lent[s.id], unadopt[s.id] = nil, nil
+	if remove then
+		remove()
+	end
+end
+
+--- What the agent of `s`, which is served Greed's tools, is told of who and
+--- where it is, as Greed's own is. It can wait.
+function M.told(s: Session): string
+	local state = lent[s.id]
+	local alone = state ~= nil and state.alone ~= nil
+	return system(s, environment(s.cwd), nil, false, nil, instructions.of(s.root), alone)
+end
+
+--- How a row of `s`, which is served Greed's tools, shows a call of the tool
+--- `name` with `input`: as one of Greed's own agent's does. Its title, its
+--- kind, and the command it runs, if it does.
+function M.shown(s: Session, name: string, input: { [string]: any }): (string, string, string?)
+	for _, own in OWN do
+		if own.spec.name == name then
+			local command = if own.kind == "execute" then input.command else nil
+			return own.title(shown_paths(input, s.cwd)),
+				own.kind,
+				if type(command) == "string" then command else nil
+		end
+	end
+	for _, tool in agent.tools() do
+		if tool.name == name then
+			return agent.title(name, input, s.root), kind_of(tool), nil
+		end
+	end
+	return name, "read", nil
 end
 
 --- Gives the session `s` only the tools in `calls`, each for as many calls

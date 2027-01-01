@@ -32,6 +32,13 @@ local M = {}
 --- `start` and `prompt`.
 export type Sessions = {
 	start: (chosen: agents.Agent, root: string, own: boolean?) -> (Session?, string?),
+	start_looking: (
+		chosen: agents.Agent,
+		root: string,
+		also: { [string]: boolean }?,
+		alone: native.Alone?,
+		model: string?
+	) -> (Session?, string?),
 	prompt: (s: Session, text: string, shown: string?) -> (boolean, string?),
 }
 
@@ -136,7 +143,7 @@ export type From = {
 --- An agent program works in a workspace of its own unless `here`; Greed's
 --- own works where its caller does, and only reads unless `here`, or has
 --- only the tools in `calls`, for as many calls as it says. One working
---- `alone` has nobody to ask, so it only does what needs no asking. With `from`,
+--- `alone`, whichever agent, only looks and has nobody to ask. With `from`,
 --- the helper is one of that session's: stopping its turn stops the
 --- helper, and the call's row shows what the helper does. A turn that
 --- fails is an error, not an empty report.
@@ -152,7 +159,7 @@ function M.run(
 	if running >= M.LIMIT then
 		return nil, `{M.LIMIT} subagents are working already; wait for one to finish`
 	end
-	local reads_only = chosen.native == true and not here
+	local reads_only = alone or (chosen.native == true and not here)
 	local caller = if from then from.session else nil
 	local note: string? = nil
 	if chosen.native and here then
@@ -172,7 +179,13 @@ function M.run(
 	local helper: Session? = nil
 	local unwatch: (() -> ())? = nil
 	local ok, result, err = pcall(function(): (Done?, string?)
-		local s, start_err = sessions.start(chosen, root, not here and not chosen.native)
+		local s: Session?, start_err: string? = nil, nil
+		if alone then
+			s, start_err =
+				sessions.start_looking(chosen, root, nil, { commands = {} }, chosen.model)
+		else
+			s, start_err = sessions.start(chosen, root, not here and not chosen.native)
+		end
 		if s == nil then
 			return nil, start_err
 		end
@@ -185,8 +198,8 @@ function M.run(
 		local limited = calls ~= nil and chosen.native == true
 		if limited then
 			native.limit(s, calls :: { [string]: number })
-		elseif reads_only then
-			native.read_only(s, nil, if alone then { commands = {} } else nil)
+		elseif reads_only and not alone then
+			native.read_only(s)
 		end
 		if caller and not (from and from.background) then
 			local helpers = caller.helpers or {}
@@ -287,19 +300,26 @@ function M.in_background(
 	}
 end
 
--- `agent/look {task}`: hands a task to a helper of Greed's own agent here,
--- which only looks, and answers with its report: how your assistant asks
--- about a project. You may be anywhere, so it doesn't wait for your answer
--- to anything. It may take long (the agent plugin's slow.luau).
+-- `agent/look {task, agent?, model?}`: hands a task to a helper here, of
+-- Greed's own agent or the one named, which only looks, and answers with its
+-- report: how your assistant asks about a project. You may be anywhere, so it
+-- doesn't wait for your answer to anything. It may take long (the agent
+-- plugin's slow.luau).
 local function look(sessions: Sessions, request: greed.ControlRequest): any
 	agent.conversations.yours(request)
-	local task = (request.params or {}).task
+	local params = request.params or {}
+	local task = params.task
 	if type(task) ~= "string" or core.text.trim(task) == "" then
 		error("give the task", 0)
 	end
-	local chosen = agents.installed("greed")
-	if chosen == nil then
-		error("Greed's own agent isn't there", 0)
+	local name = if type(params.agent) == "string" then params.agent else "greed"
+	local found = agents.installed(name)
+	if found == nil then
+		error(`{name} isn't installed here`, 0)
+	end
+	local chosen = table.clone(found)
+	if type(params.model) == "string" then
+		chosen.model = params.model
 	end
 	return agent.slow.run(function(): any
 		local done, err = M.run(sessions, chosen, task, nil, nil, nil, true)

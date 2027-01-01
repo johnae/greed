@@ -44,7 +44,20 @@ export type Caller = {
 	--- still running: it shows as running in the background and the agent
 	--- is told when it ends. Only Greed's own agent has it.
 	later: ((work: Later) -> ())?,
+	--- The only tools it has over MCP, in place of those Greed offers every
+	--- client (`adopt`).
+	serves: Serves?,
 }
+
+--- What an agent with a caller of its own is served: the tools it has now,
+--- and what a call of one gives back, with whether that's an error.
+export type Serves = {
+	offered: () -> { Served },
+	call: (name: string, input: { [string]: any }) -> (string, boolean),
+}
+
+--- A tool as it's offered over MCP.
+export type Served = { name: string, description: string, input: any, kind: string? }
 
 --- Work a tool call leaves going on after it returns (`Caller.later`).
 export type Later = {
@@ -135,12 +148,18 @@ local groups: { [string]: string } = {}
 -- The groups each MCP connection switched on, by connection.
 local switched: { [number]: Caller } = {}
 
--- Tells every connected MCP client its tools changed, to ask for them
--- again. Plugins offering tools set it off, so it's vouched for: it only
--- ever sends that notice.
+-- Tells the MCP client on `connection` its tools changed, to ask for them
+-- again. Plugins offering or calling tools set it off, so it's vouched for:
+-- it only ever sends that notice.
+local function tell_changed(connection: number)
+	local method = "notifications/tools/list_changed"
+	pcall(greed.vouch, greed.control.send, connection, method, nil)
+end
+
+-- Tells every connected one.
 local function announce()
 	for connection in switched do
-		pcall(greed.control.send, connection, "notifications/tools/list_changed", nil)
+		tell_changed(connection)
 	end
 end
 
@@ -460,6 +479,35 @@ function M.caller(): Caller
 	return { kind = "agent", groups = {} }
 end
 
+-- The callers made ahead for agents the editor starts, by the keys of their
+-- sessions (`adopt`).
+local adopted: { [string]: Caller } = {}
+
+--- What the keys of sessions with a caller of their own start with, so a
+--- client that says one is never taken for any other agent, which would get
+--- every tool: not once its session is over, nor after this plugin reloads.
+M.SERVED = "served-"
+
+-- What a client gets whose caller is gone.
+local NONE: Serves = {
+	offered = function()
+		return {}
+	end,
+	call = function()
+		return "its session is over", true
+	end,
+}
+
+--- Has the MCP client that says it's for the agent session `key` call as
+--- `caller`, with only the tools that `serves`. The key starts with `SERVED`.
+--- Returns what ends that.
+function M.adopt(key: string, caller: Caller): () -> ()
+	assert(string.sub(key, 1, #M.SERVED) == M.SERVED, "the key must start with SERVED")
+	local remove = registry.set(adopted, key, caller)
+	greed.plugin.cleanup(remove)
+	return remove
+end
+
 -- The caller for a request. An MCP client's is its connection's, kept
 -- while the connection is open.
 local function caller_of(request: greed.ControlRequest): Caller
@@ -478,12 +526,15 @@ local function caller_of(request: greed.ControlRequest): Caller
 	end
 	local known = switched[connection]
 	if known == nil then
-		known = {
-			kind = "socket",
-			groups = {},
-			connection = connection,
-			agent_session = request.agent_session,
-		} :: Caller
+		local key = request.agent_session
+		known = (if key then adopted[key] else nil)
+			or {
+				kind = "socket",
+				groups = {},
+				agent_session = key,
+				serves = if key and string.sub(key, 1, #M.SERVED) == M.SERVED then NONE else nil,
+			} :: Caller
+		known.connection = connection
 		switched[connection] = known
 	end
 	return known
@@ -924,7 +975,11 @@ local methods: { [string]: (request: greed.ControlRequest) -> any } = {
 	end,
 	["tools/list"] = function(request)
 		local list = {}
-		for _, tool in M.offered(caller_of(request)) do
+		local caller = caller_of(request)
+		local offered: { Served } = if caller.serves
+			then caller.serves.offered()
+			else M.offered(caller) :: { any }
+		for _, tool in offered do
 			table.insert(list, {
 				name = tool.name,
 				description = tool.description,
@@ -941,8 +996,12 @@ local methods: { [string]: (request: greed.ControlRequest) -> any } = {
 		local params = request.params
 		local call = M.new_call(request.connection, request.agent_session)
 		open_calls[call] = request.rpc_id ~= nil and call_key(request, request.rpc_id)
-		local ok, result = pcall(M.within_call, call, function()
-			return M.call(params.name, params.arguments or {}, caller_of(request))
+		local ok, result = pcall(M.within_call, call, function(): any
+			local caller = caller_of(request)
+			if caller.serves then
+				return M.result(caller.serves.call(params.name, params.arguments or {}))
+			end
+			return M.call(params.name, params.arguments or {}, caller)
 		end)
 		open_calls[call] = nil
 		if not ok then
@@ -1076,7 +1135,7 @@ local tools_tool: Tool = {
 		end
 		caller.groups[group] = true
 		if caller.connection then
-			greed.control.send(caller.connection, "notifications/tools/list_changed", nil)
+			tell_changed(caller.connection)
 		end
 		return `switched on {group}: {members(group)}`
 	end,

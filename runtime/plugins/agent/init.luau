@@ -59,6 +59,8 @@ export type Caller = registry.Caller
 export type Later = registry.Later
 export type Refusal = registry.Refusal
 export type Call = registry.Call
+export type Serves = registry.Serves
+export type Served = registry.Served
 export type Wait = registry.Wait
 export type Content = registry.Content
 export type Question = registry.Question
@@ -102,6 +104,10 @@ return table.freeze({
 	--- The groups of tools with what each is for, a line each (registry.luau).
 	groups_text = registry.groups_text,
 	caller = registry.caller,
+	--- Giving an agent the editor starts a caller made for it, and only its
+	--- tools (registry.luau).
+	adopt = registry.adopt,
+	SERVED = registry.SERVED,
 	--- Helpers for tools' argument schemas, like `schema.object` (registry.luau).
 	schema = table.freeze(registry.schema),
 	--- An MCP result for a tool to return as it is, and any tool result as
@@ -143,6 +149,9 @@ return table.freeze({
 	new_call = registry.new_call,
 	within_call = registry.within_call,
 	cancel_call = registry.cancel_call,
+	--- The call a tool runs for, and hearing that one is taken back.
+	current_call = registry.current_call,
+	on_cancel = registry.on_cancel,
 	--- Hearing that the call this runs for was taken back (registry.luau).
 	if_taken_back = registry.if_taken_back,
 	--- Hearing when a tool call waits on you outside its agent's chat, for

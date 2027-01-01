@@ -28,6 +28,9 @@ export type Saved = {
 	time: number,
 	--- How many tokens of the model's context it took, when the agent said.
 	tokens: number?,
+	--- It only looks, served Greed's tools: those it has besides the ones
+	--- that look.
+	looks_only: { string }?,
 }
 
 --- Another session of a project, to go on with in place of one: its agent and
@@ -290,6 +293,7 @@ function M.remember(s: Session, forget: boolean?)
 				about = s.about,
 				time = os.time(),
 				tokens = s.tokens,
+				looks_only = if s.looks_with then greed.json.array(s.looks_with) else nil,
 			}
 	)
 end

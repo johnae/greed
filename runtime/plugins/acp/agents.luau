@@ -24,7 +24,14 @@ export type Agent = {
 	mid_turn: boolean?,
 	--- How to sign in, for when it says it needs you to.
 	sign_in: string?,
+	--- Starting it with none of its own tools, only those Greed serves it, to
+	--- have it only look: what its session starts with (`_meta`) to be told
+	--- `told` in place of its own instructions, and the mode it then works in.
+	--- An agent without it can't be kept to looking.
+	serve: ((told: string) -> Serve)?,
 }
+
+export type Serve = { meta: any, mode: string }
 
 --- Every agent registered, in the order they came.
 M.list = {} :: { Agent }
@@ -82,6 +89,28 @@ M.register({
 	install = "npm install -g @agentclientprotocol/claude-agent-acp",
 	sign_in = "run claude in a terminal and type /login",
 	mid_turn = true,
+	serve = function(told)
+		return {
+			-- Greed's rules stand before what its tools do, so it asks nothing
+			-- of its own. Yours could be one that allows everything.
+			mode = "default",
+			meta = {
+				systemPrompt = told,
+				claudeCode = {
+					options = {
+						tools = greed.json.array({ "WebSearch" }),
+						allowedTools = greed.json.array({ "mcp__greed", "WebSearch" }),
+						-- Your own settings and CLAUDE.md; no project's, whose
+						-- hooks and servers would come along.
+						settingSources = greed.json.array({ "user" }),
+						strictMcpConfig = true,
+						allowDangerouslySkipPermissions = false,
+						env = { ENABLE_TOOL_SEARCH = "false" },
+					},
+				},
+			},
+		}
+	end,
 })
 M.register({
 	name = "gemini",

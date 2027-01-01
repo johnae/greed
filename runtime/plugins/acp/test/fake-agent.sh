@@ -16,6 +16,8 @@
 #   plan         reports a plan and a tool call that fails
 #   context      says whether editor context came with the prompt
 #   servers      says what MCP servers it was given
+#   started      says what it was told as its session started, and its mode
+#   served       reports a call of Greed's run, titled as Claude's adapter does
 #   folders      says what other folders it was given (it takes them when
 #                started as "folders")
 #   markdown     says something in Markdown: bold, code and a list
@@ -38,6 +40,7 @@
 #   lingers      leaves a task running in the background until it's stopped
 #   unended      goes on by itself after answering and never says it ended
 #   quit         exits
+#   You do a job ...   says it did, as an assistant's job
 
 cwd=""
 
@@ -84,6 +87,7 @@ while IFS= read -r line; do
 		;;
 	*'"method":"session/new"'*)
 		cwd=$(field "$line" cwd)
+		told=$(field "$line" systemPrompt)
 		folders=$(printf "%s" "$line" | sed -n 's/.*"additionalDirectories":\["\([^]]*\)"\].*/\1/p')
 		servers=$(printf "%s" "$line" | sed -n "s/.*\"mcpServers\":\(\[[^]]*\]\).*/\1/p")
 		send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"sessionId\":\"s1\",\"modes\":{\"currentModeId\":\"default\",\"availableModes\":[{\"id\":\"default\",\"name\":\"Manual\"},{\"id\":\"plan\",\"name\":\"Plan\",\"description\":\"Plan before doing\"}]},$models}}"
@@ -91,6 +95,7 @@ while IFS= read -r line; do
 		;;
 	*'"method":"session/load"'*)
 		cwd=$(field "$line" cwd)
+		told=$(field "$line" systemPrompt)
 		update '{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"an earlier question"}}'
 		# The session "slow" takes its time half way, and "dies" ends there.
 		case "$line" in *'"sessionId":"slow"'*) sleep 0.4 ;; *'"sessionId":"dies"'*) exit 1 ;; esac
@@ -103,9 +108,18 @@ while IFS= read -r line; do
 		;;
 	*'"method":"session/fork"'*)
 		cwd=$(field "$line" cwd)
+		told=$(field "$line" systemPrompt)
 		send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"sessionId\":\"s2\"}}"
 		;;
-	*'"method":"session/set_mode"'* | *'"method":"session/set_model"'*)
+	*'"method":"session/set_mode"'*)
+		if [ "$1" = stubborn ]; then
+			send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":1,\"message\":\"no such mode\"}}"
+			continue
+		fi
+		mode=$(field "$line" modeId)
+		send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{}}"
+		;;
+	*'"method":"session/set_model"'*)
 		send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{}}"
 		;;
 	*'"method":"session/set_config_option"'*)
@@ -316,6 +330,16 @@ while IFS= read -r line; do
 			say "folders: ${folders:-none}"
 			turn_done "$id" end_turn
 			;;
+		started*)
+			say "told: $told, mode: $mode"
+			turn_done "$id" end_turn
+			;;
+		served*)
+			update '{"sessionUpdate":"tool_call","toolCallId":"r1","title":"greed: run","kind":"other","status":"pending","rawInput":{},"_meta":{"claudeCode":{"toolName":"mcp__greed__run"}}}'
+			update '{"sessionUpdate":"tool_call_update","toolCallId":"r1","title":"greed: run","kind":"other","rawInput":{"command":"ls -l"},"_meta":{"claudeCode":{"toolName":"mcp__greed__run"}}}'
+			update '{"sessionUpdate":"tool_call_update","toolCallId":"r1","status":"completed","_meta":{"claudeCode":{"toolName":"mcp__greed__run"}}}'
+			turn_done "$id" end_turn
+			;;
 		servers*)
 			count=$(printf '%s' "$servers" | grep -o '"command"' | wc -l | tr -d ' ')
 			say "servers: $count"
@@ -360,6 +384,10 @@ while IFS= read -r line; do
 		quit*)
 			echo "bye from the fake agent" >&2
 			exit 0
+			;;
+		You\ do\ a\ job*)
+			say "Did it."
+			turn_done "$id" end_turn
 			;;
 		esac
 		;;

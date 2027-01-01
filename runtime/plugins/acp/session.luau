@@ -27,6 +27,8 @@ export type Tool = {
 	locations: { string }?,
 	--- The images its output has.
 	pictures: { Picture }?,
+	--- What one of the tools Greed serves it was given (`Session.shows`).
+	input: { [string]: any }?,
 	--- A line or two about what it did: a diff's size, a bit of output.
 	detail: { string },
 	--- All of its output, shown when it's unfolded.
@@ -201,6 +203,14 @@ export type Session = {
 	looks: boolean?,
 	--- And nobody is there to ask: it's told no instead.
 	alone: boolean?,
+	--- It runs with no tools of its own, only those Greed serves it, which
+	--- ask you as they need: whatever else it asks for it's told no to.
+	served: boolean?,
+	--- How the row of a call of such a tool shows: title, kind and command.
+	shows: ((name: string, input: { [string]: any }) -> (string, string, string?))?,
+	--- The tools it has besides those that look, to have them again when it's
+	--- taken up again.
+	looks_with: { string }?,
 	auto_blocks: number?,
 	auto_blocked: number?,
 	--- The models the agent offers, and the one it uses. `model_option` is
@@ -520,11 +530,43 @@ function M.tool_title(title: string?): string?
 	return if server == "greed" then rest else `{server}: {rest}`
 end
 
+-- What the agent calls the tool of the call in `u`, an update: Claude's
+-- adapter says it beside a title that may be worded otherwise.
+local function named_in(u: any): string?
+	local meta = type(u._meta) == "table" and u._meta.claudeCode
+	local name = type(meta) == "table" and meta.toolName
+	return if type(name) == "string" then name else u.title
+end
+
+-- The tool of Greed's the MCP tool `title` is, if it's one.
+local function greeds(title: string?): string?
+	return if title then string.match(title, "^mcp__greed__(.+)$") else nil
+end
+
+-- The title of the call in `u`, if it says: a tool of Greed's by its name.
+local function tool_called(u: any): string?
+	return if u.title then greeds(named_in(u)) or M.tool_title(u.title) else nil
+end
+
 -- What the call of the MCP tool `title` names, with `input`, leaves for you
 -- to read, if it's one of Greed's that does.
 local function opens_of(title: string?, input: any): agent.Opens?
-	local name = if title then string.match(title, "^mcp__greed__(.+)$") else nil
+	local name = greeds(title)
 	return if name then agent.opens(name, input) else nil
+end
+
+-- Shows `tool`, a call of `session`'s with `input` if it came now, as Greed's
+-- own agent's calls are, when it's of a tool Greed serves it.
+local function show_call(session: Session, tool: Tool, input: any)
+	local name = greeds(tool.named)
+	if session.shows == nil or name == nil then
+		return
+	elseif type(input) == "table" and next(input) ~= nil then
+		tool.input = input
+	end
+	if tool.input then
+		tool.title, tool.kind, tool.command = session.shows(name, tool.input)
+	end
 end
 
 --- What `tool` left for you to read, now that it's there.
@@ -1047,7 +1089,7 @@ local function update(session: Session, u: any)
 	elseif kind == "tool_call" then
 		local tool: Tool = {
 			id = u.toolCallId,
-			title = M.tool_title(u.title) or "a tool",
+			title = tool_called(u) or "a tool",
 			kind = u.kind,
 			command = if u.kind == "execute" then command_of(u.rawInput) else nil,
 			description = if u.kind == "execute" then description_of(u.rawInput) else nil,
@@ -1056,10 +1098,11 @@ local function update(session: Session, u: any)
 			detail = {},
 			output = {},
 			pictures = pictures_in(session, u.content),
-			opens = opens_of(u.title, u.rawInput),
-			named = u.title,
+			opens = opens_of(named_in(u), u.rawInput),
+			named = named_in(u),
 			open = false,
 		}
+		show_call(session, tool, u.rawInput)
 		take_content(session, tool, u.content)
 		session.tools[tool.id] = tool
 		table.insert(session.entries, { kind = "tool", tool = tool })
@@ -1069,14 +1112,15 @@ local function update(session: Session, u: any)
 		if tool == nil then
 			return
 		end
-		tool.title = M.tool_title(u.title) or tool.title
-		tool.named = u.title or tool.named
+		tool.title = tool_called(u) or tool.title
+		tool.named = named_in(u) or tool.named
 		tool.opens = opens_of(tool.named, u.rawInput) or tool.opens
 		tool.kind = u.kind or tool.kind
 		if tool.kind == "execute" then
 			tool.command = command_of(u.rawInput) or tool.command
 			tool.description = description_of(u.rawInput) or tool.description
 		end
+		show_call(session, tool, u.rawInput)
 		tool.status = u.status or tool.status
 		tool.locations = paths_of(u, session.cwd) or tool.locations
 		if u.content then
@@ -1096,7 +1140,7 @@ local function update(session: Session, u: any)
 		session.window = tonumber(u.size) or session.window
 	elseif kind == "config_option_update" or kind == "config_options_update" then
 		take_models(session, u)
-	elseif kind == "current_mode_update" then
+	elseif kind == "current_mode_update" and not session.served then
 		session.mode = u.currentModeId
 	elseif string.sub(kind or "", 1, 11) == "async_task_" then
 		task_update(session, kind, u)
@@ -1239,6 +1283,14 @@ local function handlers(session: Session): Handlers
 		local options = {}
 		for _, option in params.options or {} do
 			table.insert(options, { id = option.optionId, name = option.name, kind = option.kind })
+		end
+		if session.served then
+			for _, option in options do
+				if option.kind == "reject_once" then
+					return { outcome = { outcome = "selected", optionId = option.id } }
+				end
+			end
+			return { outcome = { outcome = "cancelled" } }
 		end
 		local call: any = params.toolCall or {}
 		local tool = session.tools[call.toolCallId or ""]
@@ -1594,7 +1646,7 @@ function M.ask(
 		session.auto_blocks = 0
 	end
 	local note = permission.note
-	if note and session.driver then
+	if note and (session.driver or session.served) then
 		table.insert(session.entries, { kind = "user", text = note })
 	elseif note then
 		M.queue(session, note)
@@ -1707,6 +1759,10 @@ function M.start(
 		fork: string?,
 		--- What the transcript starts with, for a fork.
 		entries: { Entry }?,
+		--- Has it run with only the tools Greed serves it: how it's started
+		--- for that, asked as its session starts, and the model it uses.
+		serve: ((session: Session) -> { meta: any, mode: string })?,
+		model: string?,
 		changed: () -> (),
 	}
 ): Session
@@ -1725,6 +1781,7 @@ function M.start(
 		modes = {},
 		models = {},
 		decide = opts.decide,
+		served = opts.serve ~= nil,
 		changed = opts.changed,
 	}
 	starting[session.id] = {}
@@ -1754,6 +1811,8 @@ function M.start(
 			local handler = answers[method]
 			if handler == nil then
 				return nil, `{method} isn't supported`
+			elseif session.served and method ~= "session/request_permission" then
+				return nil, `{method} isn't allowed: this session has only Greed's tools`
 			end
 			local result, problem = handler(params)
 			if problem then
@@ -1827,6 +1886,10 @@ function M.start(
 			end
 			method, params.sessionId = "session/fork", opts.fork
 		end
+		local serve = if opts.serve then opts.serve(session) else nil
+		if serve then
+			params._meta = serve.meta
+		end
 		local new, refused = conn:request(method, params)
 		if new == nil then
 			failed(`the agent couldn't start a session: {refused}`)
@@ -1858,6 +1921,22 @@ function M.start(
 			session.first_mode = session.mode
 		end
 		take_models(session, new)
+		if serve then
+			-- Before its first prompt: the mode you have it start in may be one
+			-- that lets it do anything, and there are no others to pick here.
+			local ok, why = M.set_mode(session, serve.mode)
+			if ok and opts.model and session.model ~= opts.model then
+				ok, why = M.set_model(session, opts.model)
+				why = if ok then nil else `it can't use the model {opts.model}: {why}`
+			end
+			session.modes, session.mode, session.first_mode = {}, nil, nil
+			if not ok then
+				session.status = "exited"
+				failed(`the agent can't be started to only look: {why}`)
+				conn:close()
+				return
+			end
+		end
 		if session.status == "starting" then
 			session.status = "idle"
 		end

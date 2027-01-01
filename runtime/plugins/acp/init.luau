@@ -83,6 +83,11 @@ M.register = agents.register
 --- The agent called `name`, or the first installed one, if it's installed.
 M.installed = agents.installed
 
+--- The agent called `name`, installed or not, and why it can't start when
+--- it isn't.
+M.agent_named = agents.named
+M.missing = agents.missing
+
 --- Adds a field the top of agents' message boxes can show, named in the
 --- agent-box option: `text` gives what it says for a session, nil for
 --- nothing.
@@ -246,7 +251,7 @@ local function decide(s: Session, permission: session.Permission): (string?, str
 		elseif verdict == "block" then option_of(permission, "reject_once")
 		else nil
 	if option then
-		if verdict == "block" and why and s.driver == nil then
+		if verdict == "block" and why and s.driver == nil and not s.served then
 			-- An ACP agent's answer can only be an option: why goes to it
 			-- as the next message, once its turn ends, to find another way.
 			session.queue(s, `{permission.title}: {auto.refusal(why)}`, true)
@@ -426,7 +431,7 @@ agent_api.asker(function(key: string, question: agent_api.Question): (boolean?, 
 			end
 			-- An ACP agent gets your note as the next prompt instead.
 			return chosen == "once" or chosen == "always",
-				if s.driver then note else nil,
+				if s.driver or s.served then note else nil,
 				chosen == "always"
 		end
 	end
@@ -448,10 +453,15 @@ agent_api.on_wait(function(call, wait, over)
 	end
 end)
 
+-- How one that only looks does: the tools it has besides those that look,
+-- and `alone` with nobody to ask (`read_only`).
+type Look = { also: { [string]: boolean }?, alone: Alone? }
+
 -- Starts a session of `agent` in `workspace` (or the project at `root`),
 -- with `extra` saying what to take up or fork: the agent's session id to
 -- fork, or for Greed's own agent the session itself (`from`), and the
--- model to use over the agent's own.
+-- model to use over the agent's own. With `look`, it only looks: an agent
+-- program runs with none of its own tools then, and those Greed's own has.
 local function launch(
 	agent: Agent,
 	root: string,
@@ -462,16 +472,30 @@ local function launch(
 		from: Session?,
 		entries: { session.Entry }?,
 		model: string?,
+		look: Look?,
 	}?
 ): (Session?, string?)
 	local command = agents.command_of(agent)
 	if command == nil then
 		return nil, agents.missing(agent)
 	end
+	local look = if extra then extra.look else nil
+	local serve = if look then agent.serve else nil
+	-- Unguessable: with it, a client's risky calls are asked in this session.
+	local key = (if serve then agent_api.SERVED else "") .. greed.hash.random(16)
+	local servers = if agent.native
+		then {}
+		else M.servers(greed.session.current(), greed.session.program(), key)
+	if look and not agent.native then
+		if serve == nil then
+			return nil, `{agent.title or agent.name} can't be kept to only looking`
+		elseif #servers == 0 then
+			return nil,
+				`{agent.title or agent.name} needs Greed's tools to look with: switch agent-greed-tools on`
+		end
+	end
 	local name = fresh_name(agent.title or agent.name)
 	local model = (extra and extra.model) or agent.model
-	-- Unguessable: with it, a client's risky calls are asked in this session.
-	local key = greed.hash.random(16)
 	local s: Session
 	local function decides(permission: session.Permission): (string?, string?)
 		return decide(s, permission)
@@ -508,13 +532,24 @@ local function launch(
 			root = root,
 			cwd = if workspace then workspace.path else root,
 			workspace = workspace,
-			servers = M.servers(greed.session.current(), greed.session.program(), key),
+			servers = servers,
 			decide = decides,
 			load = extra and extra.load,
 			fork = extra and extra.fork,
 			entries = extra and extra.entries,
+			serve = if serve
+				then function(starting: Session): agents.Serve
+					return serve(native.told(starting))
+				end
+				else nil,
+			model = if serve then model else nil,
 			changed = changes,
 		})
+	end
+	if look and agent.native then
+		native.read_only(s, look.also, look.alone)
+	elseif look then
+		native.lend(s, key, look.also, look.alone)
 	end
 	table.insert(sessions, s)
 	s.asks_key = key
@@ -530,7 +565,7 @@ local function launch(
 	list.render()
 	-- Those listening hear of it now, not first when it does something.
 	changed(s)
-	if model and not agent.native then
+	if model and not agent.native and not look then
 		-- The model asked for, once the agent says which it has.
 		greed.spawn(function()
 			if session.ready(s) and s.model ~= model then
@@ -556,6 +591,31 @@ function M.start(agent: Agent, root: string, own: boolean?): (Session?, string?)
 		workspace = made
 	end
 	return launch(agent, root, workspace)
+end
+
+--- Starts a session of `agent` for the project at `root` that only looks
+--- from its start (`read_only`), on `model` if given: a role for Greed's own
+--- agent, else one of the agent's. An agent program runs with none of its own
+--- tools then, and the ones Greed's own has, by the same rules; not every
+--- one can. Nil and why when it can't.
+function M.start_looking(
+	agent: Agent,
+	root: string,
+	also: { [string]: boolean }?,
+	alone: Alone?,
+	model: string?
+): (Session?, string?)
+	if agent.native and model and models.roles[model] == nil then
+		return nil, `no model plays the role "{model}"`
+	end
+	return launch(agent, root, nil, { look = { also = also, alone = alone }, model = model })
+end
+
+-- How a session going on from `s` only looks, if `s` does: with the same
+-- tools, and you there to ask.
+local function looks_as(s: Session): Look?
+	local also = native.looking(s)
+	return if also then { also = also } else nil
 end
 
 -- Claude Code run in a terminal, in a workspace of its own (`space i W`):
@@ -694,7 +754,16 @@ function M.resume(entry: Saved, here: string?): (Session?, string?)
 	if ws and not greed.fs.stat(ws.path) then
 		return nil, `its workspace is gone: {ws.path}`
 	end
-	local s, why = launch(agent, root, ws, { load = entry.session_id })
+	-- Greed's own agent keeps what it may with what was said.
+	local look: Look? = nil
+	if entry.looks_only and not agent.native then
+		local also: { [string]: boolean } = {}
+		for _, name in entry.looks_only do
+			also[name] = true
+		end
+		look = { also = also } :: Look
+	end
+	local s, why = launch(agent, root, ws, { load = entry.session_id, look = look })
 	if s then
 		s.named = s.named or entry.named
 		s.about = s.about or entry.about
@@ -736,7 +805,12 @@ function M.fork(s: Session): (Session?, string?)
 	if agent.native then
 		return launch(agent, s.root, workspace, { from = s, entries = entries })
 	end
-	return launch(agent, s.root, workspace, { fork = s.session_id, entries = entries })
+	return launch(
+		agent,
+		s.root,
+		workspace,
+		{ fork = s.session_id, entries = entries, look = looks_as(s) }
+	)
 end
 
 --- Where a transcript shows: a panel on the right, a pane of the tab, a
@@ -1068,10 +1142,13 @@ function M.on_changed(listener: (s: Session) -> ())
 	greed.plugin.cleanup(core.registry.put(listeners, listener))
 end
 
---- Sends `text` to `s`, waiting for its turn to end. The transcript shows
---- `shown` in its place when given, like the question for instructions
---- built around it.
+--- Sends `text` to `s` once it has started, waiting for its turn to end. The
+--- transcript shows `shown` in its place when given, like the question for
+--- instructions built around it.
 function M.prompt(s: Session, text: string, shown: string?): (boolean, string?)
+	if s.status == "starting" and not session.ready(s) then
+		return false, s.failed or "the agent isn't running"
+	end
 	return session.prompt(s, text, nil, shown)
 end
 
@@ -1089,8 +1166,9 @@ M.switch_on = native.switch_on
 --- each for as many calls as it says: an agent with one job.
 M.limit = native.limit
 
---- Has `s`, a session of Greed's own agent, only look from now on, with the
---- tools named in `also` besides, and `alone` when nobody is there to ask.
+--- Has `s`, a session of Greed's own agent or one started to only look
+--- (`start_looking`), only look from now on, with the tools named in `also`
+--- besides, and `alone` when nobody is there to ask.
 M.read_only = native.read_only
 M.looks_only = native.looks_only
 
@@ -1103,8 +1181,8 @@ M.introduce = native.introduce
 --- can't.
 M.set_model = session.set_model
 
---- The caller Greed's tools get from `s`, a session of Greed's own agent,
---- so a tool can tell which session calls it.
+--- The caller Greed's tools get from `s`, a session of Greed's own agent or
+--- one started to only look, so a tool can tell which session calls it.
 M.caller_of = native.caller
 
 --- Brings what `s` changed in its workspace into yours: with jj its change
@@ -1125,6 +1203,7 @@ local function drop(s: Session)
 		table.remove(sessions, index)
 	end
 	core.attention.set(`agent-session:{s.id}`, nil)
+	native.unlend(s)
 	overlap.forget(s)
 	last_status[s.id] = nil
 	local buffer = buffers[s.id]
@@ -1781,12 +1860,11 @@ function M.clear(s: Session): (Session?, string?)
 	elseif s.status == "working" or s.status == "waiting" then
 		return nil, "it's working; wait for it or stop it first"
 	end
-	local fresh, err = launch(agent, s.root, s.workspace, { model = s.model })
+	local fresh, err = launch(agent, s.root, s.workspace, { model = s.model, look = looks_as(s) })
 	if fresh == nil then
 		return nil, err
 	end
 	fresh.effort = s.effort
-	native.look_as(fresh, s)
 	if saved.first_asked(s) == nil then
 		saved.remember(s, true)
 	elseif agent.native then
