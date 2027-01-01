@@ -68,8 +68,11 @@ impl World {
             .env_remove("GREED_TERMINAL")
             .env_remove("GREED_CONFIG_DIR")
             .env_remove("GREED_NO_SESSION")
-            // Your ssh agent stays out of tests.
-            .env_remove("SSH_AUTH_SOCK");
+            // Your ssh agent stays out of tests, and so does the one a Greed
+            // they run in gives its programs.
+            .env_remove("SSH_AUTH_SOCK")
+            .env_remove(greed_core::starting::AGENT_ENV)
+            .env_remove(greed_core::starting::OWN_AGENT_ENV);
         // Tests an agent runs still call greed ctl as you.
         for name in greed_core::control::AGENT_VARIABLES {
             command.env_remove(name);
