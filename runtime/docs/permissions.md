@@ -315,6 +315,10 @@ its report. It doesn't see how things are set up either (`kubectl describe`, `-o
 `may: run kubectl describe`. The model only gets asked about `az` and `gcloud`. Risky commands, like `kubectl delete`, `gh pr merge` or anything with `sudo`,
 never go to the model. Without a `decision` model only the commands Greed knows run.
 
+With Claude Code as [your assistant](agents.md#your-assistant) it's the same: it only gets
+Greed's tools, and Greed decides. The exception is its web search, which runs without asking,
+so what it searches for goes out.
+
 `:decision-check` tries your model on a few of these as well.
 
 ## What always asks

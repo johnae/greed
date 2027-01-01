@@ -585,9 +585,9 @@ local function run(name: string, job: Job, new: { core.EverywhereHit }, why: str
 		last[name] = nil
 		acp.close(before)
 	end
-	local s, err = ask.start(TOOLS, { commands = job.commands })
+	local s, err = ask.start(TOOLS, { commands = job.commands }, job)
 	if s == nil then
-		failed(name, err or "Greed's agent didn't start", ids, why)
+		failed(name, err or "its agent didn't start", ids, why)
 		return
 	elseif not still(name, one, signed) then
 		acp.close(s)

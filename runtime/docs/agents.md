@@ -279,8 +279,8 @@ else you show an agent.
 ### Your assistant
 
 A file belongs to a project, so the project's session answers about it. A
-chat message or a mail doesn't, so that question goes to your assistant: Greed's own
-agent in a session of its own. You ask from wherever you are, and the answer
+chat message or a mail doesn't, so that question goes to your assistant: an agent in a
+session of its own. You ask from wherever you are, and the answer
 shows in a panel beside what you were doing. There, `enter` asks more, `a`
 answers what it asks you, `o` goes to its session and `q` closes the panel.
 The conversation stays.
@@ -313,6 +313,21 @@ greed.option.set("assistant-name", "Work")
 
 Sessions on other machines are out of its reach.
 
+It's Greed's own agent unless you say otherwise. Claude Code works too, which is handy
+when you want a strong model for debugging:
+
+```luau
+greed.option.set("assistant-agent", "claude")
+greed.option.set("assistant-model", "opus") -- as /model lists them; leave it out for the usual one
+```
+
+It's then also who answers "ask an agent" in your projects. Claude Code starts without its
+own tools here, apart from web search. It gets the same looking ones from Greed as Greed's
+own agent, and the [same rules](permissions.md#agents-that-only-look), whatever your Claude
+Code settings allow. It does read your own `CLAUDE.md`, so what you wrote there about how
+you write counts. Other agents can't be held to only looking yet, so they can't be your
+assistant.
+
 #### Jobs: things it does on its own
 
 Ask it to keep an eye on something, in your own words:
@@ -342,11 +357,17 @@ me. What's already solved needs no report.
 | `every` | `5m`, `2h`, or times: `day at 08:00`, `weekday at 9 and 16:00`. 15 minutes when you leave it out |
 | `until` | When it's over. Leave it out for one that goes on |
 | `watch` | Searches, the same as [searching everything](using.md#your-notes-mail-and-chat-at-once) takes. Greed runs them, and the agent only wakes when one finds something new, so a quiet day costs nothing. Without any, it runs each time |
+| `agent`, `model` | Which agent does it, `greed` or `claude`, and its model. Your assistant's when you leave them out |
 | `may` | What it may do without asking: actions as `KIND.ACTION`, only to what it was woken for, and commands by how they start, like `run kubectl describe`. Nothing but looking, when you leave it out |
 
 What was there when the job started doesn't count as new. There are a few to start
-from: `on-duty`, `morning`, `mail` and `watch-projects`. Ask which ones it has, and put
-your own in `~/.config/greed/jobs`.
+from: `sidekick`, `on-duty`, `morning`, `mail` and `watch-projects`. Ask which ones it has,
+and put your own in `~/.config/greed/jobs`.
+
+`sidekick` is the one to leave on all day at work. It watches your direct messages, mentions
+and mail, looks into what people ask you, and gives you a reply to send along with links to
+check it yourself. `on-duty` is for when you're first in line for everything in some
+channels. Both can be on at once, though a message both watch wakes both.
 
 It looks into things with your command-line tools, as far as
 [looking goes](permissions.md#agents-that-only-look). You're not there to ask during a run, so

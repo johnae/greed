@@ -32,7 +32,8 @@ M.EVERY = "15m"
 --- A job: how often it looks (`seconds` apart, or `at` times on the days
 --- it `repeats`), until when, the searches it watches, the actions it may do
 --- alone (`kind.action`, or `run` and how a command starts, which `commands`
---- has without the `run`), and its instructions.
+--- has without the `run`), the agent that does it and its model, when not
+--- the assistant's usual ones, and its instructions.
 export type Job = {
 	name: string,
 	every: string,
@@ -43,10 +44,13 @@ export type Job = {
 	watch: { string },
 	may: { string },
 	commands: { string },
+	agent: string?,
+	model: string?,
 	text: string,
 }
 
 local LISTS = { watch = true, may = true }
+local LINES = { every = true, ["until"] = true, name = true, agent = true, model = true }
 
 -- `text` without the quotes around all of it. A search keeps the ones in it.
 local function plain(text: string): string
@@ -143,11 +147,14 @@ function M.parse(name: string, text: string): (Job?, string?)
 			if value ~= "" and value ~= "[]" then
 				table.insert(lists[key], plain(value))
 			end
-		elseif value and (key == "every" or key == "until" or key == "name") then
+		elseif key and value and LINES[key] then
 			list = nil
-			said[key :: string] = plain(value)
+			if value ~= "" then
+				said[key] = plain(value)
+			end
 		else
-			return nil, `"{core.text.trim(line)}": a job has every, until, watch and may`
+			return nil,
+				`"{core.text.trim(line)}": a job has every, until, watch, may, agent and model`
 		end
 	end
 	local job: Job = {
@@ -158,6 +165,8 @@ function M.parse(name: string, text: string): (Job?, string?)
 		watch = lists.watch,
 		may = lists.may,
 		commands = {},
+		agent = said.agent,
+		model = said.model,
 		text = core.text.trim(body),
 	}
 	if job.text == "" then

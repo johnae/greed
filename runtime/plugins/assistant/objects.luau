@@ -5,6 +5,7 @@ local greed = require("@greed")
 local acp = require("@acp")
 local agent = require("@agent")
 local core = require("@core")
+local ask = require("./ask")
 local job_file = require("./job_file")
 local jobs = require("./jobs")
 local methods = require("./methods")
@@ -254,7 +255,8 @@ the agent that does it, which starts each time with nothing else.
   run anyway (git log, kubectl get and logs, gh and glab's lists and views, journalctl); what Greed doesn't
   know does is turned down, as nobody is there to ask. How things are set up (kubectl describe, or get
   with -o yaml) needs allowing, as passwords can be in it. Leave it out unless the user asks for it, or the job
-  can't look without a command: everything else it can suggest.]=]
+  can't look without a command: everything else it can suggest.
+- agent, model: which agent does it, greed or claude, and its model. Leave them out unless the user asks.]=]
 
 --- Adds the tools the assistant sets jobs up with.
 function M.offer_tools()
@@ -298,6 +300,10 @@ function M.offer_tools()
 			local job, why = job_file.parse(name, text)
 			if job == nil then
 				error(why or "it can't be read", 0)
+			end
+			local _, _, missing = ask.agent(job)
+			if missing then
+				error(`agent: {missing}`, 0)
 			end
 			for _, query in job.watch do
 				local _, troubles = core.everywhere.search(query, 1)

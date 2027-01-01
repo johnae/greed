@@ -670,3 +670,59 @@ test("a job looks with commands, and one that does more goes in its report", fun
 	reports.run(report.id, report.rev)
 	assert(report.plan[1].state == "done", tostring(report.plan[1].why_not))
 end)
+
+test("a job runs on the agent it names, else on your assistant's", function(t)
+	fresh()
+	local asked = script(function()
+		return nil
+	end)
+	local function agent_named(name: string, serves: boolean): ()
+		acp.register({
+			name = name,
+			commands = { { "sh", `{greed.plugin.dirs().acp}/test/fake-agent.sh` } },
+			serve = if serves
+				then function()
+					return { meta = { systemPrompt = "look" }, mode = "default" }
+				end
+				else nil,
+		})
+	end
+	agent_named("looker", true)
+	agent_named("loose", false)
+	local servers = acp.servers
+	acp.servers = function()
+		return { { name = "greed", command = "true", args = {}, env = {} } }
+	end
+	local function runs_on(text: string): string
+		start("hi", `---\nevery: 1h\n{text}---\nhello`)
+		jobs.run_now("hi")
+		t:wait_for(function(): boolean
+			local s = jobs.last_run("hi")
+			return s ~= nil and s.status == "idle" and #s.entries > 1
+		end)
+		local s = assert(jobs.last_run("hi"))
+		local used = `{s.agent} {s.model}`
+		jobs.remove("hi")
+		return used
+	end
+	assert(string.find(runs_on(""), "greed ", 1, true), "Greed's own by default")
+	assert(#asked == 1)
+	local used: string = runs_on("agent: looker\nmodel: berget/big\n")
+	assert(used == "looker berget/big", used)
+	greed.option.set("assistant-agent", "looker")
+	used = runs_on("")
+	assert(string.find(used, "looker small", 1, true), used)
+	greed.option.set("assistant-model", "berget/big")
+	used = runs_on("")
+	assert(used == "looker berget/big", used)
+	used = runs_on("agent: greed\n")
+	assert(string.find(used, "greed ", 1, true), used)
+	local ask = require("../ask")
+	local why: string? = select(3, ask.agent({ agent = "loose" }))
+	assert(why and string.find(why, "only looking", 1, true), tostring(why))
+	why = select(3, ask.agent({ agent = "nobody" }))
+	assert(why and string.find(why, "no agent called nobody", 1, true), tostring(why))
+	greed.option.set("assistant-agent", "greed")
+	greed.option.set("assistant-model", "")
+	acp.servers = servers
+end)

@@ -1,8 +1,9 @@
--- Asking Greed's own agent about an object, in a conversation about it
--- that only you see. The agent starts with what the object is and what it
--- relates to, and looks up more itself. It only looks: what it would do or
--- send it suggests, and you run it or turn it down. Asking about the same
--- object again goes on with its conversation.
+-- Asking an agent about an object, in a conversation about it that only you
+-- see: Greed's own, or the one the `assistant-agent` option names. The agent
+-- starts with what the object is and what it relates to, and looks up more
+-- itself. It only looks: what it would do or send it suggests, and you run it
+-- or turn it down. Asking about the same object again goes on with its
+-- conversation.
 
 local greed = require("@greed")
 local acp = require("@acp")
@@ -11,7 +12,24 @@ local core = require("@core")
 
 type Session = acp.Session
 
+greed.option.define({
+	name = "assistant-agent",
+	doc = "The agent your assistant is, for what you ask it, its jobs, and ask an agent on any object: "
+		.. "greed, Greed's own, or claude, Claude Code. Either only looks, with Greed's tools",
+	default = "greed",
+})
+
+greed.option.define({
+	name = "assistant-model",
+	doc = "The model your assistant uses: with Greed's own agent the role of one, like reasoning, else one "
+		.. "the agent offers, as /model lists them. Empty for the agent's usual one",
+	default = "",
+})
+
 local M = {}
+
+--- The agent to use and its model, where that isn't what the options say.
+export type Which = { agent: string?, model: string? }
 
 --- What's asked about: the object's id, what it's called, and all there is
 --- to know of it, as text (`agent.about`).
@@ -41,22 +59,48 @@ end
 -- What an agent you talk to has besides what looks.
 local ASKS = { suggest_action = true, job_start = true }
 
---- Starts Greed's agent in this session, which only looks, and suggests, or
---- has the tools `also` names instead, and with `alone` nobody to ask; nil
---- and why when it can't.
-function M.start(also: { [string]: boolean }?, alone: acp.Alone?): (Session?, string?)
-	local greed_agent = acp.installed("greed")
-	if greed_agent == nil then
-		return nil, "Greed's own agent isn't there"
-	end
-	local s, why = acp.start(greed_agent, core.project.root())
-	if s then
-		acp.read_only(s, also or ASKS, alone)
-	end
-	return s, why
+local function said(option: string): string?
+	local text = core.text.trim(tostring(greed.option.get(option) or ""))
+	return if text ~= "" then text else nil
 end
 
---- Asks Greed's agent `question` about `asked`, in the conversation about it
+--- The agent `which` says, else the options, with its model; nil and why
+--- when it can't be the assistant.
+function M.agent(which: Which?): (acp.Agent?, string?, string?)
+	local usual = said("assistant-agent") or "greed"
+	local name = (which and which.agent) or usual
+	local found = acp.agent_named(name)
+	if found == nil then
+		return nil, nil, `there's no agent called {name}`
+	elseif acp.installed(name) == nil then
+		return nil, nil, acp.missing(found)
+	elseif not found.native and found.serve == nil then
+		return nil,
+			nil,
+			`{found.title or name} can't be kept to only looking, so it can't be your assistant`
+	end
+	-- Another agent than usual doesn't know the usual one's model.
+	local model = (which and which.model)
+		or (if name == usual then said("assistant-model") else nil)
+	return found, model, nil
+end
+
+--- Starts the assistant's agent in this session, or the one `which` says,
+--- which only looks, and suggests, or has the tools `also` names instead,
+--- and with `alone` nobody to ask; nil and why when it can't.
+function M.start(
+	also: { [string]: boolean }?,
+	alone: acp.Alone?,
+	which: Which?
+): (Session?, string?)
+	local chosen, model, why = M.agent(which)
+	if chosen == nil then
+		return nil, why
+	end
+	return acp.start_looking(chosen, core.project.root(), also or ASKS, alone, model)
+end
+
+--- Asks the agent `question` about `asked`, in the conversation about it
 --- or a new one: that conversation, or nil and why it couldn't. It doesn't
 --- wait for the answer.
 function M.ask(asked: About, question: string): (Session?, string?)

@@ -1,12 +1,13 @@
 -- What the assistant's agents reach beside their own session: the other
 -- sessions on this machine. `sessions` lists them, and the tools that look
 -- at objects and suggest actions on them (the agent plugin's objects.luau)
--- take a `session` to do it there. `ask_project` has Greed's agent in a
+-- take a `session` to do it there. `ask_project` has an agent in a
 -- project's session look into something and say what it found. You're asked
 -- here about what they suggest; each session runs its own, and keeps what
 -- was done.
 
 local greed = require("@greed")
+local acp = require("@acp")
 local agent = require("@agent")
 local hub = require("@hub")
 
@@ -71,14 +72,21 @@ local function list_sessions(): any
 	)
 end
 
-local function ask_project(args: { [string]: any }): any
+local function ask_project(args: { [string]: any }, caller: agent.Caller): any
 	local name = args.session
 	if type(name) ~= "string" or type(args.question) ~= "string" then
 		error("give the session and the question", 0)
 	end
+	local look: { [string]: any } = { task = args.question }
+	-- The same agent looks there as asks here.
+	for _, s in acp.sessions() do
+		if s.agent ~= "greed" and acp.caller_of(s) == caller then
+			look.agent, look.model = s.agent, s.model
+		end
+	end
 	local found = agent.slow.call(function(method, params)
 		return call(name, method, params)
-	end, "agent/look", { task = args.question })
+	end, "agent/look", look)
 	-- It read whatever is in the project.
 	return agent.untrusted(`what an agent found in {name}`, tostring(found.report))
 end
@@ -96,7 +104,7 @@ function M.offer()
 	})
 	agent.tool({
 		name = "ask_project",
-		description = "Ask Greed's agent in one of the user's project sessions (sessions lists them) "
+		description = "Ask an agent in one of the user's project sessions (sessions lists them) "
 			.. "to look into something there: its code, its history, how it works. It only looks, commands included, starts "
 			.. "with nothing but your question, and answers with a report, which may take minutes. For "
 			.. "what inspect and objects can't tell",

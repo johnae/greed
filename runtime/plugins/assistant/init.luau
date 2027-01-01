@@ -1,8 +1,8 @@
--- The assistant: Greed's own agent in a session of its own, for what
--- belongs to you rather than to a project, like your chat. "Ask an agent"
--- is on every object (`space .`): about a file or a pod the project's own
--- session answers, about a message the assistant does, wherever you ask
--- from, and its answer shows beside what you were doing (view.luau).
+-- The assistant: an agent in a session of its own, for what belongs to you
+-- rather than to a project, like your chat. "Ask an agent" is on every
+-- object (`space .`): about a file or a pod the project's own session
+-- answers, about a message the assistant does, wherever you ask from, and its
+-- answer shows beside what you were doing (view.luau).
 --
 -- Its agents only look, here and in the other sessions on this machine
 -- (reach.luau), and suggest what to do, which you say yes or no to.
@@ -179,7 +179,7 @@ home.setup({
 core.actions.action({
 	kind = "*",
 	name = "ask an agent",
-	doc = "Ask Greed's agent about it, just between you: it looks, and suggests what to do",
+	doc = "Ask an agent about it, just between you: it looks, and suggests what to do",
 	asks = { { name = "question", doc = "What do you want to know?" } },
 	yours = true,
 	offers = function(target: core.Target): boolean
