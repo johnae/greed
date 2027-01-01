@@ -105,7 +105,9 @@ usually the people you share a room with plus public profiles.
 | `tab`, `shift-tab` | the next or previous room in the bar over a room (the rooms you opened); `alt-1`…`alt-9` one of them |
 | `q`, `esc` | stop answering or changing; else back to the room, or to the list (the sidebar) |
 
-`space .` on a message offers the same, and copying what it says.
+`space .` on a message offers the same, and copying what it says. In the
+list of rooms it's about the room under the cursor: open it, mark it read,
+or search it.
 
 Code blocks and tables in a message keep their lines, so a bot's
 box-drawn table stays lined up. A wide one gets cut with `…` at the edge,
@@ -294,6 +296,13 @@ and show what they'd send or react with, and where; "allow always" and
 policies don't change that, only the setting below does. `chat_send`
 doesn't send slash commands, and `chat_react` only
 ever adds a reaction, so it can't take back one you gave.
+
+Rooms and messages are [objects](plugins.md#objects) too, so an agent can
+start from one message and look up its room, its thread and what was said
+around it, and you can pin one for it with `pin to context`. What `space .`
+does to a message works from anywhere, with no room open: replying opens
+the room (or the thread) with the box answering it, and you send. An agent
+deleting a message asks you first, and it can't mark a room read.
 
 ### Sending without asking
 

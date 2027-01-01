@@ -10,6 +10,7 @@ local greed = require("@greed")
 local core = require("@core")
 local agent = require("./registry")
 local context = require("./context")
+local untrusted = require("./untrusted").wrap
 
 local object = agent.schema.object
 local objects = core.objects
@@ -48,13 +49,27 @@ local function chosen(list: { core.Object }, filter: string?, limit: number): { 
 	return { objects = greed.json.array(out), total = total }
 end
 
--- The objects `found` relates to, by relation, each chosen as above.
-local function related(found: core.Object, filter: string?, limit: number): { [string]: any }
+-- The objects `found` relates to, by relation, each chosen as above; all
+-- of them are put in `shown`.
+local function related(
+	found: core.Object,
+	filter: string?,
+	limit: number,
+	shown: { core.Object }
+): { [string]: any }
 	local out = {}
 	for name, list in objects.related(found) do
 		out[name] = chosen(list, filter, limit)
+		table.move(list, 1, #list, #shown + 1, shown)
 	end
 	return out
+end
+
+-- `out`, which says something of each of `shown`: marked as from outside
+-- where others wrote what those say, like chat messages.
+local function marked(out: { [string]: any }, shown: { core.Object }): any
+	local source = objects.outside(shown)
+	return if source then untrusted(source, greed.json.encode(out)) else out
 end
 
 agent.tool({
@@ -75,9 +90,12 @@ agent.tool({
 		local limit = math.clamp(tonumber(args.limit) or LIST, 1, MOST)
 		local filter = if type(args.filter) == "string" then args.filter else nil
 		if args.related_to ~= nil then
-			return related(find(args.related_to), filter, limit)
+			local shown: { core.Object } = {}
+			local out = related(find(args.related_to), filter, limit, shown)
+			return marked(out, shown)
 		elseif type(args.kind) == "string" then
-			return chosen(objects.list(args.kind), filter, limit)
+			local list = objects.list(args.kind)
+			return marked(chosen(list, filter, limit), list)
 		end
 		local kinds = {}
 		for _, kind in objects.kinds() do
@@ -122,15 +140,16 @@ agent.tool({
 				made = entry.made,
 			})
 		end
-		return {
+		local shown = { found }
+		return marked({
 			id = found.id,
 			kind = found.kind,
 			label = found.label,
 			state = objects.plain(objects.inspect(found)),
-			related = related(found, nil, RELATED),
+			related = related(found, nil, RELATED, shown),
 			actions = greed.json.array(actions),
 			done = greed.json.array(done),
-		}
+		}, shown)
 	end,
 })
 
@@ -201,7 +220,7 @@ agent.tool({
 			out.state = if after then objects.plain(objects.inspect(after)) else nil
 			out.gone = after == nil
 		end
-		return out
+		return marked(out, list)
 	end,
 })
 

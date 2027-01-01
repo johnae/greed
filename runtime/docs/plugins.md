@@ -423,7 +423,7 @@ agents read them through the `describe` tool. Greed's own kinds are
 `editor` (where the inspector starts), `buffer`, `view`, `tab`, `plugin`,
 `client`, `file`, `folder`, `terminal`, `shell`, `shell-block`, `language-server`,
 `proposal`, `agent-session` (an agent session: show, stop, close), `board`,
-`board-card`, `note` and `todo`.
+`board-card`, `note`, `todo`, `chat-room` and `chat-message`.
 
 A plugin adds a kind for its own things. Everything but the name is
 optional: `list` when there's a way to list them all, `get` to find one by
@@ -456,6 +456,14 @@ objects.kind({
 	end,
 })
 ```
+
+When someone else wrote what your things say (messages, issues), give the
+kind `outside = "issues, written by other people"`. Agents then get their
+labels and state marked as from outside, to read as data.
+
+An action gets the object's value, so let it work from that rather than
+from what's under the cursor: then it also works from the inspector, a
+search or an agent, where there's no cursor on the thing.
 
 A kind belongs to the plugin that knows its things. Places that show
 things of other plugins' kinds, like a shell block's rows, add them with

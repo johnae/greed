@@ -46,6 +46,12 @@ function M.label(found: Found): string
 	return `{found.room_name} · {found.item.sender.name}: {text} · {room.when(found.item.at)}`
 end
 
+--- A message found, as an object.
+function M.object(found: Found): core.Object
+	local place: room.Place = { account = found.account, room = found.room, name = found.room_name }
+	return room.message(place, found.item)
+end
+
 -- Offers `found` in a picker; the one picked opens in its room in `window`.
 local function offer(found: { Found }, window: greed.View)
 	local items = {}
@@ -107,7 +113,7 @@ core.everywhere.add({
 			table.insert(hits, {
 				source = "chat",
 				kind = "chat-message",
-				id = `chat:{one.account}|{one.room}|{item.event}`,
+				id = M.object(one).id,
 				label = `{one.room_name} · {item.sender.name}: {said}`,
 				snippet = item.text,
 				at = item.at,

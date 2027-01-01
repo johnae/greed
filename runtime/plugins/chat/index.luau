@@ -231,6 +231,7 @@ function M.search(parsed: core.Query): ({ Found }?, string?)
 	for _, item in index:items(keys) or {} :: { greed.IndexItem } do
 		local fields: any = item.fields or {}
 		local from = fields.from or {}
+		local flags: { string } = item.flags or {}
 		table.insert(found, {
 			account = first(item, "account") or "",
 			room = first(item, "room_id") or "",
@@ -241,6 +242,12 @@ function M.search(parsed: core.Query): ({ Found }?, string?)
 				sender = { name = from[1] or "", id = from[2] or "" },
 				at = tonumber(first(item, "at")) or 0,
 				text = item.text or "",
+				kind = "message",
+				thread = first(item, "thread"),
+				mine = table.find(flags, "mine") ~= nil,
+				edited = first(item, "changed") ~= first(item, "at"),
+				replies = 0,
+				reactions = {},
 			},
 		})
 	end

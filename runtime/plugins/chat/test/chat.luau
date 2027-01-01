@@ -2220,7 +2220,7 @@ test("open as text shows a message in a buffer of its own", function(t)
 		if action.name == "open as text" then
 			core.actions.run(
 				action,
-				{ kind = "chat-message", label = "", value = { room = r, item = item } }
+				{ kind = "chat-message", label = "", value = { place = r, item = item } }
 			)
 		end
 	end
@@ -2845,4 +2845,242 @@ test("presence reads as the Members panel's dots, nothing where it isn't known",
 	assert(chat.presence("dnd") == " ◐", chat.presence("dnd"))
 	assert(chat.presence("offline") == " ○", chat.presence("offline"))
 	assert(chat.presence(nil) == "")
+end)
+
+-- What `f` gives, run in a coroutine as commands and tools are.
+local function waited<T>(t: any, f: () -> T): T
+	local done = false
+	local got: any = nil
+	greed.spawn(function()
+		got = f()
+		done = true
+	end)
+	t:wait_for(function(): boolean
+		return done
+	end)
+	return got
+end
+
+-- A conversation in Plans, kept to search: a question, an answer after it,
+-- and a thread of two replies on the question.
+local function talked(notify: (method: string, params: any) -> ())
+	local function said(event: string, who: string, text: string, n: number, thread: string?): any
+		return {
+			room = "!plans:x",
+			room_name = "Plans",
+			event = event,
+			sender = { id = `@{string.lower(who)}:x`, name = who },
+			at = 1792660000000 + n * 60000,
+			text = text,
+			thread = thread,
+			mine = who == "Anna",
+			direct = false,
+		}
+	end
+	notify("messages", {
+		account = "@anna:x",
+		messages = {
+			said("$0", "Cal", "the disk is full again", 0),
+			said("$1", "Bea", "see https://jira.x/browse/PLAT-9", 1),
+			said("$2", "Anna", "looking", 2),
+			said("$t1", "Cal", "same as last week", 3, "$1"),
+			said("$t2", "Anna", "then it is the logs", 4, "$1"),
+		},
+	})
+end
+
+local PLANS = "chat-room:matrix @anna:x|!plans:x"
+local function message_id(event: string): string
+	return `chat-message:matrix @anna:x|!plans:x|{event}`
+end
+
+-- The labels of `list`, one after another.
+local function labels(list: { core.Object }?): string
+	local out: { string } = {}
+	for _, object in list or {} :: { core.Object } do
+		table.insert(out, object.label)
+	end
+	return table.concat(out, " | ")
+end
+
+test(
+	"a message is found by its id with no room open, with its room, thread and what's around it",
+	function(t)
+		talked(fake())
+		t:wait(50)
+		local found: any = waited(t, function(): any
+			local object = assert(core.objects.get(message_id("$1")))
+			return {
+				object = object,
+				state = core.objects.inspect(object),
+				related = core.objects.related(object),
+				refs = core.objects.refs(core.objects.target(object)),
+				again = core.objects.id_of("chat-message", object.value),
+			}
+		end)
+		assert(found.object.label == "Bea: see https://jira.x/browse/PLAT-9", found.object.label)
+		assert(found.again == message_id("$1"), found.again)
+		assert(found.state.from == "Bea" and found.state.room == "Plans" and not found.state.mine)
+		assert(labels(found.related.room) == "Plans", labels(found.related.room))
+		assert(
+			labels(found.related.thread)
+				== "Bea: see https://jira.x/browse/PLAT-9 | Cal: same as last week | Anna: then it is the logs",
+			labels(found.related.thread)
+		)
+		assert(
+			labels(found.related.around)
+				== "Cal: the disk is full again | Bea: see https://jira.x/browse/PLAT-9 | Anna: looking",
+			labels(found.related.around)
+		)
+		assert(#found.refs > 0, "the ticket it mentions")
+		local reply: any = waited(t, function(): any
+			local object = assert(core.objects.get(message_id("$t2")))
+			return { state = core.objects.inspect(object), related = core.objects.related(object) }
+		end)
+		assert(reply.state.mine and reply.state.in_thread, "yours, in a thread")
+		assert(#reply.related.thread == 3, "a reply has the whole thread too")
+		assert(
+			waited(t, function(): any
+				return core.objects.get(message_id("$gone")) == nil
+			end),
+			"one that isn't there is nil"
+		)
+	end
+)
+
+test("a room is an object: its state, its latest messages, and what can be done", function(t)
+	talked(fake())
+	t:wait(50)
+	local found: any = waited(t, function(): any
+		local object = assert(core.objects.get(PLANS))
+		return {
+			object = object,
+			state = core.objects.inspect(object),
+			related = core.objects.related(object),
+			listed = labels(core.objects.list("chat-room")),
+		}
+	end)
+	assert(found.state.unread == 3 and found.state.mentions == 1 and found.state.name == "Plans")
+	assert(string.find(found.listed, "Quiet", 1, true), found.listed)
+	assert(#found.related.messages == 5, labels(found.related.messages))
+	assert(found.related.messages[1].label == "Cal: the disk is full again", "oldest first")
+	waited(t, function(): any
+		return core.objects.act(found.object, "mark read")
+	end)
+	assert(asked[#asked].method == "read" and asked[#asked].params.room == "!plans:x")
+	assert(
+		not pcall(core.objects.act, found.object, "mark read", "agent"),
+		"an agent leaves it unread"
+	)
+	waited(t, function(): any
+		return core.objects.act(found.object, "open")
+	end)
+	t:wait(50)
+	local r = assert(chat.rooms.of(greed.view():buffer()))
+	assert(r.room == "!plans:x", r.room)
+end)
+
+test("space . in the list of rooms is about the room under the cursor", function(t)
+	fake()
+	t:buffer("|x")
+	t:run("chat")
+	t:wait(50)
+	local here = core.objects.at(greed.view())
+	assert(#here == 1 and here[1].id == PLANS, if here[1] then here[1].id else "nothing")
+end)
+
+test("replying to a message from elsewhere opens its room, the box answering it", function(t)
+	local sent = {}
+	talked(fake(sent))
+	t:buffer("|x")
+	t:wait(50)
+	waited(t, function(): any
+		local object = assert(core.objects.get(message_id("$1")))
+		return core.objects.act(object, "reply")
+	end)
+	t:wait(50)
+	local r = assert(chat.rooms.of(greed.view():buffer()), "its room opened")
+	assert(r.room == "!plans:x" and r.thread == nil)
+	assert(r.replying and r.replying.event == "$1", "it's what the box answers")
+	t:keys("i")
+	t:type("on it")
+	t:keys("enter")
+	t:wait(50)
+	assert(#sent == 1 and sent[1].reply_to == "$1" and sent[1].text == "on it")
+end)
+
+test("replying to a message in a thread from elsewhere opens the thread", function(t)
+	talked(fake())
+	t:buffer("|x")
+	t:wait(50)
+	waited(t, function(): any
+		return core.objects.act(assert(core.objects.get(message_id("$t1"))), "reply")
+	end)
+	t:wait(50)
+	local r = assert(chat.rooms.of(greed.view():buffer()))
+	assert(r.thread == "$1", tostring(r.thread))
+end)
+
+test(
+	"deleting a message from elsewhere asks once; an agent's asks you, showing it whole",
+	function(t)
+		talked(fake())
+		t:buffer("|x")
+		t:wait(50)
+		local object = waited(t, function(): any
+			return core.objects.get(message_id("$2"))
+		end)
+		greed.spawn(core.objects.act, object, "delete")
+		t:keys("n")
+		t:wait(50)
+		assert(#asked == 0 or asked[#asked].method ~= "redact", "n keeps it")
+		greed.spawn(core.objects.act, object, "delete")
+		t:keys("y")
+		t:wait(50)
+		assert(asked[#asked].method == "redact" and asked[#asked].params.event == "$2")
+		for _, action in core.objects.actions(object) do
+			if action.name == "delete" then
+				local says = assert(action.says)(core.objects.target(object))
+				assert(says == "Anna in Plans: looking", tostring(says))
+			end
+		end
+	end
+)
+
+test("what an agent sees of rooms and messages is marked as from outside", function(t)
+	talked(fake())
+	t:wait(50)
+	local said: any = waited(t, function(): any
+		return {
+			message = tool("inspect", { id = message_id("$1") }),
+			rooms = tool("objects", { kind = "chat-room" }),
+			related = tool("objects", { related_to = message_id("$1") }),
+			plain = tool("objects", { kind = "buffer" }),
+		}
+	end)
+	local outside: { [string]: any } =
+		{ message = said.message, rooms = said.rooms, related = said.related }
+	for name, answer in outside do
+		assert(
+			type(answer) == "string" and string.find(answer, "^<untrusted%-%x+ source="),
+			`{name}: {answer}`
+		)
+	end
+	local got = inside(said.message)
+	assert(got.state.text == "see https://jira.x/browse/PLAT-9", got.state.text)
+	assert(got.related.thread.total == 3, "with what it relates to")
+	assert(type(said.plain) == "table", "the editor's own isn't")
+end)
+
+test("a message in an open room is found by its id before it's kept to search", function(t)
+	fake()
+	t:buffer("|x")
+	on_message(t, "$3")
+	local here = core.objects.at(greed.view())[1]
+	assert(here.id == message_id("$3"), here.id)
+	local again: any = waited(t, function(): any
+		return core.objects.get(here.id)
+	end)
+	assert(again and again.label == "Anna: noon is fine", "the same message")
+	assert(again.value.place.name == "Plans" and again.value.item.replies == 2)
 end)

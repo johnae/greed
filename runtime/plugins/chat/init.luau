@@ -90,6 +90,28 @@ function M.room(key: string, shown: backend.Room, window: greed.View?)
 	room.open(key, shown.id, shown.name, nil, window)
 end
 
+--- Opens what `one` of account `key` is in `window`: a room, an invite to
+--- answer, or a space's rooms to browse. May wait, so it runs in a
+--- coroutine.
+function M.enter(key: string, one: backend.Room, window: greed.View)
+	if one.kind == "invite" then
+		join.answer(key, one.id, one.name, window)
+	elseif one.kind == "space" then
+		join.browse(key, one.id, one.name, window)
+	else
+		M.room(key, one, window)
+	end
+end
+
+--- Account `key`'s rooms, as last heard, or asked for the first time; nil
+--- when they can't be. May wait.
+function M.rooms_of(key: string): { backend.Room }?
+	if known_rooms[key] == nil then
+		known_rooms[key] = accounts.ask(key, "rooms")
+	end
+	return known_rooms[key]
+end
+
 --- Whether room `a` comes before `b` in lists: those with mentions, then
 --- unread, then the most recently active, then by name.
 function M.ahead(a: backend.Room, b: backend.Room): boolean
@@ -651,14 +673,7 @@ function M.go_items(): { picker.Item }
 	local all: { backend.Room } = {}
 	local whose: { [backend.Room]: string } = {}
 	for _, key in keys do
-		local rooms: { backend.Room }? = known_rooms[key]
-		if rooms == nil then
-			rooms = accounts.ask(key, "rooms")
-			if rooms then
-				known_rooms[key] = rooms
-			end
-		end
-		local found: { backend.Room } = rooms or {}
+		local found: { backend.Room } = M.rooms_of(key) or {}
 		for _, one in found do
 			whose[one] = key
 			table.insert(all, one)
@@ -686,12 +701,8 @@ local function go_to(chosen: picker.Item, window: greed.View)
 	local one: backend.Room? = value.room
 	if one == nil then
 		join.direct(value.account, window)
-	elseif one.kind == "invite" then
-		join.answer(value.account, one.id, one.name, window)
-	elseif one.kind == "space" then
-		join.browse(value.account, one.id, one.name, window)
 	else
-		M.room(value.account, one, window)
+		M.enter(value.account, one, window)
 	end
 end
 
@@ -761,14 +772,8 @@ greed.command({
 			return
 		end
 		local value = o.view:value_at(ctx.view:cursor())
-		if value == nil then
-			return
-		elseif value.room.kind == "invite" then
-			greed.spawn(join.answer, value.account, value.room.id, value.room.name, ctx.view)
-		elseif value.room.kind == "space" then
-			greed.spawn(join.browse, value.account, value.room.id, value.room.name, ctx.view)
-		else
-			M.room(value.account, value.room, ctx.view)
+		if value then
+			greed.spawn(M.enter, value.account, value.room, ctx.view)
 		end
 	end,
 })
@@ -1073,6 +1078,15 @@ end
 room.window_for = function(view: greed.View): greed.View
 	return if view == sidebar() then greed.tab.current().active else view
 end
+
+--- The room under `at` in the list of rooms, when `buffer` is it: its
+--- account and the room.
+function M.listed_at(buffer: greed.Buffer, at: number): { account: string, room: backend.Room }?
+	local o = list
+	return if o and o.buffer == buffer then o.view:value_at(at) else nil
+end
+
+require("@self/objects")(M)
 
 -- Agents' tools for chat, while there are agents (tools.luau).
 local function offer_tools()

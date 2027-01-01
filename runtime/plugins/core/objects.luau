@@ -62,6 +62,9 @@ export type Kind = {
 	--- chat (`greed.index.refs`): a commit its hash. Without it, the
 	--- references in its text are.
 	refs: ((value: any) -> { string })?,
+	--- Who wrote what things of this kind say, when it's someone else ("chat
+	--- messages"): agents get their labels and state marked as from outside.
+	outside: string?,
 }
 
 --- Somewhere objects of any kind show up besides their kind's own list,
@@ -169,6 +172,19 @@ function M.from(target: actions.Target): Object?
 		from = target.from,
 		to = target.to,
 	}
+end
+
+--- Who wrote what's in `list`, by their kinds (`outside`), each once; nil
+--- when it's all the user's and the editor's own.
+function M.outside(list: { Object }): string?
+	local said: { string } = {}
+	for _, object in list do
+		local kind = kind_named(object.kind)
+		if kind and kind.outside and not table.find(said, kind.outside) then
+			table.insert(said, kind.outside)
+		end
+	end
+	return if #said > 0 then table.concat(said, ", ") else nil
 end
 
 --- `object` as a thing to act on, for actions and finders.

@@ -12,10 +12,15 @@ local core = require("@core")
 local picker = require("@picker")
 local markdown = require("@markdown")
 local backend = require("./backend")
+local index = require("./index")
 
 local ui = core.ui
 
 local M = {}
+
+--- Where a message is: its account ("service id"), room and the room's
+--- name, and the thread it was found in, if it was. An open room is one.
+export type Place = { account: string, room: string, name: string, thread: string? }
 
 -- An open room or thread: its account ("service id"), ids, what it shows.
 export type Open = {
@@ -208,7 +213,7 @@ function M.attachment_spans(item: backend.Item): { core.UiSpan }
 end
 
 -- `r`'s service, and the room (and thread) with `extra` for its methods.
-local function addressed(r: Open, extra: { [string]: any }?): (string, { [string]: any })
+local function addressed(r: Place, extra: { [string]: any }?): (string, { [string]: any })
 	local service, id = backend.split(r.account)
 	local params: { [string]: any } = { account = id, room = r.room, thread = r.thread }
 	local more: { [string]: any } = extra or {}
@@ -219,13 +224,13 @@ local function addressed(r: Open, extra: { [string]: any }?): (string, { [string
 end
 
 -- Asks `r`'s service `method`, with the room (and thread) and `extra`.
-local function ask(r: Open, method: string, extra: { [string]: any }?): (any, string?)
+local function ask(r: Place, method: string, extra: { [string]: any }?): (any, string?)
 	local service, params = addressed(r, extra)
 	return backend.ask(service, method, params)
 end
 
 -- The bytes of the file a message in `r` carries, as `extra` says which.
-local function carried(r: Open, extra: { [string]: any }): (string?, string?)
+local function carried(r: Place, extra: { [string]: any }): (string?, string?)
 	local service, params = addressed(r, extra)
 	return backend.media(service, params)
 end
@@ -814,6 +819,32 @@ function M.of(buffer: greed.Buffer): Open?
 	return nil
 end
 
+--- Message `event` of room `room` of account `account`, as an open view of
+--- the room or one of its threads has it, and the room's name.
+function M.find(account: string, room: string, event: string): (backend.Item?, string)
+	for _, r in open do
+		if r.account == account and r.room == room and r.buffer:valid() then
+			for _, item in r.items do
+				if item.event == event then
+					return item, r.name
+				end
+			end
+		end
+	end
+	return nil, room
+end
+
+--- `item`, a message, as an object: its id finds it again from anywhere.
+function M.message(place: Place, item: backend.Item): core.Object
+	local event = item.event or ""
+	return {
+		kind = "chat-message",
+		id = `chat-message:{index.key(place.account, place.room, event)}`,
+		label = core.text.clip(`{item.sender.name}: {item.text}`, 40),
+		value = { place = place, item = item },
+	}
+end
+
 -- Marks a room read, at most every couple of seconds, when it's shown.
 local function mark_read(r: Open)
 	if r.thread or os.time() - r.marked < 2 or not seen(r) then
@@ -1114,7 +1145,7 @@ M.QUICK = {
 }
 
 --- Reacts to `item` with an emoji picked, or takes yours back.
-function M.react(r: Open, item: backend.Item)
+function M.react(r: Place, item: backend.Item)
 	local items = {}
 	for _, emoji in M.QUICK do
 		table.insert(items, { label = emoji, value = emoji })
@@ -1138,7 +1169,7 @@ end
 
 --- Presses one of `item`'s buttons, or picks from one of its menus, as
 --- picked: each button, and each menu's choices.
-function M.press(r: Open, item: backend.Item)
+function M.press(r: Place, item: backend.Item)
 	local items = {}
 	local actions: { backend.Action } = item.actions or {}
 	for _, action in actions do
@@ -1186,17 +1217,22 @@ function M.pick_command(r: Open, view: greed.View)
 	end)
 end
 
+-- Deletes `item`, once you've said so.
+local function delete(r: Place, item: backend.Item)
+	greed.spawn(function()
+		local _, why = ask(r, "redact", { event = item.event })
+		greed.echo(if why then `chat: {why}` else "deleted")
+	end)
+end
+
 --- Asks, then deletes `item`.
-function M.delete(r: Open, item: backend.Item)
+function M.delete(r: Place, item: backend.Item)
 	greed.echo("Delete this message? y deletes, anything else doesn't")
 	if greed.next_key() ~= "y" then
 		greed.echo("")
 		return
 	end
-	greed.spawn(function()
-		local _, why = ask(r, "redact", { event = item.event })
-		greed.echo(if why then `chat: {why}` else "deleted")
-	end)
+	delete(r, item)
 end
 
 --- Starts changing `item`, one of yours: its text in the box.
@@ -1211,20 +1247,19 @@ function M.edit(r: Open, item: backend.Item, view: greed.View)
 end
 
 --- Opens `item`'s thread, the one it starts or is in.
-function M.thread(r: Open, item: backend.Item, view: greed.View)
+function M.thread(r: Place, item: backend.Item, view: greed.View)
 	local root = item.thread or item.event
 	if root == nil then
 		return
 	end
-	-- What started it, as the room has it, to show over its replies.
-	local first = item
-	for _, other in r.items do
-		if other.event == root then
-			first = other
-		end
+	-- What started it, as the room has it, to show over its replies. A
+	-- reply from a room that isn't open can't say.
+	local first = M.find(r.account, r.room, root)
+	if first == nil and root == item.event then
+		first = item
 	end
 	local thread = M.open(r.account, r.room, r.name, root, view)
-	thread.first = first
+	thread.first = first or thread.first
 	thread.view:redraw()
 end
 
@@ -1304,7 +1339,7 @@ greed.command({
 
 -- Fetches the file `item` carries into this session's cache, then gives
 -- `done` its path there.
-local function fetch(r: Open, item: backend.Item, done: (path: string) -> ())
+local function fetch(r: Place, item: backend.Item, done: (path: string) -> ())
 	greed.echo("fetching it…")
 	greed.spawn(function()
 		local bytes, why = carried(r, { event = item.event })
@@ -1327,7 +1362,7 @@ end
 
 --- Opens the file `item` carries: a picture or a PDF in Greed, the rest in
 --- the program that opens it (a video or a recording in a player).
-function M.open_file(r: Open, item: backend.Item)
+function M.open_file(r: Place, item: backend.Item)
 	fetch(r, item, function(path)
 		greed.echo("")
 		core.file.open(path)
@@ -1335,7 +1370,7 @@ function M.open_file(r: Open, item: backend.Item)
 end
 
 --- Votes in `item`'s poll for the answer picked.
-function M.vote(r: Open, item: backend.Item)
+function M.vote(r: Place, item: backend.Item)
 	local poll = item.poll
 	if poll == nil then
 		return
@@ -1374,7 +1409,7 @@ local playing: { event: string?, child: greed.Child }? = nil
 --- Plays the recording `item` carries in the background (with mpv or
 --- ffplay), or opens it in your system's player where neither is there.
 --- Playing another stops the one before; the same one again stops it.
-function M.play(r: Open, item: backend.Item)
+function M.play(r: Place, item: backend.Item)
 	local was = playing
 	if was then
 		playing = nil
@@ -1568,18 +1603,28 @@ core.actions.finder({
 		if item == nil then
 			return nil
 		end
-		local label = core.text.clip(`{item.sender.name}: {item.text}`, 40)
-		return {
-			{
-				kind = "chat-message",
-				label = label,
-				value = { room = r, item = item },
-				buffer = buffer,
-			},
-		}
+		local place: Place =
+			{ account = r.account, room = r.room, name = r.name, thread = r.thread }
+		local target = core.objects.target(M.message(place, item))
+		target.buffer = buffer
+		return { target }
 	end,
 })
 
+-- The room or thread `item` is in, open in the focused view with its box to
+-- write in: the one there already, or opened.
+local function box_for(place: Place, item: backend.Item): Open
+	local here = M.of(greed.view():buffer())
+	local thread = place.thread or item.thread
+	local key = key_of(place.account, place.room, thread)
+	if here and key_of(here.account, here.room, here.thread) == key then
+		return here
+	end
+	return M.open(place.account, place.room, place.name, thread)
+end
+
+-- What can be done to a message, wherever it's shown: these know it by
+-- where it is, never by what's under the cursor.
 local ACTIONS: {
 	{
 		name: string,
@@ -1594,7 +1639,7 @@ local ACTIONS: {
 		--- Only for a message with a link.
 		link: boolean?,
 		danger: boolean?,
-		run: (r: Open, item: backend.Item, view: greed.View) -> (),
+		run: (r: Place, item: backend.Item, view: greed.View) -> (),
 	}
 } =
 	{
@@ -1650,8 +1695,16 @@ local ACTIONS: {
 		{
 			name = "reply",
 			doc = "Answer it with what's sent next",
+			run = function(r, item)
+				local opened = box_for(r, item)
+				M.reply(opened, item, greed.view())
+			end,
+		},
+		{
+			name = "show in room",
+			doc = "Go to it in its room",
 			run = function(r, item, view)
-				M.reply(r, item, view)
+				M.open(r.account, r.room, r.name, nil, view, item.thread or item.event)
 			end,
 		},
 		{
@@ -1672,8 +1725,9 @@ local ACTIONS: {
 			name = "edit",
 			doc = "Change it",
 			mine = true,
-			run = function(r, item, view)
-				M.edit(r, item, view)
+			run = function(r, item)
+				local opened = box_for(r, item)
+				M.edit(opened, item, greed.view())
 			end,
 		},
 		{
@@ -1681,7 +1735,7 @@ local ACTIONS: {
 			doc = "Delete it",
 			danger = true,
 			run = function(r, item)
-				M.delete(r, item)
+				delete(r, item)
 			end,
 		},
 		{
@@ -1729,6 +1783,12 @@ for _, a in ACTIONS do
 		name = a.name,
 		doc = a.doc,
 		danger = a.danger,
+		says = if a.danger
+			then function(target: core.Target): string
+				local item: backend.Item = target.value.item
+				return `{item.sender.name} in {target.value.place.name}: {item.text}`
+			end
+			else nil,
 		offers = function(target: core.Target): boolean
 			local item = target.value.item
 			return (not a.mine or item.mine == true)
@@ -1738,7 +1798,7 @@ for _, a in ACTIONS do
 				and (a.offers == nil or a.offers(item))
 		end,
 		run = function(target: core.Target)
-			a.run(target.value.room, target.value.item, greed.view())
+			a.run(target.value.place, target.value.item, greed.view())
 		end,
 	})
 end
