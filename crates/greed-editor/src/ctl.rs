@@ -312,7 +312,10 @@ pub(crate) fn quit_within(name: &str, wait: Duration) -> Result<(), Box<dyn std:
 }
 
 fn quit_through(mut client: Client, force: bool) -> Result<(), Box<dyn std::error::Error>> {
-    let code = format!("require('@greed').run('quit-session', {{ force = {force}, wait = true }})");
+    let code = format!(
+        "{FORGET_EMPTY}
+        require('@greed').run('quit-session', {{ force = {force}, wait = true }})"
+    );
     let call = json!({ "name": "eval", "arguments": { "code": code } });
     let result = match client.call("tools/call", &call) {
         // It went before it answered.
@@ -331,6 +334,30 @@ fn quit_through(mut client: Client, force: bool) -> Result<(), Box<dyn std::erro
     }
     Ok(())
 }
+
+/// Luau for a session about to end: in a greed up to 0.6.0, a buffer typed in
+/// and emptied again, never a file, counted as unsaved and kept the session
+/// from ending. Marked as scratch it doesn't; not while something else is
+/// unsaved, as the session then stays.
+const FORGET_EMPTY: &str = r#"
+        do
+            local ok, core = pcall(require, "@core")
+            local empty, others = {}, false
+            for _, buffer in if ok then require("@greed").buffers() else {} do
+                if core.file.unsaved(buffer) then
+                    if buffer:path() == nil and buffer:len() == 0 then
+                        table.insert(empty, buffer)
+                    else
+                        others = true
+                    end
+                end
+            end
+            if not others then
+                for _, buffer in empty do
+                    core.file.scratch(buffer)
+                end
+            end
+        end"#;
 
 /// What's open in a session that matters before ending it.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -367,7 +394,8 @@ pub(crate) fn hand_over(
     wait: Duration,
 ) -> Result<bool, Box<dyn std::error::Error>> {
     let code = format!(
-        "local ok, core = pcall(require, '@core')
+        "{FORGET_EMPTY}
+        local ok, core = pcall(require, '@core')
         if not ok or core.file.hand_over == nil then return 'no' end
         core.file.hand_over({})
         return 'yes'",
@@ -409,7 +437,9 @@ fn state_through(mut client: Client) -> Result<State, Box<dyn std::error::Error>
         local home = greed.fs.dirs().home
         if ok then
             for _, buffer in greed.buffers() do
-                if core.file.unsaved(buffer) then
+                -- An older greed counts an empty one too ([`FORGET_EMPTY`]).
+                local empty = buffer:path() == nil and buffer:len() == 0
+                if core.file.unsaved(buffer) and not empty then
                     local path = buffer:path() or "a buffer with no file"
                     if home and string.sub(path, 1, #home + 1) == home .. "/" then
                         path = "~" .. string.sub(path, #home + 1)
