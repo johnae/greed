@@ -174,6 +174,37 @@ test("a newer ask stops a program an older one is waiting on, and so does the ti
 	assert(slow == nil, tostring(slow))
 end)
 
+test("asking the same while a program answers waits for that answer", function(t)
+	local sh = open(t, t:tempdir())
+	local dir = programs(t, sh, {
+		greedslow = string.gsub(COBRA, '(>> "$COBRA_LOG"\n)', "%1\tsleep 0.5\n"),
+	})
+	greed.option.set("shell-completion-sources", "cobra")
+	local env: { [string]: string | false } =
+		{ PATH = sh.env.PATH, COBRA_LOG = `{dir}/log`, COBRA_RAN = `{dir}/ran` }
+	local found: { number } = {}
+	-- A pause in typing asks, then tab does, twice.
+	for _, explicit in { false, true, true } do
+		greed.spawn(function()
+			local got = sources.complete({
+				words = { "greedslow", "get", "" },
+				line = "greedslow get ",
+				cwd = sh.cwd,
+				env = env,
+				explicit = explicit,
+			})
+			table.insert(found, if got then #got.items else 0)
+		end)
+	end
+	t:wait_for(function()
+		return #found == 3
+	end, ASK_MS)
+	assert(table.concat(found, " ") == "2 2 2", table.concat(found, " "))
+	local log = assert(greed.fs.read(`{dir}/log`))
+	assert(log == "args:get \n", log)
+	greed.option.set("shell-completion-sources", "cobra fish carapace man help")
+end)
+
 test("a Cobra program stopped before it answered is asked again", function(t)
 	local sh = open(t, t:tempdir())
 	-- Never answers while the file SLOW names is there.

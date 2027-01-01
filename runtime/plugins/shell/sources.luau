@@ -535,33 +535,65 @@ local function ask(request: Request, path: string?, mine: number): Found?
 	return nil
 end
 
--- Answers kept a little while, by the line and folder they're for.
+-- Answers kept a little while, by what was asked.
 local kept: { [string]: { at: number, found: Found? } } = {}
+
+-- The newest ask while it's still on its way: what it asks, and a signal for
+-- each that waits for its answer, as one only wakes one.
+local asking: { key: string, waiting: { greed.Signal } }? = nil
 
 --- How long an answer is kept, in milliseconds.
 M.keep_ms = 5000
 
+-- What `request` asks. Whether you pressed tab only matters where it's
+-- looked at: for a flag, whose program may run with --help then, and for a
+-- plugin's completer, which hears of it.
+local function key_of(request: Request): string
+	local explicit = request.explicit
+		and (on_flag(request) or completers[program_name(request)] ~= nil)
+	return `{request.cwd}\0{request.line}\0{explicit}`
+end
+
 --- What the sources say could complete the last of `request.words`, or
---- nil when none knows. It runs programs, so it waits.
+--- nil when none knows. It runs programs, so it waits; asking the same
+--- meanwhile, as tab does after a pause in typing, waits for that answer.
 function M.complete(request: Request): Found?
-	local key = `{request.cwd}\0{request.line}\0{request.explicit}`
+	local key = key_of(request)
 	local now = greed.now()
 	local hit = kept[key]
 	if hit and now - hit.at < M.keep_ms then
 		return hit.found
 	end
+	local answer = greed.signal()
+	local same = asking
+	if same and same.key == key then
+		table.insert(same.waiting, answer)
+		return answer:wait()
+	end
 	latest += 1
 	local mine = latest
-	local found = ask(request, M.find(request.words[1], search_path(request)), mine)
-	for other, entry in kept do
-		if now - entry.at >= M.keep_ms then
-			kept[other] = nil
+	local waiting = { answer }
+	asking = { key = key, waiting = waiting }
+	-- On its own, so others get their answer also when this caller is stopped.
+	greed.spawn(function()
+		local ok, found = pcall(function(): Found?
+			return ask(request, M.find(request.words[1], search_path(request)), mine)
+		end)
+		local given = if ok then found else nil
+		for other, entry in kept do
+			if now - entry.at >= M.keep_ms then
+				kept[other] = nil
+			end
 		end
-	end
-	if mine == latest then
-		kept[key] = { at = now, found = found }
-	end
-	return found
+		if mine == latest then
+			kept[key] = { at = now, found = given }
+			asking = nil
+		end
+		for _, one in waiting do
+			one:send(given)
+		end
+	end)
+	return answer:wait()
 end
 
 return M
