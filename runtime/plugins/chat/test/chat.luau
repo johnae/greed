@@ -218,7 +218,8 @@ test("enter opens a room: its messages, kept up to date, and a box that sends", 
 		string.find(text, "\n%d%d:%d%d  Bea joined · Bea named the room\n"),
 		"changes in a row on one line: " .. text
 	)
-	assert(string.find(text, "─ 22 Oct ─", 1, true), "a rule over the day: " .. text)
+	-- The day has its year once that year is over.
+	assert(string.find(text, "─ 22 Oct[ 0-9]* ─"), "a rule over the day: " .. text)
 	assert(string.find(text, "👍 2", 1, true), "its reactions: " .. text)
 	local chip = nil
 	for _, mark in room:decorations("chat") do
