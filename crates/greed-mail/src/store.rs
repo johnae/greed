@@ -95,16 +95,20 @@ CREATE TABLE IF NOT EXISTS arrived (message INTEGER PRIMARY KEY);
 -- Messages whose attachments were fetched ahead, kept beside the store
 -- for opening at once (or tried and found gone).
 CREATE TABLE IF NOT EXISTS ahead (message INTEGER PRIMARY KEY);
--- Changes made here that the server doesn't have yet, one for each place
--- they're made in, sent at the start of the next round: `op` is `+` or
--- `-` with `arg` a flag, `move` with `arg` the mailbox it goes to, or
--- `expunge`. `uidvalidity` is the mailbox's when it was made: under
--- another, `uid` means nothing. A message moved has a place in the
--- mailbox it goes to at once, by the UID `-id`, until the sync finds it
--- there under its real one. `sending` is 1 once it's on its way to the
--- server, when taking it back here would no longer stop it there.
-CREATE TABLE IF NOT EXISTS pending (
-    id INTEGER PRIMARY KEY,
+";
+
+/// Changes made here that the server doesn't have yet, one for each place
+/// they're made in, sent at the start of the next round: `op` is `+` or
+/// `-` with `arg` a flag, `move` with `arg` the mailbox it goes to, or
+/// `expunge`. `uidvalidity` is the mailbox's when it was made: under
+/// another, `uid` means nothing. A message moved has a place in the
+/// mailbox it goes to at once, by the UID `-id`, until the sync finds it
+/// there under its real one. `sending` is 1 once it's on its way to the
+/// server, when taking it back here would no longer stop it there.
+/// An `id` is never given twice: a change may be sent, or taken back, after
+/// another took its place here.
+const PENDING: &str = "
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     message INTEGER NOT NULL,
     mailbox INTEGER NOT NULL REFERENCES mailboxes (id),
     uid INTEGER NOT NULL,
@@ -112,13 +116,16 @@ CREATE TABLE IF NOT EXISTS pending (
     op TEXT NOT NULL,
     arg TEXT NOT NULL DEFAULT '',
     sending INTEGER NOT NULL DEFAULT 0
-);
--- Mail written here that its server hasn't taken yet: the message as it's
--- sent and who it goes to, the message it answers (marked answered once
--- it's gone), why its server refused it, when it did, and the time (Unix
--- seconds) before which it waits, to be taken back.
-CREATE TABLE IF NOT EXISTS outbox (
-    id INTEGER PRIMARY KEY,
+";
+
+/// Mail written here that its server hasn't taken yet: the message as it's
+/// sent and who it goes to, the message it answers (marked answered once
+/// it's gone), why its server refused it, when it did, and the time (Unix
+/// seconds) before which it waits, to be taken back.
+/// Its `id` isn't given twice either: taking back mail that went would take
+/// back another.
+const OUTBOX: &str = "
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     account INTEGER NOT NULL REFERENCES accounts (id),
     sender TEXT NOT NULL,
     recipients TEXT NOT NULL,
@@ -126,8 +133,62 @@ CREATE TABLE IF NOT EXISTS outbox (
     replying INTEGER,
     refused TEXT,
     after INTEGER NOT NULL DEFAULT 0
-);
 ";
+
+/// Makes the tables of what waits to go to a server, rebuilding those of a
+/// store from before their ids were given only once.
+fn add_waiting(db: &Connection) -> Result<(), Trouble> {
+    for (table, columns) in [("pending", PENDING), ("outbox", OUTBOX)] {
+        db.execute_batch(&format!("CREATE TABLE IF NOT EXISTS {table} ({columns});"))?;
+    }
+    add_after(db)?;
+    let tx = db.unchecked_transaction()?;
+    give_ids_once(
+        &tx,
+        "pending",
+        PENDING,
+        "id, message, mailbox, uid, uidvalidity, op, arg, sending",
+        // A message moved has its change's id in its place, also once the
+        // change went.
+        "SELECT id FROM pending UNION ALL SELECT -uid FROM places WHERE uid < 0",
+    )?;
+    give_ids_once(
+        &tx,
+        "outbox",
+        OUTBOX,
+        "id, account, sender, recipients, message, replying, refused, after",
+        "SELECT id FROM outbox",
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Rebuilds `table` with its rows (`names` are its columns) if it may give
+/// an id twice. New ids go on after the highest that `used` selects.
+fn give_ids_once(
+    db: &Connection,
+    table: &str,
+    columns: &str,
+    names: &str,
+    used: &str,
+) -> Result<(), Trouble> {
+    let once = db
+        .prepare("SELECT 1 FROM sqlite_master WHERE name = ?1 AND sql LIKE '%AUTOINCREMENT%'")?
+        .exists([table])?;
+    if once {
+        return Ok(());
+    }
+    db.execute_batch(&format!(
+        "ALTER TABLE {table} RENAME TO {table}_before;
+         CREATE TABLE {table} ({columns});
+         INSERT INTO {table} ({names}) SELECT {names} FROM {table}_before;
+         DROP TABLE {table}_before;
+         DELETE FROM sqlite_sequence WHERE name = '{table}';
+         INSERT INTO sqlite_sequence (name, seq)
+             SELECT '{table}', coalesce(max(id), 0) FROM ({used});"
+    ))?;
+    Ok(())
+}
 
 /// The time now, in Unix seconds.
 fn now() -> i64 {
@@ -531,7 +592,7 @@ impl Store {
         db.execute_batch(TABLES)?;
         db.execute_batch(BODIES)?;
         add_calendar(&db)?;
-        add_after(&db)?;
+        add_waiting(&db)?;
         recheck_cut(&db)?;
         db.execute_batch(CONTACTS)?;
         fill_contacts(&db)?;
@@ -2087,6 +2148,107 @@ mod tests {
         store.take_back(&ids, false).unwrap();
         assert_eq!(flags_of(&store, id), "\\Seen", "refused: as it was");
         assert!(store.pending(account).unwrap().is_empty());
+    }
+
+    /// A store with the messages a and b in its inbox, and an archive.
+    fn two_in_inbox(dir: &Path) -> (Store, i64, [i64; 2]) {
+        let mut store = Store::open(dir).unwrap();
+        let account = store.account("a", "a@example.com").unwrap();
+        let inbox = store.mailbox(account, "INBOX", Some("inbox")).unwrap();
+        store.mailbox(account, "Archive", Some("archive")).unwrap();
+        let both = [mail(1, "a", &[], None), mail(2, "b", &[], None)];
+        store.put(account, inbox.id, &both, 2, 2).unwrap();
+        let id = |m: &str| store.messages_of(&format!("m:{account}:pm:{m}")).unwrap()[0];
+        let ids = [id("a"), id("b")];
+        (store, account, ids)
+    }
+
+    fn waiting(store: &Store, account: i64) -> Vec<(i64, String)> {
+        let pending = store.pending(account).unwrap();
+        pending.into_iter().map(|p| (p.id, p.op)).collect()
+    }
+
+    #[test]
+    fn a_change_undone_while_its_on_its_way_still_goes_to_the_server() {
+        let (mut store, account, [a, _]) = two_in_inbox(&temp("on-its-way"));
+        store.act(a, &seen(true)).unwrap();
+        let read = waiting(&store, account)[0].0;
+        store.sending(&[read]).unwrap();
+        store.act(a, &seen(false)).unwrap();
+        store.sent(&[read]).unwrap();
+        let left = waiting(&store, account);
+        assert!(matches!(&left[..], [(_, op)] if op == "-"), "{left:?}");
+        // Refused instead: what came after stays too.
+        store.act(a, &seen(true)).unwrap();
+        store.take_back(&[left[0].0], false).unwrap();
+        assert_eq!(flags_of(&store, a), "\\Seen");
+        assert_eq!(waiting(&store, account).len(), 1);
+    }
+
+    #[test]
+    fn one_moved_after_another_went_has_a_place_of_its_own() {
+        let (mut store, account, [a, b]) = two_in_inbox(&temp("moves"));
+        store.act(a, &Action::Archive).unwrap();
+        let first = waiting(&store, account)[0].0;
+        store.sent(&[first]).unwrap();
+        // The sync hasn't found the first in the archive yet.
+        assert!(store.act(b, &Action::Archive).unwrap());
+    }
+
+    #[test]
+    fn undoing_mail_that_went_stops_no_other() {
+        let (mut store, account, _) = two_in_inbox(&temp("undo-sent"));
+        let outgoing = Outgoing {
+            sender: "a@example.com".into(),
+            recipients: vec!["b@example.com".into()],
+            message: b"Subject: x\r\n\r\nhi".to_vec(),
+        };
+        let went = store.post(account, &outgoing, None, 0).unwrap();
+        store.sent_out(went, None).unwrap();
+        store.post(account, &outgoing, None, now() + 60).unwrap();
+        assert!(!store.unpost(went).unwrap(), "it went already");
+    }
+
+    #[test]
+    fn a_store_from_before_keeps_what_waits_and_gives_new_ids() {
+        let dir = temp("new-ids");
+        let (mut store, account, [a, b]) = two_in_inbox(&dir);
+        store.act(b, &seen(true)).unwrap();
+        store.act(a, &Action::Archive).unwrap();
+        let outgoing = Outgoing {
+            sender: "a@example.com".into(),
+            recipients: vec!["b@example.com".into()],
+            message: b"Subject: x\r\n\r\nhi".to_vec(),
+        };
+        let mail = store.post(account, &outgoing, None, 0).unwrap();
+        for (table, columns) in [("pending", PENDING), ("outbox", OUTBOX)] {
+            let columns = columns.replace(" AUTOINCREMENT", "");
+            store
+                .db
+                .execute_batch(&format!(
+                    "ALTER TABLE {table} RENAME TO newer;
+                     CREATE TABLE {table} ({columns});
+                     INSERT INTO {table} SELECT * FROM newer;
+                     DROP TABLE newer;"
+                ))
+                .unwrap();
+        }
+        // The move went, but the sync hasn't found where to.
+        let before = waiting(&store, account);
+        store.sent(&[before[1].0]).unwrap();
+        drop(store);
+        let mut store = Store::open(&dir).unwrap();
+        assert_eq!(
+            waiting(&store, account),
+            before[..1],
+            "the flag still waits"
+        );
+        assert_eq!(store.outbox(account).unwrap()[0].id, mail);
+        assert!(store.act(b, &Action::Archive).unwrap(), "no id twice");
+        let kept = waiting(&store, account);
+        drop(store);
+        let store = Store::open(&dir).unwrap();
+        assert_eq!(waiting(&store, account), kept, "and once is enough");
     }
 
     #[test]
