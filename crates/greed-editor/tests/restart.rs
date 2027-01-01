@@ -325,6 +325,19 @@ fn greed_restart_leaves_a_session_with_unsaved_changes_and_services_follow_the_l
     assert!(is_behind(&world, "chat.service"), "work still uses it");
 
     assert_eq!(shown("g.run('undo')"), "false");
+    // One of a later version isn't taken back to this one.
+    let version = |to: Option<&str>| {
+        let mut info = describes(&world, "work");
+        info["version"] = to.into();
+        std::fs::write(describe_file(&world, "work"), info.to_string()).unwrap();
+    };
+    version(Some("99.0.0"));
+    let out = said(&["restart", "--all"]);
+    assert!(out.contains("nothing to start again"), "{out}");
+    let out = said(&["restart"]);
+    assert!(out.contains("or a later version"), "{out}");
+    assert!(is_behind(&world, "work"));
+    version(None);
     let out = said(&["restart", "--idle"]);
     assert!(out.contains("work started again"), "{out}");
     assert!(!is_behind(&world, "work") && !is_behind(&world, "chat.service"));
@@ -366,5 +379,62 @@ fn greed_ssh_asks_about_the_sessions_there_and_starts_them_again_there() {
     );
     assert!(!is_behind(&world, "app") && is_behind(&world, "other"));
     assert!(running(&world));
+
+    // Landing in one that isn't behind, or is new, asks about the rest too;
+    // not now is for good.
+    let fresh = project(&world, "fresh", &[("a.txt", "brand new")]);
+    let line = format!("ssh box {}", fresh.join("a.txt").display());
+    for steps in [
+        &[
+            Step::Shows("Not now, open fresh"),
+            Step::Keys("\x1b"),
+            Step::Shows("brand new"),
+            Step::Keys(":detach\r"),
+        ][..],
+        &[Step::Shows("brand new"), Step::Keys(":detach\r")],
+    ] {
+        world.terminal(&world.root, &line, &env, steps);
+        assert!(is_behind(&world, "other"));
+    }
+    end(&world, &mut sessions);
+}
+
+#[test]
+fn a_session_kept_by_unsaved_changes_says_so_once_and_asks_when_they_are_saved() {
+    let Some(world) = World::new("behind-unsaved") else {
+        return;
+    };
+    let app = project(&world, "app", &[("a.txt", "first")]);
+    let mut sessions = [serve_behind(&world, &app)];
+    let change = |what: &str| {
+        let code = format!("local g = require('@greed') g.open('a.txt') {what} return 'done'");
+        world.eval("app", &code)
+    };
+    change("g.view():buffer():edit(function(e) e:insert(0, 'new ') end)");
+    for steps in [
+        &[
+            Step::Shows("Save to restart with this Greed"),
+            Step::Keys("1"),
+            Step::Shows("new first"),
+            Step::Keys(":detach\r"),
+        ][..],
+        &[Step::Shows("new first"), Step::Keys(":detach\r")],
+    ] {
+        world.terminal(&app, "", &[], steps);
+        assert!(is_behind(&world, "app"));
+    }
+    change("g.view():buffer():save()");
+    world.terminal(
+        &app,
+        "",
+        &[],
+        &[
+            Step::Shows(ASKS),
+            Step::Keys("1"),
+            Step::Shows("new first"),
+            Step::Keys(":detach\r"),
+        ],
+    );
+    assert!(!is_behind(&world, "app"));
     end(&world, &mut sessions);
 }

@@ -114,13 +114,23 @@ fn later(theirs: &str, ours: &str) -> bool {
     numbers(theirs) > numbers(ours)
 }
 
-/// The running sessions of another build that aren't services, by name,
-/// with `also` first, whatever it is. Each is asked at once what's open.
+/// Whether the session runs a later version than this greed, which is no
+/// reason to start it again with this one.
+fn runs_later(info: &SessionInfo) -> bool {
+    let ours = env!("CARGO_PKG_VERSION");
+    info.version.as_deref().is_some_and(|v| later(v, ours))
+}
+
+/// The running sessions of another build, not a later version, that aren't
+/// services, by name, with `also` first, whatever it is. Each is asked at
+/// once what's open.
 pub fn behind(also: Option<&str>) -> Result<Vec<Behind>, Error> {
     let mut found: Vec<SessionInfo> = control::sessions()?
         .into_iter()
         .filter(|info| {
-            another_build(info) && (info.service().is_none() || also == Some(info.name.as_str()))
+            another_build(info)
+                && (also == Some(info.name.as_str())
+                    || (info.service().is_none() && !runs_later(info)))
         })
         .collect();
     found.sort_by_key(|info| (also != Some(info.name.as_str()), info.name.clone()));
@@ -138,24 +148,32 @@ pub fn behind(also: Option<&str>) -> Result<Vec<Behind>, Error> {
 
 /// What to ask before showing the session `name`: the sessions of another
 /// build, it first. None when there's nothing to ask: it runs this build, a
-/// later version, or you said to leave it.
-pub fn before_showing(name: &str) -> Option<Vec<Behind>> {
-    let info = control::sessions()
+/// later version, or you said to leave it. With `others` the rest of the
+/// machine's sessions are reason enough to ask, as on first reaching it over
+/// ssh, whether or not `name` runs yet.
+pub fn before_showing(name: &str, others: bool) -> Option<Vec<Behind>> {
+    let asks: Vec<SessionInfo> = control::sessions()
         .ok()?
         .into_iter()
-        .find(|info| info.name == name)?;
-    let ours = env!("CARGO_PKG_VERSION");
-    if !another_build(&info)
-        || info.version.as_deref().is_some_and(|v| later(v, ours))
-        || left(&info)
-    {
+        .filter(|info| {
+            (info.name == name || (others && info.service().is_none()))
+                && another_build(info)
+                && !runs_later(info)
+                && !left(info, false)
+        })
+        .collect();
+    if asks.is_empty() {
         return None;
     }
-    // With unsaved changes in all of them there's nothing to offer; the
-    // status line still says the session runs another build.
-    behind(Some(name))
-        .ok()
-        .filter(|found| found.iter().any(|one| one.unsaved.is_empty()))
+    // One with unsaved changes can't start again, which is said once, and
+    // asked about once they're saved.
+    behind(Some(name)).ok().filter(|found| {
+        asks.iter().any(|info| {
+            found
+                .iter()
+                .any(|one| one.name == info.name && (one.unsaved.is_empty() || !left(info, true)))
+        })
+    })
 }
 
 /// The file that says which session you left as it is, and for which build
@@ -164,21 +182,33 @@ fn left_file(name: &str) -> PathBuf {
     control::sessions_dir().join(format!("{name}.left"))
 }
 
-fn left_mark(info: &SessionInfo) -> String {
-    format!("{} {}", info.pid.unwrap_or_default(), control::build())
+/// What that file says of `info`, left with `unsaved` changes or none.
+fn left_mark(info: &SessionInfo, unsaved: bool) -> String {
+    let unsaved = if unsaved { " unsaved" } else { "" };
+    format!(
+        "{} {}{unsaved}",
+        info.pid.unwrap_or_default(),
+        control::build()
+    )
 }
 
-fn left(info: &SessionInfo) -> bool {
-    std::fs::read_to_string(left_file(&info.name)).is_ok_and(|said| said == left_mark(info))
+fn left(info: &SessionInfo, unsaved: bool) -> bool {
+    std::fs::read_to_string(left_file(&info.name))
+        .is_ok_and(|said| said == left_mark(info, unsaved))
 }
 
 /// Remembers that the session `name`, or without one every session of
 /// another build, stays with the greed it runs, for as long as it does and
-/// you use this build.
+/// you use this build. One with unsaved changes had to, so that only holds
+/// until they're saved.
 pub fn leave(name: Option<&str>) -> Result<(), Error> {
+    let found = behind(name)?;
     for info in control::sessions()? {
         if another_build(&info) && name.is_none_or(|name| info.name == name) {
-            std::fs::write(left_file(&info.name), left_mark(&info))?;
+            let unsaved = found
+                .iter()
+                .any(|one| one.name == info.name && !one.unsaved.is_empty());
+            std::fs::write(left_file(&info.name), left_mark(&info, unsaved))?;
         }
     }
     Ok(())
@@ -383,7 +413,15 @@ pub fn command(args: &[String]) -> Result<(), Error> {
             let found = behind(None)?;
             if found.is_empty() {
                 let stayed = services();
-                println!("every session runs this greed (build {})", control::build());
+                let or_later = if control::sessions()?.iter().any(runs_later) {
+                    " or a later version"
+                } else {
+                    ""
+                };
+                println!(
+                    "every session runs this greed (build {}){or_later}",
+                    control::build()
+                );
                 for line in stayed {
                     println!("{line}");
                 }

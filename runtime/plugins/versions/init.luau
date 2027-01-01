@@ -103,6 +103,16 @@ local function stopping(info: Info, all: { string }): string
 	return if count == 1 then ", stopping one thing" else `, stopping {count} things`
 end
 
+-- Whether the session being opened is itself one that's behind.
+local function opens_behind(info: Info): boolean
+	for _, one in info.behind or {} :: { Behind } do
+		if one.name == info.session then
+			return true
+		end
+	end
+	return false
+end
+
 -- What to start again when this Greed can show the session, or shows none.
 local function behind_choices(info: Info): { Choice }
 	local out: { Choice } = {}
@@ -130,7 +140,9 @@ local function behind_choices(info: Info): { Choice }
 		end
 	end
 	if info.session then
-		table.insert(out, { answer = "leave", label = `Not now, open {info.session} as it is` })
+		local open = if #all > 0 then "Not now, open" else "Open"
+		local as = if opens_behind(info) then " as it is" else ""
+		table.insert(out, { answer = "leave", label = `{open} {info.session}{as}` })
 	end
 	return out
 end
@@ -190,8 +202,9 @@ end
 local function behind_text(info: Info): { string }
 	local where = if info.host then ` on {info.host}` else ""
 	local ours = if info.build then `{info.ours} (build {info.build})` else info.ours
+	local stuck = #movable(info) == 0
 	local lines = {
-		"# Restart with this Greed?",
+		if stuck then "# Save to restart with this Greed" else "# Restart with this Greed?",
 		"",
 		`This is Greed {ours}. A session goes on with the Greed it was started with, and`
 			.. ` these run another{where}:`,
@@ -201,6 +214,10 @@ local function behind_text(info: Info): { string }
 		table.insert(lines, line(one))
 	end
 	table.insert(lines, "")
+	if stuck then
+		table.insert(lines, "Save there, and Greed asks to restart it the next time you open it.")
+		return lines
+	end
 	table.insert(
 		lines,
 		"One started again opens the files, tabs and terminals it had. Services, like chat, follow."

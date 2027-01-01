@@ -271,6 +271,9 @@ struct Machine {
     /// What to say about that greed once a session there shows.
     note: Option<String>,
     agent: Option<PathBuf>,
+    /// Whether you were asked about the sessions of another build there, or
+    /// didn't need to be: once per visit.
+    settled: bool,
 }
 
 impl Machine {
@@ -284,6 +287,7 @@ impl Machine {
             greed,
             note,
             agent: relays_agent(host),
+            settled: false,
         })
     }
 }
@@ -624,7 +628,7 @@ fn which_of(choice: Choice, name: &str) -> Which {
 /// whether to start it, and others that do, again with this greed, and does
 /// it. What to say of the ones that stayed as they were.
 fn settle_behind(name: &str) -> Result<Option<String>, Error> {
-    let Some(behind) = restart::before_showing(name) else {
+    let Some(behind) = restart::before_showing(name, false) else {
         return Ok(None);
     };
     let choice = versions::ask_behind(name, &behind)?;
@@ -648,9 +652,9 @@ fn said(lines: &[String]) -> Option<String> {
     (!lines.is_empty()).then(|| lines.join("; "))
 }
 
-/// The session `greed ssh` would show runs another build than this greed,
-/// as others there may: the bridge says so rather than attach, when the
-/// client can ask what to do.
+/// The session `greed ssh` would show, or others on that machine, run
+/// another build than this greed: the bridge says so rather than attach,
+/// when the client can ask what to do.
 #[derive(Debug, Serialize, Deserialize)]
 struct BehindThere {
     session: String,
@@ -1076,9 +1080,9 @@ pub fn bridge(name: Option<&str>, path: Option<&Path>) -> Result<(), Error> {
     params.insert("remote".into(), Value::Bool(true));
     // An older greed doesn't say.
     let ssh_forwards = params.get("ssh_forwards") != Some(&Value::Bool(false));
-    if running
-        && params.get("asks_behind") == Some(&Value::Bool(true))
-        && let Some(behind) = restart::before_showing(&name)
+    let asks = |what: &str| params.get(what) == Some(&Value::Bool(true));
+    if asks("asks_behind")
+        && let Some(behind) = restart::before_showing(&name, asks("asks_others"))
     {
         let behind = BehindThere {
             version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -1312,13 +1316,14 @@ fn relays_agent(host: &str) -> Option<PathBuf> {
 /// Coming back after a lost connection (`again`), ssh gives up connecting
 /// sooner, to try again.
 fn ssh_once(
-    machine: &Machine,
+    machine: &mut Machine,
     to: &SwitchTo,
     opening: Opening,
     new: bool,
     problem: Option<String>,
     again: bool,
 ) -> Result<(Option<String>, Option<Output>), Error> {
+    let others = !std::mem::replace(&mut machine.settled, true) && !new;
     let Machine {
         host,
         config,
@@ -1345,6 +1350,7 @@ fn ssh_once(
         to.session.as_deref(),
         opening,
         agent.is_some(),
+        others,
     )
     .map_err(|err| {
         // Not ssh's own end (255), which says why itself.
@@ -1403,6 +1409,8 @@ impl std::error::Error for Closed {}
 /// if it refuses, e.g. because the two ends run greed versions that don't
 /// speak the same protocol. It answers for the hub on this machine
 /// (`Output::HomeStatus`), and with `agent` says it relays your ssh agent.
+/// With `others` every session of another build there is asked about, not
+/// only this one.
 /// Returns the session's name, when its greed says, whether it agreed to
 /// the heartbeat (an older one doesn't know it), and the connection from
 /// then on, compressed if the bridge does (see [`link`]).
@@ -1412,6 +1420,7 @@ fn handshake(
     session: Option<&str>,
     opening: Opening,
     agent: bool,
+    others: bool,
 ) -> Result<(Option<String>, bool, link::Reader, link::Writer), Error> {
     let mut params = control::attach_params(client::kind());
     opening.ask(&mut params);
@@ -1419,6 +1428,7 @@ fn handshake(
     params["home"] = Value::Bool(true);
     params["links"] = Value::Bool(true);
     params["asks_behind"] = Value::Bool(true);
+    params["asks_others"] = Value::Bool(others);
     // As [`remote_with`] has it.
     params["ssh_forwards"] = Value::Bool(false);
     if agent {

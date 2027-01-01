@@ -35,8 +35,9 @@ the build (`greed 0.2.0 (build b5432b407145)`, a hash of what it was built
 from).
 
 After an upgrade, or with a build you want to try, the sessions that run are
-behind. Open one, here or over `greed ssh`, and Greed lists the ones on that
-machine, with what's running in each, and asks what to do:
+behind. Open one, and Greed lists the ones on that machine, with what's
+running in each, and asks what to do. Over `greed ssh` and `:connect` it asks
+as you reach the machine, whichever session you open there:
 
 - restart them all with this Greed,
 - only those where nothing would stop,
@@ -50,8 +51,8 @@ so does what an agent is in the middle of, though its conversation is there
 to take up (`space i l`). Your terminals only go on when the session's own
 Greed knows how to hand them over, so not from 0.6.0 or earlier: there they
 stop and are run again. A session with unsaved changes always stays as it
-is. Services, like chat, follow by themselves once no older session uses
-them.
+is: Greed says which file it is, and asks again once it's saved. Services,
+like chat, follow by themselves once no older session uses them.
 
 `greed restart` asks the same without opening anything, and `greed restart
 --idle`, `--all` or `greed restart NAME` does it right away. To try a build

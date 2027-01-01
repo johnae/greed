@@ -131,6 +131,16 @@ test(
 		-- Unsaved changes are never lost: that one isn't offered.
 		local unsaved = { unsaved = { "notes.md" } }
 		assert(answers(about("a", { one("a", unsaved), one("b") })) == "all leave")
+		-- With nothing to restart, it says why.
+		local stuck = about("a", { one("a", unsaved) })
+		assert(answers(stuck) == "leave")
+		local why = versions.text(stuck)
+		assert(string.find(why, "# Save to restart", 1, true), why)
+		assert(string.find(why, "stays as it is until you save `notes.md`", 1, true), why)
+		assert(string.find(why, 'button="1  Open a as it is"', 1, true), why)
+		-- Opening one that isn't behind, on a machine where another is.
+		local landing = versions.text(about("new", { one("a") }))
+		assert(string.find(landing, 'button="2  Not now, open new"', 1, true), landing)
 
 		local asked = about("a", {
 			one("a", { busy = { "cargo test" }, keeps = { "htop in a terminal" } }),
