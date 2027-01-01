@@ -5,11 +5,24 @@
 -- tool of its own. `act` does more than read, so agents in Greed ask first,
 -- and what an action guards (proposals are yours to decide, a delete asks
 -- you) it guards here too.
+--
+-- Your other sessions reach them with session methods, which only you may
+-- call (`greed ctl call`), as the assistant does for its agents:
+--
+--   object/list {kind?, related_to?, filter?, limit?}   as `objects`
+--   object/inspect {id}                                 as `inspect`
+--   object/suggestion {id, action, with?, why}          what asks you about
+--                                                       an agent's suggestion
+--   object/run {id, action, with?, why, asked}          runs it, for an
+--                                                       agent, once you said
+--                                                       yes to `asked`, which
+--                                                       object/suggestion gave
 
 local greed = require("@greed")
 local core = require("@core")
 local agent = require("./registry")
 local context = require("./context")
+local conversations = require("./conversations")
 local untrusted = require("./untrusted").wrap
 
 local M = {}
@@ -74,7 +87,16 @@ local function marked(out: { [string]: any }, shown: { core.Object }): any
 	return if source then untrusted(source, greed.json.encode(out)) else out
 end
 
-agent.tool({
+-- The tools that look at objects and suggest actions on them, which can
+-- reach other sessions' too (`reach`).
+local tools: { [string]: agent.Tool } = {}
+
+local function looking(tool: agent.Tool)
+	tools[tool.name] = tool
+	agent.tool(tool)
+end
+
+looking({
 	name = "objects",
 	description = "The objects of the running editor: buffers, views, tabs, terminals, shell "
 		.. "blocks, language servers, proposals, plugins and whatever plugins add. With no "
@@ -161,7 +183,7 @@ function M.about(found: core.Object): any
 	}, shown)
 end
 
-agent.tool({
+looking({
 	name = "inspect",
 	description = "One object of the running editor, by id (from objects, or like buffer:12): "
 		.. "its state, the objects it relates to (by relation, a few of each with the total), "
@@ -283,7 +305,55 @@ agent.group(
 	"Suggesting an action on an object to the user, who runs it or turns it down"
 )
 
-agent.tool({
+-- A suggestion as it's asked about, with what tells this run of the session
+-- apart: after a restart an id like terminal:3 is another thing.
+type Suggested = core.Question & { started: string }
+local STARTED = greed.hash.random(8)
+
+-- What asks the user about the suggestion `args` describe.
+local function suggestion(args: { [string]: any }): Suggested
+	local found = find(args.id)
+	local asks: any = objects.suggestion(found, args.action, given_of(args), tostring(args.why))
+		or no_action(found, args.action)
+	asks.started = STARTED
+	return asks
+end
+
+-- Runs the suggestion `args` describe, which the user said yes to as
+-- `asked` puts it; an error when it would do something else by now. Only
+-- the title may differ: a terminal's changes as its program runs.
+local function run_agreed(args: { [string]: any }, asked: Suggested)
+	local now = suggestion(args)
+	if
+		now.started ~= asked.started
+		or now.why ~= asked.why
+		or now.warning ~= asked.warning
+		or now.shows ~= asked.shows
+	then
+		error(`{args.id} changed since the user was asked: look again, then suggest it`, 0)
+	end
+	local found = find(args.id)
+	local given = given_of(args)
+	local ran = false
+	context.within(function()
+		ran = objects.run_agreed(found, args.action, given)
+	end)
+	if not ran then
+		no_action(found, args.action)
+	end
+end
+
+-- Asks the user `asks` about the suggestion `args` describe, has `run` run
+-- it on a yes, and says which it was, for the agent.
+local function suggest(asks: core.Question, args: { [string]: any }, run: () -> ()): string
+	if not core.actions.agreed(asks) then
+		return "the user turned it down"
+	end
+	run()
+	return `the user said yes: {args.action} ran on {args.id}`
+end
+
+looking({
 	name = "suggest_action",
 	group = "suggesting",
 	kind = "execute",
@@ -300,19 +370,87 @@ agent.tool({
 		why = { type = "string", description = "Why, in a sentence, for the user" },
 	}, { "id", "action", "why" }),
 	run = function(args)
-		local given = given_of(args)
-		local found = find(args.id)
-		local ran: boolean? = nil
-		context.within(function()
-			ran = objects.suggest(found, args.action, given, tostring(args.why))
+		local asks = suggestion(args)
+		return suggest(asks, args, function()
+			run_agreed(args, asks)
 		end)
-		if ran == nil then
-			no_action(found, args.action)
-		end
-		return if ran
-			then `the user said yes: {args.action} ran on {found.id}`
-			else "the user turned it down"
 	end,
 })
+
+--- What answers the session methods, by name.
+M.methods = {} :: { [string]: (request: greed.ControlRequest) -> any }
+
+-- `name` as a session method answering with what `answer` gives for the
+-- request's params, for you alone.
+local function method(name: string, answer: (args: { [string]: any }) -> any)
+	M.methods[name] = function(request: greed.ControlRequest): any
+		conversations.yours(request)
+		return answer(request.params or {})
+	end
+	agent.method(name, M.methods[name])
+end
+method("object/list", function(args)
+	return tools.objects.run(args, agent.caller())
+end)
+method("object/inspect", function(args)
+	return tools.inspect.run(args, agent.caller())
+end)
+method("object/suggestion", suggestion)
+method("object/run", function(args)
+	if type(args.asked) ~= "table" then
+		error("give what the user was asked, as object/suggestion gave it", 0)
+	end
+	run_agreed(args, args.asked)
+	return true
+end)
+
+--- Has `objects`, `inspect` and `suggest_action` take a `session`, whose
+--- objects they're then about, until the plugin that asked goes. `call`
+--- calls a session method there and gives its answer, or raises why not.
+--- The user is asked here about what's suggested, and it runs there.
+function M.reach(call: (session: string, method: string, params: any) -> any)
+	local there = greed.plugin.handler(call)
+	local function over(tool: agent.Tool, run: (name: string, args: { [string]: any }) -> any)
+		local wider = table.clone(tool)
+		local input = table.clone(tool.input :: any)
+		input.properties = table.clone(input.properties)
+		input.properties.session = {
+			type = "string",
+			description = "Another session's name, from sessions, for what's there; without it, here",
+		}
+		wider.input = input
+		wider.run = function(args, caller): any
+			local name = args.session
+			if name == nil or name == greed.session.current() then
+				return tool.run(args, caller)
+			elseif type(name) ~= "string" then
+				error("session is a name; sessions lists them", 0)
+			end
+			local rest = table.clone(args)
+			rest.session = nil
+			return run(name, rest)
+		end
+		agent.tool(wider)
+	end
+	over(tools.objects, function(name, args)
+		return there(name, "object/list", args)
+	end)
+	over(tools.inspect, function(name, args)
+		return there(name, "object/inspect", args)
+	end)
+	over(tools.suggest_action, function(name, args)
+		local asks: core.Question = there(name, "object/suggestion", args)
+		asks.title ..= ` in {name}`
+		return suggest(asks, args, function()
+			local agreed = table.clone(args)
+			agreed.asked = asks
+			local ok, why = pcall(there, name, "object/run", agreed)
+			if not ok then
+				-- A slow one may still be at it when asking gives up.
+				error(`{why}. It may have run anyway: look before you suggest it again`, 0)
+			end
+		end)
+	end)
+end
 
 return M

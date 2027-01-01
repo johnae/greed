@@ -414,7 +414,10 @@ test("a suggested action always asks, saying why; what's yours can't be suggeste
 	t:buffer("|x")
 	local yes: boolean? = nil
 	greed.spawn(function()
-		yes = actions.suggest(poke, target, nil, "it's stuck")
+		yes = actions.agreed(actions.suggestion(poke, target, nil, "it's stuck"))
+		if yes then
+			actions.run_agreed(poke, target)
+		end
 	end)
 	local asked = core.questions.list()[1]
 	assert(asked and asked.shows == "Why: it's stuck", tostring(asked and asked.shows))
@@ -423,5 +426,7 @@ test("a suggested action always asks, saying why; what's yours can't be suggeste
 	t:wait(10)
 	assert(yes == true and ran == 1)
 	poke.yours = true
-	assert(not pcall(actions.suggest, poke, target, nil, "please"))
+	assert(not pcall(actions.suggestion, poke, target, nil, "please"))
+	assert(not pcall(actions.run_agreed, poke, target))
+	assert(ran == 1)
 end)

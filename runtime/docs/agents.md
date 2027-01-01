@@ -274,6 +274,37 @@ reply in it. To change the text, say no and tell it what to change.
 The thing and what it relates to go to the model you use, like anything
 else you show an agent.
 
+### Your assistant
+
+A file belongs to a project, so the project's session answers about it. A
+chat message doesn't, so that question goes to your assistant: Greed's own
+agent in a session of its own. You ask from wherever you are, and the answer
+shows in a panel beside what you were doing. There, `enter` asks more, `a`
+answers what it asks you, `o` goes to its session and `q` closes the panel.
+The conversation stays.
+
+```sh
+greed assistant     # or :assistant, or space i A
+```
+
+That goes to its session, where you can ask it anything. It starts when it's
+first needed, and there's one per machine.
+
+It can look into your other sessions on the same machine: which projects are
+open, what their agents are up to, and the objects in them, like a terminal
+or a shell block. So "which of my builds failed?" should work. It only looks,
+there as here. When it thinks something should be done it suggests it, you're
+asked where you are, and on a yes the session that has the thing does it.
+
+Call it what you like:
+
+```luau
+greed.option.set("assistant-name", "Work")
+```
+
+It doesn't do anything on its own yet, and sessions on other machines are out
+of its reach. Only chat goes to it by itself so far.
+
 ### The repo map
 
 `repo_map` gives an agent a few thousand tokens of the project's layout:

@@ -1251,6 +1251,18 @@ local function config_note(): string
 		.. "keeping what's there; don't look for it anywhere else."
 end
 
+-- Who the agents here are, when it isn't the project's coding agent.
+local introduced: { string } = {}
+
+--- Tells the agents of this session that only look who they are, in place
+--- of being the project's coding agent, until the plugin that said so goes or what it
+--- returns is called.
+function M.introduce(text: string): () -> ()
+	local remove = core.registry.put(introduced, text)
+	greed.plugin.cleanup(remove)
+	return remove
+end
+
 local function system(
 	s: Session,
 	env: string?,
@@ -1266,9 +1278,12 @@ local function system(
 	-- from another model would have them say they're that one.
 	local running = if model then ` The model answering is {model}.` else ""
 	local lines = {
-		"You are Greed's coding agent, working in the Greed editor with the user. You can read and "
-			.. "search the project, edit files and run commands with the tools you have."
-			.. running,
+		-- One with every tool, started by hand, is a coding agent there too.
+		if introduced[1] and not helpers
+			then introduced[1] .. running
+			else "You are Greed's coding agent, working in the Greed editor with the user. You can read and "
+				.. "search the project, edit files and run commands with the tools you have."
+				.. running,
 		(
 			if s.workspace
 				then workspaces.note(s.workspace, s.root)
@@ -2657,6 +2672,21 @@ function M.read_only(s: Session, also: { [string]: boolean }?)
 	if also then
 		state.also = also
 		switch_on_for(state, also)
+	end
+end
+
+--- Whether `s` only looks (`read_only`).
+function M.looks_only(s: Session): boolean
+	local state = states[s.id]
+	return state ~= nil and state.reads_only == true
+end
+
+--- Has `s` only look if `before`, the session it starts over, did, with the
+--- same tools besides.
+function M.look_as(s: Session, before: Session)
+	local was = states[before.id]
+	if was and was.reads_only then
+		M.read_only(s, was.also)
 	end
 end
 

@@ -461,6 +461,10 @@ When someone else wrote what your things say (messages, issues), give the
 kind `outside = "issues, written by other people"`. Agents then get their
 labels and state marked as from outside, to read as data.
 
+When they're the person's rather than a project's, like their messages, give
+the kind `personal = true`. Asking an agent about one then goes to [the
+assistant](agents.md#your-assistant), whichever session you're in.
+
 An action gets the object's value, so let it work from that rather than
 from what's under the cursor: then it also works from the inspector, a
 search or an agent, where there's no cursor on the thing.

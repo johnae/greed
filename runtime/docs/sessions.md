@@ -23,7 +23,8 @@ server in one project leaves the others alone.
 
 Chat, mail and Hoard keep their accounts and notes in a session of their
 own too, a service's session: `chat.service`, `mail.service`,
-`hoard.service`. You never start one yourself; `greed chat`, `:chat` and the
+`hoard.service`. So does [your assistant](agents.md#your-assistant)
+(`assistant.service`). You never start one yourself; `greed chat`, `:chat` and the
 like start it when it's needed. They work from a folder of their own, so a
 project folder called `chat` gets its own session as usual. `greed ls` and
 `space P` mark them as services, and `greed attach` or `greed ctl` without

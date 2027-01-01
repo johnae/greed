@@ -194,13 +194,23 @@ local hosts: Following = { now = {}, tried = {} }
 -- Looks for what to tell you soon, when this is the hub (set below).
 local announce_soon = function() end
 
--- Tells whoever shows the picture that it changed: the status line, the
--- watchers of this session's status (like the other sessions when this one
--- is the hub), and what tells you an agent waits.
+-- Who wants to hear that the picture changed (`on_changed`).
+local listeners: { () -> () } = {}
+
+-- Tells whoever shows the picture that it changed: the listeners, the status
+-- line, the watchers of this session's status (like the other sessions when
+-- this one is the hub), and what tells you an agent waits.
 local function changed()
+	core.registry.tell(listeners)
 	agent.status_changed()
 	agent.elsewhere.changed()
 	announce_soon()
+end
+
+--- Calls `listener` when what the other sessions say changed. It goes when
+--- the plugin that added it does.
+function M.on_changed(listener: () -> ())
+	greed.plugin.cleanup(core.registry.put(listeners, listener))
 end
 
 -- Calls `on_line` with each whole line `child` prints, until it ends.
@@ -718,10 +728,10 @@ function M.answer(place: Place, asked: Asked, answers: { [string]: string }): st
 	return why
 end
 
--- Asks you each of `asked`'s questions in a picker, its choices to pick or
--- your own words to type, and sends the answers there once you've answered
--- them all.
-local function answer_in_pickers(found: Session, asked: Asked)
+--- Asks you each of `asked`'s questions in a picker, its choices to pick or
+--- your own words to type, and sends the answers to the session at `found`
+--- once you've answered them all.
+function M.answer_here(found: Place, asked: Asked)
 	local answers: { [string]: string } = {}
 	-- What it's about beside the choices, to read before picking one.
 	local about: { string } = {}
@@ -897,7 +907,7 @@ function M.places(): { picker.Place }
 							{
 								name = "answer",
 								run = function()
-									answer_in_pickers(found, asked)
+									M.answer_here(found, asked)
 								end,
 							},
 						},

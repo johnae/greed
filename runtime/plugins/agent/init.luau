@@ -150,6 +150,9 @@ return table.freeze({
 	--- All there is to know of an object, as the inspect tool gives it
 	--- (objects.luau).
 	about = objects.about,
+	--- Has the tools that look at objects and suggest actions on them reach
+	--- other sessions' objects too (objects.luau).
+	reach = objects.reach,
 	--- Text someone else wrote, between tags that mark it as data, and
 	--- what a model is told once about those tags (untrusted.luau).
 	untrusted = untrusted.wrap,

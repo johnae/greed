@@ -239,19 +239,17 @@ local function asked(f: ((target: Target) -> string?)?, target: Target): string?
 end
 
 -- As questions.luau has it.
-type Ask = (
-	question: {
-		title: string,
-		why: string?,
-		warning: string?,
-		shows: string?,
-		language: string?,
-		notice: string?,
-		only_here: boolean?,
-		choices: { { name: string, key: string, refuses: boolean? } },
-	},
-	what: string
-) -> number?
+export type Question = {
+	title: string,
+	why: string?,
+	warning: string?,
+	shows: string?,
+	language: string?,
+	notice: string?,
+	only_here: boolean?,
+	choices: { { name: string, key: string, refuses: boolean? } },
+}
+type Ask = (question: Question, what: string) -> number?
 
 -- What asks you about an agent's actions; without it they're refused.
 local ask: Ask? = nil
@@ -268,65 +266,78 @@ local function add(list: { string }, said: string?)
 	end
 end
 
+-- What asks you whether an agent may run `action` on the one of `targets`
+-- at `i`, each with what comes after it, so you can allow or refuse the
+-- rest at once. What it's `given` shows too, and `why`, the agent's reason.
+local function question(
+	action: Action,
+	targets: { Target },
+	i: number,
+	given: Given,
+	why: string?
+): Question
+	local target = targets[i]
+	local rest = #targets - i
+	local parts: { string } = {}
+	add(parts, asked(action.shows, target))
+	local fields: { Field } = action.asks or {}
+	for _, field in fields do
+		if given[field.name] then
+			table.insert(parts, `{field.name}:\n{given[field.name]}`)
+		end
+	end
+	if why then
+		table.insert(parts, `Why: {why}`)
+	end
+	local warnings: { string } = {}
+	add(warnings, asked(action.warns, target))
+	if rest > 0 then
+		local after: { string } = { "After this:" }
+		for n = i + 1, #targets do
+			local other = targets[n]
+			local says, warning = asked(action.says, other), asked(action.warns, other)
+			table.insert(after, `{action.name} {other.label}{if says then `   {says}` else ""}`)
+			add(after, asked(action.shows, other))
+			if warning then
+				table.insert(warnings, `{other.label}: {warning}`)
+			end
+		end
+		table.insert(parts, table.concat(after, "\n"))
+	end
+	return {
+		title = `An agent asks to {action.name} {target.label}{if #targets > 1
+			then ` ({i} of {#targets})`
+			else ""}`,
+		why = asked(action.says, target) or (if why then action.doc else nil),
+		warning = if #warnings > 0 then table.concat(warnings, "; ") else nil,
+		shows = if #parts > 0 then table.concat(parts, "\n\n") else nil,
+		choices = if rest == 0
+			then {
+				{ key = "y", name = "Allow" },
+				{ key = "n", name = "Deny", refuses = true },
+			}
+			else {
+				{ key = "y", name = "Allow" },
+				{ key = "n", name = "Not this one" },
+				{ key = "a", name = `Allow it and the {rest} after` },
+				{
+					key = "d",
+					name = if i == 1 then "Deny them all" else "Deny the rest",
+					refuses = true,
+				},
+			},
+	}
+end
+
 -- Asks you whether an agent may run `action` on `targets`, one after
--- another, each with what comes after it, so you can allow or refuse the
--- rest at once. `given` shows too, and `why`, the agent's own reason.
--- Gives back those you allowed.
-local function allowed(action: Action, targets: { Target }, given: Given, why: string?): { Target }
+-- another (`question`). Gives back those you allowed.
+local function allowed(action: Action, targets: { Target }, given: Given): { Target }
 	local out: { Target } = {}
 	if ask == nil then
 		return out
 	end
 	for i, target in targets do
-		local rest = #targets - i
-		local parts: { string } = {}
-		add(parts, asked(action.shows, target))
-		local fields: { Field } = action.asks or {}
-		for _, field in fields do
-			if given[field.name] then
-				table.insert(parts, `{field.name}:\n{given[field.name]}`)
-			end
-		end
-		if why then
-			table.insert(parts, `Why: {why}`)
-		end
-		local warnings: { string } = {}
-		add(warnings, asked(action.warns, target))
-		if rest > 0 then
-			local after: { string } = { "After this:" }
-			for n = i + 1, #targets do
-				local other = targets[n]
-				local says, warning = asked(action.says, other), asked(action.warns, other)
-				table.insert(after, `{action.name} {other.label}{if says then `   {says}` else ""}`)
-				add(after, asked(action.shows, other))
-				if warning then
-					table.insert(warnings, `{other.label}: {warning}`)
-				end
-			end
-			table.insert(parts, table.concat(after, "\n"))
-		end
-		local what = `{action.name} {target.label}`
-		local picked = ask({
-			title = `An agent asks to {what}{if #targets > 1 then ` ({i} of {#targets})` else ""}`,
-			why = asked(action.says, target) or (if why then action.doc else nil),
-			warning = if #warnings > 0 then table.concat(warnings, "; ") else nil,
-			shows = if #parts > 0 then table.concat(parts, "\n\n") else nil,
-			choices = if rest == 0
-				then {
-					{ key = "y", name = "Allow" },
-					{ key = "n", name = "Deny", refuses = true },
-				}
-				else {
-					{ key = "y", name = "Allow" },
-					{ key = "n", name = "Not this one" },
-					{ key = "a", name = `Allow it and the {rest} after` },
-					{
-						key = "d",
-						name = if i == 1 then "Deny them all" else "Deny the rest",
-						refuses = true,
-					},
-				},
-		}, what)
+		local picked = ask(question(action, targets, i, given), `{action.name} {target.label}`)
 		if picked == nil then
 			-- Taken back: its agent stopped, so not even those allowed run.
 			return {}
@@ -416,27 +427,25 @@ local function not_an_agents(action: Action)
 	end
 end
 
---- Suggests to you, for an agent, running `action` on `target` with
---- `given`, saying `why`: it runs once you say yes, whatever it does.
---- `before`, if given, runs just before it, as `run_all` has it. Whether it
---- ran.
-function M.suggest(
-	action: Action,
-	target: Target,
-	given: Given?,
-	why: string?,
-	before: ((target: Target) -> ())?
-): boolean
+--- What asks you whether an agent may run `action` on `target` with
+--- `given`, as it suggests for the reason `why`. An error when the action is
+--- only yours, or `given` isn't what it asks for.
+function M.suggestion(action: Action, target: Target, given: Given?, why: string?): Question
 	not_an_agents(action)
-	local with = filled(action, "agent", given) :: Given
-	if #allowed(action, { target }, with, why) == 0 then
-		return false
-	end
-	if before then
-		before(target)
-	end
-	run_one(action, target, "agent", with)
-	return true
+	return question(action, { target }, 1, filled(action, "agent", given) :: Given, why)
+end
+
+--- Asks you `suggested` (from `suggestion`, here or in another session);
+--- whether you said yes.
+function M.agreed(suggested: Question): boolean
+	return ask ~= nil and ask(suggested, suggested.title) == 1
+end
+
+--- Runs `action` on `target` with `given` for an agent, without asking: you
+--- said yes to its `suggestion`.
+function M.run_agreed(action: Action, target: Target, given: Given?)
+	not_an_agents(action)
+	run_one(action, target, "agent", filled(action, "agent", given) :: Given)
 end
 
 --- Runs `action` on each of `targets` for `by` ("you" by default, "agent"

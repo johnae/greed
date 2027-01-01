@@ -332,6 +332,10 @@ registry.tool({
 	end,
 })
 
+-- What `greed ctl` does as you; `call` answers agents and runs actions too
+-- (`agent/answer`, `object/run`).
+local AS_YOU = { "act", "ask_answer", "agent_permission", "call" }
+
 -- `greed ctl` acts as you, so an agent running it in a shell to answer
 -- another agent, or to run an action for you, asks you every time.
 for _, program in { "greed", "$GREED_BIN" } do
@@ -341,7 +345,7 @@ for _, program in { "greed", "$GREED_BIN" } do
 			return nil
 		end
 		for i = ctl + 1, #words do
-			if words[i] == "act" or words[i] == "ask_answer" or words[i] == "agent_permission" then
+			if table.find(AS_YOU, words[i]) then
 				return "acts as you in Greed: answers an agent or runs an action"
 			end
 		end

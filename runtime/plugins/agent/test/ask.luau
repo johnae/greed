@@ -190,6 +190,7 @@ test("an agent running greed ctl to act or answer as you is asked about every ti
 	local risk = require("@core").risk
 	assert(risk.of("greed ctl act id=agent-session:3 action=allow"))
 	assert(risk.of("greed ctl --session main ask_answer id=question:3f9a answers={}"))
+	assert(risk.of("env -u GREED_AGENT greed ctl call object/run '{}'"))
 	assert(
 		risk.of('"$GREED_BIN" ctl act id=terminal:4 action=close')
 			or risk.of("$GREED_BIN ctl act id=terminal:4 action=close")

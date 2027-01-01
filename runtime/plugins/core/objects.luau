@@ -65,6 +65,10 @@ export type Kind = {
 	--- Who wrote what things of this kind say, when it's someone else ("chat
 	--- messages"): agents get their labels and state marked as from outside.
 	outside: string?,
+	--- Whether they're yours rather than a project's, like your chat: what
+	--- you ask an agent about one goes to your assistant, whichever session
+	--- you're in.
+	personal: boolean?,
 }
 
 --- Somewhere objects of any kind show up besides their kind's own list,
@@ -185,6 +189,13 @@ function M.outside(list: { Object }): string?
 		end
 	end
 	return if #said > 0 then table.concat(said, ", ") else nil
+end
+
+--- Whether `object` is yours rather than a project's (its kind's
+--- `personal`).
+function M.personal(object: Object): boolean
+	local kind = kind_named(object.kind)
+	return kind ~= nil and kind.personal == true
 end
 
 --- `object` as a thing to act on, for actions and finders.
@@ -459,17 +470,30 @@ function M.act(object: Object, name: string, by: string?, given: actions.Given?)
 	return true
 end
 
---- Suggests to you, for an agent, running `object`'s action `name` with
---- `given`, saying `why` (`actions.suggest`), with the cursor on it first as
---- `act` has it. Whether it ran; nil when its kind has no such action.
-function M.suggest(object: Object, name: string, given: actions.Given?, why: string?): boolean?
+--- What asks you whether an agent may run `object`'s action `name` with
+--- `given`, as it suggests for the reason `why` (`actions.suggestion`); nil
+--- when its kind has no such action.
+function M.suggestion(
+	object: Object,
+	name: string,
+	given: actions.Given?,
+	why: string?
+): actions.Question?
+	local action = M.action(object, name)
+	return if action then actions.suggestion(action, M.target(object), given, why) else nil
+end
+
+--- Runs `object`'s action `name` with `given` for an agent once you said yes
+--- to its `suggestion`, with the cursor on it first as `act` has it; false
+--- when its kind has no such action.
+function M.run_agreed(object: Object, name: string, given: actions.Given?): boolean
 	local action = M.action(object, name)
 	if action == nil then
-		return nil
+		return false
 	end
-	return actions.suggest(action, M.target(object), given, why, function()
-		go_to(object)
-	end)
+	go_to(object)
+	actions.run_agreed(action, M.target(object), given)
+	return true
 end
 
 --- Runs the action `name` on every one of `list` for `by`, as `act` does

@@ -533,3 +533,67 @@ test("a suggested action runs with the cursor on its object, wherever it was", f
 		pcall(run, "suggest_action", { id = "test-line:two", action = "nope", why = "x" })
 	assert(not ok and string.find(tostring(why), "has no action nope", 1, true), tostring(why))
 end)
+
+test("another session suggests an action here with methods only you may call", function(t)
+	t:buffer("|x")
+	local got: string? = nil
+	core.objects.kind({
+		name = "test-note",
+		get = function(key)
+			return { kind = "test-note", id = `test-note:{key}`, label = key, value = key }
+		end,
+	})
+	core.actions.action({
+		kind = "test-note",
+		name = "write",
+		asks = { { name = "text", doc = "What to write" } },
+		run = function(_target, given)
+			got = given.text
+		end,
+	})
+	local function call(method: string, params: any, client: string?): (boolean, any)
+		return pcall(
+			require("../objects").methods[method],
+			{
+				id = 0,
+				method = method,
+				params = params,
+				client = client or "shell",
+			} :: any
+		)
+	end
+	local args = { id = "test-note:a", action = "write", with = { text = "hi" }, why = "asked" }
+	for _, method in { "object/list", "object/inspect", "object/suggestion", "object/run" } do
+		for _, client in { "socket", "agent_shell", "ide" } do
+			assert(not call(method, args, client), `{method} from {client}`)
+		end
+	end
+	assert(got == nil, "nothing ran")
+	local ok, found = call("object/inspect", args)
+	assert(ok and found.label == "a", tostring(found))
+	local asked, question = call("object/suggestion", args)
+	assert(asked and question.title == "An agent asks to write a", tostring(question))
+	assert(string.find(question.shows, "text:\nhi\n\nWhy: asked", 1, true), question.shows)
+	assert(got == nil and #core.questions.list() == 0, "only the question is given")
+	-- It runs as it was asked about, or not at all: not without a question,
+	-- not with another text, and not once the session started again.
+	local function run_as(changed: { [string]: any }, started: string?): (boolean, any)
+		local given: { [string]: any } = table.clone(args) :: any
+		for key, value in changed do
+			given[key] = value
+		end
+		given.asked = table.clone(question)
+		given.asked.started = started or question.started
+		return call("object/run", given)
+	end
+	assert(not call("object/run", args))
+	assert(not run_as({ with = { text = "bye" } }))
+	local same, changed = run_as({}, "before")
+	assert(not same and string.find(tostring(changed), "changed since", 1, true), tostring(changed))
+	assert(got == nil, "nothing ran")
+	assert(run_as({}))
+	assert(got == "hi", tostring(got))
+	assert(core.actions.history("test-note:a")[1].by == "agent", "it's the agent's")
+	local fine, why = call("object/suggestion", { id = "test-note:a", action = "write", why = "x" })
+	assert(not fine and string.find(tostring(why), "needs text", 1, true), tostring(why))
+end)

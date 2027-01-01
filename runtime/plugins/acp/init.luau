@@ -1084,6 +1084,15 @@ M.switch_on = native.switch_on
 --- each for as many calls as it says: an agent with one job.
 M.limit = native.limit
 
+--- Has `s`, a session of Greed's own agent, only look from now on, with the
+--- tools named in `also` besides.
+M.read_only = native.read_only
+M.looks_only = native.looks_only
+
+--- Tells this session's agents that only look who they are, in place of
+--- being the project's coding agent, until the plugin that said so goes.
+M.introduce = native.introduce
+
 --- Has `s` use the model `id`, as alt-M picks one: for Greed's own agent
 --- a role ("fast") or any model a provider lists. False and why when it
 --- can't.
@@ -1772,6 +1781,7 @@ function M.clear(s: Session): (Session?, string?)
 		return nil, err
 	end
 	fresh.effort = s.effort
+	native.look_as(fresh, s)
 	if saved.first_asked(s) == nil then
 		saved.remember(s, true)
 	elseif agent.native then
@@ -3013,9 +3023,6 @@ M.background = background
 M.review = review
 M.subagent.offer(M)
 
---- Asking Greed's agent about any object (ask.luau).
-M.ask = require("@self/ask")
-M.ask.offer(M)
 --- Agents researching on the web through a helper (research.luau).
 M.research = require("@self/research")
 M.research.offer(M)

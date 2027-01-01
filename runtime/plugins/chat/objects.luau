@@ -133,6 +133,7 @@ return function(chat: any)
 		name = "chat-room",
 		doc = "Your chat rooms, channels and direct messages",
 		outside = OUTSIDE,
+		personal = true,
 		list = function(): { core.Object }
 			local out: { core.Object } = {}
 			for _, account in accounts.keys() do
@@ -179,6 +180,7 @@ return function(chat: any)
 		name = "chat-message",
 		doc = "Messages in your chat rooms, by the account, room and event they have",
 		outside = OUTSIDE,
+		personal = true,
 		get = function(key: string): core.Object?
 			local account, room_id, event = string.match(key, "^([^|]+)|([^|]+)|([^|]+)$")
 			return if account and room_id and event then message(account, room_id, event) else nil

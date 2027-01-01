@@ -21,6 +21,7 @@
 		"models": "./plugins/models",
 		"pipe": "./plugins/pipe",
 		"assist": "./plugins/assist",
+		"assistant": "./plugins/assistant",
 		"context": "./plugins/context",
 		"operations": "./plugins/operations",
 		"approvals": "./plugins/approvals",
