@@ -154,6 +154,10 @@ return table.freeze({
 	--- Has the tools that look at objects and suggest actions on them reach
 	--- other sessions' objects too (objects.luau).
 	reach = objects.reach,
+	--- An agent's suggestion to show now and run later, on your yes
+	--- (objects.luau).
+	suggestion = objects.suggestion,
+	run_suggested = objects.run_suggested,
 	--- Session methods that may take long, and calling them (slow.luau).
 	slow = table.freeze(slow),
 	--- Text someone else wrote, between tags that mark it as data, and

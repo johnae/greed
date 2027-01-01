@@ -16,13 +16,26 @@ local core = require("@core")
 local hub = require("@hub")
 local services = require("@service")
 local ask = require("@self/ask")
+local home = require("@self/home")
+local job_file = require("@self/job_file")
+local jobs = require("@self/jobs")
+local methods = require("@self/methods")
+local objects = require("@self/objects")
 local reach = require("@self/reach")
+local reports = require("@self/reports")
+local store = require("@self/store")
 local view = require("@self/view")
 
 local M = {}
 
 M.reach = reach
 M.view = view
+M.panel = home
+M.job_file = job_file
+M.jobs = jobs
+M.reports = reports
+M.methods = methods
+M.objects = objects
 
 --- The assistant's session, which `greed assistant` shows.
 M.SESSION = services.session_of("assistant")
@@ -107,6 +120,62 @@ function M.ask(object: core.Object, question: string): string?
 	return nil
 end
 
+--- Asks the assistant `question`, about nothing in particular, and shows the
+--- conversation here. Why it couldn't, or nil.
+function M.ask_it(question: string): string?
+	greed.echo(`asking {M.name()}…`)
+	local why = ready()
+	if why then
+		return why
+	end
+	local answer, failed = reach.call(PLACE, "assistant/ask", { question = question })
+	if type(answer) ~= "table" then
+		return failed or "it didn't answer"
+	end
+	greed.echo("")
+	view.open(PLACE, tostring(answer.id), M.name())
+	return nil
+end
+
+-- Whether the assistant's session answered, since this one started.
+local answered = false
+
+-- Calls `method` in the assistant's session, starting it the first time.
+local function call_it(method: string, params: any): (any, string?)
+	if not answered then
+		local why = ready()
+		if why then
+			return nil, why
+		end
+		answered = true
+	end
+	if method ~= "assistant/run" then
+		local got, why = reach.call(PLACE, method, params)
+		-- It may have gone since: the next call makes sure, and starts it.
+		answered = why == nil
+		return got, why
+	end
+	local ok, got = pcall(agent.slow.call, function(called: string, given: any): any
+		local value, why = reach.call(PLACE, called, given)
+		return if why then error(why, 0) else value
+	end, method, params)
+	answered = ok
+	return if ok then got else nil, if ok then nil else tostring(got)
+end
+
+--- Calls one of the assistant's session methods (methods.luau, and
+--- `assistant/ask`) as you, for the web page: its answer, or nil and why not.
+M.call = call_it
+
+home.setup({
+	name = M.name,
+	call = call_it,
+	ask = M.ask_it,
+	follow = function(id: string, title: string)
+		view.open(PLACE, id, title)
+	end,
+})
+
 core.actions.action({
 	kind = "*",
 	name = "ask an agent",
@@ -141,20 +210,28 @@ agent.method("assistant/ready", function(request: greed.ControlRequest): any
 	return true
 end)
 
--- `assistant/ask {about, question}`: asks about something from another
--- session, answering with the conversation's id.
+-- `assistant/ask {about?, question}`: asks it something, about a thing from
+-- another session maybe, answering with the conversation's id.
 agent.method("assistant/ask", function(request: greed.ControlRequest): any
 	asks_here(request)
 	local params = request.params or {}
 	local about = params.about
-	if type(about) ~= "table" or type(params.question) ~= "string" then
-		error("give what it's about and the question", 0)
+	if type(params.question) ~= "string" or core.text.trim(params.question) == "" then
+		error("give the question", 0)
 	end
-	local s, why = ask.ask({
-		id = tostring(about.id),
-		label = tostring(about.label),
-		known = tostring(about.known),
-	}, params.question)
+	local s: acp.Session?, why: string? = nil, nil
+	if type(about) == "table" then
+		s, why = ask.ask({
+			id = tostring(about.id),
+			label = tostring(about.label),
+			known = tostring(about.known),
+		}, params.question)
+	else
+		s, why = ask.start()
+		if s then
+			greed.spawn(acp.prompt, s, params.question)
+		end
+	end
 	if s == nil then
 		error(why or "it didn't start", 0)
 	end
@@ -166,7 +243,7 @@ end)
 function M.home()
 	local s: acp.Session? = nil
 	for _, one in acp.sessions() do
-		if acp.looks_only(one) then
+		if acp.looks_only(one) and not jobs.is_run(one) then
 			s = one
 		end
 	end
@@ -187,6 +264,8 @@ function M.home()
 	end
 end
 
+methods.offer(asks_here, M.name)
+
 --- Goes to the assistant's session, starting it if needed; there, shows
 --- its conversation.
 function M.go()
@@ -199,7 +278,15 @@ end
 
 greed.command({
 	name = "assistant",
-	doc = "Go to your assistant, an agent for what belongs to no project, starting it if needed",
+	doc = "Show what your assistant has for you, its reports and jobs, and ask it something",
+	run = function()
+		home.open()
+	end,
+})
+
+greed.command({
+	name = "assistant-session",
+	doc = "Go to your assistant's session, starting it if needed",
 	run = M.go,
 })
 
@@ -211,13 +298,58 @@ local WHO = "You are the user's assistant in the Greed editor, in a session of y
 	.. "what goes on in their other sessions, which the sessions tool lists; about a project's code, "
 	.. "ask_project has an agent there look. You only look, with "
 	.. "objects, inspect and the tool groups you switch on: to have something done or sent, suggest "
-	.. "it with suggest_action, and the user decides."
+	.. "it with suggest_action, and the user decides. What should be watched or done regularly is a job "
+	.. "(the jobs tool): offer one when they ask for that."
 
 --- Makes this the assistant's session: its agents know who they are and
 --- reach the other sessions.
 function M.serve()
 	acp.introduce(WHO)
 	reach.offer()
+	objects.offer(function(kind, key)
+		home.open({ at = kind, key = key })
+	end)
+	objects.offer_tools()
+	reports.load()
+	jobs.serve()
+	agent.status_part("assistant", function(): any
+		return methods.overview(M.name())
+	end)
+end
+
+-- What the assistant had when it last said, to draw the panel again only when
+-- that changed.
+local had = ""
+hub.on_changed(function()
+	local status: { [string]: any } = hub.machine()[M.SESSION] or {}
+	local now = greed.json.encode(status.assistant or {})
+	if now ~= had then
+		had = now
+		home.refresh()
+	end
+end)
+core.objects.on_changed(function(id: string)
+	if string.match(id, "^job:") or string.match(id, "^report:") then
+		home.refresh()
+	end
+end)
+
+-- With a job on, its session goes on from where it was once Greed starts.
+if not M.here() then
+	greed.on("editor.started", function()
+		if greed.session.current() == nil or services.here() then
+			return
+		end
+		greed.spawn(function()
+			local kept: { [string]: jobs.Kept } = store.load("jobs") or {}
+			for name, one in kept do
+				if one.state == "on" and jobs.read(name) then
+					M.start(M.SESSION)
+					return
+				end
+			end
+		end)
+	end)
 end
 
 if M.here() then

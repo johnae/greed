@@ -283,12 +283,11 @@ shows in a panel beside what you were doing. There, `enter` asks more, `a`
 answers what it asks you, `o` goes to its session and `q` closes the panel.
 The conversation stays.
 
-```sh
-greed assistant     # or :assistant, or space i A
-```
+`:assistant` (`space i A`) shows what it has for you, from any session: a button to
+ask it something, its reports and its jobs, which are described below.
 
-That goes to its session, where you can ask it anything. It starts when it's
-first needed, and there's one per machine.
+`greed assistant`, or `:assistant-session`, goes to its session, where you can have a
+longer conversation. It starts when it's first needed, and there's one per machine.
 
 It can look into your other sessions on the same machine: which projects are
 open, what their agents are up to, and the objects in them, like a terminal
@@ -308,8 +307,61 @@ Call it what you like:
 greed.option.set("assistant-name", "Work")
 ```
 
-It doesn't do anything on its own yet, and sessions on other machines are out
-of its reach.
+Sessions on other machines are out of its reach.
+
+#### Jobs: things it does on its own
+
+Ask it to keep an eye on something, in your own words:
+
+> Every weekday at 8, tell me what came in overnight that I have to answer.
+
+It writes that down as a job, shows you all of it, and starts it if you say yes. From
+then on it looks by itself and comes back with a report when there's something you
+should know. A job looks like this:
+
+```markdown
+---
+every: 5m
+until: friday 17:00
+watch:
+  - in:chat "@onduty"
+  - in:mail is:unread from:alerts
+may:
+  - mail.archive
+---
+I'm on duty. Work out whether something is broken, and look before you tell
+me. What's already solved needs no report.
+```
+
+| | |
+|---|---|
+| `every` | `5m`, `2h`, or times: `day at 08:00`, `weekday at 9 and 16:00`. 15 minutes when you leave it out |
+| `until` | When it's over. Leave it out for one that goes on |
+| `watch` | Searches, the same as [searching everything](using.md#your-notes-mail-and-chat-at-once) takes. Greed runs them, and the agent only wakes when one finds something new, so a quiet day costs nothing. Without any, it runs each time |
+| `may` | What it may do without asking, as `KIND.ACTION`, and only to what it was woken for. Nothing, when you leave it out |
+
+What was there when the job started doesn't count as new. There are a few to start
+from: `on-duty`, `morning`, `mail` and `watch-projects`. Ask which ones it has, and put
+your own in `~/.config/greed/jobs`.
+
+A job runs as you read it. Edit the file, and it waits for your yes before it goes on.
+When one fails it tries again later, and tells you after the third time. There's a cap of
+100 runs a day for each job, and a job's own page in `:assistant` has its log, its
+notes to itself and buttons to pause or stop it.
+
+Jobs need Greed running on that machine, and a machine that sleeps looks when it's
+awake again.
+
+#### Reports
+
+A report says what it found and what it would do about it: a reply written out, a mail
+to archive, a build to run again. You get told, and it's in the list of what needs you.
+Open it, and each step has a `Do it`. Or run them all at once, but for those
+that can't be undone, which you run one by one.
+
+Nothing in the plan happens before you press something. If a thing changed since the
+report was written, its step says so and doesn't run. `Not useful` puts the report away
+and leaves a note for the job's next runs.
 
 ### The repo map
 

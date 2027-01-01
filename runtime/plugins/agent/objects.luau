@@ -310,7 +310,7 @@ agent.group(
 
 -- A suggestion as it's asked about, with what tells this run of the session
 -- apart: after a restart an id like terminal:3 is another thing.
-type Suggested = core.Question & { started: string }
+type Suggested = core.Suggestion & { started: string }
 local STARTED = greed.hash.random(8)
 
 -- What asks the user about the suggestion `args` describe.
@@ -318,7 +318,8 @@ local function suggestion(args: { [string]: any }): Suggested
 	local found = find(args.id)
 	local asks: any = objects.suggestion(found, args.action, given_of(args), tostring(args.why))
 		or no_action(found, args.action)
-	asks.started = STARTED
+	-- What's yours, like a message, is the same thing in the next run too.
+	asks.started = if objects.personal(found) then "" else STARTED
 	return asks
 end
 
@@ -379,6 +380,29 @@ looking({
 		end)
 	end,
 })
+
+-- Runs a method in another session, and raises why it can't.
+type Call = (method: string, params: any) -> any
+
+--- What you'd be asked about the action `args` describe ({ id, action, with?,
+--- why }), here or in the session `there` calls: for showing it now and
+--- running it later (`run_suggested`), like a report's plan. An error when it
+--- can't be suggested.
+function M.suggestion(args: any, there: Call?): Suggested
+	return if there then there("object/suggestion", args) else suggestion(args)
+end
+
+--- Runs the action `args` describe, which you said yes to as `asked`
+--- (`suggestion`) puts it; an error when it would do something else by now.
+function M.run_suggested(args: any, asked: Suggested, there: Call?)
+	if there then
+		local agreed = table.clone(args)
+		agreed.asked = asked
+		slow.call(there, "object/run", agreed)
+	else
+		run_agreed(args, asked)
+	end
+end
 
 --- What answers the session methods, by name.
 M.methods = {} :: { [string]: (request: greed.ControlRequest) -> any }

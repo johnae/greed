@@ -41,6 +41,14 @@ local function call(name: string, method: string, params: any): any
 	error(`there's no session {name} here; sessions lists them`, 0)
 end
 
+--- What calls methods in the session called `name`, as the tools and a
+--- report's plan do.
+function M.in_session(name: string): (method: string, params: any) -> any
+	return function(method: string, params: any): any
+		return call(name, method, params)
+	end
+end
+
 local function list_sessions(): any
 	local out: { any } = {}
 	for _, found in M.sessions() do

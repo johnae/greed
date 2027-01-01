@@ -448,12 +448,32 @@ local function not_an_agents(action: Action)
 	end
 end
 
+--- What asks you about an agent's suggestion, and for showing it among
+--- others: what it `does` in a few words, what it says it will do (`says`, the
+--- command it runs), all it would do (`detail`), and whether it destroys or
+--- stops something (`danger`).
+export type Suggestion = Question & {
+	does: string,
+	says: string?,
+	detail: string?,
+	danger: boolean?,
+}
+
 --- What asks you whether an agent may run `action` on `target` with
 --- `given`, as it suggests for the reason `why`. An error when the action is
 --- only yours, or `given` isn't what it asks for.
-function M.suggestion(action: Action, target: Target, given: Given?, why: string?): Question
+function M.suggestion(action: Action, target: Target, given: Given?, why: string?): Suggestion
 	not_an_agents(action)
-	return question(action, { target }, 1, filled(action, target, "agent", given) :: Given, why)
+	local with = filled(action, target, "agent", given) :: Given
+	local asks: any = question(action, { target }, 1, with, why)
+	asks.does = (string.gsub(`{action.name} {target.label}`, "%s+", " "))
+	asks.says = asked(action.says, target)
+	local all = question(action, { target }, 1, with).shows
+	-- A text by itself needs no "text:" over it.
+	local only = next(with) == "text" and next(with, "text") == nil
+	asks.detail = if all and only then (string.gsub(all, "^text:\n", "")) else all
+	asks.danger = action.danger
+	return asks
 end
 
 --- Asks you `suggested` (from `suggestion`, here or in another session);

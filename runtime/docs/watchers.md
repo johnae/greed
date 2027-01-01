@@ -5,6 +5,10 @@ rooms, mentions and direct messages, and tells you about what matters,
 drafts replies for you to send, or answers on its own where you let it.
 You set one up in your config. This is new; expect rough edges.
 
+For most things [a job](agents.md#jobs-things-it-does-on-its-own) is easier: you ask your
+assistant for one, and it covers mail and your projects too. A watcher is for when it
+should answer in chat as you, by itself.
+
 Like Greed's agent, it follows your `~/.config/greed/AGENTS.md`, so the way
 you want replies written can live there, or in a style guide it takes in
 ([Instructions](agents.md#instructions-agentsmd)).

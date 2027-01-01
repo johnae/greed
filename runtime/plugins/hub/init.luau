@@ -1022,7 +1022,9 @@ function M.told(sessions: { Session }): string?
 		return nil
 	end
 	local place = next(places)
-	local where = if place and next(places, place) == nil then `in {place}` else "elsewhere"
+	local where = if place and next(places, place) == nil
+		then `in {string.gsub(place, "%.service$", "")}`
+		else "elsewhere"
 	return `● {count} for you {where}`
 end
 

@@ -36,16 +36,19 @@ function M.about(object: core.Object): About
 	}
 end
 
---- Starts Greed's agent in this session, which only looks and suggests;
---- nil and why when it can't.
-function M.start(): (Session?, string?)
+-- What an agent you talk to has besides what looks.
+local ASKS = { suggest_action = true, job_start = true }
+
+--- Starts Greed's agent in this session, which only looks, and suggests, or
+--- has the tools `also` names instead; nil and why when it can't.
+function M.start(also: { [string]: boolean }?): (Session?, string?)
 	local greed_agent = acp.installed("greed")
 	if greed_agent == nil then
 		return nil, "Greed's own agent isn't there"
 	end
 	local s, why = acp.start(greed_agent, core.project.root())
 	if s then
-		acp.read_only(s, { suggest_action = true })
+		acp.read_only(s, also or ASKS)
 	end
 	return s, why
 end
