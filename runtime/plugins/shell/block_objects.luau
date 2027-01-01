@@ -138,7 +138,6 @@ for _, action in
 		{ "rerun", "shell-rerun", "Run it again as it ran" },
 		{ "rerun here", "shell-rerun-here", "Run it again in the shell's folder now" },
 		{ "edit", "shell-edit", "Put its command at the prompt" },
-		{ "change", "shell-change", "Change its command and run it in its place" },
 		{ "copy output", "shell-copy-output", "Copy what it printed" },
 		{ "copy command", "shell-copy-command", "Copy its command" },
 		{ "interrupt", "shell-interrupt", "Interrupt it" },

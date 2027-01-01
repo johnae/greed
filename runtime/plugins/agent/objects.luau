@@ -16,13 +16,16 @@
 --   object/run {id, action, with?, why, asked}          runs it, for an
 --                                                       agent, once you said
 --                                                       yes to `asked`, which
---                                                       object/suggestion gave
+--                                                       object/suggestion gave;
+--                                                       it may take long
+--                                                       (slow.luau)
 
 local greed = require("@greed")
 local core = require("@core")
 local agent = require("./registry")
 local context = require("./context")
 local conversations = require("./conversations")
+local slow = require("./slow")
 local untrusted = require("./untrusted").wrap
 
 local M = {}
@@ -400,8 +403,10 @@ method("object/run", function(args)
 	if type(args.asked) ~= "table" then
 		error("give what the user was asked, as object/suggestion gave it", 0)
 	end
-	run_agreed(args, args.asked)
-	return true
+	return slow.run(function(): any
+		run_agreed(args, args.asked :: any)
+		return true
+	end)
 end)
 
 --- Has `objects`, `inspect` and `suggest_action` take a `session`, whose
@@ -444,9 +449,11 @@ function M.reach(call: (session: string, method: string, params: any) -> any)
 		return suggest(asks, args, function()
 			local agreed = table.clone(args)
 			agreed.asked = asks
-			local ok, why = pcall(there, name, "object/run", agreed)
+			local ok, why = pcall(slow.call, function(method, params)
+				return there(name, method, params)
+			end, "object/run", agreed)
 			if not ok then
-				-- A slow one may still be at it when asking gives up.
+				-- The session may have gone while it ran.
 				error(`{why}. It may have run anyway: look before you suggest it again`, 0)
 			end
 		end)

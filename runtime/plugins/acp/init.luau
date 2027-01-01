@@ -3082,6 +3082,8 @@ end
 core.objects.kind({
 	name = "agent-session",
 	doc = "An agent session: the agent it runs, how it's doing and its transcript",
+	-- Its title and last answer quote whatever it read.
+	outside = "what an agent said",
 	list = function()
 		local out = {}
 		for _, s in sessions do

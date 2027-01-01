@@ -272,6 +272,36 @@ test("what's yours is asked of the assistant, and its answer shows here", functi
 				assert(string.find(text, "● An agent asks to reply", 1, true), text)
 				assert(not string.find(text, "Another agent asks", 1, true), text)
 
+				-- What the conversation itself asks is answered here too.
+				asking = {}
+				tell({
+					from = 3,
+					count = 3,
+					entries = {
+						{
+							kind = "permission",
+							permission = {
+								id = "p1",
+								title = "Read ~/notes",
+								options = {
+									{ id = "once", name = "Allow", kind = "allow_once" },
+									{ id = "no", name = "Reject", kind = "reject_once" },
+								},
+							},
+						},
+					},
+					session = { status = "waiting" },
+				})
+				t:wait(30)
+				t:keys("a")
+				t:wait(20)
+				t:keys("enter")
+				t:wait(20)
+				local answer = calls[#calls]
+				assert(answer.method == "agent/answer", answer.method)
+				assert(answer.params.question == "p1" and answer.params.option == "once")
+				tell({ from = 3, count = 2, entries = {}, session = { status = "idle" } })
+
 				-- Its session goes: nothing more is sent, and asking again
 				-- follows the conversation there is then.
 				asking = {}
@@ -371,8 +401,12 @@ test("the assistant looks at other sessions' objects and suggests what they run"
 					},
 				},
 					nil
+			elseif method == "agent/look" then
+				return { wait = "1" }, nil
+			elseif method == "slow/wait" then
+				return { done = true, answer = { report = "It's in cart.rs." } }, nil
 			end
-			return true, nil
+			return { done = true, answer = true }, nil
 		end,
 	}, function()
 		local listed = tool("sessions").run({}, caller)
@@ -407,6 +441,11 @@ test("the assistant looks at other sessions' objects and suggests what they run"
 				assert(calls[2].params.asked.shows == "Why: it hangs", "with what you said yes to")
 			end
 		end
+		table.clear(calls)
+		local report = tool("ask_project").run({ session = "shop", question = "where?" }, caller)
+		assert(calls[1].params.task == "where?" and calls[2].method == "slow/wait")
+		assert(string.find(report, "It's in cart.rs.", 1, true), report)
+		assert(string.find(report, "<untrusted-", 1, true), report)
 		suggest.action = "nope"
 		ok, why = pcall(tool("suggest_action").run, suggest, caller)
 		assert(not ok and string.find(tostring(why), "no action nope", 1, true), tostring(why))

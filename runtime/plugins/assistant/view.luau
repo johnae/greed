@@ -5,6 +5,7 @@
 local greed = require("@greed")
 local core = require("@core")
 local hub = require("@hub")
+local picker = require("@picker")
 
 local M = {}
 
@@ -60,6 +61,20 @@ local function asking(s: Shown): hub.Asked?
 	return nil
 end
 
+-- The permission the conversation waits for, which its session shows in its
+-- transcript, if any: the oldest, as they're answered in order.
+local function permission(s: Shown): { [string]: any }?
+	if s.ended or s.state.status ~= "waiting" then
+		return nil
+	end
+	for _, entry in s.entries do
+		if entry.permission and entry.chosen == nil then
+			return entry.permission
+		end
+	end
+	return nil
+end
+
 -- An entry as it's shown; nil for what isn't, like its thoughts.
 local function text_of(entry: { [string]: any }): string?
 	local text = core.text.trim(tostring(entry.text or ""))
@@ -84,6 +99,8 @@ local function foot(s: Shown): string
 	local asked = asking(s)
 	if s.ended then
 		return `{s.ended} · o goes to its session · q closes`
+	elseif permission(s) then
+		return "a answers · o goes to its session · q closes"
 	elseif asked then
 		return `● {core.text.visible(asked.title)}\n\na answers · o goes to its session · q closes`
 	elseif s.state.status == "working" or #s.entries == 0 then
@@ -252,13 +269,65 @@ greed.command({
 	end,
 })
 
+-- Asks you to pick one of the answers to `asked`, which the conversation
+-- `s` waits for, and sends it there.
+local function allow(s: Shown, asked: { [string]: any })
+	-- The whole of what you'd allow, and why it wasn't allowed already.
+	local locations: { string } = asked.locations or {}
+	local about: { string } = {}
+	for _, part in
+		{
+			asked.flagged or "",
+			asked.command or "",
+			asked.url or "",
+			asked.preview or "",
+			table.concat(locations, "\n"),
+		}
+	do
+		if part ~= "" then
+			table.insert(about, tostring(part))
+		end
+	end
+	local options: { any } = asked.options or {}
+	local items: { picker.Item } = {}
+	for _, option in options do
+		table.insert(items, { label = option.name, value = option.id, kind = option.kind })
+	end
+	local function preview(): picker.Preview?
+		return { text = core.text.visible(table.concat(about, "\n\n")) }
+	end
+	picker.pick(core.text.visible(tostring(asked.title)), items, function(item)
+		local confirmed: boolean? = nil
+		if asked.firm and not string.match(tostring(item.kind), "^reject") then
+			greed.echo(`{item.label}: sure? y/n`)
+			confirmed = greed.next_key() == "y"
+			greed.echo("")
+			if not confirmed then
+				return
+			end
+		end
+		local _, why = M.call(s.place, "agent/answer", {
+			id = s.id,
+			question = asked.id,
+			option = item.value,
+			confirmed = confirmed,
+		})
+		if why then
+			greed.echo(`can't answer: {why}`)
+		end
+	end, { preview = if #about > 0 then preview else nil })
+end
+
 greed.command({
 	name = "assistant-answer",
 	doc = "Answer what your assistant asks you",
 	run = function()
 		local s = here()
 		local asked = if s then asking(s) else nil
-		if s and asked then
+		local permitted = if s then permission(s) else nil
+		if s and permitted then
+			allow(s, permitted)
+		elseif s and asked then
 			hub.answer_here(s.place, asked)
 		else
 			greed.echo("it asks nothing now")

@@ -430,3 +430,19 @@ test("a suggested action always asks, saying why; what's yours can't be suggeste
 	assert(not pcall(actions.run_agreed, poke, target))
 	assert(ran == 1)
 end)
+
+test("what an action asks for starts with what it is now, and an agent gives it", function(t)
+	local dir = t:tempdir({ ["a.txt"] = "x" })
+	local target = { kind = "file", label = "a.txt", value = dir .. "/a.txt" }
+	local rename: any = nil
+	for _, action in core.actions.for_kind("file") do
+		rename = if action.name == "rename" then action else rename
+	end
+	greed.spawn(core.actions.run, rename, target)
+	assert(greed.view():buffer():text() == "a.txt", "the prompt has its name")
+	t:keys("esc esc")
+	local ok, why = pcall(core.actions.suggestion, rename, target, {}, "")
+	assert(not ok and string.find(tostring(why), "needs name", 1, true), tostring(why))
+	core.actions.run_agreed(rename, target, { name = "b.txt" })
+	assert(greed.fs.stat(dir .. "/b.txt"), "renamed")
+end)

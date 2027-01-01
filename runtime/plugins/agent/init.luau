@@ -14,6 +14,7 @@ require("@self/tools")
 local objects = require("@self/objects")
 local status = require("@self/status")
 local conversations = require("@self/conversations")
+local slow = require("@self/slow")
 require("@self/hooks")
 require("@self/terminal_conversations")
 require("@self/commands")
@@ -153,6 +154,8 @@ return table.freeze({
 	--- Has the tools that look at objects and suggest actions on them reach
 	--- other sessions' objects too (objects.luau).
 	reach = objects.reach,
+	--- Session methods that may take long, and calling them (slow.luau).
+	slow = table.freeze(slow),
 	--- Text someone else wrote, between tags that mark it as data, and
 	--- what a model is told once about those tags (untrusted.luau).
 	untrusted = untrusted.wrap,

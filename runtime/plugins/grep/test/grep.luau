@@ -120,10 +120,10 @@ end)
 
 test("grep here on a folder searches only in it", function(t)
 	local dir = t:tempdir(FILES)
-	for _, action in require("@core").actions.for_kind("folder") do
+	for _, action in core.actions.for_kind("folder") do
 		if action.name == "grep here" then
 			greed.spawn(function()
-				action.run({ kind = "folder", label = "src", value = dir .. "/src" })
+				core.actions.run(action, { kind = "folder", label = "src", value = dir .. "/src" })
 			end)
 		end
 	end

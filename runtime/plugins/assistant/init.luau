@@ -208,7 +208,8 @@ greed.keymap.bind({ layer = "leader" }, { ["i A"] = "assistant" })
 -- What its agents are told they are.
 local WHO = "You are the user's assistant in the Greed editor, in a session of your own that belongs "
 	.. "to no project. You help with what's theirs across all of them: messages, mail, notes, and "
-	.. "what goes on in their other sessions, which the sessions tool lists. You only look, with "
+	.. "what goes on in their other sessions, which the sessions tool lists; about a project's code, "
+	.. "ask_project has an agent there look. You only look, with "
 	.. "objects, inspect and the tool groups you switch on: to have something done or sent, suggest "
 	.. "it with suggest_action, and the user decides."
 

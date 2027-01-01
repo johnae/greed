@@ -951,6 +951,30 @@ block_command(
 	end
 )
 
+core.actions.action({
+	kind = "shell-block",
+	name = "change",
+	doc = "Change its command and run it in its place",
+	asks = {
+		{
+			name = "command",
+			doc = "change to",
+			start = function(target: core.Target): string?
+				return target.value.block.command
+			end,
+		},
+	},
+	-- It runs as whoever ran the block: an agent's asks you every time.
+	sends = function(): boolean
+		return true
+	end,
+	run = function(target: core.Target, given: core.Given)
+		if string.match(given.command, "%S") then
+			M.change(target.value.shell, target.value.block, given.command)
+		end
+	end,
+})
+
 block_command(
 	"shell-peek",
 	"Open the block in a float, to filter it, act on its rows or stop it, and close it again with esc",

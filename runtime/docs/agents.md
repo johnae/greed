@@ -277,7 +277,7 @@ else you show an agent.
 ### Your assistant
 
 A file belongs to a project, so the project's session answers about it. A
-chat message doesn't, so that question goes to your assistant: Greed's own
+chat message or a mail doesn't, so that question goes to your assistant: Greed's own
 agent in a session of its own. You ask from wherever you are, and the answer
 shows in a panel beside what you were doing. There, `enter` asks more, `a`
 answers what it asks you, `o` goes to its session and `q` closes the panel.
@@ -293,8 +293,14 @@ first needed, and there's one per machine.
 It can look into your other sessions on the same machine: which projects are
 open, what their agents are up to, and the objects in them, like a terminal
 or a shell block. So "which of my builds failed?" should work. It only looks,
-there as here. When it thinks something should be done it suggests it, you're
-asked where you are, and on a yes the session that has the thing does it.
+there as here. For what it can't see itself, like how a project's code works,
+it asks an agent in that project's session, which reads the code and reports
+back. You can watch that one in the agents list there.
+
+When it thinks something should be done it suggests it, you're asked where
+you are, and on a yes the session that has the thing does it. That can be a
+slow one, like running the tests again: it waits for it and tells you how it
+went.
 
 Call it what you like:
 
@@ -303,7 +309,7 @@ greed.option.set("assistant-name", "Work")
 ```
 
 It doesn't do anything on its own yet, and sessions on other machines are out
-of its reach. Only chat goes to it by itself so far.
+of its reach.
 
 ### The repo map
 

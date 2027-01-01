@@ -489,7 +489,9 @@ core.actions.action({
 
 You're asked for it in a prompt, and an agent gives it with the call
 (`with`). A field with `optional = true` is never asked for, so the action
-can do without. `sends` says whether it does something in your name, given
+can do without. `start = function(target) ... end` gives what the prompt
+starts with, like the name a file has now. Ask this way rather than with a
+prompt in `run`: an agent, or another session, can't answer that one. `sends` says whether it does something in your name, given
 the target and what it was given: then an agent's call asks you first,
 showing it all. `danger` asks whoever runs it.
 

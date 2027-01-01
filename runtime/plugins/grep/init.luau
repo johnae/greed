@@ -226,11 +226,9 @@ core.actions.action({
 	kind = "folder",
 	name = "grep here",
 	doc = "Put the lines in it matching a regex in a panel",
-	run = function(target)
-		local pattern = core.prompt.ask(`grep in {core.project.short(target.value)}`)
-		if pattern and pattern ~= "" then
-			show(pattern, target.value, grep(pattern, target.value))
-		end
+	asks = { { name = "pattern", doc = "grep in it for" } },
+	run = function(target, given)
+		show(given.pattern, target.value, grep(given.pattern, target.value))
 	end,
 })
 

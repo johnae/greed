@@ -49,7 +49,14 @@ export type Finder = {
 
 --- Something an action asks for before it runs, like a reply's text. One
 --- that's `optional` is never asked of you: the action does without it.
-export type Field = { name: string, doc: string, optional: boolean? }
+--- The prompt starts with what `start` gives for the target, like the name a
+--- file has now.
+export type Field = {
+	name: string,
+	doc: string,
+	optional: boolean?,
+	start: ((target: Target) -> string?)?,
+}
 
 --- What an action was given for its `asks`, by name.
 export type Given = { [string]: string }
@@ -63,8 +70,8 @@ export type Given = { [string]: string }
 --- One that decides for you (answering an agent's question) is `yours`:
 --- an agent can't run it. One that needs to know something `asks` for it:
 --- you're asked in a prompt, an agent gives it with the call. One that,
---- given that, says something as you (`sends`) asks you first when an
---- agent runs it.
+--- given that, says or does something as you (`sends`) asks you first when
+--- an agent runs it.
 export type Action = {
 	kind: string,
 	name: string,
@@ -388,10 +395,11 @@ function M.confirm(action: Action, targets: { Target }, by: string?, given: Give
 	return out
 end
 
--- What `action` needs to run, from what `given` has: you're asked for the
--- rest, unless it's optional, and nil says you gave up; an agent that left
--- something out, or gave what it doesn't ask for, gets an error.
-local function filled(action: Action, by: string?, given: Given?): Given?
+-- What `action` needs to run on `target`, from what `given` has: you're
+-- asked for the rest, unless it's optional, and nil says you gave up; an
+-- agent that left something out, or gave what it doesn't ask for, gets an
+-- error.
+local function filled(action: Action, target: Target?, by: string?, given: Given?): Given?
 	local out: Given = {}
 	local fields: { Field } = action.asks or {}
 	local left: { [string]: string? } = if given then table.clone(given) :: any else {}
@@ -402,7 +410,8 @@ local function filled(action: Action, by: string?, given: Given?): Given?
 			if by == "agent" then
 				error(`{action.name} needs {field.name}: {field.doc}`, 0)
 			end
-			value = require("./prompt").ask(field.doc)
+			local start = if target then asked(field.start, target) else nil
+			value = require("./prompt").ask(field.doc, start)
 			if value == nil or value == "" then
 				return nil
 			end
@@ -420,6 +429,18 @@ local function filled(action: Action, by: string?, given: Given?): Given?
 	return out
 end
 
+-- Whether you're asked for something that starts from the target, like a
+-- new name, which is then each target's own.
+local function asks_each(action: Action, given: Given?): boolean
+	local fields: { Field } = action.asks or {}
+	for _, field in fields do
+		if field.start and not field.optional and (given == nil or given[field.name] == nil) then
+			return true
+		end
+	end
+	return false
+end
+
 -- An error when `action` is only yours to run.
 local function not_an_agents(action: Action)
 	if action.yours then
@@ -432,7 +453,7 @@ end
 --- only yours, or `given` isn't what it asks for.
 function M.suggestion(action: Action, target: Target, given: Given?, why: string?): Question
 	not_an_agents(action)
-	return question(action, { target }, 1, filled(action, "agent", given) :: Given, why)
+	return question(action, { target }, 1, filled(action, target, "agent", given) :: Given, why)
 end
 
 --- Asks you `suggested` (from `suggestion`, here or in another session);
@@ -445,7 +466,7 @@ end
 --- said yes to its `suggestion`.
 function M.run_agreed(action: Action, target: Target, given: Given?)
 	not_an_agents(action)
-	run_one(action, target, "agent", filled(action, "agent", given) :: Given)
+	run_one(action, target, "agent", filled(action, target, "agent", given) :: Given)
 end
 
 --- Runs `action` on each of `targets` for `by` ("you" by default, "agent"
@@ -454,8 +475,8 @@ end
 --- chose it already where it was shown (`confirmed`, as from another
 --- machine); so does one an agent runs that `sends`. `before`, if given,
 --- runs before each, as to put the cursor on it. `given` is what the
---- action asks for; you're asked for what's missing. Gives back those it
---- ran on.
+--- action asks for; you're asked for what's missing, for each target when
+--- it starts from what the target has. Gives back those it ran on.
 function M.run_all(
 	action: Action,
 	targets: { Target },
@@ -468,7 +489,15 @@ function M.run_all(
 	if agents then
 		not_an_agents(action)
 	end
-	local with = filled(action, by, given)
+	if not agents and #targets > 1 and asks_each(action, given) then
+		local ran: { Target } = {}
+		for _, target in targets do
+			local one = M.run_all(action, { target }, by, before, confirmed, given)
+			table.move(one, 1, #one, #ran + 1, ran)
+		end
+		return ran
+	end
+	local with = filled(action, targets[1], by, given)
 	if with == nil then
 		return {}
 	end
@@ -626,11 +655,27 @@ for _, kind in { "file", "folder" } do
 		kind = kind,
 		name = "rename",
 		doc = "Rename or move it: a name alone keeps it in its folder; open files go along",
-		run = function(target)
+		asks = {
+			{
+				name = "name",
+				doc = "rename to",
+				start = function(target: Target): string?
+					return string.match(target.value, "[^/]*$")
+				end,
+			},
+		},
+		says = function(target)
+			return `rename {target.value}`
+		end,
+		-- It can move anything anywhere: an agent's asks you every time.
+		sends = function()
+			return true
+		end,
+		run = function(target, given)
 			local path: string = target.value
 			local folder = string.match(path, "^(.*)/[^/]*$") or "."
-			local name = require("./prompt").ask("rename to", string.match(path, "[^/]*$"))
-			if name == nil or name == "" or `{folder}/{name}` == path then
+			local name: string = given.name
+			if `{folder}/{name}` == path then
 				return
 			end
 			local project = require("./project")

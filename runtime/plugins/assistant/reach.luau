@@ -1,8 +1,10 @@
 -- What the assistant's agents reach beside their own session: the other
 -- sessions on this machine. `sessions` lists them, and the tools that look
 -- at objects and suggest actions on them (the agent plugin's objects.luau)
--- take a `session` to do it there. You're asked here about what they
--- suggest; each session runs its own, and keeps what was done.
+-- take a `session` to do it there. `ask_project` has Greed's agent in a
+-- project's session look into something and say what it found. You're asked
+-- here about what they suggest; each session runs its own, and keeps what
+-- was done.
 
 local greed = require("@greed")
 local agent = require("@agent")
@@ -61,6 +63,18 @@ local function list_sessions(): any
 	)
 end
 
+local function ask_project(args: { [string]: any }): any
+	local name = args.session
+	if type(name) ~= "string" or type(args.question) ~= "string" then
+		error("give the session and the question", 0)
+	end
+	local found = agent.slow.call(function(method, params)
+		return call(name, method, params)
+	end, "agent/look", { task = args.question })
+	-- It read whatever is in the project.
+	return agent.untrusted(`what an agent found in {name}`, tostring(found.report))
+end
+
 --- Offers the tools, as the assistant's session does.
 function M.offer()
 	agent.tool({
@@ -71,6 +85,22 @@ function M.offer()
 			.. "actions on what's there",
 		input = agent.schema.object({}),
 		run = list_sessions,
+	})
+	agent.tool({
+		name = "ask_project",
+		description = "Ask Greed's agent in one of the user's project sessions (sessions lists them) "
+			.. "to look into something there: its code, its history, how it works. It only reads, starts "
+			.. "with nothing but your question, and answers with a report, which may take minutes. For "
+			.. "what inspect and objects can't tell",
+		input = agent.schema.object({
+			session = { type = "string", description = "The session's name" },
+			question = {
+				type = "string",
+				description = "What to find out, with everything it needs to know",
+			},
+		}, { "session", "question" }),
+		parallel = true,
+		run = ask_project,
 	})
 	agent.reach(call)
 end

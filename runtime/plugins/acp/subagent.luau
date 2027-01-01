@@ -285,8 +285,33 @@ function M.in_background(
 	}
 end
 
+-- `agent/look {task}`: hands a task to a helper of Greed's own agent here,
+-- which only reads, and answers with its report: how your assistant asks
+-- about a project. It may take long (the agent plugin's slow.luau).
+local function look(sessions: Sessions, request: greed.ControlRequest): any
+	agent.conversations.yours(request)
+	local task = (request.params or {}).task
+	if type(task) ~= "string" or core.text.trim(task) == "" then
+		error("give the task", 0)
+	end
+	local chosen = agents.installed("greed")
+	if chosen == nil then
+		error("Greed's own agent isn't there", 0)
+	end
+	return agent.slow.run(function(): any
+		local done, err = M.run(sessions, chosen, task)
+		if done == nil then
+			error(err or "it didn't finish", 0)
+		end
+		return { report = done.report }
+	end)
+end
+
 --- Adds the `subagent` tool, starting agents through `sessions`.
 function M.offer(sessions: Sessions)
+	agent.method("agent/look", function(request: greed.ControlRequest): any
+		return look(sessions, request)
+	end)
 	agent.tool({
 		name = "subagent",
 		kind = "execute",
