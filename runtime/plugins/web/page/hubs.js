@@ -6,8 +6,9 @@
 import { connect, idOf, keepPairing, pairingOf, pairings, takeLink, watchPairings } from "./connect.js";
 
 // By id: `{ id, name, link, send, connecting, signedIn, retry, timer, since, status,
-// problem }`, `link` being the one that pairs it until its code is used,
-// `since` when the connection went, and `status` what the hub last said it has.
+// problem, sees }`, `link` being the one that pairs it until its code is used,
+// `since` when the connection went, `status` what the hub last said it has and
+// `sees` what it lets this device see.
 const hubs = new Map();
 let name = "";
 let heard = null;
@@ -88,6 +89,15 @@ export const list = () => [...hubs.values()].map((hub) => ({
   problem: hub.problem,
 }));
 
+/**
+ * Whether hub `id`, or without one any hub, lets this device see `area`:
+ * "agents", "chat". An older hub, or one not heard from yet, shows its agents.
+ */
+export function sees(area, id) {
+  const all = id === undefined ? [...hubs.values()] : [hubs.get(id)].filter(Boolean);
+  return all.some((hub) => (hub.sees ? hub.sees[area] === true : area === "agents"));
+}
+
 // Whether `a` and `b` are one machine; older hubs only say what it's called.
 const same = (a, b) => (a.id && b.id ? a.id === b.id : a.name === b.name);
 
@@ -130,6 +140,7 @@ function took(hub, message) {
   if (message.type === "paired" || message.type === "welcome") {
     hub.signedIn = true;
     hub.problem = null;
+    hub.sees = message.sees ?? null;
   } else if (message.type === "status") {
     hub.status = tagged(hub.id, message);
     const called = message.machines.find((machine) => machine.here)?.name;
@@ -188,7 +199,7 @@ async function reach(hub) {
 }
 
 function add(id, link) {
-  const hub = { id, name: pairingOf(id)?.name, link, send: null, connecting: false, signedIn: false, retry: 1000, since: Date.now(), status: null, problem: null };
+  const hub = { id, name: pairingOf(id)?.name, link, send: null, connecting: false, signedIn: false, retry: 1000, since: Date.now(), status: null, problem: null, sees: null };
   hubs.set(id, hub);
   setTimeout(changed, GRACE + 100);
   reach(hub);

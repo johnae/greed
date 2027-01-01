@@ -8,9 +8,17 @@ local greed = require("@greed")
 
 local M = {}
 
+--- What a device may be let see, in the order shown, with what it is in
+--- words. One just paired sees what's `first`.
+M.AREAS = {
+	{ name = "agents", what = "your agents, assistant and todos", first = true },
+	{ name = "chat", what = "your chat", first = false },
+}
+
 --- A paired device: its name as it said it, when it was paired and last
---- seen (seconds, like `os.time()`), the hash of its token, and where its
---- browser takes push messages for it, if it asked for them.
+--- seen (seconds, like `os.time()`), the hash of its token, where its
+--- browser takes push messages for it, if it asked for them, and which
+--- `M.AREAS` it may see, if you changed that (`M.sees`).
 export type Device = {
 	id: string,
 	name: string,
@@ -18,6 +26,7 @@ export type Device = {
 	seen: number?,
 	hash: string,
 	push: string?,
+	may: { [string]: boolean }?,
 }
 
 -- A pairing code not used yet: its hash, and until when it works.
@@ -83,11 +92,25 @@ function M.list(): { Device }
 	return read().devices
 end
 
---- Whether device `id` is still paired.
-function M.paired(id: string): boolean
+--- Whether `device` may see `area`, one of `M.AREAS`.
+function M.sees(device: Device, area: string): boolean
+	local may = device.may
+	if type(may) == "table" and may[area] ~= nil then
+		return may[area] == true
+	end
+	for _, one in M.AREAS do
+		if one.name == area then
+			return one.first
+		end
+	end
+	return false
+end
+
+--- Whether device `id` is still paired and may see `area` now.
+function M.allowed(id: string, area: string): boolean
 	for _, device in M.list() do
 		if device.id == id then
-			return true
+			return M.sees(device, area)
 		end
 	end
 	return false
@@ -198,6 +221,28 @@ function M.set_push(id: string, endpoint: string?): boolean
 			device.push = endpoint
 			write(kept)
 			return true
+		end
+	end
+	return false
+end
+
+--- Lets device `id` see `area`, or no longer. False if there's no such
+--- device or area.
+function M.let_see(id: string, area: string, on: boolean): boolean
+	local kept = read()
+	for _, device in kept.devices do
+		if device.id == id then
+			local may: { [string]: boolean } = {}
+			local known = false
+			for _, one in M.AREAS do
+				known = known or one.name == area
+				may[one.name] = if one.name == area then on else M.sees(device, one.name)
+			end
+			if known then
+				device.may = may
+				write(kept)
+			end
+			return known
 		end
 	end
 	return false

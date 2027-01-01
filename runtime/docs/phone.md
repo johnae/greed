@@ -308,7 +308,18 @@ tried on many phones yet.
 | Command | |
 |---|---|
 | `:web-pair` | Pair a phone or browser |
-| `:web-devices` | The paired devices, when each was last seen; pick one to let it go |
+| `:web-devices` | The paired devices, what each may see and when it was last seen; pick one to change that or let it go |
+
+A new device sees your agents, your assistant and your todos. Your chat is
+off until you turn it on for that device in `:web-devices`, and you can turn
+the agents off too. Greed checks this on your machine, whatever the page
+asks for. A device you change connects again by itself and shows what it may
+see now.
+
+One thing to keep in mind: a device that sees your agents can ask one of
+them to read your chat or mail. So turning chat off for it hides the chat,
+but it doesn't keep it from someone who has the phone. Turn the agents off
+too for that, or let the device go.
 
 A paired device keeps a token that signs it in; Greed keeps only its hash,
 in its data folder. Letting a device go closes its connections and it has
@@ -316,9 +327,9 @@ to be paired again. A device not seen for 60 days is let go by itself.
 
 ## Safety
 
-A paired phone acts as you: it answers agents' questions, allows their
-tool calls, starts new ones and changes your todos. Let a lost phone go with
-`:web-devices`.
+A paired phone that sees your agents acts as you: it answers their
+questions, allows their tool calls, starts new ones and changes your todos.
+Let a lost phone go with `:web-devices`.
 
 - The page listens on 127.0.0.1 only, unless you change `web-address`.
   Over plain http on a network anyone there can read the traffic and a

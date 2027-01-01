@@ -469,8 +469,36 @@ function M.snapshot(): {
 	return { type = "status", machines = greed.json.array(machines), colors = M.colors() }
 end
 
--- Refuses the connections of devices that were let go.
-local function refuse_unpaired()
+-- What the page is shown of `snapshot` on a device that may not see the
+-- agents: which machine it reached, and the colours.
+local function without_agents(snapshot: any): any
+	local here: { Machine } = {}
+	for _, machine in snapshot.machines :: { Machine } do
+		if machine.here then
+			local none = greed.json.array({} :: { Session })
+			table.insert(
+				here,
+				{ id = machine.id, name = machine.name, here = true, sessions = none }
+			)
+		end
+	end
+	return { type = snapshot.type, machines = greed.json.array(here), colors = snapshot.colors }
+end
+
+-- Whether `a` and `b`, one device then and now, may see the same.
+local function sees_same(a: devices.Device, b: devices.Device): boolean
+	for _, area in devices.AREAS do
+		if devices.sees(a, area.name) ~= devices.sees(b, area.name) then
+			return false
+		end
+	end
+	return true
+end
+
+-- Refuses the connections of devices that were let go, and ends those of
+-- devices that may see something else now: they connect again by themselves,
+-- and nothing they followed goes on.
+local function refuse_changed()
 	if next(signed) == nil then
 		return
 	end
@@ -479,13 +507,16 @@ local function refuse_unpaired()
 		-- It can't tell now; it looks again in a second.
 		return
 	end
-	local paired: { [string]: boolean } = {}
+	local paired: { [string]: devices.Device } = {}
 	for _, device in list do
-		paired[device.id] = true
+		paired[device.id] = device
 	end
 	for connection, device in table.clone(signed) do
-		if not paired[device.id] then
+		local now = paired[device.id]
+		if now == nil then
 			refuse(connection, "this device was let go", "unpaired")
+		elseif not sees_same(device, now) then
+			refuse(connection, "what this device may see changed", "changed")
 		end
 	end
 end
@@ -493,12 +524,14 @@ end
 -- Sends each signed-in connection what the page shows, if it changed since
 -- it was last sent.
 local function update()
-	refuse_unpaired()
+	refuse_changed()
 	if next(signed) == nil then
 		return
 	end
-	local text = greed.json.encode(M.snapshot())
-	for connection in signed do
+	local snapshot = M.snapshot()
+	local whole, less = greed.json.encode(snapshot), greed.json.encode(without_agents(snapshot))
+	for connection, device in signed do
+		local text = if devices.sees(device, "agents") then whole else less
 		if last_sent[connection] ~= text then
 			last_sent[connection] = text
 			M.transport.send(connection, text)
@@ -964,7 +997,7 @@ function M.start(connection: number, message: { [string]: any })
 		return
 	end
 	-- Starting a session takes a while, and the device may be let go meanwhile.
-	if not devices.paired(device.id) then
+	if not devices.allowed(device.id, "agents") then
 		return
 	end
 	local answer, why = hub.call(place, "agent/new", {
@@ -1021,7 +1054,7 @@ function M.assist(connection: number, message: { [string]: any })
 	else
 		-- Starting its session takes a while, and the device may be let go meanwhile.
 		assistant.call("assistant/ready", {})
-		if not devices.paired(device.id) then
+		if not devices.allowed(device.id, "agents") then
 			return
 		end
 		-- Asked from here, it's about nothing in particular.
@@ -1040,6 +1073,15 @@ function M.assist(connection: number, message: { [string]: any })
 	})
 end
 
+-- Whether `device` may see each of `devices.AREAS`, by name.
+local function seen_by(device: devices.Device): { [string]: boolean }
+	local sees: { [string]: boolean } = {}
+	for _, area in devices.AREAS do
+		sees[area.name] = devices.sees(device, area.name)
+	end
+	return sees
+end
+
 -- What a device hears as it signs in, `type` being "paired" or "welcome".
 -- One from anywhere keeps `relays`, so it finds the machine after
 -- `web-relay` changed, as long as one it knew is still there.
@@ -1048,6 +1090,8 @@ local function greeting(type: string, device: devices.Device): { [string]: any }
 	return {
 		type = type,
 		device = described(device),
+		-- What it may see, which the page shows views for.
+		sees = seen_by(device),
 		relays = if #relays > 0 then relays else nil,
 		-- That it takes photos and hands out images, which the page may be
 		-- too new to count on.
@@ -1064,9 +1108,18 @@ local function greeting(type: string, device: devices.Device): { [string]: any }
 		-- And the themes the page can pick from.
 		themes = true,
 		-- And what this machine's assistant is called, which it can ask.
-		assistant = assistant.name(),
+		assistant = if devices.sees(device, "agents") then assistant.name() else nil,
 	}
 end
+
+-- What a device has to see to send each type of message, one of
+-- `devices.AREAS` or "any"; the agents for a type that isn't here.
+local NEEDS: { [string]: string } = {
+	themes = "any",
+	visible = "any",
+	subscribe = "any",
+	unsubscribe = "any",
+}
 
 --- Handles a message from `connection`.
 function M.receive(connection: number, text: string)
@@ -1087,8 +1140,19 @@ function M.receive(connection: number, text: string)
 			refuse(connection, "this connection is signed in already")
 			return
 		end
-		refuse_unpaired()
-		if signed[connection] == nil then
+		refuse_changed()
+		local device = signed[connection]
+		if device == nil then
+			return
+		end
+		local area = NEEDS[message.type] or "agents"
+		if area ~= "any" and not devices.sees(device, area) then
+			send(connection, {
+				type = "error",
+				message = "this device may not see that; :web-devices in Greed changes what it may",
+				kind = "not-allowed",
+				of = message.type,
+			})
 			return
 		end
 	end
@@ -1378,8 +1442,9 @@ local function subject(): string
 	return if string.match(url, "^https://") then url else "mailto:greed@localhost"
 end
 
---- Pushes to every device that takes push messages and doesn't show the
---- page now. A device whose push address is gone stops getting them.
+--- Pushes to every device that takes push messages, may see the agents and
+--- doesn't show the page now. A device whose push address is gone stops
+--- getting them.
 function M.push_all()
 	local showing: { [string]: boolean } = {}
 	for connection, device in signed do
@@ -1389,7 +1454,7 @@ function M.push_all()
 	end
 	for _, device in devices.list() do
 		local endpoint = device.push
-		if endpoint and not showing[device.id] then
+		if endpoint and not showing[device.id] and devices.sees(device, "agents") then
 			greed.spawn(function()
 				local result, why = push.send(endpoint, subject())
 				if result == "gone" then
@@ -1449,7 +1514,15 @@ end
 --- such device.
 function M.revoke(id: string): boolean
 	local there = devices.revoke(id)
-	refuse_unpaired()
+	refuse_changed()
+	return there
+end
+
+--- Lets device `id` see `area` (one of `devices.AREAS`), or no longer, and
+--- has it connect again. False if there's no such device or area.
+function M.let_see(id: string, area: string, on: boolean): boolean
+	local there = devices.let_see(id, area, on)
+	refuse_changed()
 	return there
 end
 
@@ -1458,6 +1531,12 @@ local changes: { [string]: (params: any) -> () } = {
 	-- `web/revoke`: lets go of the device `id`.
 	["web/revoke"] = function(params)
 		M.revoke(tostring(params.id))
+	end,
+	-- `web/see`: the device `id` may see `area`, or with `on` false not.
+	["web/see"] = function(params)
+		if not M.let_see(tostring(params.id), tostring(params.area), params.on == true) then
+			error("that device isn't paired any more", 0)
+		end
 	end,
 	-- `web/code`: the code with `hash` pairs a device, or with `drop`
 	-- nothing any more.
@@ -1487,8 +1566,8 @@ function M.writer(): string?
 	return if other ~= me then other else nil
 end
 
---- Makes the change `name` ("web/revoke", "web/code") where the devices are
---- written. Nil once done, else why it couldn't.
+--- Makes the change `name` ("web/revoke", "web/see", "web/code") where the
+--- devices are written. Nil once done, else why it couldn't.
 function M.change(name: string, params: { [string]: any }): string?
 	local writer = M.writer()
 	if writer == nil then
@@ -1693,7 +1772,7 @@ greed.command({
 				for _, device in devices.list() do
 					if view:valid() and not known[device.id] then
 						view:close()
-						greed.echo(`paired {device.name}`)
+						greed.echo(`paired {device.name}; :web-devices changes what it may see`)
 					end
 				end
 				if view:valid() and (trouble or os.time() - made >= devices.CODE_LIFE) then
@@ -1751,36 +1830,75 @@ greed.keymap.bind({ kind = "web-pair" }, {
 	o = "web-pair-open",
 })
 
+-- What `device` may see, in words.
+local function seen_words(device: devices.Device): string
+	local names: { string } = {}
+	for _, area in devices.AREAS do
+		if devices.sees(device, area.name) then
+			table.insert(names, area.name)
+		end
+	end
+	return if #names > 0 then `sees {table.concat(names, " and ")}` else "sees nothing"
+end
+
+-- Lets device `id`, called `name`, go once you say so.
+local function let_go(id: string, name: string)
+	greed.echo(`let {name} go? y yes, n no`)
+	if greed.next_key() == "y" then
+		local why = M.change("web/revoke", { id = id })
+		greed.echo(if why then `it's still paired: {why}` else "let go; it has to be paired again")
+	else
+		greed.echo("kept")
+	end
+end
+
+-- Asks what to do with `device`: change what it may see, or let it go.
+local function pick_change(device: devices.Device)
+	local items: { picker.Item } = {}
+	for _, area in devices.AREAS do
+		local on = not devices.sees(device, area.name)
+		table.insert(items, {
+			label = if on then `Let it see {area.what}` else `Stop it from seeing {area.what}`,
+			value = function()
+				local why = M.change("web/see", { id = device.id, area = area.name, on = on })
+				greed.echo(
+					if why
+						then `nothing changed: {why}`
+						else `{device.name} {if on then "sees" else "no longer sees"} {area.what}`
+				)
+			end,
+		})
+	end
+	table.insert(items, {
+		label = "Let it go, so it has to be paired again",
+		value = function()
+			let_go(device.id, device.name)
+		end,
+	})
+	picker.pick(`{device.name}, {seen_words(device)}`, items, function(item)
+		greed.spawn(item.value)
+	end)
+end
+
 greed.command({
 	name = "web-devices",
-	doc = "The devices paired with the web page; pick one to let it go",
+	doc = "The devices paired with the web page; pick one to change what it may see or let it go",
 	run = function()
 		local items: { picker.Item } = {}
 		for _, device in devices.list() do
 			local seen = if device.seen then os.date("%Y-%m-%d %H:%M", device.seen) else "never"
+			local paired = os.date("%Y-%m-%d", device.created)
 			table.insert(items, {
-				label = `{device.name}  paired {os.date("%Y-%m-%d", device.created)}, last seen {seen}`,
-				value = device.id,
+				label = `{device.name}  {seen_words(device)}, paired {paired}, last seen {seen}`,
+				value = device,
 			})
 		end
 		if #items == 0 then
 			greed.echo("no devices are paired; :web-pair pairs one")
 			return
 		end
-		picker.pick("Paired devices (enter lets one go)", items, function(item)
-			greed.spawn(function()
-				greed.echo(`let {item.label} go? y yes, n no`)
-				if greed.next_key() == "y" then
-					local why = M.change("web/revoke", { id = item.value })
-					greed.echo(
-						if why
-							then `it's still paired: {why}`
-							else "let go; it has to be paired again"
-					)
-				else
-					greed.echo("kept")
-				end
-			end)
+		picker.pick("Paired devices", items, function(item)
+			pick_change(item.value)
 		end)
 	end,
 })

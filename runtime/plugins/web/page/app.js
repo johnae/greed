@@ -112,7 +112,9 @@ function render() {
   // Nothing to show until one said what it has.
   if (machines.length === 0) return;
   const { view } = document.body.dataset;
-  if (view === "pair" || !arrived || (view === "assistant" && !assistant.there())) show(home());
+  showTabs();
+  const gone = document.querySelector(`.tab[data-view="${view}"]`)?.hidden || (view === "assistant" && !assistant.there());
+  if (view === "pair" || !arrived || gone) show(home());
   arrived = true;
   themes.begin(hubs.colors());
   const several = machines.length > 1;
@@ -189,7 +191,14 @@ function render() {
 let arrived = false;
 let from = null;
 
-const home = () => (assistant.there() ? "assistant" : "agents");
+const home = () => (assistant.there() ? "assistant" : hubs.sees("agents") ? "agents" : "machines");
+
+// The views there's something for, by what your machines let this device see.
+function showTabs() {
+  for (const tab of document.querySelectorAll(".tab")) {
+    if (["agents", "todos"].includes(tab.dataset.view)) tab.hidden = !hubs.sees("agents");
+  }
+}
 
 function show(view) {
   document.body.dataset.view = view;
@@ -345,8 +354,10 @@ function heard(message) {
     chat.welcomed(hub, message);
     themes.welcomed(hub, message);
     hubs.send({ type: "visible", visible: isShown(), hub });
-    hubs.send({ type: "todos", hub });
-    hubs.send({ type: "projects", hub });
+    if (hubs.sees("agents", hub)) {
+      hubs.send({ type: "todos", hub });
+      hubs.send({ type: "projects", hub });
+    }
     if (isShown()) push.clear();
     render();
   } else if (type === "todos") todos.renderTodos(message);

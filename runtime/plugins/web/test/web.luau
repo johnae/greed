@@ -320,6 +320,142 @@ test("a device let go elsewhere is heard no more, and doesn't come back", functi
 	assert(#web.devices.list() == 0)
 end)
 
+test("a device sees the agents only, until you say otherwise", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local device, token = web.devices.pair(web.devices.code(), "phone")
+	assert(device and token)
+	local id = device.id
+	assert(web.devices.sees(device, "agents") and not web.devices.sees(device, "chat"))
+	assert(not web.devices.sees(device, "nonsense"), "nothing it doesn't know")
+	assert(not web.devices.let_see(id, "nonsense", true), "nor lets it")
+	captured(function(sent, closed)
+		web.receive(1, message({ type = "hello", token = token }))
+		local sees = sent[1][1].sees
+		assert(sees.agents == true and sees.chat == false, greed.json.encode(sees))
+		web.receive(1, message({ type = "visible", visible = true }))
+		assert(not closed[1], "nothing changed")
+
+		-- Changed, it connects again and hears what it may see now.
+		assert(web.change("web/see", { id = id, area = "chat", on = true }) == nil)
+		assert(closed[1] and sent[1][#sent[1]].kind == "changed", "its connection ends")
+		web.receive(2, message({ type = "hello", token = token }))
+		assert(sent[2][1].sees.agents and sent[2][1].sees.chat, "both")
+	end)
+	local why = web.change("web/see", { id = "gone", area = "chat", on = true })
+	assert(why and string.find(why, "isn't paired", 1, true), why)
+end)
+
+test("a device that may not see the agents hears nothing of them", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local device, token = web.devices.pair(web.devices.code(), "phone")
+	assert(device and token)
+	assert(web.let_see(device.id, "agents", false))
+	local called = false
+	local snapshot, call = web.snapshot, hub.call
+	hub.call = function(): (any, string?)
+		called = true
+		return {}
+	end
+	web.snapshot = function(): any
+		local session = {
+			name = "greed",
+			service = false,
+			agents = { { label = "secret work" } },
+			asking = {},
+		}
+		return {
+			type = "status",
+			machines = {
+				{ name = "eris", here = true, sessions = { session }, assistant = { jobs = {} } },
+				{ name = "far", here = false, sessions = { session }, assistant = { jobs = {} } },
+			},
+			colors = { bg = "#000000" },
+		}
+	end
+	web.places["eris/greed/agent-session:1"] =
+		{ place = { session = "greed" }, id = "agent-session:1" }
+	local ok, err = pcall(function()
+		captured(function(sent, closed)
+			web.receive(1, message({ type = "hello", token = token }))
+			local status = sent[1][2]
+			assert(#status.machines == 1 and status.machines[1].name == "eris", "where it is")
+			assert(#status.machines[1].sessions == 0 and status.machines[1].assistant == nil)
+			assert(status.colors.bg == "#000000", "and its colours")
+			for _, asked in
+				{
+					{ type = "open", agent = "eris/greed/agent-session:1" },
+					{ type = "send", agent = "eris/greed/agent-session:1", text = "hi" },
+					{ type = "new", place = "eris/greed", agent = "claude" },
+					{ type = "assistant", what = "ask", params = { question = "what's new?" } },
+					{ type = "todos" },
+					{ type = "made-up" },
+				} :: { { [string]: any } }
+			do
+				web.receive(1, message(asked))
+				local last = sent[1][#sent[1]]
+				assert(last.kind == "not-allowed" and last.of == asked.type, asked.type)
+			end
+			web.receive(1, message({ type = "themes" }))
+			assert(sent[1][#sent[1]].type == "themes", "what it looks like is its own")
+			assert(not called and not closed[1])
+		end)
+	end)
+	web.snapshot, hub.call = snapshot, call
+	web.places["eris/greed/agent-session:1"] = nil
+	assert(ok, tostring(err))
+end)
+
+test("a device that loses the agents while a session starts gets none in it", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local called: { string } = {}
+	local call = hub.call
+	hub.call = function(_, method): (any, string?)
+		table.insert(called, method)
+		assert(web.let_see(web.devices.list()[1].id, "agents", false))
+		return { session = "wrath" }
+	end
+	web.projects["eris:/src/wrath"] = { place = { session = "greed" }, root = "/src/wrath" }
+	local ok, err = pcall(function()
+		captured(function(_, closed)
+			web.receive(1, message({ type = "pair", code = web.devices.code(), name = "phone" }))
+			web.receive(1, message({ type = "new", place = "eris:/src/wrath", agent = "claude" }))
+			assert(closed[1], "ended")
+		end)
+	end)
+	hub.call = call
+	web.projects["eris:/src/wrath"] = nil
+	assert(ok, tostring(err))
+	assert(#called == 1 and called[1] == "web/session", table.concat(called, ", "))
+end)
+
+test(":web-devices changes what a device may see, and lets it go", function(t)
+	web.devices.dirs.data = t:tempdir()
+	assert((web.devices.pair(web.devices.code(), "phone")))
+	local function shows(text: string)
+		local screen = table.concat(t:screen(110, 24), "\n")
+		assert(string.find(screen, text, 1, true), screen)
+	end
+	t:buffer("|x")
+	t:run("web-devices")
+	shows("phone  sees agents,")
+	t:keys("enter")
+	shows("Stop it from seeing your agents")
+	shows("Let it see your chat")
+	t:keys("down enter")
+	t:wait_for(function()
+		return web.devices.sees(web.devices.list()[1], "chat")
+	end)
+	assert(web.devices.sees(web.devices.list()[1], "agents"), "the rest stays")
+	t:run("web-devices")
+	shows("phone  sees agents and chat,")
+	t:keys("enter")
+	t:keys("down down enter")
+	t:keys("y")
+	t:wait_for(function()
+		return #web.devices.list() == 0
+	end)
+end)
+
 test("a list of devices that can't be read lets none go", function(t)
 	web.devices.dirs.data = t:tempdir()
 	local device, token = web.devices.pair(web.devices.code(), "phone")
