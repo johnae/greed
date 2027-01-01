@@ -286,6 +286,29 @@ test("enter opens a room: its messages, kept up to date, and a box that sends", 
 	assert(not string.find(room:text(), "noon works", 1, true), "the box is empty again")
 end)
 
+test("a timeline two views have open closes with the last of them", function()
+	local closed = 0
+	backend.reset()
+	backend.use("matrix", {
+		timeline = function(): any
+			return { items = {} }
+		end,
+		["timeline.close"] = function()
+			closed += 1
+			return nil
+		end,
+	})
+	assert(backend.open_timeline("matrix @anna:x", "!plans:x", nil))
+	assert(backend.open_timeline("matrix @anna:x", "!plans:x", nil))
+	assert(backend.open_timeline("matrix @anna:x", "!plans:x", "$1"))
+	backend.close_timeline("matrix @anna:x", "!plans:x", nil)
+	assert(closed == 0, "one still shows it")
+	backend.close_timeline("matrix @anna:x", "!plans:x", nil)
+	assert(closed == 1)
+	backend.close_timeline("matrix @anna:x", "!plans:x", "$1")
+	assert(closed == 2, "a thread is its own")
+end)
+
 test("changes apply as the protocol says", function()
 	local items: { any } = { { id = "a" }, { id = "b" }, { id = "c" } }
 	chat.apply(items, {

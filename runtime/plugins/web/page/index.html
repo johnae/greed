@@ -61,6 +61,15 @@
     <p class="quiet" id="no-agents" hidden>No agents running. New agent starts one in any of your projects.</p>
   </section>
 
+  <section class="view" id="rooms" aria-labelledby="rooms-title" hidden>
+    <header><h1 id="rooms-title">Chat</h1></header>
+    <input type="search" class="field" id="room-find" placeholder="Find a room" aria-label="Find a room" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p class="note problem" id="rooms-note" role="alert" hidden></p>
+    <ol class="rows" id="room-list"></ol>
+    <button type="button" class="quiet-button" id="rooms-more" hidden></button>
+    <p class="quiet" id="no-rooms" hidden></p>
+  </section>
+
   <section class="view" id="todos" aria-labelledby="todos-title">
     <header><h1 id="todos-title">Todos</h1></header>
     <form class="todo-add" id="todo-add">
@@ -92,7 +101,7 @@
   <section class="chat" id="chat" aria-label="Agent">
     <h1 class="chat-name" id="chat-name" hidden></h1>
     <div class="transcript" id="transcript">
-      <button type="button" class="quiet-button" id="earlier" hidden>Show earlier</button>
+      <button type="button" class="quiet-button earlier" id="earlier" hidden>Show earlier</button>
       <ol class="entries" id="entries"></ol>
       <div class="entry now" id="now" hidden></div>
       <div class="entry user queued" id="queued" hidden>
@@ -112,6 +121,21 @@
       <input type="file" id="photo-files" accept="image/*" multiple hidden>
       <textarea id="message" rows="1" placeholder="Message" aria-label="Message to the agent"></textarea>
       <button type="submit" class="button" id="send">Send</button>
+    </form>
+  </section>
+  <section class="chat" id="room" aria-label="Room">
+    <h1 class="chat-name" id="room-name"></h1>
+    <div class="transcript" id="said">
+      <button type="button" class="quiet-button earlier" id="room-earlier" hidden>Show earlier</button>
+      <ol class="entries" id="said-list"></ol>
+      <p class="quiet" id="room-empty" hidden></p>
+      <p class="note" id="typing" hidden></p>
+      <p class="note problem" id="room-note" role="alert" hidden></p>
+    </div>
+    <form class="composer" id="room-box">
+      <div class="replying" id="replying" hidden></div>
+      <textarea id="room-text" rows="1" aria-label="Message to the room"></textarea>
+      <button type="submit" class="button" id="room-send">Send</button>
     </form>
   </section>
   <p class="quiet" id="no-chat">Pick an agent to follow it here, or start a new one.</p>
@@ -142,6 +166,7 @@
   <nav id="tabs" aria-label="Views">
     <button type="button" class="pill tab" id="assistant-tab" data-view="assistant" hidden>assistant<span class="count" id="assistant-count"></span></button>
     <button type="button" class="pill tab" data-view="agents" aria-current="page">agents<span class="count" id="agent-count"></span></button>
+    <button type="button" class="pill tab" id="rooms-tab" data-view="rooms" hidden>chat<span class="count" id="room-count"></span></button>
     <button type="button" class="pill tab" data-view="todos">todos<span class="count" id="todo-count"></span></button>
     <button type="button" class="pill tab" data-view="machines">machines</button>
   </nav>

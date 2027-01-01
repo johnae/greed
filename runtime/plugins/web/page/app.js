@@ -1,14 +1,17 @@
 // The web page: connects to your machines (hubs.js) and shows your
-// assistants, your agents on every machine, your todos, and the machines.
-// Opening an agent is chat.js, starting one start.js.
+// assistants, your agents on every machine, your chat, your todos, and the
+// machines. Opening an agent is chat.js, starting one start.js, and a room
+// of your chat rooms.js.
 
 import * as asks from "./asks.js";
 import * as assistant from "./assistant.js";
+import * as calls from "./calls.js";
 import * as chat from "./chat.js";
 import { $, ago, basename, button, el, mark, onMachine, refill, tell, tilde } from "./dom.js";
 import { pairingOf } from "./connect.js";
 import * as hubs from "./hubs.js";
 import * as push from "./push.js";
+import * as rooms from "./rooms.js";
 import * as start from "./start.js";
 import * as themes from "./themes.js";
 import * as todos from "./todos.js";
@@ -27,12 +30,13 @@ function deviceName() {
 function showLink(machines) {
   const all = hubs.list();
   const live = all.filter((hub) => hub.live);
-  const open = chat.current() && all.find((hub) => hub.id === hubs.hubOf(chat.current()));
+  const at = chat.current() ? hubs.hubOf(chat.current()) : rooms.hub();
+  const open = at && all.find((hub) => hub.id === at);
   const there = open ? open.live : live.length > 0;
   let text = "reconnecting";
   if (all.length === 0) text = "not paired";
   else if (all.length === 1 && all[0].problem) text = "refused";
-  else if (there && open) text = chat.machine() || open.name;
+  else if (there && open) text = (chat.current() && chat.machine()) || open.name;
   else if (there && all.length === 1) text = machines.find((machine) => machine.here)?.name || "connected";
   else if (there) text = `${live.length} of ${all.length}`;
   $("link").textContent = text;
@@ -84,10 +88,11 @@ function sessionRow(session) {
 }
 
 // A machine this page is paired with, and how to let go of it.
-function pairedRow({ id, name, live, away, problem }) {
+function pairedRow({ id, name, live, away, problem, hidden }) {
   const item = el("li", "session paired");
   item.append(el("span", "name", name));
   item.append(el("span", "where", problem || (live ? "connected" : away ? "out of reach, trying again" : "connecting")));
+  if (hidden) item.append(el("span", "where", "Its chat isn't shown here. Turn it on with :web-devices there."));
   const forget = button("quiet-button", "Forget", () => {
     if (!confirm(`Forget ${name}? This page shows it again once you pair it with :web-pair there.`)) return;
     push.forget(id);
@@ -103,12 +108,15 @@ function render() {
   showLink(machines);
   const paired = hubs.list();
   $("paired-list").replaceChildren(...paired.map(pairedRow));
+  calls.linked(paired);
   assistant.linked(paired);
+  rooms.linked(paired);
   if (paired.length === 0) {
     if (document.body.dataset.view !== "pair") showPairing();
     return;
   }
   todos.draw();
+  rooms.draw();
   // Nothing to show until one said what it has.
   if (machines.length === 0) return;
   const { view } = document.body.dataset;
@@ -191,13 +199,16 @@ function render() {
 let arrived = false;
 let from = null;
 
-const home = () => (assistant.there() ? "assistant" : hubs.sees("agents") ? "agents" : "machines");
+const home = () => (assistant.there() ? "assistant" : hubs.sees("agents") ? "agents" : rooms.there() ? "rooms" : "machines");
 
 // The views there's something for, by what your machines let this device see.
 function showTabs() {
-  for (const tab of document.querySelectorAll(".tab")) {
-    if (["agents", "todos"].includes(tab.dataset.view)) tab.hidden = !hubs.sees("agents");
+  for (const view of ["agents", "todos"]) {
+    const hidden = !hubs.sees("agents");
+    $(view).hidden = hidden;
+    document.querySelector(`.tab[data-view="${view}"]`).hidden = hidden;
   }
+  for (const id of ["rooms", "rooms-tab"]) $(id).hidden = !rooms.there();
 }
 
 function show(view) {
@@ -208,23 +219,40 @@ function show(view) {
   }
 }
 
-function openAgent(key, about) {
-  if (key === chat.current()) {
+// What's open beside the lists, or over them on a phone: an agent or a room.
+const opened = () => chat.current() ?? rooms.current();
+const keyIn = (state) => state?.agent ?? (state?.room && rooms.keyOf(state.room));
+
+// Shows the agent or the room the step `state` is at.
+function enter(state) {
+  if (state.room) {
+    chat.close();
+    rooms.open(state.room);
+  } else {
+    rooms.close();
+    chat.open(state.agent, state.about);
+  }
+}
+
+const openAgent = (key, about) => go({ agent: key, about });
+const openRoom = (room) => go({ room });
+
+function go(state) {
+  if (keyIn(state) === opened()) {
     closeSheet();
     return;
   }
-  const state = { agent: key, about };
   if (sheet) {
     // The sheet's step goes first, then this takes the place of the chat's.
     picked = state;
     closeSheet();
     return;
   }
-  from = document.body.dataset.view;
-  // One step back is always the list.
-  if (chat.current()) history.replaceState(state, "");
+  // One step back is always the list, or from a thread its room.
+  if (opened() && !state.room?.thread) history.replaceState(state, "");
   else history.pushState(state, "");
-  chat.open(key, about);
+  if (!opened()) from = document.body.dataset.view;
+  enter(state);
   // Its row is marked.
   render();
 }
@@ -248,8 +276,11 @@ function setSheet(open) {
   $("chat-state").setAttribute("aria-expanded", String(open));
   // What's behind it takes no keys; a tap there closes it. It stays so for a
   // moment after, or a second tap on a row could answer the question under it.
-  if (open) $("chat").inert = true;
-  else setTimeout(() => ($("chat").inert = sheet), INERT_AFTER);
+  const inert = () => {
+    for (const id of ["chat", "room"]) $(id).inert = sheet;
+  };
+  if (open) inert();
+  else setTimeout(inert, INERT_AFTER);
   // The one row of tabs, where the views are.
   if (open) {
     $("sheet-head").prepend($("tabs"));
@@ -273,7 +304,7 @@ const talksNow = () => $("talk-list").querySelector("[aria-current]") !== null;
 // Goes to `view`, which comes up over the chat when one is open on a phone.
 function raise(view) {
   show(view);
-  if (sheet || wide.matches || !chat.current()) return;
+  if (sheet || wide.matches || !opened()) return;
   history.pushState({ ...history.state, sheet: true }, "");
   setSheet(true);
 }
@@ -284,8 +315,10 @@ $("chat-state").addEventListener("click", () => {
     closeSheet();
     return;
   }
-  raise(talksNow() ? "assistant" : "agents");
-  const list = $(talksNow() ? "talk-list" : "agent-list");
+  const [view, id] = rooms.current() ? ["rooms", "room-list"]
+    : talksNow() ? ["assistant", "talk-list"] : ["agents", "agent-list"];
+  raise(view);
+  const list = $(id);
   (list.querySelector("[aria-current]") ?? list.querySelector("button"))?.focus();
 });
 $("main").addEventListener("click", ({ target }) => {
@@ -308,14 +341,15 @@ for (const tab of document.querySelectorAll(".tab")) {
 // Shows what the step `state` of the history is.
 function step(state) {
   setSheet(Boolean(state?.sheet) && !wide.matches);
-  if (!state?.agent) {
+  if (!keyIn(state)) {
     // Whatever was looked at in the sheet, a phone goes back to the list.
-    if (chat.current() && !wide.matches) show(from ?? home());
+    if (opened() && !wide.matches) show(from ?? home());
     chat.close();
-  } else if (!chat.current() || (!state.sheet && state.agent !== chat.current())) {
-    // The sheet comes up over the agent open now, also when another was picked
+    rooms.close();
+  } else if (!opened() || (!state.sheet && keyIn(state) !== opened())) {
+    // The sheet comes up over what's open now, also when another was picked
     // in it since.
-    chat.open(state.agent, state.about);
+    enter(state);
   }
 }
 
@@ -346,12 +380,17 @@ setInterval(() => {
 // What the hubs say -------------------------------------------------------
 
 function heard(message) {
-  if (assistant.heard(message) || start.heard(message) || chat.heard(message) || themes.heard(message)) return;
+  if (rooms.heard(message)) {
+    render();
+    return;
+  }
+  if (calls.heard(message) || start.heard(message) || chat.heard(message) || themes.heard(message)) return;
   const { type, of, hub } = message;
   if (type === "paired" || type === "welcome") {
     push.signedIn(hub, message.device);
     assistant.welcomed(hub, message);
     chat.welcomed(hub, message);
+    rooms.welcomed(hub);
     themes.welcomed(hub, message);
     hubs.send({ type: "visible", visible: isShown(), hub });
     if (hubs.sees("agents", hub)) {
@@ -391,10 +430,11 @@ function refused({ hub, kind, message }) {
   else showPairing(message);
 }
 
-for (const part of [asks, push, themes, todos]) part.setup(hubs.send);
+for (const part of [asks, calls, push, themes, todos]) part.setup(hubs.send);
 chat.setup(hubs.send, openAgent);
 assistant.setup(hubs.send, openAgent, () => raise("assistant"));
 start.setup(hubs.send, hubs.sendAll, openAgent);
+rooms.setup(openRoom, render);
 hubs.start(deviceName(), heard, render);
 // Reloaded with an agent open: open it again; it's followed once connected.
 step(history.state);

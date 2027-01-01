@@ -20,6 +20,7 @@ local assistant = require("@assistant")
 local anywhere = require("@self/anywhere")
 local devices = require("@self/devices")
 local push = require("@self/push")
+local rooms = require("@self/rooms")
 local todos = require("@self/todos")
 
 local ui = core.ui
@@ -29,6 +30,7 @@ local M = {}
 M.anywhere = anywhere
 M.devices = devices
 M.push = push
+M.rooms = rooms
 M.todos = todos
 
 agent.private_file(devices.file)
@@ -139,7 +141,21 @@ function M.closed(connection: number)
 	photos[connection] = nil
 	barred[connection] = nil
 	unfollow(connection)
+	rooms.closed(connection)
 end
+
+rooms.page = {
+	send = send,
+	connections = function(): { number }
+		local out: { number } = {}
+		for connection, device in signed do
+			if devices.sees(device, "chat") then
+				table.insert(out, connection)
+			end
+		end
+		return out
+	end,
+}
 
 -- A device as the page hears about it: whether it takes push messages, and
 -- the key the browser needs to take them.
@@ -611,6 +627,9 @@ local function signed_in(connection: number, device: devices.Device)
 	last_sent[connection] = nil
 	keep_updating()
 	update()
+	if signed[connection] and devices.sees(device, "chat") then
+		greed.spawn(rooms.welcome)
+	end
 end
 
 -- Where the agent `key` names is, or nil after telling `connection` it's gone.
@@ -1107,6 +1126,8 @@ local function greeting(type: string, device: devices.Device): { [string]: any }
 		unqueue = true,
 		-- And the themes the page can pick from.
 		themes = true,
+		-- Whether there's chat on this machine, which it may see or not.
+		chat = rooms.there(),
 		-- And what this machine's assistant is called, which it can ask.
 		assistant = if devices.sees(device, "agents") then assistant.name() else nil,
 	}
@@ -1115,6 +1136,7 @@ end
 -- What a device has to see to send each type of message, one of
 -- `devices.AREAS` or "any"; the agents for a type that isn't here.
 local NEEDS: { [string]: string } = {
+	chat = "chat",
 	themes = "any",
 	visible = "any",
 	subscribe = "any",
@@ -1197,6 +1219,8 @@ function M.receive(connection: number, text: string)
 		M.folders(connection, message)
 	elseif message.type == "themes" then
 		send(connection, { type = "themes", themes = greed.json.array(M.themes()) })
+	elseif message.type == "chat" then
+		rooms.asked(connection, message)
 	elseif message.type == "assistant" then
 		M.assist(connection, message)
 	elseif message.type == "new" then
@@ -1442,10 +1466,10 @@ local function subject(): string
 	return if string.match(url, "^https://") then url else "mailto:greed@localhost"
 end
 
---- Pushes to every device that takes push messages, may see the agents and
---- doesn't show the page now. A device whose push address is gone stops
---- getting them.
-function M.push_all()
+--- Pushes to every device that takes push messages, may see `area` (one of
+--- `devices.AREAS`) and doesn't show the page now. A device whose push
+--- address is gone stops getting them.
+function M.push_all(area: string)
 	local showing: { [string]: boolean } = {}
 	for connection, device in signed do
 		if visible[connection] then
@@ -1454,7 +1478,7 @@ function M.push_all()
 	end
 	for _, device in devices.list() do
 		local endpoint = device.push
-		if endpoint and not showing[device.id] and devices.sees(device, "agents") then
+		if endpoint and not showing[device.id] and devices.sees(device, area) then
 			greed.spawn(function()
 				local result, why = push.send(endpoint, subject())
 				if result == "gone" then
@@ -1504,11 +1528,18 @@ function M.watch(status: { machines: { Machine } }?, went: { [string]: boolean }
 	end
 	for key in now do
 		if not before[key] then
-			M.push_all()
+			M.push_all("agents")
 			return
 		end
 	end
 end
+
+-- A chat message that's for you reaches the phone as it does the editor.
+rooms.on_alert(function()
+	if server then
+		M.push_all("chat")
+	end
+end)
 
 --- Lets go of device `id` and closes its connections. False if there's no
 --- such device.

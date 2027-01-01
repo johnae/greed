@@ -126,9 +126,10 @@ main { flex: 1; min-height: 0; display: grid; }
 [data-view="pair"] :where(#pair),
 [data-view="assistant"] :where(#assistant),
 [data-view="agents"] :where(#agents),
+[data-view="rooms"] :where(#rooms),
 [data-view="todos"] :where(#todos),
 [data-view="machines"] :where(#machines) { display: block; }
-body:not([data-chat]) .chat { display: none; }
+body:not([data-chat]) .chat, [data-chat="room"] #chat, body:not([data-chat="room"]) #room { display: none; }
 
 .view > header, dialog > header { display: flex; align-items: center; gap: 8px; min-height: 48px; margin-bottom: 8px; }
 .view > header h1, dialog > header h1 { flex: 1; }
@@ -237,6 +238,7 @@ button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 .session .name { font-family: var(--mono); font-size: 15px; }
 .session .where { overflow-wrap: anywhere; }
 .paired { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; }
+.paired .where { grid-column: 1; }
 .paired button { grid-area: 1 / 2 / span 2; align-self: center; }
 
 /* An agent: its transcript, what it asks, and what you write to it. The
@@ -259,7 +261,7 @@ button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 .transcript { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 16px 0; }
 .transcript > * { max-width: var(--column); margin-inline: auto; }
 .transcript > :is(.quiet, .note, .quiet-button) { padding-inline: var(--gutter) var(--edge); }
-#earlier { display: block; width: 100%; text-align: left; }
+.earlier { display: block; width: 100%; text-align: left; }
 .entries { list-style: none; margin-block: 0; padding: 0; }
 .entry { position: relative; margin-block: 16px 0; padding: 0 var(--edge) 0 var(--gutter); overflow-wrap: anywhere; }
 .entry:first-child { margin-top: 0; }
@@ -370,6 +372,46 @@ ul.plan { list-style: none; margin: 0; padding: 0; }
 .question .options { margin-top: 12px; }
 .question .chosen { color: var(--muted); font-size: 14px; }
 .question.answered .title { font-weight: 400; margin-bottom: 4px; }
+
+/* A room of your chat: each message after the gutter, a run of somebody's
+   under one name. */
+#rooms .field { margin-bottom: 8px; }
+#rooms-more { padding-left: calc(var(--gutter) - 16px); }
+#rooms-note { white-space: pre-line; }
+#room-list .name { font-weight: 400; }
+#room-list .unread .name { font-weight: 650; }
+.said, .aside { position: relative; margin: 0; padding: 0 var(--edge) 0 var(--gutter); overflow-wrap: anywhere; }
+.said { margin-top: 14px; }
+.said.goes-on { margin-top: 2px; }
+.said .entry { margin: 0; padding: 0 30px 0 0; }
+.said .words p { white-space: pre-wrap; margin-bottom: 4px; }
+.said .who { display: flex; gap: 10px; align-items: baseline; padding-right: 30px; }
+.said .who .name { font-weight: 650; }
+.said.mine .who .name { color: var(--you); }
+.said .when { font-size: 13px; color: var(--muted); }
+.said .when.problem { color: var(--failed); }
+.said .answers { margin: 0; padding-right: 30px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 15px; }
+.said .where { margin: 0; }
+.poll { list-style: none; margin: 0; padding: 0; }
+.aside { margin-top: 12px; font-size: 14px; color: var(--muted); }
+.aside + .aside { margin-top: 0; }
+.aside.day { margin-top: 22px; padding-bottom: 2px; border-bottom: 1px solid var(--rule); font-weight: 600; }
+.aside.new { color: var(--waiting); font-weight: 600; }
+.reactions, .offers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.reaction { min-height: 32px; padding: 0 10px; border: 0; border-radius: 16px; background: var(--high); font-size: 14px; line-height: 20px; }
+.reaction[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
+.offers { align-items: center; }
+.offer { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; background: var(--high); font-size: 20px; }
+/* Faint beside each message until you reach for it; as big as a finger
+   needs, over the space around it. */
+.more { position: absolute; top: -9px; right: 0; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--muted); opacity: 0.6; }
+.more[aria-expanded="true"], .more:focus-visible { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .more { opacity: 0; }
+  .said:hover .more { opacity: 1; }
+}
+.replying { flex: 0 0 100%; display: flex; align-items: center; justify-content: space-between; padding-left: 12px; color: var(--muted); font-size: 14px; }
+#room-text { padding-left: 12px; }
 
 /* A doc an agent wrote: its card in the chat, and the doc to read, which
    fills a phone's screen. */
@@ -502,7 +544,8 @@ ul.plan { list-style: none; margin: 0; padding: 0; }
   font: 14px/1 var(--mono);
   white-space: nowrap;
 }
-.statusline nav { display: flex; gap: 2px; }
+/* Five views fit a phone; with large numbers it scrolls. */
+.statusline nav { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .pill {
   display: inline-flex;
   align-items: center;
@@ -537,7 +580,7 @@ button.pill::after { content: ""; position: absolute; inset: -9px -2px; }
 .state.working { background: var(--working); }
 .state.waiting { background: var(--waiting); }
 .state.failed { background: var(--failed); }
-#send:disabled { background: none; color: var(--muted); opacity: 1; }
+:is(#send, #room-send):disabled { background: none; color: var(--muted); opacity: 1; }
 /* Outlined, so it differs from Send by more than its colour. */
 #send.stop { background: none; color: var(--failed); box-shadow: inset 0 0 0 2px var(--failed); }
 

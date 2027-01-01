@@ -30,6 +30,7 @@ local ui = core.ui
 local M = {}
 
 M.backend = backend
+M.accounts = accounts
 M.alerts = alerts
 M.search = search
 M.index = index

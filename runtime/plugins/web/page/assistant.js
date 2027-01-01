@@ -2,6 +2,7 @@
 // it, the jobs they do by themselves, and a box to ask one something. Each
 // machine's answers for what's its own; they're only put together here.
 
+import * as calls from "./calls.js";
 import { $, ANSWER_PAUSE, ago, button, el, keep, kept, mark, onMachine, refill, settled, tell, visible } from "./dom.js";
 import { list } from "./hubs.js";
 import { markdown } from "./markdown.js";
@@ -15,9 +16,6 @@ let goThere = null;
 const names = new Map();
 // What each has, as last drawn: `{ hub, name, machine, away, jobs, reports }`.
 let assistants = [];
-// What's asked of a hub and not answered yet, by its number.
-const asked = new Map();
-let number = 0;
 // What's on the sheet: `{ hub, kind, key, shown, line, looks, busy, problem,
 // timer }`: what was fetched last, how the list had it then and how many times
 // it was, whether something is being done about it, and why the last didn't go.
@@ -35,26 +33,14 @@ export const isIts = (machine, name) => machine.here && name === "assistant.serv
 export const nameOf = (id) => names.get(id) ?? "Assistant";
 
 // Has the assistant of `hub` do `what`; its answer, or an error with why not.
-function call(hub, what, params) {
-  return new Promise((resolve, reject) => {
-    number += 1;
-    asked.set(number, { hub, resolve, reject });
-    if (send({ type: "assistant", hub, n: number, what, params })) return;
-    asked.delete(number);
-    reject(new Error("Not connected. Try again once it is."));
-  });
+async function call(hub, what, params) {
+  const { got, opens } = await calls.call({ type: "assistant", hub, what, params });
+  return { ...got, opens };
 }
 
-/** Lets go of what was asked of, or is shown from, a hub that's not in `hubs` or not live. */
+/** Lets go of what's shown from a hub that's not in `hubs`. */
 export function linked(hubs) {
-  const has = (id) => hubs.find((hub) => hub.id === id);
-  // The answers went with the connection.
-  for (const [n, one] of asked) {
-    if (has(one.hub)?.live) continue;
-    asked.delete(n);
-    one.reject(new Error("The connection dropped: look how it went, then try again."));
-  }
-  if (reading && !(has(reading.hub) && names.has(reading.hub))) $("sheet-of-assistant").close();
+  if (reading && !(hubs.some((hub) => hub.id === reading.hub) && names.has(reading.hub))) $("sheet-of-assistant").close();
 }
 
 /** Takes what the hub says it can as this device signs in. */
@@ -62,18 +48,6 @@ export function welcomed(hub, message) {
   if (typeof message.assistant === "string") names.set(hub, message.assistant);
   else names.delete(hub);
   if (reading?.hub === hub && !reading.busy) look();
-}
-
-/** Handles an assistant's answer; false for anything else. */
-export function heard(message) {
-  if (message.type !== "assistant") return false;
-  const one = asked.get(message.n);
-  // Only the one asked answers.
-  if (one?.hub !== message.hub) return true;
-  asked.delete(message.n);
-  if (message.why) one.reject(new Error(message.why));
-  else one.resolve({ ...message.got, opens: message.opens });
-  return true;
 }
 
 // The lists ---------------------------------------------------------------

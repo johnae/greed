@@ -898,6 +898,38 @@ function M.ask(service: string, method: string, params: any): (any, string?)
 	return view:request("ask", { service = service, method = method, params = params })
 end
 
+-- How many views in this session have each timeline open, a room's in the
+-- editor and the same one on a page say, by "key|room|thread".
+local looking: { [string]: number } = {}
+
+local function timeline_params(id: string, room: string, thread: string?): { [string]: any }
+	return { account = id, room = room, thread = thread }
+end
+
+--- Opens the timeline of `room` of account `key`, or of its `thread`, for a
+--- view here: its items, whose changes come to `on_timeline` until every
+--- view that opened it closed it (`close_timeline`). Nil and why when it
+--- can't be; it's to be closed all the same.
+function M.open_timeline(key: string, room: string, thread: string?): (any, string?)
+	local which = `{key}|{room}|{thread or ""}`
+	looking[which] = (looking[which] or 0) + 1
+	local service, id = M.split(key)
+	return M.ask(service, "timeline", timeline_params(id, room, thread))
+end
+
+--- Closes a timeline one view here opened with `open_timeline`.
+function M.close_timeline(key: string, room: string, thread: string?)
+	local which = `{key}|{room}|{thread or ""}`
+	local left = (looking[which] or 1) - 1
+	if left > 0 then
+		looking[which] = left
+	else
+		looking[which] = nil
+		local service, id = M.split(key)
+		M.ask(service, "timeline.close", timeline_params(id, room, thread))
+	end
+end
+
 --- Reaches the owner, starting it if it isn't running, and fetches the
 --- accounts. Waits.
 function M.start()
@@ -1025,6 +1057,7 @@ function M.reset()
 	owned = {}
 	capable = {}
 	opens = {}
+	looking = {}
 	shown_by = {}
 	walked = {}
 	catching = {}

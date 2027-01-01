@@ -67,6 +67,12 @@ export function refill(list, items) {
   if (key) list.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
 }
 
+/** Makes the text box `box` as high as what's in it. */
+export function grow(box) {
+  box.style.height = "auto";
+  box.style.height = `${Math.min(box.scrollHeight, 200)}px`;
+}
+
 /** Shows `text` in the line called `id`, or hides the line without any. */
 export function tell(id, text) {
   $(id).hidden = !text;

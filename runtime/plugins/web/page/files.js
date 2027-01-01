@@ -24,7 +24,7 @@ let failed = () => {};
 const done = (one) => one.key !== null && one.got >= one.file.size;
 
 /** A size as people read it, as Greed writes it. */
-function size(bytes) {
+export function size(bytes) {
   if (bytes < 1000) return `${bytes} B`;
   return bytes < 1e6 ? `${(bytes / 1e3).toFixed(1)} kB` : `${(bytes / 1e6).toFixed(1)} MB`;
 }

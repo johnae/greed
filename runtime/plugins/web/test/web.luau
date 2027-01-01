@@ -3,6 +3,7 @@ local greed = require("@greed")
 local core = require("@core")
 local hub = require("@hub")
 local web = require("@web")
+local chat = require("@chat")
 
 -- What the page was sent, by connection, and which connections were
 -- closed, while `run` goes.
@@ -1215,6 +1216,199 @@ test(
 		assert(ok, tostring(err))
 	end
 )
+
+-- A chat service with an account, a space and three rooms; what it's asked
+-- goes in `asked`. Gives the way to send what it says by itself.
+local function fake_chat(asked: { any }): (method: string, params: any) -> ()
+	chat.backend.reset()
+	local function room(id: string, name: string, more: { [string]: any }): any
+		local one: { [string]: any } = {
+			id = id,
+			account = "@anna:x",
+			name = name,
+			kind = "room",
+			unread = 0,
+			mentions = 0,
+			favourite = false,
+			muted = false,
+			encrypted = false,
+		}
+		for key, value in more do
+			one[key] = value
+		end
+		return one
+	end
+	local function answers(method: string, got: any): (any) -> any
+		return function(params: any): any
+			table.insert(asked, { method = method, params = params })
+			return got
+		end
+	end
+	local notify = chat.backend.use("matrix", {
+		rooms = function(): any
+			return {
+				room("!crew:x", "Crew", { kind = "space" }),
+				room("!quiet:x", "Quiet", { active = 1 }),
+				room("!plans:x", "Plans", { parent = "!crew:x", unread = 3, mentions = 1 }),
+				room("!new:x", "Join us", { kind = "invite" }),
+			}
+		end,
+		timeline = answers("timeline", { items = { { id = "1", event = "$1", text = "lunch?" } } }),
+		["timeline.back"] = answers("timeline.back", { more = false }),
+		["timeline.close"] = answers("timeline.close", nil),
+		send = answers("send", nil),
+		read = answers("read", nil),
+		react = answers("react", nil),
+	})
+	notify("account.changed", {
+		id = "@anna:x",
+		server = "x",
+		state = { state = "ready" },
+	})
+	return notify
+end
+
+test("the chat shows on a device that may see it, a room at a time", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local asked: { any } = {}
+	local notify = fake_chat(asked)
+	local KEY = "matrix @anna:x"
+	local function device(name: string, sees: boolean): string
+		local paired, token = web.devices.pair(web.devices.code(), name)
+		assert(paired and token)
+		if sees then
+			assert(web.devices.let_see(paired.id, "chat", true))
+		end
+		return token
+	end
+	local yes, no = device("phone", true), device("other", false)
+	captured(function(sent)
+		-- The last of `type` connection `n` was sent.
+		local function last(n: number, type: string): any
+			for i = #(sent[n] or {}), 1, -1 do
+				if sent[n][i].type == type then
+					return sent[n][i]
+				end
+			end
+			return nil
+		end
+		local function ask(n: number, what: string, more: { [string]: any }?): any
+			local one: { [string]: any } =
+				{ type = "chat", n = 7, what = what, account = KEY, room = "!plans:x" }
+			for key, value in more or {} :: { [string]: any } do
+				one[key] = value
+			end
+			web.receive(n, message(one))
+			return last(n, "chat")
+		end
+		web.receive(1, message({ type = "hello", token = yes }))
+		web.receive(2, message({ type = "hello", token = no }))
+		t:wait_for(function()
+			local now = last(1, "rooms")
+			return now ~= nil and #now.rooms > 0
+		end)
+		local listed = last(1, "rooms")
+		assert(listed.accounts[1].key == KEY and listed.accounts[1].state == "ready")
+		assert(#listed.rooms == 2, "those you're in")
+		assert(listed.rooms[1].name == "Plans" and listed.rooms[1].space == "Crew")
+		assert(listed.rooms[1].mentions == 1 and listed.rooms[2].name == "Quiet")
+		assert(last(2, "rooms") == nil, "the other hears nothing of it")
+		assert(last(2, "welcome").chat == true and last(2, "welcome").sees.chat == false)
+
+		web.receive(
+			2,
+			message({ type = "chat", n = 1, what = "open", account = KEY, room = "!plans:x" })
+		)
+		assert(last(2, "error").kind == "not-allowed" and last(2, "chat") == nil)
+		assert(#asked == 0, "nor is the service asked")
+
+		assert(ask(1, "send", { text = "hi" }).why == "that room isn't open any more")
+		local opened = ask(1, "open")
+		assert(opened.n == 7 and opened.got.items[1].text == "lunch?", greed.json.encode(opened))
+		notify("timeline.changed", {
+			account = "@anna:x",
+			room = "!plans:x",
+			changes = { { op = "remove", at = 0 } },
+		})
+		assert(last(1, "room-changed").changes[1].op == "remove")
+		notify("typing.changed", { account = "@anna:x", room = "!plans:x", who = { "Bea" } })
+		assert(last(1, "room-typing").who[1] == "Bea")
+		notify("typing.changed", { account = "@anna:x", room = "!quiet:x", who = { "Cleo" } })
+		assert(last(1, "room-typing").who[1] == "Bea", "only what's open")
+
+		table.clear(asked)
+		assert(ask(1, "send", { text = " \n" }).why == "there's nothing to send")
+		assert(ask(1, "send", { text = "noon", reply_to = "$1" }).got == true)
+		assert(asked[1].method == "send" and asked[1].params.text == "noon")
+		assert(asked[1].params.reply_to == "$1" and asked[1].params.room == "!plans:x")
+		assert(ask(1, "send", { text = "no", room = "!quiet:x" }).why, "not in another room")
+		assert(ask(1, "react", { event = "$1", key = "👍" }).got == true)
+		assert(ask(1, "read").got == true)
+		assert(ask(1, "back").got.more == false)
+		assert(ask(1, "logout").why == "Greed doesn't know that")
+		assert(#asked == 4, tostring(#asked))
+
+		-- A thread of it takes its place, and hears only its own.
+		assert(ask(1, "open", { thread = "$1" }).got)
+		local heard = #sent[1]
+		notify("timeline.changed", { account = "@anna:x", room = "!plans:x", changes = {} })
+		assert(#sent[1] == heard, "the room's aren't the thread's")
+
+		-- What it may see is taken back: it hears no more, and nothing stays open.
+		table.clear(asked)
+		assert(web.let_see(web.devices.list()[1].id, "chat", false))
+		t:wait_for(function()
+			return asked[1] ~= nil and asked[1].method == "timeline.close"
+		end)
+		heard = #sent[1]
+		notify(
+			"timeline.changed",
+			{ account = "@anna:x", room = "!plans:x", thread = "$1", changes = {} }
+		)
+		assert(#sent[1] == heard)
+	end)
+	chat.backend.reset()
+end)
+
+test("a picture in a room comes small, and larger when it's opened", function(t)
+	web.devices.dirs.data = t:tempdir()
+	fake_chat({})
+	local wanted: { boolean? } = {}
+	local media, jpeg = chat.backend.media, greed.image.jpeg
+	chat.backend.media = function(_, params): (string?, string?)
+		table.insert(wanted, params.thumbnail)
+		if params.thumbnail then
+			return nil, "there's none"
+		end
+		return "a picture", nil
+	end
+	local longest: { number } = {}
+	web.rooms.jpeg = function(_, most): (string?, string?)
+		table.insert(longest, most)
+		return "small", nil
+	end
+	local ok, err = pcall(function()
+		captured(function(sent)
+			local device, token = web.devices.pair(web.devices.code(), "phone")
+			assert(device and token and web.devices.let_see(device.id, "chat", true))
+			web.receive(1, message({ type = "hello", token = token }))
+			local at = { type = "chat", account = "matrix @anna:x", room = "!plans:x" }
+			local function ask(what: string, large: boolean?): any
+				at.what, at.event, at.large = what, "$1", large
+				web.receive(1, message(at))
+				return sent[1][#sent[1]]
+			end
+			assert(ask("open").got)
+			assert(ask("picture").got.jpeg == greed.base64.encode("small"))
+			assert(ask("picture", true).got.jpeg)
+		end)
+	end)
+	chat.backend.media, web.rooms.jpeg = media, jpeg
+	chat.backend.reset()
+	assert(ok, tostring(err))
+	assert(wanted[1] == true and wanted[2] == false and wanted[3] == false, "the thumbnail first")
+	assert(longest[1] == web.rooms.SMALL and longest[2] == web.rooms.LARGE)
+end)
 
 test("todos are listed, added, ticked and reminded from the page", function(t)
 	web.devices.dirs.data = t:tempdir()

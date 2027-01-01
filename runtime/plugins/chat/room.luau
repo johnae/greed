@@ -978,7 +978,7 @@ function M.open(
 	target:show(buffer)
 	report()
 	greed.spawn(function()
-		local opened, why = ask(r, "timeline")
+		local opened, why = backend.open_timeline(r.account, r.room, r.thread)
 		if opened then
 			r.items = opened.items
 		else
@@ -1580,9 +1580,7 @@ greed.command({
 			return
 		end
 		open[key_of(r.account, r.room, r.thread)] = nil
-		greed.spawn(function()
-			ask(r, "timeline.close")
-		end)
+		greed.spawn(backend.close_timeline, r.account, r.room, r.thread)
 		local room = if r.thread then open[key_of(r.account, r.room, nil)] else nil
 		if room and room.buffer:valid() then
 			ctx.view:show(room.buffer)

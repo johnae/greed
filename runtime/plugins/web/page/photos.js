@@ -161,10 +161,11 @@ export function again() {
   }
 }
 
-function fill(node, url) {
+/** Puts the image at `url`, which shows `alt`, in the space kept for it. */
+export function fill(node, url, alt = "") {
   const image = el("img");
   image.src = url;
-  image.alt = "";
+  image.alt = alt;
   node.replaceChildren(image);
   node.classList.add("there");
 }

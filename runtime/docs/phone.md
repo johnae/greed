@@ -7,8 +7,9 @@ your own Greed, only to devices you paired.
 [![An agent asks on the phone before it changes staging, with the laptop's terminal beside it](https://github.com/johnae/greed/releases/download/media/phone.png)](https://github.com/johnae/greed/releases/download/media/phone.mp4)
 
 The line at the bottom is Greed's status line: it takes you to your
-[assistant](#your-assistant), your agents, your todos and the machines. In a chat it says how the agent is
-doing (`working`, `asks you`, `idle` or `failed`), its project, how many
+[assistant](#your-assistant), your agents, your [chat](#your-chat), your
+todos and the machines. With an agent open it says how the agent is doing
+(`working`, `asks you`, `idle` or `failed`), its project, how many
 others wait for you (`◆ 2`) and the machine. The agent's name is at the
 top. Tap how it's doing and your agents, todos and machines come up over
 the chat: pick another agent, or tap outside, press `esc` or go back to
@@ -143,6 +144,25 @@ off the phone ([Your ssh agent](using.md#your-ssh-agent)).
 
 The phone answers as you, with the same rules as the editor. Once you've
 answered in one place, a question goes from the others.
+
+## Your chat
+
+If you use Greed's [chat](chat.md), your rooms can be on the page too. It's
+off until you say which devices may see it: run `:web-devices`, pick the
+device, and then "Let it see your chat".
+
+Rooms with something for you come first (`◆`), then those with anything new,
+then the latest. "Find a room" looks through all of them. In a room you read
+and write as in the editor: Markdown, pictures, replies, reactions and
+threads. Tap `⋯` on a message to react to it, answer it or open its thread,
+and scroll up for what was said before. Having a room open marks it as read.
+
+With notifications on, messages for you reach the phone as well, as
+`chat-alerts` says which.
+
+It's new, so some things are still only in the editor: changing or deleting
+what you wrote, sending files, opening files that aren't pictures, voting in
+polls, invites and searching messages.
 
 ## Todos
 
@@ -290,8 +310,9 @@ the folder it makes on any https server and set `web-page` to its address.
 ## Notifications
 
 Tap Notify me above your agents, and allow notifications. From then on the hub
-tells the phone when something new waits for you (an agent asks, a
-question comes or a reminder goes off) and the page isn't on screen.
+tells the phone when something new waits for you (an agent asks, a question
+comes, a reminder goes off or a chat message is for you, if the phone may
+see your chat) and the page isn't on screen.
 This needs the page over https, as with `tailscale serve` or from
 anywhere.
 

@@ -1,6 +1,6 @@
 // An agent's transcript, live, and talking to it.
 
-import { ANSWER_PAUSE, $, ago, button, clock, el, mark, onMachine, tell, visible, settled } from "./dom.js";
+import { ANSWER_PAUSE, $, ago, button, clock, el, grow as growBox, mark, onMachine, tell, visible, settled } from "./dom.js";
 import * as choose from "./choose.js";
 import * as docs from "./docs.js";
 import * as files from "./files.js";
@@ -711,11 +711,7 @@ function showSlash() {
 }
 
 // The box as high as what's in it.
-function grow() {
-  const box = $("message");
-  box.style.height = "auto";
-  box.style.height = `${Math.min(box.scrollHeight, 200)}px`;
-}
+const grow = () => growBox($("message"));
 
 // While it works and there's nothing to send, the send button stops it
 // instead; something typed or picked makes it send again, queued.

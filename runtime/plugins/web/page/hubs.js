@@ -87,6 +87,8 @@ export const list = () => [...hubs.values()].map((hub) => ({
   live: hub.signedIn,
   away: isAway(hub),
   problem: hub.problem,
+  // There's chat on it, which this device may not see.
+  hidden: hub.chat && hub.sees?.chat === false,
 }));
 
 /**
@@ -141,6 +143,7 @@ function took(hub, message) {
     hub.signedIn = true;
     hub.problem = null;
     hub.sees = message.sees ?? null;
+    hub.chat = message.chat === true;
   } else if (message.type === "status") {
     hub.status = tagged(hub.id, message);
     const called = message.machines.find((machine) => machine.here)?.name;

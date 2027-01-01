@@ -11,7 +11,8 @@ function made(tag, ...inside) {
   return node;
 }
 
-function link(label, address) {
+/** A link to `address` on the web, opened beside the page; anything else shows as code. */
+export function link(label, address) {
   if (!/^https?:\/\//i.test(address)) return made("code", label);
   const node = made("a", label);
   node.href = address;
