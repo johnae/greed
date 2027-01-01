@@ -57,6 +57,12 @@ end
 -- message's text (Markdown) rather than who sent it, when, and the like.
 export type Line = { item: backend.Item, body: boolean }
 
+--- Whether you said agents may send to the room `args` name (`account`,
+--- `room`) without asking (set by the agents' tools).
+M.agents_may_send = function(_args: { [string]: any }): boolean
+	return false
+end
+
 --- What's done when a room is left: back to the list (set by the plugin).
 M.on_leave = function(_view: greed.View) end
 
@@ -1623,6 +1629,24 @@ local function box_for(place: Place, item: backend.Item): Open
 	return M.open(place.account, place.room, place.name, thread)
 end
 
+-- Raises what went wrong in what `ask` gave, if something did.
+local function done(_result: any, why: string?)
+	if why then
+		error(`chat: {why}`, 0)
+	end
+end
+
+-- Answers `item` with `text`, in its thread when it's in one.
+local function answer(place: Place, item: backend.Item, text: string)
+	if string.match(text, "^%s*/") then
+		error("slash commands are yours to run, in the room", 0)
+	end
+	local where = table.clone(place)
+	where.thread = place.thread or item.thread
+	done(ask(where, "send", { text = text, reply_to = item.event }))
+	greed.echo(`answered {item.sender.name} in {place.name}`)
+end
+
 -- What can be done to a message, wherever it's shown: these know it by
 -- where it is, never by what's under the cursor.
 local ACTIONS: {
@@ -1639,7 +1663,11 @@ local ACTIONS: {
 		--- Only for a message with a link.
 		link: boolean?,
 		danger: boolean?,
-		run: (r: Place, item: backend.Item, view: greed.View) -> (),
+		--- What it takes, to do it without asking you more: an agent can
+		--- give it, and is asked about it unless the room is one they may
+		--- send to.
+		asks: { core.Field }?,
+		run: (r: Place, item: backend.Item, view: greed.View, given: core.Given) -> (),
 	}
 } =
 	{
@@ -1695,7 +1723,14 @@ local ACTIONS: {
 		{
 			name = "reply",
 			doc = "Answer it with what's sent next",
-			run = function(r, item)
+			asks = {
+				{ name = "text", doc = "The answer to send as you, as Markdown", optional = true },
+			},
+			run = function(r, item, _view, given)
+				if given.text then
+					answer(r, item, given.text)
+					return
+				end
 				local opened = box_for(r, item)
 				M.reply(opened, item, greed.view())
 			end,
@@ -1717,8 +1752,19 @@ local ACTIONS: {
 		{
 			name = "react",
 			doc = "React to it, or take your reaction back",
-			run = function(r, item)
-				M.react(r, item)
+			asks = {
+				{
+					name = "emoji",
+					doc = "The emoji to react with as you, which only adds it",
+					optional = true,
+				},
+			},
+			run = function(r, item, _view, given)
+				if given.emoji then
+					done(ask(r, "react", { event = item.event, key = given.emoji, add = true }))
+				else
+					M.react(r, item)
+				end
 			end,
 		},
 		{
@@ -1783,7 +1829,15 @@ for _, a in ACTIONS do
 		name = a.name,
 		doc = a.doc,
 		danger = a.danger,
-		says = if a.danger
+		asks = a.asks,
+		sends = if a.asks
+			then function(target: core.Target, given: core.Given): boolean
+				local place: Place = target.value.place
+				return next(given) ~= nil
+					and not M.agents_may_send({ account = place.account, room = place.room })
+			end
+			else nil,
+		says = if a.danger or a.asks
 			then function(target: core.Target): string
 				local item: backend.Item = target.value.item
 				return `{item.sender.name} in {target.value.place.name}: {item.text}`
@@ -1797,8 +1851,8 @@ for _, a in ACTIONS do
 				and (not a.actions or (item.actions ~= nil and #item.actions > 0))
 				and (a.offers == nil or a.offers(item))
 		end,
-		run = function(target: core.Target)
-			a.run(target.value.place, target.value.item, greed.view())
+		run = function(target: core.Target, given: core.Given)
+			a.run(target.value.place, target.value.item, greed.view(), given)
 		end,
 	})
 end
@@ -1852,6 +1906,10 @@ greed.keymap.bind({ role = "typing", kind = "chat-room" }, {
 	["alt-enter"] = "chat-newline",
 	["alt-/"] = "chat-commands",
 })
+
+-- What's in a room, or a message opened as text, others wrote.
+core.outside.kind("chat-room", "a chat room the user reads")
+core.outside.kind("chat-text", "a chat message the user reads")
 
 core.about.kind("chat-room", function(buffer: greed.Buffer): string
 	local r = M.of(buffer)

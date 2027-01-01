@@ -3012,6 +3012,10 @@ M.background = background
 --- An agent's workspace changes as proposals on your files (review.luau).
 M.review = review
 M.subagent.offer(M)
+
+--- Asking Greed's agent about any object (ask.luau).
+M.ask = require("@self/ask")
+M.ask.offer(M)
 --- Agents researching on the web through a helper (research.luau).
 M.research = require("@self/research")
 M.research.offer(M)

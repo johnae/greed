@@ -257,6 +257,23 @@ first, risky commands always ask, `eval` runs sandboxed (see
 [Permissions and sandboxing](permissions.md)). The group is off until an
 agent switches it on, unless `agent-tool-groups` names it.
 
+### Asking about one thing
+
+`ask an agent` is on `space .` for anything Greed can name: a message, a
+pod, a file, a commit, a todo. You type a question, and Greed's own agent
+answers in a conversation beside it that only you see. Asking about the
+same thing again goes on with that conversation.
+
+It starts with what the thing is, what it relates to and what can be done
+to it, and follows those on by itself. It only looks: it has no tool that
+changes files, runs commands or fetches pages. When something should be
+done or sent, it suggests it, and you see what it does, what it says and
+why before you say yes. So "draft a reply" ends in a question with the
+reply in it. To change the text, say no and tell it what to change.
+
+The thing and what it relates to go to the model you use, like anything
+else you show an agent.
+
 ### The repo map
 
 `repo_map` gives an agent a few thousand tokens of the project's layout:

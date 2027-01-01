@@ -218,6 +218,8 @@ type State = {
 	--- It only reads and searches: it's offered no tool that changes
 	--- anything, as a helper working in the project (`read_only`).
 	reads_only: boolean?,
+	--- The tools it has besides, though they do more (`read_only`).
+	also: { [string]: boolean }?,
 	--- Its transcript already says which instruction files it follows.
 	read_instructions: boolean?,
 	--- The only tools it has, and how many more calls each may take, as a
@@ -1350,6 +1352,9 @@ local function tools(state: State): ({ models.ToolSpec }, { [string]: Own | agen
 		if state.only then
 			return state.only[tool.name] ~= nil
 		end
+		if state.also and state.also[tool.name] then
+			return true
+		end
 		return not LEFT_OUT[tool.name] and not (state.reads_only and kind_of(tool) ~= "read")
 	end
 	for _, tool in agent.offered(state.caller) do
@@ -1836,7 +1841,19 @@ local function keep(s: Session, state: State, soon: boolean?)
 		end
 	end
 	table.sort(groups)
-	saved.store(s, { role = state.role, groups = groups, said = state.said })
+	local looks_only: { string }? = nil
+	if state.reads_only then
+		local names: { string } = {}
+		for name in state.also or {} :: { [string]: boolean } do
+			table.insert(names, name)
+		end
+		table.sort(names)
+		looks_only = names
+	end
+	saved.store(
+		s,
+		{ role = state.role, groups = groups, looks_only = looks_only, said = state.said }
+	)
 end
 
 -- About how many tokens the next request takes, with `extra` characters
@@ -2513,12 +2530,20 @@ function M.start(opts: {
 		for _, group in kept.groups do
 			state.caller.groups[group] = true
 		end
+		if kept.looks_only then
+			local also: { [string]: boolean } = {}
+			for _, name in kept.looks_only do
+				also[name] = true
+			end
+			state.reads_only, state.also = true, also
+		end
 	end
 	if source then
 		for _, said in source.said do
 			table.insert(state.said, table.clone(said))
 		end
 		role = source.role
+		state.reads_only, state.also = source.reads_only, source.also
 		for group in source.caller.groups do
 			state.caller.groups[group] = true
 		end
@@ -2610,13 +2635,28 @@ function M.efforts(s: Session): { models.EffortChoice }
 	return models.efforts(state.role, (M.effort(s)), "as the model's role says")
 end
 
+-- Switches on the groups of the tools that `names` has.
+local function switch_on_for(state: State, names: { [string]: any })
+	for _, tool in agent.tools() do
+		if names[tool.name] and tool.group then
+			state.caller.groups[tool.group] = true
+		end
+	end
+end
+
 --- Has Greed's agent in `s` only read and search from now on: it's offered
 --- no tool that changes anything, nor told about helpers. For a helper
---- working where its caller does, without a workspace of its own.
-function M.read_only(s: Session)
+--- working where its caller does, without a workspace of its own. It has
+--- the tools named in `also` too, whose groups are switched on.
+function M.read_only(s: Session, also: { [string]: boolean }?)
 	local state = states[s.id]
-	if state then
-		state.reads_only = true
+	if state == nil then
+		return
+	end
+	state.reads_only = true
+	if also then
+		state.also = also
+		switch_on_for(state, also)
 	end
 end
 
@@ -2628,11 +2668,7 @@ function M.limit(s: Session, calls: { [string]: number })
 		return
 	end
 	state.only = table.clone(calls)
-	for _, tool in agent.tools() do
-		if calls[tool.name] and tool.group then
-			state.caller.groups[tool.group] = true
-		end
-	end
+	switch_on_for(state, calls)
 end
 
 --- Switches tool group `group` on for the session `s`, as the agent would

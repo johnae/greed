@@ -494,3 +494,42 @@ test(
 		assert(ran == 0, "none ran")
 	end
 )
+
+test("a suggested action runs with the cursor on its object, wherever it was", function(t)
+	t:buffer("|one\ntwo\n")
+	local line: number? = nil
+	core.objects.kind({
+		name = "test-line",
+		get = function(key)
+			return {
+				kind = "test-line",
+				id = `test-line:{key}`,
+				label = key,
+				value = key,
+				buffer = greed.view():buffer(),
+				from = 4,
+			}
+		end,
+	})
+	core.actions.action({
+		kind = "test-line",
+		name = "mark",
+		doc = "Mark the line under the cursor",
+		run = function()
+			line = greed.view():buffer():line_of(greed.view():cursor())
+		end,
+	})
+	local said: any = nil
+	greed.spawn(function()
+		said = run("suggest_action", { id = "test-line:two", action = "mark", why = "it matters" })
+	end)
+	local asked = assert(core.questions.list()[1], "you're asked")
+	assert(asked.why == "Mark the line under the cursor", tostring(asked.why))
+	t:keys("y")
+	t:wait(10)
+	assert(line == 1, tostring(line))
+	assert(said == "the user said yes: mark ran on test-line:two", tostring(said))
+	local ok, why =
+		pcall(run, "suggest_action", { id = "test-line:two", action = "nope", why = "x" })
+	assert(not ok and string.find(tostring(why), "has no action nope", 1, true), tostring(why))
+end)

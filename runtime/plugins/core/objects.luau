@@ -435,8 +435,8 @@ function M.fresh(object: Object): ({ [string]: any }?, string?)
 	return if now then M.inspect(now) else nil, nil
 end
 
--- `object`'s action `name`, if its kind has one.
-local function action_named(object: Object, name: string): actions.Action?
+--- `object`'s action `name`, if its kind has one that suits it.
+function M.action(object: Object, name: string): actions.Action?
 	for _, action in M.actions(object) do
 		if action.name == name then
 			return action
@@ -447,15 +447,29 @@ end
 
 --- Runs `object`'s action `name`, with the cursor on it first when it's
 --- somewhere in a buffer; false when its kind has no action by that name.
---- `by` says who for the history, as `actions.run` takes it.
-function M.act(object: Object, name: string, by: string?): boolean
-	local action = action_named(object, name)
+--- `by` says who for the history and `given` what the action asks for, as
+--- `actions.run` takes them.
+function M.act(object: Object, name: string, by: string?, given: actions.Given?): boolean
+	local action = M.action(object, name)
 	if action == nil then
 		return false
 	end
 	go_to(object)
-	actions.run(action, M.target(object), by)
+	actions.run(action, M.target(object), by, given)
 	return true
+end
+
+--- Suggests to you, for an agent, running `object`'s action `name` with
+--- `given`, saying `why` (`actions.suggest`), with the cursor on it first as
+--- `act` has it. Whether it ran; nil when its kind has no such action.
+function M.suggest(object: Object, name: string, given: actions.Given?, why: string?): boolean?
+	local action = M.action(object, name)
+	if action == nil then
+		return nil
+	end
+	return actions.suggest(action, M.target(object), given, why, function()
+		go_to(object)
+	end)
 end
 
 --- Runs the action `name` on every one of `list` for `by`, as `act` does
@@ -467,13 +481,14 @@ function M.act_all(
 	list: { Object },
 	name: string,
 	by: string?,
-	confirmed: boolean?
+	confirmed: boolean?,
+	given: actions.Given?
 ): ({ string }, { string }, { string })
 	local ran, skipped, missing = {}, {}, {}
 	-- Those of one kind share an action, and are asked about together.
 	local groups: { { action: actions.Action, targets: { actions.Target } } } = {}
 	for _, object in list do
-		local found = action_named(object, name)
+		local found = M.action(object, name)
 		if found == nil then
 			table.insert(missing, object.id)
 		else
@@ -494,7 +509,7 @@ function M.act_all(
 	for _, group in groups do
 		local chosen = actions.run_all(group.action, group.targets, by, function(target)
 			go_to(assert(M.from(target)))
-		end, confirmed)
+		end, confirmed, given)
 		for _, target in group.targets do
 			table.insert(if table.find(chosen, target) then ran else skipped, assert(target.id))
 		end

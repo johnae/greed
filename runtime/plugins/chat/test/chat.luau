@@ -3084,3 +3084,43 @@ test("a message in an open room is found by its id before it's kept to search", 
 	assert(again and again.label == "Anna: noon is fine", "the same message")
 	assert(again.value.place.name == "Plans" and again.value.item.replies == 2)
 end)
+
+test(
+	"an agent's reply by a message's id asks you, showing it, and answers in the thread",
+	function(t)
+		local sent = {}
+		talked(fake(sent))
+		t:buffer("|x")
+		t:wait(50)
+		local answer: any = nil
+		local function reply(event: string)
+			answer = nil
+			greed.spawn(function()
+				answer = tool(
+					"act",
+					{ id = message_id(event), action = "reply", with = { text = "on it" } }
+				)
+			end)
+			t:wait(50)
+		end
+		reply("$t1")
+		local question = assert(core.questions.list()[1], "you're asked")
+		assert(string.find(question.title, "reply Cal: same as last week", 1, true), question.title)
+		assert(question.why == "Cal in Plans: same as last week", tostring(question.why))
+		assert(question.shows == "text:\non it", tostring(question.shows))
+		t:keys("n")
+		t:wait(50)
+		assert(#sent == 0, "n sends nothing")
+		reply("$t1")
+		t:keys("y")
+		t:wait(50)
+		assert(#sent == 1 and sent[1].text == "on it", greed.json.encode(sent))
+		assert(sent[1].thread == "$1" and sent[1].reply_to == "$t1", greed.json.encode(sent))
+		assert(answer ~= nil and greed.view():buffer():kind() ~= "chat-room", "no room opened")
+		-- A room agents may send to doesn't ask.
+		greed.option.set("chat-agents-send", "!plans:x")
+		reply("$1")
+		greed.option.set("chat-agents-send", "")
+		assert(#sent == 2 and sent[2].thread == nil and sent[2].reply_to == "$1", "sent at once")
+	end
+)

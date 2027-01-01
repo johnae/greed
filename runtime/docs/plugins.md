@@ -465,6 +465,30 @@ An action gets the object's value, so let it work from that rather than
 from what's under the cursor: then it also works from the inspector, a
 search or an agent, where there's no cursor on the thing.
 
+An action that needs to know something says so with `asks`, and gets it as
+the second argument:
+
+```luau
+core.actions.action({
+	kind = "ticket",
+	name = "comment",
+	doc = "Comment on it",
+	asks = { { name = "text", doc = "The comment" } },
+	sends = function()
+		return true
+	end,
+	run = function(target, given)
+		tracker.comment(target.value, given.text)
+	end,
+})
+```
+
+You're asked for it in a prompt, and an agent gives it with the call
+(`with`). A field with `optional = true` is never asked for, so the action
+can do without. `sends` says whether it does something in your name, given
+the target and what it was given: then an agent's call asks you first,
+showing it all. `danger` asks whoever runs it.
+
 A kind belongs to the plugin that knows its things. Places that show
 things of other plugins' kinds, like a shell block's rows, add them with
 `objects.source({ name, list = function(kind) ... end, get = function(id)

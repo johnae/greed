@@ -47,6 +47,13 @@ export type Finder = {
 	find: (view: greed.View, range: greed.Range) -> { Target }?,
 }
 
+--- Something an action asks for before it runs, like a reply's text. One
+--- that's `optional` is never asked of you: the action does without it.
+export type Field = { name: string, doc: string, optional: boolean? }
+
+--- What an action was given for its `asks`, by name.
+export type Given = { [string]: string }
+
 --- `plugin`, once the plugin it came from, is ignored. `run` may give back
 --- what it made to look at, as an object id: a shell action its block.
 --- One that only looks (`history` itself) is `quiet`: it isn't kept.
@@ -54,7 +61,10 @@ export type Finder = {
 --- it asks first, saying what it will do (`says`, the command it runs) and
 --- warning where one is due (`warns`, "in PRODUCTION (prod-eu)").
 --- One that decides for you (answering an agent's question) is `yours`:
---- an agent can't run it.
+--- an agent can't run it. One that needs to know something `asks` for it:
+--- you're asked in a prompt, an agent gives it with the call. One that,
+--- given that, says something as you (`sends`) asks you first when an
+--- agent runs it.
 export type Action = {
 	kind: string,
 	name: string,
@@ -63,6 +73,8 @@ export type Action = {
 	quiet: boolean?,
 	danger: boolean?,
 	yours: boolean?,
+	asks: { Field }?,
+	sends: ((target: Target, given: Given) -> boolean)?,
 	says: ((target: Target) -> string?)?,
 	warns: ((target: Target) -> string?)?,
 	--- The whole of what it will do to `target`, over several lines if
@@ -71,7 +83,8 @@ export type Action = {
 	--- Whether it's offered for `target`, for an action that suits only
 	--- some things of its kind: every one of them without.
 	offers: ((target: Target) -> boolean)?,
-	run: (target: Target) -> ...any,
+	--- `given` is a `Given`, `any` so what has no `asks` can be run without.
+	run: (target: Target, given: any) -> ...any,
 }
 
 --- An action done: on what (its id when it has one, its kind and label),
@@ -176,7 +189,7 @@ function M.for_kind(kind: string, target: Target?): { Action }
 				kind = kind,
 				name = command.name,
 				doc = command.doc,
-				run = function(target: Target)
+				run = function(target: Target, _given: Given)
 					local key = if target.id
 						then string.sub(target.id, #kind + 2)
 						else tostring(target.value)
@@ -189,9 +202,9 @@ function M.for_kind(kind: string, target: Target?): { Action }
 end
 
 -- Runs `action` on `target` for `by`, keeping it in the history.
-local function run_one(action: Action, target: Target, by: string?)
+local function run_one(action: Action, target: Target, by: string?, given: Given)
 	if action.quiet then
-		action.run(target)
+		action.run(target, given)
 		return
 	end
 	local id = target.id
@@ -210,7 +223,7 @@ local function run_one(action: Action, target: Target, by: string?)
 	if #done > KEEP then
 		table.remove(done, 1)
 	end
-	local made = action.run(target)
+	local made = action.run(target, given)
 	if type(made) == "string" then
 		entry.made = made
 	end
@@ -257,8 +270,9 @@ end
 
 -- Asks you whether an agent may run `action` on `targets`, one after
 -- another, each with what comes after it, so you can allow or refuse the
--- rest at once. Gives back those you allowed.
-local function allowed(action: Action, targets: { Target }): { Target }
+-- rest at once. `given` shows too, and `why`, the agent's own reason.
+-- Gives back those you allowed.
+local function allowed(action: Action, targets: { Target }, given: Given, why: string?): { Target }
 	local out: { Target } = {}
 	if ask == nil then
 		return out
@@ -267,6 +281,15 @@ local function allowed(action: Action, targets: { Target }): { Target }
 		local rest = #targets - i
 		local parts: { string } = {}
 		add(parts, asked(action.shows, target))
+		local fields: { Field } = action.asks or {}
+		for _, field in fields do
+			if given[field.name] then
+				table.insert(parts, `{field.name}:\n{given[field.name]}`)
+			end
+		end
+		if why then
+			table.insert(parts, `Why: {why}`)
+		end
 		local warnings: { string } = {}
 		add(warnings, asked(action.warns, target))
 		if rest > 0 then
@@ -285,7 +308,7 @@ local function allowed(action: Action, targets: { Target }): { Target }
 		local what = `{action.name} {target.label}`
 		local picked = ask({
 			title = `An agent asks to {what}{if #targets > 1 then ` ({i} of {#targets})` else ""}`,
-			why = asked(action.says, target),
+			why = asked(action.says, target) or (if why then action.doc else nil),
 			warning = if #warnings > 0 then table.concat(warnings, "; ") else nil,
 			shows = if #parts > 0 then table.concat(parts, "\n\n") else nil,
 			choices = if rest == 0
@@ -321,11 +344,12 @@ end
 --- Asks before `action`, one that destroys or stops something, runs on
 --- `targets` for `by`: one of yours with a y/n, several, or one that
 --- `shows` more than a line holds, in a review listing what each will do.
---- An agent's are questions you can answer from anywhere (questions.luau).
---- Gives back those it may run on.
-function M.confirm(action: Action, targets: { Target }, by: string?): { Target }
+--- An agent's, also one that `sends`, are questions you can answer from
+--- anywhere (questions.luau), showing what it was `given`. Gives back
+--- those it may run on.
+function M.confirm(action: Action, targets: { Target }, by: string?, given: Given?): { Target }
 	if by == "agent" then
-		return allowed(action, targets)
+		return allowed(action, targets, given or {})
 	elseif #targets == 1 and action.shows == nil then
 		local target = targets[1]
 		local warning = asked(action.warns, target)
@@ -353,37 +377,112 @@ function M.confirm(action: Action, targets: { Target }, by: string?): { Target }
 	return out
 end
 
+-- What `action` needs to run, from what `given` has: you're asked for the
+-- rest, unless it's optional, and nil says you gave up; an agent that left
+-- something out, or gave what it doesn't ask for, gets an error.
+local function filled(action: Action, by: string?, given: Given?): Given?
+	local out: Given = {}
+	local fields: { Field } = action.asks or {}
+	local left: { [string]: string? } = if given then table.clone(given) :: any else {}
+	for _, field in fields do
+		local value: string? = left[field.name]
+		left[field.name] = nil
+		if value == nil and not field.optional then
+			if by == "agent" then
+				error(`{action.name} needs {field.name}: {field.doc}`, 0)
+			end
+			value = require("./prompt").ask(field.doc)
+			if value == nil or value == "" then
+				return nil
+			end
+		end
+		if value == "" then
+			error(`{action.name}'s {field.name} is empty`, 0)
+		elseif value then
+			out[field.name] = value
+		end
+	end
+	local extra = next(left)
+	if extra ~= nil then
+		error(`{action.name} takes no {extra}`, 0)
+	end
+	return out
+end
+
+-- An error when `action` is only yours to run.
+local function not_an_agents(action: Action)
+	if action.yours then
+		error(`only the user can {action.name}: an agent can't decide that for them`, 0)
+	end
+end
+
+--- Suggests to you, for an agent, running `action` on `target` with
+--- `given`, saying `why`: it runs once you say yes, whatever it does.
+--- `before`, if given, runs just before it, as `run_all` has it. Whether it
+--- ran.
+function M.suggest(
+	action: Action,
+	target: Target,
+	given: Given?,
+	why: string?,
+	before: ((target: Target) -> ())?
+): boolean
+	not_an_agents(action)
+	local with = filled(action, "agent", given) :: Given
+	if #allowed(action, { target }, with, why) == 0 then
+		return false
+	end
+	if before then
+		before(target)
+	end
+	run_one(action, target, "agent", with)
+	return true
+end
+
 --- Runs `action` on each of `targets` for `by` ("you" by default, "agent"
 --- for an agent's), keeping each in the history of what was done. One
 --- that destroys or stops something asks first (`confirm`), unless you
 --- chose it already where it was shown (`confirmed`, as from another
---- machine). `before`, if given, runs before each, as to put the cursor on
---- it. Gives back those it ran on.
+--- machine); so does one an agent runs that `sends`. `before`, if given,
+--- runs before each, as to put the cursor on it. `given` is what the
+--- action asks for; you're asked for what's missing. Gives back those it
+--- ran on.
 function M.run_all(
 	action: Action,
 	targets: { Target },
 	by: string?,
 	before: ((target: Target) -> ())?,
-	confirmed: boolean?
+	confirmed: boolean?,
+	given: Given?
 ): { Target }
-	if action.yours and by == "agent" then
-		error(`only the user can {action.name}: an agent can't decide that for them`, 0)
+	local agents = by == "agent"
+	if agents then
+		not_an_agents(action)
 	end
-	local asks = action.danger and not (confirmed and by ~= "agent")
-	local chosen: { Target } = if asks then M.confirm(action, targets, by) else targets
+	local with = filled(action, by, given)
+	if with == nil then
+		return {}
+	end
+	local asks = action.danger and not (confirmed and not agents)
+	if agents and action.sends then
+		for _, target in targets do
+			asks = asks or action.sends(target, with)
+		end
+	end
+	local chosen: { Target } = if asks then M.confirm(action, targets, by, with) else targets
 	for _, target in chosen do
 		if before then
 			before(target)
 		end
-		run_one(action, target, by)
+		run_one(action, target, by, with)
 	end
 	return chosen
 end
 
 --- Runs `action` on `target` for `by`, as `run_all` does on one; whether
 --- it ran.
-function M.run(action: Action, target: Target, by: string?): boolean
-	return #M.run_all(action, { target }, by) > 0
+function M.run(action: Action, target: Target, by: string?, given: Given?): boolean
+	return #M.run_all(action, { target }, by, nil, nil, given) > 0
 end
 
 --- Runs `target`'s default action (`default_for`) for `by`; whether it had

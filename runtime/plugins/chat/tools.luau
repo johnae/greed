@@ -157,6 +157,7 @@ local function allowed(args: { [string]: any }): boolean
 end
 
 return function(chat: any)
+	chat.rooms.agents_may_send = allowed
 	agent.group(
 		"chat",
 		"Your chat (Matrix and Mattermost): listing rooms, reading and searching them, and sending a message or reacting, which asks you"

@@ -333,3 +333,95 @@ test(
 		assert(ran == 1, "it ran")
 	end
 )
+
+test("an action asks you for what it needs; an agent gives it, or hears what's missing", function(t)
+	local got: { string } = {}
+	local label: core.Action = {
+		kind = "test-asks",
+		name = "label",
+		asks = {
+			{ name = "text", doc = "The label" },
+			{ name = "colour", doc = "Its colour", optional = true },
+		},
+		run = function(_target, given)
+			table.insert(got, `{given.text} {given.colour or "-"}`)
+		end,
+	}
+	local target = { kind = "test-asks", label = "it", value = "it" }
+	t:buffer("|x")
+	greed.spawn(actions.run, label, target)
+	t:type("urgent")
+	t:keys("enter")
+	t:wait(10)
+	assert(got[1] == "urgent -", tostring(got[1]))
+	-- Giving up runs nothing.
+	greed.spawn(actions.run, label, target)
+	t:keys("esc")
+	t:keys("esc")
+	t:wait(10)
+	assert(#got == 1, "esc gives up")
+	assert(actions.run(label, target, "agent", { text = "bug", colour = "red" }))
+	assert(got[2] == "bug red", tostring(got[2]))
+	local ok, why = pcall(actions.run, label, target, "agent")
+	assert(
+		not ok and string.find(tostring(why), "label needs text: The label", 1, true),
+		tostring(why)
+	)
+	ok, why = pcall(actions.run, label, target, "agent", { text = "a", size = "b" })
+	assert(not ok and string.find(tostring(why), "label takes no size", 1, true), tostring(why))
+end)
+
+test("what an agent sends as you asks first, showing what it gave; yours doesn't", function(t)
+	local sent: { string } = {}
+	local say: core.Action = {
+		kind = "test-sends",
+		name = "say",
+		asks = { { name = "text", doc = "What to say", optional = true } },
+		sends = function(_target, given)
+			return given.text ~= nil
+		end,
+		run = function(_target, given)
+			table.insert(sent, given.text or "nothing")
+		end,
+	}
+	local target = { kind = "test-sends", label = "it", value = "it" }
+	t:buffer("|x")
+	actions.run(say, target, "you", { text = "mine" })
+	actions.run(say, target, "agent")
+	assert(table.concat(sent, ",") == "mine,nothing", table.concat(sent, ","))
+	greed.spawn(actions.run, say, target, "agent", { text = "hello\nthere" })
+	local asked = core.questions.list()[1]
+	assert(asked and asked.shows == "text:\nhello\nthere", tostring(asked and asked.shows))
+	t:keys("n")
+	t:wait(10)
+	assert(#sent == 2, "n sends nothing")
+	greed.spawn(actions.run, say, target, "agent", { text = "hello" })
+	t:keys("y")
+	t:wait(10)
+	assert(sent[3] == "hello", tostring(sent[3]))
+end)
+
+test("a suggested action always asks, saying why; what's yours can't be suggested", function(t)
+	local ran = 0
+	local poke: core.Action = {
+		kind = "test-suggest",
+		name = "poke",
+		run = function()
+			ran += 1
+		end,
+	}
+	local target = { kind = "test-suggest", label = "it", value = "it" }
+	t:buffer("|x")
+	local yes: boolean? = nil
+	greed.spawn(function()
+		yes = actions.suggest(poke, target, nil, "it's stuck")
+	end)
+	local asked = core.questions.list()[1]
+	assert(asked and asked.shows == "Why: it's stuck", tostring(asked and asked.shows))
+	assert(ran == 0, "nothing runs before you say so")
+	t:keys("y")
+	t:wait(10)
+	assert(yes == true and ran == 1)
+	poke.yours = true
+	assert(not pcall(actions.suggest, poke, target, nil, "please"))
+end)

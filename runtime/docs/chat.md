@@ -302,7 +302,10 @@ start from one message and look up its room, its thread and what was said
 around it, and you can pin one for it with `pin to context`. What `space .`
 does to a message works from anywhere, with no room open: replying opens
 the room (or the thread) with the box answering it, and you send. An agent
-deleting a message asks you first, and it can't mark a room read.
+can give the reply's text or an emoji itself, and then it asks you first
+with all of it shown, unless you let agents send in that room (below).
+Deleting asks you too, and it can't mark a room read. `ask an agent` on a
+message asks about [just that](agents.md#asking-about-one-thing).
 
 ### Sending without asking
 

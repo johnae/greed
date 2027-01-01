@@ -173,7 +173,7 @@ test("a buffer's close action closes it as :bc does, refusing over unsaved chang
 	assert(greed.view():buffer():path() == dir .. "/a.txt", "a shows in its place")
 	t:keys("i x esc")
 	local a = assert(core.objects.get(`buffer:{greed.view():buffer():id()}`))
-	local ok, err = pcall(core.objects.act, a, "close", nil)
+	local ok, err = pcall(core.objects.act, a, "close", nil, nil)
 	assert(not ok and string.find(tostring(err), "unsaved changes", 1, true), tostring(err))
 	assert(is_open(dir .. "/a.txt"), "still open")
 end)

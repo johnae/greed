@@ -57,6 +57,8 @@ export type Conversation = {
 	time: number,
 	role: string,
 	groups: { string },
+	--- It only looks: the tools it has besides those that read.
+	looks_only: { string }?,
 	--- The tokens it read and wrote, so `agent-max-tokens` counts on.
 	spent: number?,
 	said: { models.Said },
@@ -371,7 +373,12 @@ end
 --- read it. Nil and why when it can't.
 function M.store(
 	s: Session,
-	state: { role: string, groups: { string }, said: { models.Said } }
+	state: {
+		role: string,
+		groups: { string },
+		looks_only: { string }?,
+		said: { models.Said },
+	}
 ): (boolean?, string?)
 	local dir = conversations(s.root)
 	local id = s.session_id
@@ -392,6 +399,7 @@ function M.store(
 		time = os.time(),
 		role = state.role,
 		groups = greed.json.array(state.groups),
+		looks_only = if state.looks_only then greed.json.array(state.looks_only) else nil,
 		spent = s.spent,
 		-- A copy, since marking a table an array changes it.
 		said = greed.json.array(table.move(state.said, 1, #state.said, 1, {})),

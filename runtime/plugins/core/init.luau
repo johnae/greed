@@ -104,6 +104,9 @@ greed.keymap.bind({ role = "typing" }, {
 
 --- A thing to act on, from a finder or a picker item (see actions.luau).
 export type Target = actions.Target
+export type Action = actions.Action
+export type Field = actions.Field
+export type Given = actions.Given
 --- A thing in the editor with an id, to inspect and act on (see objects.luau).
 export type Object = objects.Object
 export type ObjectKind = objects.Kind

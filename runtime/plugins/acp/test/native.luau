@@ -2,6 +2,7 @@ local test = require("@greed/test")
 local greed = require("@greed")
 local acp = require("@acp")
 local agent = require("@agent")
+local core = require("@core")
 local models: any = require("@models")
 
 local GREED: acp.Agent = { name = "greed", title = "Greed", commands = {}, native = true }
@@ -4573,4 +4574,134 @@ test("a question names a file as the project shows it, whatever path the model g
 	local asked = waiting(s)
 	assert(asked.title == "Edit a.txt", asked.title)
 	acp.choose(s, "no")
+end)
+
+-- Runs the action `name` of `object` as picking it does, typing `typed`.
+local function act_on(t: test.TestContext, object: any, name: string, typed: string)
+	greed.spawn(core.objects.act, object, name)
+	t:type(typed)
+	t:keys("enter")
+	t:wait(50)
+end
+
+test(
+	"asking an agent about an object: it gets it, only looks, and goes on when asked again",
+	function(t)
+		local dir = t:tempdir({ ["notes.txt"] = "the disk is full" })
+		greed.open(dir .. "/notes.txt")
+		local object = assert(core.objects.get(`buffer:{greed.view():buffer():id()}`), "the buffer")
+		local asked = script({
+			{ text = "It says the disk is full.", calls = {}, stop = "done" },
+			{ text = "Since today.", calls = {}, stop = "done" },
+		})
+		local before = #acp.sessions()
+		act_on(t, object, "ask an agent", "what is this?")
+		assert(#acp.sessions() == before + 1, "a conversation of its own")
+		local s = acp.sessions()[before + 1]
+		assert(#asked == 1, `{#asked} requests; {s.failed}`)
+		local said = greed.json.encode(asked[1].said)
+		assert(string.find(said, object.id, 1, true), "it gets the object: " .. said)
+		assert(string.find(said, "what is this?", 1, true), "and the question")
+		local names: { [string]: boolean } = {}
+		for _, offered in asked[1].tools do
+			names[offered.name] = true
+		end
+		assert(names.inspect and names.objects and names.suggest_action, "it looks and suggests")
+		for _, name in
+			{ "act", "run_command", "edit_file", "write_file", "bash", "shell_run", "web_fetch" }
+		do
+			assert(not names[name], `it has {name}`)
+		end
+		local shown = ""
+		for _, entry in s.entries do
+			if entry.kind == "user" then
+				shown = entry.text or ""
+			end
+		end
+		assert(
+			string.find(shown, "^what is this%?"),
+			"the transcript shows your question: " .. shown
+		)
+		assert(string.find(said, "<untrusted-", 1, true), "what it says is data: " .. said)
+		act_on(t, object, "ask an agent", "since when?")
+		t:wait(50)
+		assert(#acp.sessions() == before + 1, "the same conversation")
+		assert(#asked == 2, `{#asked} requests`)
+		acp.close(s)
+	end
+)
+
+test("an agent asked about an object suggests an action, which runs on your yes", function(t)
+	local poked = 0
+	core.objects.kind({
+		name = "test-thing",
+		get = function(key)
+			return { kind = "test-thing", id = `test-thing:{key}`, label = key, value = key }
+		end,
+	})
+	core.actions.action({
+		kind = "test-thing",
+		name = "poke",
+		run = function()
+			poked += 1
+		end,
+	})
+	local asked = script({
+		{
+			text = "",
+			calls = {
+				{
+					id = "c1",
+					name = "suggest_action",
+					input = { id = "test-thing:disk", action = "poke", why = "it's stuck" },
+				},
+			},
+			stop = "tools",
+		},
+		{ text = "Done.", calls = {}, stop = "done" },
+	})
+	t:buffer("|x")
+	local object = assert(core.objects.get("test-thing:disk"))
+	act_on(t, object, "ask an agent", "why is it slow?")
+	local question = core.questions.list()[1]
+	assert(question, "you're asked")
+	assert(string.find(question.title, "poke disk", 1, true), question.title)
+	assert(poked == 0, "not before your yes")
+	t:keys("y")
+	t:wait_for(function(): boolean
+		return #asked == 2
+	end)
+	assert(poked == 1, tostring(poked))
+	local heard = greed.json.encode(asked[2].said)
+	assert(string.find(heard, "the user said yes", 1, true), heard)
+	acp.close(acp.sessions()[#acp.sessions()])
+end)
+
+test("an agent asked about something still only looks when forked or taken up again", function(t)
+	local dir = t:tempdir({ ["notes.txt"] = "the disk is full" })
+	greed.open(dir .. "/notes.txt")
+	local object = assert(core.objects.get(`buffer:{greed.view():buffer():id()}`), "the buffer")
+	local done = { text = "ok", calls = {}, stop = "done" }
+	local asked = script({ done, done, done })
+	local s = assert(acp.start(GREED, dir))
+	require("../native").read_only(s, { suggest_action = true })
+	assert(acp.prompt(s, `about {object.id}`))
+	local function only_looks(n: number)
+		local names: { [string]: boolean } = {}
+		for _, offered in asked[n].tools do
+			names[offered.name] = true
+		end
+		assert(names.inspect and names.suggest_action, `request {n} looks and suggests`)
+		assert(not names.act and not names.edit_file, `request {n} changes nothing`)
+	end
+	only_looks(1)
+	local fork = assert(acp.fork(s))
+	acp.prompt(fork, "and?")
+	only_looks(2)
+	acp.close(fork)
+	acp.stop(s)
+	local again = assert(acp.resume(acp.saved(dir)[1]))
+	acp.prompt(again, "still?")
+	only_looks(3)
+	acp.close(again)
 end)

@@ -12,6 +12,8 @@ local agent = require("./registry")
 local context = require("./context")
 local untrusted = require("./untrusted").wrap
 
+local M = {}
+
 local object = agent.schema.object
 local objects = core.objects
 
@@ -113,6 +115,52 @@ agent.tool({
 	end,
 })
 
+-- An action as agents see it, with what it asks for.
+local function described(action: core.Action): { [string]: any }
+	local asks: { [string]: string } = {}
+	local fields: { core.Field } = action.asks or {}
+	for _, field in fields do
+		asks[field.name] = if field.optional then `{field.doc} (optional)` else field.doc
+	end
+	return {
+		name = action.name,
+		doc = action.doc,
+		with = if next(asks) ~= nil then asks else nil,
+	}
+end
+
+--- All there is to know of `found`, as `inspect` gives it: its state, what
+--- it relates to, its actions and what was done to it, marked as from
+--- outside where others wrote it.
+function M.about(found: core.Object): any
+	local actions = {}
+	for _, action in objects.actions(found) do
+		table.insert(actions, described(action))
+	end
+	local done = {}
+	for i, entry in core.actions.history(found.id) do
+		if i > RELATED then
+			break
+		end
+		table.insert(done, {
+			action = entry.action,
+			by = entry.by,
+			seconds_ago = (greed.now() - entry.at) // 1000,
+			made = entry.made,
+		})
+	end
+	local shown = { found }
+	return marked({
+		id = found.id,
+		kind = found.kind,
+		label = found.label,
+		state = objects.plain(objects.inspect(found)),
+		related = related(found, nil, RELATED, shown),
+		actions = greed.json.array(actions),
+		done = greed.json.array(done),
+	}, shown)
+end
+
 agent.tool({
 	name = "inspect",
 	description = "One object of the running editor, by id (from objects, or like buffer:12): "
@@ -123,35 +171,47 @@ agent.tool({
 		id = { type = "string", description = "e.g. buffer:12, shell-block:7.2, editor:" },
 	}, { "id" }),
 	run = function(args)
-		local found = find(args.id)
-		local actions = {}
-		for _, action in objects.actions(found) do
-			table.insert(actions, { name = action.name, doc = action.doc })
-		end
-		local done = {}
-		for i, entry in core.actions.history(found.id) do
-			if i > RELATED then
-				break
-			end
-			table.insert(done, {
-				action = entry.action,
-				by = entry.by,
-				seconds_ago = (greed.now() - entry.at) // 1000,
-				made = entry.made,
-			})
-		end
-		local shown = { found }
-		return marked({
-			id = found.id,
-			kind = found.kind,
-			label = found.label,
-			state = objects.plain(objects.inspect(found)),
-			related = related(found, nil, RELATED, shown),
-			actions = greed.json.array(actions),
-			done = greed.json.array(done),
-		}, shown)
+		return M.about(find(args.id))
 	end,
 })
+
+local ACTION = { type = "string", description = "The action's name, as inspect gives it" }
+local WITH = {
+	type = "object",
+	additionalProperties = { type = "string" },
+	description = "What the action asks for, by name, as inspect gives it under `with`",
+}
+
+-- What `args` give the action they name, each a string; an error when they
+-- name none or give something else.
+local function given_of(args: { [string]: any }): core.Given
+	if type(args.action) ~= "string" then
+		error("give the action's name; inspect lists them", 0)
+	end
+	local given: core.Given = {}
+	if args.with ~= nil then
+		if type(args.with) ~= "table" then
+			error("with is an object, of what the action asks for by name", 0)
+		end
+		for name, value in args.with do
+			if type(value) ~= "string" then
+				error(`{name} is text`, 0)
+			end
+			given[name] = value
+		end
+	end
+	return given
+end
+
+-- Says that `found` has no action `name`, and which it has.
+local function no_action(found: core.Object, name: string): never
+	local names = {}
+	for _, action in objects.actions(found) do
+		table.insert(names, action.name)
+	end
+	local have = if #names > 0 then table.concat(names, ", ") else "none"
+	error(`{found.id} has no action {name}; it has {have}`, 0)
+end
 
 agent.tool({
 	name = "act",
@@ -173,12 +233,11 @@ agent.tool({
 			items = { type = "string" },
 			description = "Several objects' ids, to run the action on each",
 		},
-		action = { type = "string", description = "The action's name, as inspect gives it" },
+		action = ACTION,
+		with = WITH,
 	}, { "action" }),
 	run = function(args, caller)
-		if type(args.action) ~= "string" then
-			error("give the action's name; inspect lists them", 0)
-		end
+		local given = given_of(args)
 		-- Whoever runs `greed ctl` can do anything already: it's the user, who
 		-- chose the action where it was shown, so it isn't asked about again.
 		local by = if agent.from_shell(caller) then "you" else "agent"
@@ -197,16 +256,11 @@ agent.tool({
 		local ran: { string }, declined: { string }, missing: { string } = {}, {}, {}
 		local views_before = context.views()
 		context.within(function()
-			ran, declined, missing = objects.act_all(list, args.action, by, by == "you")
+			ran, declined, missing = objects.act_all(list, args.action, by, by == "you", given)
 		end)
 		local views_after = context.views()
 		if #missing > 0 then
-			local names = {}
-			for _, action in objects.actions(assert(objects.get(missing[1]))) do
-				table.insert(names, action.name)
-			end
-			local have = if #names > 0 then table.concat(names, ", ") else "none"
-			error(`{missing[1]} has no action {args.action}; it has {have}`, 0)
+			no_action(assert(objects.get(missing[1])), args.action)
 		end
 		local out: { [string]: any } = {
 			ran = args.action,
@@ -224,4 +278,41 @@ agent.tool({
 	end,
 })
 
-return {}
+agent.group(
+	"suggesting",
+	"Suggesting an action on an object to the user, who runs it or turns it down"
+)
+
+agent.tool({
+	name = "suggest_action",
+	group = "suggesting",
+	kind = "execute",
+	-- The user decides on each, where it says all it does.
+	reviews = true,
+	description = "Suggest running one of an object's actions to the user: they see what it does, what "
+		.. "you give it and why, and run it or turn it down. For anything that changes or sends "
+		.. "something when you only look yourself: a reply drafted for them is the message's "
+		.. "reply action with its text. Says whether it ran",
+	input = object({
+		id = { type = "string", description = "The object's id" },
+		action = ACTION,
+		with = WITH,
+		why = { type = "string", description = "Why, in a sentence, for the user" },
+	}, { "id", "action", "why" }),
+	run = function(args)
+		local given = given_of(args)
+		local found = find(args.id)
+		local ran: boolean? = nil
+		context.within(function()
+			ran = objects.suggest(found, args.action, given, tostring(args.why))
+		end)
+		if ran == nil then
+			no_action(found, args.action)
+		end
+		return if ran
+			then `the user said yes: {args.action} ran on {found.id}`
+			else "the user turned it down"
+	end,
+})
+
+return M

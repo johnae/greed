@@ -11,7 +11,7 @@ local registry = require("@self/registry")
 local proposals = require("@self/proposals")
 local problems = require("@self/problems")
 require("@self/tools")
-require("@self/objects")
+local objects = require("@self/objects")
 local status = require("@self/status")
 local conversations = require("@self/conversations")
 require("@self/hooks")
@@ -147,6 +147,9 @@ return table.freeze({
 	--- Hearing when a tool call waits on you outside its agent's chat, for
 	--- code to approve or questions on a page (registry.luau).
 	on_wait = registry.on_wait,
+	--- All there is to know of an object, as the inspect tool gives it
+	--- (objects.luau).
+	about = objects.about,
 	--- Text someone else wrote, between tags that mark it as data, and
 	--- what a model is told once about those tags (untrusted.luau).
 	untrusted = untrusted.wrap,
