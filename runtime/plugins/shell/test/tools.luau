@@ -1,5 +1,6 @@
 local test = require("@greed/test")
 local greed = require("@greed")
+local core = require("@core")
 local agent = require("@agent")
 local shell = require("@shell")
 
@@ -204,4 +205,27 @@ test("shell_read reads the user's blocks too; only an agent's can be stopped", f
 	-- The agent's runs go to this shell, the project's first.
 	tool("shell_run", { command = "true", cwd = dir })
 	assert(#sh.blocks == 2 and sh.blocks[2].by == "agent")
+end)
+
+test("a command can be suggested, saying what it is, and runs in the project's shell", function()
+	local editor = assert(core.objects.get("editor:"))
+	local function suggested(command: string): any
+		return core.objects.suggestion(editor, "run", { command = command }, "it's stuck")
+	end
+	local asks = suggested("echo hi")
+	assert(asks.does == "run a command in the project's shell", asks.does)
+	assert(asks.detail == "echo hi" and not asks.danger, tostring(asks.detail))
+	local risky = suggested("kubectl delete pod x")
+	assert(risky.danger == true, "one that changes a lot is asked about by itself")
+	assert(string.find(risky.warning, "kubectl delete", 1, true), tostring(risky.warning))
+	local action = assert(core.objects.action(editor, "run"))
+	local target = core.objects.target(editor)
+	core.actions.run_agreed(action, target, { command = "echo hi" })
+	local made = assert(core.actions.history("editor:")[1].made, "it says which block it was")
+	assert(assert(core.objects.get(made)).label == "echo hi", made)
+	local ok, why = pcall(function(): any
+		core.actions.run_agreed(action, target, { command = "echo no >&2; exit 3" })
+		return nil
+	end)
+	assert(not ok and string.find(tostring(why), "exit 3: no", 1, true), tostring(why))
 end)

@@ -9,11 +9,12 @@
 --       - in:mail is:unread from:alerts
 --     may:
 --       - chat-message.react
+--       - run kubectl describe
 --     ---
 --     Look at the cluster before you tell me anything.
 --
 -- There's no code in one: what it watches are searches Greed runs, and
--- what it may do alone are actions by name.
+-- what it may do alone are actions by name, and commands by how they start.
 
 local greed = require("@greed")
 local core = require("@core")
@@ -30,7 +31,8 @@ M.EVERY = "15m"
 
 --- A job: how often it looks (`seconds` apart, or `at` times on the days
 --- it `repeats`), until when, the searches it watches, the actions it may do
---- alone (`kind.action`), and its instructions.
+--- alone (`kind.action`, or `run` and how a command starts, which `commands`
+--- has without the `run`), and its instructions.
 export type Job = {
 	name: string,
 	every: string,
@@ -40,6 +42,7 @@ export type Job = {
 	["until"]: string?,
 	watch: { string },
 	may: { string },
+	commands: { string },
 	text: string,
 }
 
@@ -49,6 +52,55 @@ local LISTS = { watch = true, may = true }
 local function plain(text: string): string
 	local trimmed = core.text.trim(text)
 	return string.match(trimmed, "^'(.*)'$") or trimmed
+end
+
+-- Programs that run what they're given, or do too many things to allow by
+-- their name alone.
+local TOO_WIDE: { [string]: boolean } = {}
+for _, name in
+	{
+		"docker",
+		"podman",
+		"find",
+		"awk",
+		"ssh",
+		"curl",
+		"git",
+		"jj",
+		"kubectl",
+		"helm",
+		"gh",
+		"glab",
+		"aws",
+		"az",
+		"gcloud",
+		"npm",
+		"cargo",
+		"psql",
+		"systemctl",
+		"terraform",
+		"tofu",
+	}
+do
+	TOO_WIDE[name] = true
+end
+
+-- Why a job can't be allowed the commands that start with `start`, or nil.
+local function not_to_allow(start: string): string?
+	local words = string.split(start, " ")
+	for _, word in words do
+		if not string.match(word, "^[%w%._%-/=:]+$") then
+			return `"{word}" can't be in how a command starts`
+		end
+	end
+	local name = words[1]
+	if core.risk.runs_anything(name) then
+		return `{name} runs anything it's given`
+	elseif #words == 1 and TOO_WIDE[core.risk.program(words)] then
+		return `say which commands of {name}, like "run {name} version"`
+	end
+	local risky = core.risk.of(start)
+	return if risky then `it {risky}, which always needs the user's yes` else nil
 end
 
 --- Whether `name` can be a job's: letters, digits, - and _.
@@ -105,6 +157,7 @@ function M.parse(name: string, text: string): (Job?, string?)
 		["until"] = said["until"],
 		watch = lists.watch,
 		may = lists.may,
+		commands = {},
 		text = core.text.trim(body),
 	}
 	if job.text == "" then
@@ -131,11 +184,35 @@ function M.parse(name: string, text: string): (Job?, string?)
 		return nil, `until: "{until_text}" isn't a day or a time, like "friday 17:00"`
 	end
 	for _, action in job.may do
-		if not string.match(action, "^[%w%-]+%.[%w%- ]+$") then
-			return nil, `may: "{action}" isn't an action, like "mail.archive"`
+		local start = string.match(action, "^run%s+(.+)$")
+		if start then
+			start = string.gsub(core.text.trim(start), "%s+", " ")
+			local why = not_to_allow(start)
+			if why then
+				return nil, `may: "{action}": {why}`
+			end
+			table.insert(job.commands, start)
+			continue
+		end
+		if action == "editor.run" then
+			return nil, `may: "{action}": say how the commands start, like "run kubectl describe"`
+		elseif not string.match(action, "^[%w%-]+%.[%w%- ]+$") then
+			return nil,
+				`may: "{action}" isn't an action, like "mail.archive", or a command, like "run kubectl describe"`
 		end
 	end
 	return job, nil
+end
+
+--- What `job` may do without asking: the actions, and how the commands start.
+function M.alone(job: Job): ({ string }, { string })
+	local actions: { string } = {}
+	for _, one in job.may do
+		if not string.match(one, "^run%s") then
+			table.insert(actions, one)
+		end
+	end
+	return actions, job.commands
 end
 
 --- What tells `text` from another version of it.

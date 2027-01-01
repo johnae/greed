@@ -97,7 +97,7 @@ function M.offer()
 	agent.tool({
 		name = "ask_project",
 		description = "Ask Greed's agent in one of the user's project sessions (sessions lists them) "
-			.. "to look into something there: its code, its history, how it works. It only reads, starts "
+			.. "to look into something there: its code, its history, how it works. It only looks, commands included, starts "
 			.. "with nothing but your question, and answers with a report, which may take minutes. For "
 			.. "what inspect and objects can't tell",
 		input = agent.schema.object({

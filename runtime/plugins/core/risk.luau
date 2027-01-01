@@ -24,18 +24,37 @@ type Entry = { program: string, rule: Rule }
 
 local rules: { Entry } = {}
 
--- Whether `words` only ask a program for its help or version: `--help` or
--- `--version` before any `--`, which programs answer by printing it and
--- doing nothing else.
-local function asks_help(words: { string }): boolean
-	for i = 2, #words do
-		if words[i] == "--" then
+-- The words of `words`, to look one up in.
+local function set(words: string): { [string]: boolean }
+	local out: { [string]: boolean } = {}
+	for _, word in string.split(words, " ") do
+		out[word] = true
+	end
+	return out
+end
+
+-- Words after which `--help` goes to what they run, and programs that take
+-- it for something else.
+local PASSES_ON = set("run exec x foreach submodule bisect xtask extension plugin")
+local NO_HELP: { [string]: boolean } = { ip = true }
+
+-- Whether `words` only ask for help, which programs answer by printing it:
+-- `--help` at the very end after plain words, as in `jj git push --help`, or
+-- `--version` alone. Anywhere else they can be taken back (`--help=false`) or
+-- be a flag's value, and some take `--version` for what to install.
+local function only_help(words: { string }): boolean
+	local last = words[#words]
+	if #words == 2 and last == "--version" then
+		return true
+	elseif #words < 2 or last ~= "--help" or NO_HELP[words[1]] then
+		return false
+	end
+	for i = 2, #words - 1 do
+		if not string.match(words[i], "^%a[%w%-]*$") or PASSES_ON[words[i]] then
 			return false
-		elseif words[i] == "--help" or words[i] == "--version" then
-			return true
 		end
 	end
-	return false
+	return true
 end
 
 --- Adds `rule` for commands running `program` (its name, without a
@@ -270,7 +289,7 @@ function M.of(line: string): string?
 	for _, words in found do
 		local program = M.program(words)
 		for _, entry in rules do
-			if entry.program == program and not asks_help(words) then
+			if entry.program == program and not only_help(words) then
 				local ok, why = pcall(entry.rule, words)
 				if ok and why then
 					return why
@@ -349,23 +368,6 @@ function M.safe_when(program: string, safe: Safe?)
 	end))
 end
 
--- Whether `words` only ask for help, with nothing before it that could run
--- something else: `jj git push --help`, but not `docker run x --help`.
-local function only_help(words: { string }): boolean
-	if not asks_help(words) then
-		return false
-	end
-	for i = 2, #words do
-		local word = words[i]
-		if word == "--help" or word == "--version" then
-			return true
-		elseif not string.match(word, "^%a[%w%-]*$") or word == "run" or word == "exec" then
-			return false
-		end
-	end
-	return false
-end
-
 -- Whether a rule says `words` are safe. With words only the shell knows
 -- (`dynamic`), only for a program that's safe whatever it's given.
 local function known_safe(words: { string }, dynamic: boolean): boolean
@@ -382,6 +384,16 @@ local function known_safe(words: { string }, dynamic: boolean): boolean
 					return true
 				end
 			end
+		end
+	end
+	return false
+end
+
+-- Whether Greed knows which commands of `program`, as typed, are safe.
+local function has_rule(program: string): boolean
+	for _, entry in safe_rules do
+		if entry.program == program then
+			return true
 		end
 	end
 	return false
@@ -423,18 +435,45 @@ local SHOWS_MORE: { [string]: { string } } = {
 	sqlite3 = { "readfile", "[fl]sdir", "zipfile", "^file:" },
 	-- Containers and pods have passwords in their environment; `search`
 	-- sends its words to Docker Hub.
-	docker = { "^inspect$", "^config$", "^top$", "^history$", "^search$" },
-	kubectl = {
-		"^describe$",
-		"^dump$",
-		"yaml",
-		"json",
-		"template",
-		"custom%-columns",
-		"^%-%-server",
-		"^%-%-insecure",
-	},
+	docker = { "^config$", "^top$", "^history$", "^search$" },
+	podman = { "^config$", "^top$", "^history$", "^search$" },
+	kubectl = { "^dump$" },
+	-- Their `--jq` has jq's.
+	gh = { "%f[%w]env%f[%W]", "%$__" },
+	glab = { "%f[%w]env%f[%W]", "%$__" },
 }
+
+-- Words that show how a thing is set up, by program: its environment too,
+-- where passwords can be.
+local SHOWS_ENV: { [string]: { string } } = {
+	docker = { "^inspect$" },
+	podman = { "^inspect$" },
+	kubectl = { "^describe$", "yaml", "json", "template", "custom%-columns" },
+	systemctl = { "^show$", "^cat$" },
+	argocd = { "yaml", "json" },
+}
+
+-- Programs whose words name things elsewhere, like a log group called
+-- /aws/lambda/shop, and never a file to read: their rules see to that.
+local NO_FILES = set("aws gh glab jira acli flux stern df")
+
+-- Programs that take a pattern before the files.
+local PATTERN_FIRST = set("grep egrep fgrep rg")
+
+-- Whether the first word of `words` that isn't a flag is no file: sed's and
+-- awk's program, or a pattern that isn't given with a flag.
+local function starts_with_text(words: { string }): boolean
+	local program = words[1]
+	if PATTERN_FIRST[program] then
+		for i = 2, #words do
+			if string.match(words[i], "^%-[^%-]*[ef]") or string.match(words[i], "^%-%-[rf]%l") then
+				return false
+			end
+		end
+		return true
+	end
+	return program == "sed" or program == "awk"
+end
 
 -- Whether every file `words` names is one `inside` says yes to. Any word
 -- may be a file, alone or after a flag, `=`, `:` or `,`.
@@ -446,8 +485,10 @@ local function stays(words: { string }, inside: (path: string) -> boolean): bool
 			return false
 		end
 	end
-	-- sed's and awk's program isn't a file.
-	local script = program == "sed" or program == "awk"
+	if NO_FILES[program] then
+		return true
+	end
+	local script = starts_with_text(words)
 	for i = 2, #words do
 		local word = words[i]
 		if script and string.sub(word, 1, 1) ~= "-" then
@@ -468,51 +509,96 @@ local function stays(words: { string }, inside: (path: string) -> boolean): bool
 	return true
 end
 
--- Whether `words`, known to be safe, only look: they don't build or test,
--- nor show more than the files they name.
-local function only_look(words: { string }): boolean
-	local program = words[1]
-	if BUILDS[program] then
-		return false
-	end
-	for _, pattern in SHOWS_MORE[program] or {} :: { string } do
+--- What may run besides what only looks: what shows how a thing is set up
+--- (`kubectl describe`), and builds and tests of what's in the folder.
+export type More = { setup: boolean?, builds: boolean? }
+
+-- Whether a word of `words` after the program has one of `patterns`.
+local function has_any(words: { string }, patterns: { string }?): boolean
+	for _, pattern in patterns or {} :: { string } do
 		for i = 2, #words do
 			if string.find(words[i], pattern) or string.find(string.lower(words[i]), pattern) then
-				return false
+				return true
 			end
 		end
+	end
+	return false
+end
+
+-- Whether `words` name config maps, which are there to hold settings,
+-- passwords among them: `cm`, `cm/web`, `pods,configmaps.v1.`.
+local function config_maps(words: { string }): boolean
+	for i = 2, #words do
+		for _, part in string.split(string.lower(words[i]), ",") do
+			local kind = string.match(part, "^[^%./]*")
+			if kind == "cm" or kind == "configmap" or kind == "configmaps" then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Whether `words`, known to be safe, only look: they don't build or test,
+-- nor show more than the files they name, but for what `more` allows.
+local function only_look(words: { string }, more: More?): boolean
+	local program = words[1]
+	local also: More = more or {}
+	if BUILDS[program] and not also.builds or has_any(words, SHOWS_MORE[program]) then
+		return false
+	elseif has_any(words, SHOWS_ENV[program]) then
+		return also.setup == true and not (program == "kubectl" and config_maps(words))
 	end
 	return true
 end
 
+-- Whether Greed knows that `words` only look, or do no more than `more`
+-- allows.
+local function known_to_look(words: { string }, more: More?): boolean
+	return known_safe(words, false) and only_look(words, more)
+end
+
+-- `line` read, when it can be followed and is plain: nothing in it is risky,
+-- writes into a file, or names files only the shell knows. Nil otherwise.
+local function followed(line: string): Read?
+	local found = read(line)
+	if found.root or not found.plain or found.expands or #found.commands == 0 or M.of(line) then
+		return nil
+	end
+	return found
+end
+
 --- Whether `line` only looks, at nothing but files `inside` says yes to
 --- (given each path as typed), so it can run without asking: like `safe`,
---- but not builds and tests, nor what may show the environment, nor a line
---- whose words only the shell knows, as `$HOME` can be anywhere.
-function M.looks(line: string, inside: (path: string) -> boolean): boolean
+--- but not builds and tests, nor what may show the environment, unless `more`
+--- says so, nor a line whose words only the shell knows, as `$HOME` can be
+--- anywhere.
+function M.looks(line: string, inside: (path: string) -> boolean, more: More?): boolean
 	local found = read(line)
 	if found.expands or not all_safe(found) then
 		return false
 	end
-	local moves, repository = false, false
+	local moves, here = false, false
 	for _, words in found.commands do
-		if not only_look(words) or not stays(words, inside) then
+		if not only_look(words, more) or not stays(words, inside) then
 			return false
 		end
 		moves = moves or words[1] == "cd"
 		if words[1] == "git" or words[1] == "jj" then
-			repository = true
+			here = true
 			moves = moves or M.has_flag(words, { "-C", "-R", "--repository" })
 		end
+		here = here or BUILDS[words[1]] == true
 	end
-	-- Another folder's repository can name programs to run in its config.
-	return not (moves and repository)
+	-- Another folder's repository can name programs to run in its config, and
+	-- a build there is someone else's code.
+	return not (moves and here)
 end
 
--- Whether `words` has a flag that makes its program do more than look: one
--- of the letters `short`, alone or among others (`-uo`), or of the names
--- `long`, whole or cut short as many programs take them (`--out=x`).
-local function does_more(words: { string }, short: string, long: { string }): boolean
+--- Whether `words` has a flag that makes its program do more than look: one
+--- of the letters `short`, alone or among others (`-uo`), or of the names
+--- `long`, whole or cut short as many programs take them (`--out=x`).
+function M.does_more(words: { string }, short: string, long: { string }): boolean
 	for i = 2, #words do
 		local name = string.match(words[i], "^%-%-([^=]+)")
 		if name then
@@ -526,15 +612,6 @@ local function does_more(words: { string }, short: string, long: { string }): bo
 		end
 	end
 	return false
-end
-
--- The words of `words`, to look one up in.
-local function set(words: string): { [string]: boolean }
-	local out: { [string]: boolean } = {}
-	for _, word in string.split(words, " ") do
-		out[word] = true
-	end
-	return out
 end
 
 -- Programs whose second word says what they do, and those whose every word
@@ -583,7 +660,7 @@ local function kind_of(words: { string }): string?
 	elseif
 		not SUBCOMMANDS[name]
 		or M.has_flag(words, { "--tool" })
-		or does_more(
+		or M.does_more(
 			words,
 			"",
 			{ "config-file", "config-toml", "exec", "upload-pack", "script-shell", "force" }
@@ -622,7 +699,7 @@ function M.kinds(line: string, inside: (path: string) -> boolean): { string }?
 	for _, words in found.commands do
 		if found.dynamic[words] or not stays(words, inside) then
 			return nil
-		elseif not (known_safe(words, false) and only_look(words)) then
+		elseif not known_to_look(words) then
 			local kind = kind_of(words)
 			if kind == nil then
 				return nil
@@ -632,6 +709,254 @@ function M.kinds(line: string, inside: (path: string) -> boolean): { string }?
 		end
 	end
 	return if #out > 0 then out else nil
+end
+
+--- Whether `line` needs no asking when what starts with one of `starts`
+--- ("kubectl describe", "az vm list") doesn't: a command in it does, and
+--- the others do too or only look (`looks`, with `inside`). Nothing risky
+--- does, whatever it starts with, nor a line that can't be followed or
+--- writes into a file.
+function M.begins(line: string, starts: { string }, inside: (path: string) -> boolean): boolean
+	local found = followed(line)
+	if found == nil then
+		return false
+	end
+	local function starts_so(words: { string }): { string }?
+		for _, start in starts do
+			local said = string.split(start, " ")
+			local same = start ~= ""
+			for i, word in said do
+				same = same and words[i] == word
+			end
+			if same then
+				return said
+			end
+		end
+		return nil
+	end
+	local any = false
+	for _, words in found.commands do
+		-- What's allowed is allowed here, not in a folder it goes to first.
+		if found.dynamic[words] or words[1] == "cd" then
+			return false
+		end
+		local start = starts_so(words)
+		if start then
+			-- Allowing what looks doesn't allow more of it: another server,
+			-- a secret, or files elsewhere.
+			if
+				known_safe(start, false) and not (known_safe(words, false) and stays(words, inside))
+			then
+				return false
+			end
+			any = true
+		elseif not (known_to_look(words) and stays(words, inside)) then
+			return false
+		end
+	end
+	return any
+end
+
+-- Programs that run whatever they're given, where a line doesn't say what.
+local RUNS_ANYTHING = set(
+	"sh bash dash ksh zsh fish nu env sudo doas xargs eval exec source . python python2 python3 perl "
+		.. "ruby node deno bun npx pnpx nix nix-shell devenv uv uvx pipx setsid parallel watch make just "
+		.. "task rake nohup time timeout command nice script expect tclsh osascript busybox toybox stdbuf "
+		.. "systemd-run strace ltrace gdb lldb lua luajit php vi vim nvim emacs claude codex opencode ansible "
+		.. "ansible-playbook chroot unshare nsenter flock entr su pkexec tmux screen"
+)
+-- Those that send what they're given to where it says.
+local SENDS = set(
+	"curl wget http https xh nc ncat netcat socat telnet ftp sftp scp rsync dig host nslookup drill ping "
+		.. "traceroute mail sendmail openssl"
+)
+
+-- Those that are there to show secrets, and those that are there to change
+-- files: nothing for a model to judge.
+local NEVER_LOOKS = set(
+	"printenv pass gopass op bw security secret-tool vault gpg age sops touch cp mv tee tar unzip truncate "
+		.. "crontab mkdir ln install chmod chown patch"
+)
+-- The programs Greed has no rules for that the decision model may judge with
+-- nobody there. Any other could do anything, so a job has to be allowed it.
+local JUDGED_ALONE = set("az gcloud")
+
+--- Whether `program`, as typed, runs whatever it's given, of any version
+--- (`python3.12`).
+function M.runs_anything(program: string): boolean
+	local name = M.program({ program })
+	return RUNS_ANYTHING[name] == true
+		or RUNS_ANYTHING[(string.gsub(name, "%-?[%d%.]+$", ""))] == true
+end
+
+-- What changes something, among the words that say what a command does.
+local CHANGES = set(
+	"create delete remove rm merge close reopen edit update rerun retry cancel trigger sync rollback approve "
+		.. "revoke comment note review ready upload download transfer archive unarchive rename disable "
+		.. "enable lock unlock pin set unset restart stop start kill terminate reboot suspend resume "
+		.. "reconcile apply import export move assign transition link add fork bootstrap uninstall install "
+		.. "patch run exec ssh checkout clone deploy undeploy invoke call rest interactive cp mv rsync login "
+		.. "logout drain cordon scale resize reset failover push publish send write put insert drop "
+		.. "truncate purge destroy attach detach submit init new grant migrate modify register deregister "
+		.. "promote replace activate"
+)
+
+--- Whether `word`, the one at `i` of a command, says it changes something:
+--- `delete`, or `delete-resource`. The first after the program can be what
+--- it's about instead (`gh run list`, `gh deploy-key list`).
+function M.changes(word: string, i: number): boolean
+	if CHANGES[word] then
+		return i > 2 or word ~= "run"
+	end
+	local verb = string.match(word, "^(%l+)%-")
+	return i > 2 and verb ~= nil and CHANGES[verb] == true
+end
+
+-- What names a secret, or where they're kept.
+local SECRET_PLACES = {
+	"%.ssh",
+	"%.aws",
+	"%.gnupg",
+	"%.netrc",
+	"%.kube",
+	"%.env%f[%W]",
+	"credential",
+	"id_rsa",
+	"id_ed25519",
+	"environ",
+	"shadow",
+	"cookie",
+	"keyring",
+	"keyvault",
+	"keychain",
+	"secret",
+	"token",
+	"passw",
+	"private",
+}
+
+-- Whether a word of `words` names a secret, or a file that could be anyone's:
+-- in a home, the system's view of programs, or not named in full.
+local function personal(words: { string }): boolean
+	for i = 2, #words do
+		local word = words[i]
+		if
+			string.find(word, "~", 1, true)
+			or string.find(word, "..", 1, true)
+			or string.match(word, "^/$")
+			or string.find(word, "/home", 1, true)
+			or string.find(word, "/root", 1, true)
+			or string.find(word, "/Users", 1, true)
+			or string.find(word, "/proc", 1, true)
+			or (string.find(word, "^/") and string.find(word, "[*?%[]"))
+		then
+			return true
+		end
+	end
+	return has_any(words, SECRET_PLACES)
+end
+
+-- Whether `words`, of a program Greed has no rules for, may be a command that
+-- only looks, as far as can be told from its words.
+local function may_look(words: { string }): boolean
+	local name = M.program(words)
+	-- By a path it's any program at all.
+	if words[1] ~= name or M.runs_anything(name) or NEVER_LOOKS[name] or personal(words) then
+		return false
+	end
+	for i = 2, #words do
+		if M.changes(words[i], i) then
+			return false
+		end
+	end
+	return true
+end
+
+-- Whether what `words`, an ssh command, runs there can be told, and may only
+-- look: what Greed knows has to, as it does here.
+local function ssh_tells(words: { string }): boolean
+	local host = words[2]
+	if
+		#words < 3
+		or host == nil
+		or string.sub(host, 1, 1) == "-"
+		-- ssh takes its own flags after the host too, and one of them runs a
+		-- program here.
+		or string.sub(words[3], 1, 1) == "-"
+	then
+		return false
+	end
+	local found = followed(table.concat(words, " ", 3))
+	if found == nil then
+		return false
+	end
+	for _, inner in found.commands do
+		if found.dynamic[inner] or SENDS[M.program(inner)] or inner[1] == "ssh" then
+			return false
+		elseif has_rule(inner[1]) then
+			if not known_to_look(inner) or personal(inner) then
+				return false
+			end
+		elseif not may_look(inner) then
+			return false
+		end
+	end
+	return true
+end
+
+--- Whether `line`, of an agent that only looks, is for the decision model to
+--- judge: it can be followed, isn't risky, and has a program Greed doesn't
+--- know, or a file elsewhere that isn't someone's own. What Greed knows has
+--- to look by its own rules (`looks`, with `inside` and `more`). With nobody
+--- there (`alone`) it's only asked about a few programs.
+function M.judgeable(
+	line: string,
+	inside: (path: string) -> boolean,
+	more: More?,
+	alone: boolean?
+): boolean
+	local found = followed(line)
+	-- A comment is only there to talk the model round.
+	if found == nil or string.find(" " .. line, "[%s;|&(]#") then
+		return false
+	end
+	local any, moves = false, false
+	for _, words in found.commands do
+		local name = M.program(words)
+		if found.dynamic[words] then
+			return false
+		elseif has_rule(words[1]) then
+			if not known_to_look(words, more) then
+				return false
+			elseif not stays(words, inside) then
+				if
+					alone
+					or words[1] == "cd"
+					or words[1] == "git"
+					or words[1] == "jj"
+					or BUILDS[words[1]]
+					or personal(words)
+				then
+					return false
+				end
+				any = true
+			end
+			moves = moves or words[1] == "cd"
+		elseif name == "ssh" then
+			if alone or not ssh_tells(words) then
+				return false
+			end
+			any = true
+		elseif
+			not may_look(words)
+			or (alone and (not JUDGED_ALONE[name] or has_any(words, { "://", "^@", "=@" })))
+		then
+			return false
+		else
+			any = true
+		end
+	end
+	return any and not moves
 end
 
 -- The rules for programs no plugin knows better.
@@ -782,15 +1107,23 @@ M.rule("helm", function(words)
 	return if command and HELM_CHANGES[command] then `changes a cluster (helm {command})` else nil
 end)
 
-M.rule("terraform", function(words)
-	local command = M.args(words)[1]
-	if command == "apply" or command == "destroy" or command == "import" or command == "taint" then
-		return `changes real infrastructure (terraform {command})`
-	elseif command == "state" then
-		return "changes terraform's state"
-	end
-	return nil
-end)
+for _, program in { "terraform", "tofu" } do
+	M.rule(program, function(words)
+		local args = M.args(words)
+		local command = args[1]
+		if
+			command == "apply"
+			or command == "destroy"
+			or command == "import"
+			or command == "taint"
+		then
+			return `changes real infrastructure ({program} {command})`
+		elseif command == "state" and args[2] ~= "list" and args[2] ~= "show" then
+			return `changes {program}'s state`
+		end
+		return nil
+	end)
+end
 
 -- The safe commands of programs no plugin knows better.
 
@@ -849,13 +1182,13 @@ local BUT_FOR: { [string]: { short: string, long: { string } } } = {
 }
 for program, more in BUT_FOR do
 	M.safe_when(program, function(words)
-		return not does_more(words, more.short, more.long)
+		return not M.does_more(words, more.short, more.long)
 	end)
 end
 
 M.safe_when("bat", function(words)
 	return not table.find(words, "cache")
-		and not does_more(words, "", { "pager", "generate-config-file" })
+		and not M.does_more(words, "", { "pager", "generate-config-file" })
 end)
 
 -- With `-v` these take a variable's name, and run what's in its `x[$(...)]`.
@@ -890,11 +1223,11 @@ M.safe_when("date", function(words)
 			return false
 		end
 	end
-	return not does_more(words, "s", { "set" })
+	return not M.does_more(words, "s", { "set" })
 end)
 
 M.safe_when("hostname", function(words)
-	return #M.args(words) == 0 and not does_more(words, "Fb", { "file", "boot" })
+	return #M.args(words) == 0 and not M.does_more(words, "Fb", { "file", "boot" })
 end)
 
 -- Whether an awk program sends a print into a file or a command: a `>`
@@ -1164,7 +1497,7 @@ M.safe_when("git", function(words)
 	local rest = subcommand(words, GIT_VALUED, GIT_FLAGS)
 	local command, second = rest[1], rest[2]
 	if
-		does_more(
+		M.does_more(
 			rest,
 			if command == "grep" then "O" else "",
 			{ "output", "open-files-in-pager", "ext-diff" }
@@ -1303,7 +1636,10 @@ local GO_ACTS: { [string]: boolean } = {
 
 M.safe_when("go", function(words)
 	for _, word in words do
-		if GO_ACTS[string.match(word, "^%-%-?(%w+)") or ""] then
+		-- `go test some.where/x@latest` fetches and runs that.
+		if string.find(word, "@", 1, true) then
+			return false
+		elseif GO_ACTS[string.match(word, "^%-%-?(%w+)") or ""] then
 			return false
 		end
 	end

@@ -74,6 +74,7 @@ local M = {}
 
 export type Agent = agents.Agent
 export type Saved = saved.Saved
+export type Alone = native.Alone
 
 --- Adds an agent to pick from, or replaces the one of the same name. It
 --- goes when the plugin (or config) that added it does.
@@ -234,6 +235,10 @@ local function decide(s: Session, permission: session.Permission): (string?, str
 		if chosen then
 			return chosen, nil
 		end
+	end
+	if permission.fine and permission.command then
+		-- It needs no model to judge it.
+		return option_of(permission, "allow_once"), permission.fine
 	end
 	local verdict, why = auto.decide(s, permission)
 	local option = if verdict == "allow"
@@ -1085,7 +1090,7 @@ M.switch_on = native.switch_on
 M.limit = native.limit
 
 --- Has `s`, a session of Greed's own agent, only look from now on, with the
---- tools named in `also` besides.
+--- tools named in `also` besides, and `alone` when nobody is there to ask.
 M.read_only = native.read_only
 M.looks_only = native.looks_only
 
@@ -2167,11 +2172,20 @@ end
 greed.command({
 	name = "agent-auto",
 	doc = "Switch the agent between auto mode, where Greed answers its questions where it safely "
-		.. "can, and asking you every time",
+		.. "can, and asking you every time; an agent with an auto mode of its own uses that",
 	run = function(ctx)
 		local s = current(ctx)
 		if s == nil then
 			say(NO_SESSION)
+			return
+		elseif auto.its_own(s) then
+			-- Back to the mode it was in before, or the one that asks.
+			local to = if s.mode ~= "auto" then "auto" else s.mode_before or "default"
+			local before = s.mode
+			switch(s, session.set_mode, to)
+			if s.mode == "auto" and before ~= "auto" then
+				s.mode_before = before
+			end
 			return
 		end
 		say(

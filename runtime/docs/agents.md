@@ -266,7 +266,9 @@ same thing again goes on with that conversation.
 
 It starts with what the thing is, what it relates to and what can be done
 to it, and follows those on by itself. It only looks: it has no tool that
-changes files, runs commands or fetches pages. When something should be
+changes files, and commands run by themselves only
+[when they look](permissions.md#agents-that-only-look), like `kubectl logs` or `git log`. One
+that may change something asks you first, in auto mode too. When something should be
 done or sent, it suggests it, and you see what it does, what it says and
 why before you say yes. So "draft a reply" ends in a question with the
 reply in it. To change the text, say no and tell it what to change.
@@ -291,8 +293,10 @@ longer conversation. It starts when it's first needed, and there's one per machi
 
 It can look into your other sessions on the same machine: which projects are
 open, what their agents are up to, and the objects in them, like a terminal
-or a shell block. So "which of my builds failed?" should work. It only looks,
-there as here. For what it can't see itself, like how a project's code works,
+or a shell block. So "which of my builds failed?" should work. And it has your
+command-line tools, so "why does checkout restart in staging?" can take it through the pods,
+their logs and the last merge requests. It only looks, there as here, and asks you before
+any command that does more. For what it can't see itself, like how a project's code works,
 it asks an agent in that project's session, which reads the code and reports
 back. You can watch that one in the agents list there.
 
@@ -338,11 +342,16 @@ me. What's already solved needs no report.
 | `every` | `5m`, `2h`, or times: `day at 08:00`, `weekday at 9 and 16:00`. 15 minutes when you leave it out |
 | `until` | When it's over. Leave it out for one that goes on |
 | `watch` | Searches, the same as [searching everything](using.md#your-notes-mail-and-chat-at-once) takes. Greed runs them, and the agent only wakes when one finds something new, so a quiet day costs nothing. Without any, it runs each time |
-| `may` | What it may do without asking, as `KIND.ACTION`, and only to what it was woken for. Nothing, when you leave it out |
+| `may` | What it may do without asking: actions as `KIND.ACTION`, only to what it was woken for, and commands by how they start, like `run kubectl describe`. Nothing but looking, when you leave it out |
 
 What was there when the job started doesn't count as new. There are a few to start
 from: `on-duty`, `morning`, `mail` and `watch-projects`. Ask which ones it has, and put
 your own in `~/.config/greed/jobs`.
+
+It looks into things with your command-line tools, as far as
+[looking goes](permissions.md#agents-that-only-look). You're not there to ask during a run, so
+a command that may change something is turned down. If one is needed, it's in the report for
+you to run.
 
 A job runs as you read it. Edit the file, and it waits for your yes before it goes on.
 When one fails it tries again later, and tells you after the third time. There's a cap of
@@ -916,7 +925,7 @@ leave the one it started in, the effort and the keys. In any mode, while typing 
 |---|---|
 | `alt-enter` | Send |
 | `ctrl-c` | Stop the agent's turn (in the vscode style, with a selection, copy). Messages it hadn't got yet go back in the box. The transcript notes `stopped by you`. The next message carries on from there; a command it started in the project's shell keeps running there |
-| `alt-m` | Pick the agent's mode, when it has modes (Claude Code: Manual, Accept edits, Plan) |
+| `alt-m` | Pick the agent's mode, when it has modes (Claude Code: Auto, Manual, Accept edits, Plan) |
 | `alt-M` | Pick the model, when it offers a choice (for Greed's own agent, a role or any model a provider lists) |
 | `alt-a` | Switch [auto mode](permissions.md#auto-mode) |
 
@@ -1448,8 +1457,8 @@ back as an error saying why.
 
 Greed's own agent has `subagent` from the start; its helpers are Greed's
 own agent with the same model unless it names another. Such a helper works
-where its caller does (its workspace, if any) and only reads and searches;
-told to work in the project (`here`), it edits and runs commands too,
+where its caller does (its workspace, if any) and only looks, with
+[commands that look](permissions.md#commands-that-only-look) too; told to work in the project (`here`), it edits and runs commands too,
 asking you first as usual, and the result says so. Several `subagent`
 calls in one answer run at once.
 

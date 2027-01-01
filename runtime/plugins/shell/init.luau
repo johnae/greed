@@ -1460,6 +1460,52 @@ core.actions.action({
 	end,
 })
 
+-- The last line with something on it in what `block` printed, as what went
+-- wrong mostly is.
+local function last_words(block: Block): string?
+	local record = M.record(block)
+	for _, printed in { record.stderr, record.stdout } do
+		local line = string.match(core.text.trim(tostring(printed or "")), "([^\n]*)$")
+		if line and line ~= "" then
+			return core.text.clip(line, 200)
+		end
+	end
+	return nil
+end
+
+-- So an agent that only looks can suggest a command that does more, and the
+-- plan of a report can hold one.
+core.actions.action({
+	kind = "editor",
+	name = "run",
+	doc = "Run a shell command in the project, where you see it as a block of its shell",
+	asks = { { name = "command", doc = "The command line" } },
+	sends = function(): boolean
+		return true
+	end,
+	does = function(): string
+		return "run a command in the project's shell"
+	end,
+	risky = function(_, given: core.Given): string?
+		return core.risk.of(given.command)
+	end,
+	run = function(_, given: core.Given): string
+		local shell = M.project()
+		local root = greed.project.current().root
+		local block = M.run(shell, given.command, { by = "agent", runner = "pipe", cwd = root })
+		if block == nil then
+			error("there's no command to run", 0)
+		end
+		M.wait(block)
+		if block.code ~= 0 then
+			local how = if block.code then `exit {block.code}` else block.status
+			local said = last_words(block)
+			error(if said then `{how}: {said}` else how, 0)
+		end
+		return `shell-block:{shell.buffer:id()}.{block.number}`
+	end,
+})
+
 kinds.runs_with(function(shell: Shell, line: string, view: greed.View): Block?
 	return M.run(shell, line, { view = view })
 end)

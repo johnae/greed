@@ -71,7 +71,9 @@ export type Given = { [string]: string }
 --- an agent can't run it. One that needs to know something `asks` for it:
 --- you're asked in a prompt, an agent gives it with the call. One that,
 --- given that, says or does something as you (`sends`) asks you first when
---- an agent runs it.
+--- an agent runs it. One that takes anything, like a command, says what it
+--- `does` with that in place of its name and the target's, and why it's
+--- `risky`, which makes that one `danger`.
 export type Action = {
 	kind: string,
 	name: string,
@@ -82,6 +84,8 @@ export type Action = {
 	yours: boolean?,
 	asks: { Field }?,
 	sends: ((target: Target, given: Given) -> boolean)?,
+	does: ((target: Target, given: Given) -> string?)?,
+	risky: ((target: Target, given: Given) -> string?)?,
 	says: ((target: Target) -> string?)?,
 	warns: ((target: Target) -> string?)?,
 	--- The whole of what it will do to `target`, over several lines if
@@ -236,12 +240,13 @@ local function run_one(action: Action, target: Target, by: string?, given: Given
 	end
 end
 
--- What `f` says about `target`, or nil when it says nothing or fails.
-local function asked(f: ((target: Target) -> string?)?, target: Target): string?
+-- What `f`, one of an action's fields that says something, says about `target`
+-- and what it was `given`, or nil when it says nothing or fails.
+local function asked(f: any, target: Target, given: Given?): string?
 	if f == nil then
 		return nil
 	end
-	local ok, said = pcall(f, target)
+	local ok, said = pcall(f, target, given or {})
 	return if ok then said else nil
 end
 
@@ -273,6 +278,11 @@ local function add(list: { string }, said: string?)
 	end
 end
 
+-- What `action` does to `target` with what it's `given`, in a few words.
+local function does(action: Action, target: Target, given: Given): string
+	return asked(action.does, target, given) or `{action.name} {target.label}`
+end
+
 -- What asks you whether an agent may run `action` on the one of `targets`
 -- at `i`, each with what comes after it, so you can allow or refuse the
 -- rest at once. What it's `given` shows too, and `why`, the agent's reason.
@@ -298,6 +308,7 @@ local function question(
 	end
 	local warnings: { string } = {}
 	add(warnings, asked(action.warns, target))
+	add(warnings, asked(action.risky, target, given))
 	if rest > 0 then
 		local after: { string } = { "After this:" }
 		for n = i + 1, #targets do
@@ -312,7 +323,7 @@ local function question(
 		table.insert(parts, table.concat(after, "\n"))
 	end
 	return {
-		title = `An agent asks to {action.name} {target.label}{if #targets > 1
+		title = `An agent asks to {does(action, target, given)}{if #targets > 1
 			then ` ({i} of {#targets})`
 			else ""}`,
 		why = asked(action.says, target) or (if why then action.doc else nil),
@@ -466,13 +477,14 @@ function M.suggestion(action: Action, target: Target, given: Given?, why: string
 	not_an_agents(action)
 	local with = filled(action, target, "agent", given) :: Given
 	local asks: any = question(action, { target }, 1, with, why)
-	asks.does = (string.gsub(`{action.name} {target.label}`, "%s+", " "))
+	asks.does = (string.gsub(does(action, target, with), "%s+", " "))
 	asks.says = asked(action.says, target)
 	local all = question(action, { target }, 1, with).shows
-	-- A text by itself needs no "text:" over it.
-	local only = next(with) == "text" and next(with, "text") == nil
-	asks.detail = if all and only then (string.gsub(all, "^text:\n", "")) else all
-	asks.danger = action.danger
+	-- A text or a command by itself needs no "text:" over it.
+	local only = next(with)
+	local plain = (only == "text" or only == "command") and next(with, only) == nil
+	asks.detail = if all and plain then (string.gsub(all, "^%l+:\n", "")) else all
+	asks.danger = action.danger or asked(action.risky, target, with) ~= nil
 	return asks
 end
 

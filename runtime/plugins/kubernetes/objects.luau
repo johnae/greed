@@ -747,17 +747,97 @@ local SUB_LOOKS: { [string]: { [string]: boolean } } = {
 	rollout = { status = true, history = true },
 }
 
--- Whether `args` is one of those.
-local function sub_looks(args: { string }): boolean
-	local looks = SUB_LOOKS[args[1] or ""]
-	return looks ~= nil and looks[args[2] or ""] == true
+-- Whether `command` with `under` after it is one of those.
+local function sub_looks(command: string, under: string?): boolean
+	local looks = SUB_LOOKS[command]
+	return looks ~= nil and under ~= nil and looks[under] == true
+end
+
+-- The flags that may stand before kubectl's command, with whether the next
+-- word is their value.
+local LEADING: { [string]: boolean } = {
+	["-A"] = false,
+	["--all-namespaces"] = false,
+	["--disable-compression"] = false,
+	["--insecure-skip-tls-verify"] = false,
+	["--match-server-version"] = false,
+	["--warnings-as-errors"] = false,
+	["-n"] = true,
+	["--namespace"] = true,
+	["--context"] = true,
+	["-o"] = true,
+	["--output"] = true,
+}
+for _, name in
+	{
+		"--as",
+		"--as-group",
+		"--as-uid",
+		"--as-user-extra",
+		"--cache-dir",
+		"--certificate-authority",
+		"--client-certificate",
+		"--client-key",
+		"--cluster",
+		"--kubeconfig",
+		"--kuberc",
+		"--log-flush-frequency",
+		"--password",
+		"--profile",
+		"--profile-output",
+		"--proxy-url",
+		"--request-timeout",
+		"-s",
+		"--server",
+		"--tls-server-name",
+		"--token",
+		"--user",
+		"--username",
+		"-v",
+		"--v",
+		"--vmodule",
+	}
+do
+	LEADING[name] = true
+end
+
+-- Where the next word that isn't a flag is in `words`, from `i`. Nil when
+-- there's none, or after a flag that isn't in LEADING: the word after it
+-- may be its value, and the command the one after that.
+local function next_word(words: { string }, i: number): number?
+	while words[i] and string.sub(words[i], 1, 1) == "-" do
+		local name, value = string.match(words[i], "^(%-%-?[%w%-]+)=(.*)$")
+		local valued = LEADING[name or words[i]]
+		if valued == nil and string.match(words[i], "^%-[no]%w") then
+			-- The value in the same word: `-nprod`.
+			valued = false
+		end
+		if valued == nil then
+			return nil
+		end
+		i += if valued and value == nil then 2 else 1
+	end
+	return if words[i] then i else nil
+end
+
+-- kubectl's command in `words`, and the one under it, as `status` in `rollout
+-- status`; nil when they can't be told.
+local function command_of(words: { string }): (string?, string?)
+	local at = next_word(words, 2)
+	if at == nil then
+		return nil, nil
+	end
+	local under = next_word(words, at + 1)
+	return words[at], if under then words[under] else nil
 end
 
 -- What kubectl `words` does that's risky, when an agent runs it.
 core.risk.rule("kubectl", function(words: { string }): string?
-	local args = read_line(words).args
-	local command = args[1]
-	if command == nil or LOOKS[command] or sub_looks(args) then
+	local command, under = command_of(words)
+	if command == nil then
+		-- Alone, it prints its help.
+		return if #words > 1 then "may change the cluster: its command can't be told" else nil
+	elseif LOOKS[command] or sub_looks(command, under) then
 		return nil
 	elseif command == "config" then
 		return "changes which cluster kubectl talks to"
@@ -773,30 +853,75 @@ core.risk.rule("kubectl", function(words: { string }): string?
 	return `changes the cluster (kubectl {command})`
 end)
 
--- The flags that make a looking command do more.
-local ACTS =
-	{ "--kubeconfig", "--kuberc", "--output-directory", "--profile", "--profile-output", "--raw" }
+-- The flags that make a looking command do more, or talk to another server
+-- than the one it's set up with, signed in as you.
+local ACTS = {
+	"--kubeconfig",
+	"--kuberc",
+	"--output-directory",
+	"--profile",
+	"--profile-output",
+	"--raw",
+	"--server",
+	"--proxy-url",
+	"--token",
+	"--insecure-skip-tls-verify",
+	"--tls-server-name",
+	"--certificate-authority",
+	"--cache-dir",
+	"--username",
+	"--password",
+	-- It fetches what it names, and builds it.
+	"--kustomize",
+}
+
+-- Whether `word` has one of the short flags `letters`, alone or after others
+-- (`-fs`), up to one whose value is the rest of the word (`-nshop`).
+local function has_short(word: string, letters: string): boolean
+	local flags = string.match(word, "^%-(%a+)")
+	for letter in string.gmatch(flags or "", "%a") do
+		if string.find(letters, letter, 1, true) then
+			return true
+		elseif string.find("nolcLv", letter, 1, true) then
+			return false
+		end
+	end
+	return false
+end
 
 -- Of the looking commands, those an agent or a ui block runs unasked:
 -- not port-forward, which opens a port, nor `auth` beyond asking.
 core.risk.safe_when("kubectl", function(words: { string }): boolean
-	local args = read_line(words).args
-	local command = args[1] or ""
+	local command, under = command_of(words)
 	-- A kubeconfig can name a program to run, and a kuberc change what a
 	-- command does; the others write files or show what's hidden.
-	if core.risk.has_flag(words, ACTS) then
+	if command == nil or core.risk.has_flag(words, ACTS) then
 		return false
 	end
-	-- Secrets are yours to show an agent.
 	for _, word in words do
-		if command ~= "auth" and string.find(string.lower(word), "secret", 1, true) then
+		-- Secrets are yours to show an agent. What fetches them from a vault
+		-- only says which, and how that went.
+		local named = string.gsub(string.lower(word), "external%-?secrets?", "")
+		if command ~= "auth" and string.find(named, "secret", 1, true) then
+			return false
+		elseif
+			-- `-s HOST` and `-k FOLDER`, alone or after other short flags.
+			has_short(word, "sk") or string.find(word, "://", 1, true)
+		then
+			return false
+		elseif
+			-- What a file names can be a secret. For logs it's to follow them.
+			command ~= "logs"
+			and command ~= "diff"
+			and (has_short(word, "f") or string.match(word, "^%-%-filename"))
+		then
 			return false
 		end
 	end
 	if SUB_LOOKS[command] then
-		return sub_looks(args)
+		return sub_looks(command, under)
 	elseif command == "auth" then
-		return args[2] == "can-i" or args[2] == "whoami"
+		return under == "can-i" or under == "whoami"
 	end
 	return LOOKS[command] == true and command ~= "port-forward"
 end)

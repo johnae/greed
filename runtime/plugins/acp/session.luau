@@ -189,12 +189,18 @@ export type Session = {
 	mode: string?,
 	--- The mode it started in, which the box leaves out.
 	first_mode: string?,
+	--- The mode it was in when you switched its own auto mode on.
+	mode_before: string?,
 	--- Whether Greed answers its questions for you where it safely can
 	--- (auto), or leaves them all to you; nil goes by `agent-auto`.
 	--- `auto_blocks` counts the commands auto mode blocked in a row, until
 	--- you answer a question, and `auto_blocked` all it blocked since it
 	--- was switched on.
 	auto: boolean?,
+	--- It only looks, so auto mode judges its commands by that (auto.luau).
+	looks: boolean?,
+	--- And nobody is there to ask: it's told no instead.
+	alone: boolean?,
 	auto_blocks: number?,
 	auto_blocked: number?,
 	--- The models the agent offers, and the one it uses. `model_option` is

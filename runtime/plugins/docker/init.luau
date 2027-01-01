@@ -311,42 +311,65 @@ local GROUPS: { [string]: boolean } = {
 	builder = true,
 }
 
--- What docker `words` does that's risky, when an agent runs it.
-core.risk.rule("docker", function(words: { string }): string?
-	local rest = read_line(words)
-	local command = rest[1]
-	if command and GROUPS[command] then
-		command = rest[2]
-	end
-	if command == nil or LOOKS[command] then
-		return nil
-	elseif command == "exec" or command == "run" or command == "cp" then
-		return `runs or puts something in a container (docker {command})`
-	end
-	return `changes containers, images or volumes (docker {command})`
-end)
+-- podman takes docker's commands. It also takes its own flags after one, and
+-- these name another server or what it runs.
+local PODMAN_MORE = {
+	"url",
+	"identity",
+	"connection",
+	"config",
+	"root",
+	"runroot",
+	"runtime",
+	"runtime-flag",
+	"conmon",
+	"hooks-dir",
+	"module",
+	"storage-opt",
+	"tmpdir",
+}
 
--- Looking runs unasked; `docker config` alone is swarm's configs, which
--- it also creates and removes. Only `--context` may stand before the
--- command: another flag's value could be taken for it, and `--config` names
--- a folder with programs docker runs.
-core.risk.safe_when("docker", function(words: { string }): boolean
-	local at = 2
-	while words[at] == "--context" or words[at] == "-c" do
-		at += 2
-	end
-	local command = words[at]
-	if command == "config" then
-		return false
-	elseif command and GROUPS[command] then
-		at += 1
-		command = words[at]
-	end
-	if command == "config" and #words > at then
-		-- `docker compose config -o FILE` writes it.
-		return false
-	end
-	return command ~= nil and LOOKS[command] == true
-end)
+for _, name in { "docker", "podman" } do
+	-- What `words` does that's risky, when an agent runs it.
+	core.risk.rule(name, function(words: { string }): string?
+		local rest = read_line(words)
+		local command = rest[1]
+		if command and GROUPS[command] then
+			command = rest[2]
+		end
+		if command == nil or LOOKS[command] then
+			return nil
+		elseif command == "exec" or command == "run" or command == "cp" then
+			return `runs or puts something in a container ({name} {command})`
+		end
+		return `changes containers, images or volumes ({name} {command})`
+	end)
+
+	-- Looking runs unasked; `docker config` alone is swarm's configs, which
+	-- it also creates and removes. Only `--context` may stand before the
+	-- command: another flag's value could be taken for it, and `--config` names
+	-- a folder with programs docker runs.
+	core.risk.safe_when(name, function(words: { string }): boolean
+		if name == "podman" and core.risk.does_more(words, "", PODMAN_MORE) then
+			return false
+		end
+		local at = 2
+		while words[at] == "--context" or words[at] == "-c" do
+			at += 2
+		end
+		local command = words[at]
+		if command == "config" then
+			return false
+		elseif command and GROUPS[command] then
+			at += 1
+			command = words[at]
+		end
+		if command == "config" and #words > at then
+			-- `docker compose config -o FILE` writes it.
+			return false
+		end
+		return command ~= nil and LOOKS[command] == true
+	end)
+end
 
 return {}

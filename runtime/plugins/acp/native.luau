@@ -181,6 +181,18 @@ greed.option.define({
 })
 core.risk.option("agent-ask-looks", "changes what an agent runs without asking")
 
+greed.option.define({
+	name = "agent-commands",
+	doc = "More commands Greed's own agent may run without asking, by how they start, with commas "
+		.. 'between: "kubectl describe, az vm list". Risky ones ask whatever this says',
+	default = "",
+})
+core.risk.option("agent-commands", "changes what an agent runs without asking")
+
+--- For an agent nobody is there to answer, as a job's: the commands it may
+--- run besides those that only look, by how they start ("kubectl describe").
+export type Alone = { commands: { string } }
+
 -- What each session keeps between prompts.
 type State = {
 	said: { models.Said },
@@ -220,6 +232,8 @@ type State = {
 	reads_only: boolean?,
 	--- The tools it has besides, though they do more (`read_only`).
 	also: { [string]: boolean }?,
+	--- Nobody is there to ask, so what it would ask about it's told no to.
+	alone: Alone?,
 	--- Its transcript already says which instruction files it follows.
 	read_instructions: boolean?,
 	--- The only tools it has, and how many more calls each may take, as a
@@ -1135,8 +1149,9 @@ local OWN: { Own } = {
 		spec = {
 			name = "run",
 			description = "Run a shell command in the project's folder and get what it printed and how "
-				.. "it exited: for tests, builds, version control. Don't use it to read or search files; "
-				.. "read, grep and files see unsaved changes",
+				.. "it exited: for tests, builds, version control, and whatever else the user has a "
+				.. "program for, like their clusters, logs and issues. Don't use it to read or search "
+				.. "files; read, grep and files see unsaved changes",
 			input = object({ command = { type = "string" } }, { "command" }),
 		},
 		kind = "execute",
@@ -1217,6 +1232,19 @@ local function environment(root: string): string
 				.. "files changed when the session started."
 		)
 	end
+	-- What it can reach beyond the project.
+	local have = output(
+		`for c in {core.programs.REACH}; do command -v "$c" >/dev/null 2>&1 && echo "$c"; done; true`,
+		root
+	)
+	if have then
+		table.insert(
+			lines,
+			`Installed here, among others: {(string.gsub(have, "%s+", ", "))}. Use them with run to look `
+				.. "into what's beyond the project: clusters, logs, issues, merge requests, machines. "
+				.. "They're signed in as the user, so look first, and mind which cluster or account it is."
+		)
+	end
 	return table.concat(lines, " ")
 end
 
@@ -1269,7 +1297,8 @@ local function system(
 	edits: string?,
 	helpers: boolean,
 	model: string?,
-	told: instructions.Read?
+	told: instructions.Read?,
+	alone: boolean?
 ): string
 	local how = if edits == "hashline"
 		then "Read gives each line a name (12#a3f): edit with edit_file by those names."
@@ -1281,9 +1310,12 @@ local function system(
 		-- One with every tool, started by hand, is a coding agent there too.
 		if introduced[1] and not helpers
 			then introduced[1] .. running
-			else "You are Greed's coding agent, working in the Greed editor with the user. You can read and "
-				.. "search the project, edit files and run commands with the tools you have."
-				.. running,
+			elseif
+				helpers
+			then "You are Greed's coding agent, working in the Greed editor with the user. You can "
+				.. "read and search the project, edit files and run commands with the tools you have."
+				.. running
+			else "You are Greed's agent, working in the Greed editor with the user." .. running,
 		(
 			if s.workspace
 				then workspaces.note(s.workspace, s.root)
@@ -1320,6 +1352,21 @@ local function system(
 		"Be brief: say what you did and what's left, not every step.",
 		agent.memory.prompt(s.root),
 	}
+	if not helpers then
+		table.insert(
+			lines,
+			"You look, and change nothing: no files, and nothing in the systems you reach. Look as far "
+				.. "as it takes, though: code, history, logs, clusters, issues. Commands that only look "
+				.. "(git log, kubectl get, journalctl) run at once. Keep to one plain command or "
+				.. "pipeline at a time: a loop or a script is hard to tell from a change. "
+				.. (
+					if alone
+						then "Nobody is here to ask, so one that may do more is turned down: find out another "
+							.. "way, or say what the user should run and why."
+						else "One that may do more asks the user first, so only when looking isn't enough."
+				)
+		)
+	end
 	if helpers then
 		table.insert(
 			lines,
@@ -1383,10 +1430,12 @@ local function tools(state: State): ({ models.ToolSpec }, { [string]: Own | agen
 			by_name[tool.name] = tool
 		end
 	end
-	-- Its own tools all change something.
-	if not state.reads_only and not state.only then
+	-- Its own tools all change something, but for commands that only look.
+	if not state.only then
 		for _, own in OWN do
-			if own.edits == nil or own.edits == (state.edits or "replace") then
+			if state.reads_only and own.kind ~= "execute" then
+				continue
+			elseif own.edits == nil or own.edits == (state.edits or "replace") then
 				offered[own.spec.name] = own.spec
 				by_name[own.spec.name] = own
 			end
@@ -1435,13 +1484,6 @@ local function runs_plainly(s: Session, c: models.Call): boolean
 		or session.within(s, core.project.resolve(cwd or ".", greed.project.current().root))
 end
 
--- Whether a path in a command is in the folder `s` works in.
-local function inside(s: Session): (path: string) -> boolean
-	return function(path)
-		return session.within(s, path)
-	end
-end
-
 -- Whether `command`, which `c` calls, only looks at what's in the folder
 -- `s` works in: nothing to ask you about.
 local function only_looks(s: Session, c: models.Call, command: string): boolean
@@ -1450,7 +1492,23 @@ local function only_looks(s: Session, c: models.Call, command: string): boolean
 	return greed.option.get("agent-ask-looks") ~= true
 		and runs_plainly(s, c)
 		and (cwd == nil or core.project.resolve(cwd, s.cwd) == core.project.clean(s.cwd))
-		and core.risk.looks(command, inside(s))
+		and core.risk.looks(command, auto.may_read(s), auto.more(s))
+end
+
+-- Why `command`, which `c` calls, needs no asking: it only looks, or starts
+-- as one you allowed in advance, in `agent-commands` or for a job. Nil when
+-- it does need it.
+local function needs_no_asking(s: Session, state: State, c: models.Call, command: string): string?
+	if only_looks(s, c, command) then
+		return "only looks"
+	elseif not runs_plainly(s, c) then
+		return nil
+	end
+	local starts: { string } = if state.alone then table.clone(state.alone.commands) else {}
+	for one in string.gmatch(tostring(greed.option.get("agent-commands") or ""), "[^,]+") do
+		table.insert(starts, (string.gsub(core.text.trim(one), "%s+", " ")))
+	end
+	return if core.risk.begins(command, starts, auto.may_read(s)) then "allowed in advance" else nil
 end
 
 -- The most of what "Always allow" names in its choice, in characters.
@@ -1464,7 +1522,7 @@ local function always(s: Session, c: models.Call, kind: string): ({ string }, st
 	local command, url = c.input.command, c.input.url
 	if kind == "execute" then
 		local kinds = if type(command) == "string" and runs_plainly(s, c)
-			then core.risk.kinds(command, inside(s))
+			then core.risk.kinds(command, auto.may_read(s))
 			else nil
 		local named = if kinds then table.concat(kinds, ", ") else nil
 		if kinds and named and #named <= MAX_NAMED then
@@ -1695,13 +1753,37 @@ local function call(
 	-- Whether you were asked and said no, and what you wrote then.
 	local rejected: boolean, told: string? =
 		refused ~= nil and s.workspace == nil and not auto.said(blocked_by), nil
+	local command = if kind == "execute" and type(c.input.command) == "string"
+		then c.input.command
+		else nil
+	local fine = if command and asks then needs_no_asking(s, state, c, command) else nil
+	if refused == nil and state.alone and command and asks and (danger or not fine) then
+		-- Your policies and the decision model may still say yes.
+		local chosen: string?, why: string? = nil, nil
+		if not danger and s.decide then
+			local asked: session.Permission = {
+				id = c.id,
+				title = tool.title,
+				kind = kind,
+				command = command,
+				options = session.ONCE,
+				answer = greed.signal(),
+			}
+			chosen, why = s.decide(asked)
+		end
+		if chosen == "once" then
+			fine = why or "by policy"
+		else
+			refused = `this may do more than look{if danger then ` (it {danger})` else ""}, and nobody `
+				.. "is here to allow it. Find out another way, or leave it to the user: say what to run "
+				.. "and why"
+			tool.detail = { "not run: it may do more than look, and nobody was there to ask" }
+		end
+	end
 	if refused == nil then
 		local title = if widens
 			then `{tool.title}, which {widens}`
 			elseif danger then `{tool.title}: {danger}`
-			else nil
-		local command = if kind == "execute" and type(c.input.command) == "string"
-			then c.input.command
 			else nil
 		local url = if kind == "fetch" and type(c.input.url) == "string" then c.input.url else nil
 		-- Greed's tools say in full what they'll do; the agent's own show
@@ -1713,15 +1795,25 @@ local function call(
 			-- leave to the decision model.
 			local firm = widens ~= nil
 				or command == nil
+				or state.reads_only == true
 				or not auto.on(s)
 				or auto.hard(command) ~= nil
 			local chosen, said, policy =
 				session.ask(s, title, kind, session.ONCE, locations, firm, command, nil, preview)
 			ok, note, by = chosen == "once", said, policy
 		elseif asks and not outside then
-			local fine = if command and only_looks(s, c, command) then "only looks" else covered
-			ok, note, by =
-				allowed(s, state, c, tool.title, kind, locations, command, url, preview, fine)
+			ok, note, by = allowed(
+				s,
+				state,
+				c,
+				tool.title,
+				kind,
+				locations,
+				command,
+				url,
+				preview,
+				fine or covered
+			)
 		end
 		if not ok and auto.said(by) then
 			-- Auto mode blocked it: the agent hears why, to find another
@@ -1981,7 +2073,8 @@ local function prompt(
 		end
 		table.insert(s.entries, { kind = "note", text = `following {table.concat(names, ", ")}` })
 	end
-	local said_system = system(s, state.env, state.edits, not state.reads_only, model, told)
+	local said_system =
+		system(s, state.env, state.edits, not state.reads_only, model, told, state.alone ~= nil)
 	-- Once a summary fails, it isn't asked for again until the next prompt.
 	local may_compact = true
 	-- Answers cut off at their length in a row.
@@ -2551,6 +2644,7 @@ function M.start(opts: {
 				also[name] = true
 			end
 			state.reads_only, state.also = true, also
+			s.looks = true
 		end
 	end
 	if source then
@@ -2559,6 +2653,7 @@ function M.start(opts: {
 		end
 		role = source.role
 		state.reads_only, state.also = source.reads_only, source.also
+		s.looks = source.reads_only
 		for group in source.caller.groups do
 			state.caller.groups[group] = true
 		end
@@ -2659,16 +2754,19 @@ local function switch_on_for(state: State, names: { [string]: any })
 	end
 end
 
---- Has Greed's agent in `s` only read and search from now on: it's offered
---- no tool that changes anything, nor told about helpers. For a helper
---- working where its caller does, without a workspace of its own. It has
---- the tools named in `also` too, whose groups are switched on.
-function M.read_only(s: Session, also: { [string]: boolean }?)
+--- Has Greed's agent in `s` only look from now on: it's offered no tool that
+--- changes anything but commands, nor told about helpers. Commands that only
+--- look run, as Greed knows or the decision model says (auto.luau), and any
+--- other asks you, in auto mode too. With `alone`, for work nobody follows,
+--- it's told no instead, until this is called without it. It has the tools
+--- named in `also` too, whose groups are switched on.
+function M.read_only(s: Session, also: { [string]: boolean }?, alone: Alone?)
 	local state = states[s.id]
 	if state == nil then
 		return
 	end
-	state.reads_only = true
+	state.reads_only, state.alone = true, alone
+	s.looks, s.alone = true, alone ~= nil
 	if also then
 		state.also = also
 		switch_on_for(state, also)

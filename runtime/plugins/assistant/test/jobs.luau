@@ -147,6 +147,12 @@ test("a job is read from its file, and says what's wrong with one that can't be"
 		["---\nuntil: whenever\n---\nx"] = "isn't a day",
 		["---\nrun: rm -rf\n---\nx"] = "a job has every",
 		["---\nmay: anything\n---\nx"] = "isn't an action",
+		["---\nmay: run bash\n---\nx"] = "runs anything",
+		["---\nmay: run /bin/bash\n---\nx"] = "runs anything",
+		["---\nmay: run gh\n---\nx"] = "say which commands",
+		["---\nmay: editor.run\n---\nx"] = "how the commands start",
+		["---\nmay: run kubectl delete\n---\nx"] = "always needs",
+		["---\nmay: run ls; rm\n---\nx"] = "can't be in",
 	}
 	for text, problem in wrong do
 		local _, why = job_file.parse("a", text)
@@ -625,4 +631,42 @@ test("what was rewritten since you read it is neither put away nor removed", fun
 	sign = job_file.sign(jobs.read("disks") :: string)
 	answers["job-do"]({ name = "disks", what = "remove", sign = sign })
 	assert(jobs.read("disks") == nil, "gone")
+end)
+
+test("a job looks with commands, and one that does more goes in its report", function(t)
+	fresh()
+	local root = greed.project.current().root
+	local plan: { any } = {
+		{ id = "editor:", action = "run", with = { command = "echo fixed" }, why = "it's stuck" },
+	}
+	local asked = script(function(n)
+		return if n == 1
+			then calls({
+				{ "run", { command = "ls" } },
+				{ "run", { command = "touch never.txt" } },
+				{ "run", { command = "echo-nothing x" } },
+				{ "job_report", { title = "It's stuck", text = "Look.", plan = plan } },
+			})
+			else nil
+	end)
+	local text = "---\nevery: 5m\nmay:\n  - run  echo-nothing\n---\nLook at the disks.\n"
+	local job = assert(job_file.parse("looks", text))
+	assert(job.commands[1] == "echo-nothing", job.commands[1])
+	local question = require("../objects").question(job, text, false)
+	local warned = tostring(question.warning)
+	assert(string.find(warned, "any command starting with: echo-nothing", 1, true), warned)
+	start("looks", text)
+	look(t, "looks")
+	t:wait_for(function(): boolean
+		return #asked == 2
+	end)
+	local heard = greed.json.encode(asked[2].said)
+	assert(string.find(heard, "nobody is here to allow it", 1, true), heard)
+	local _, times = string.gsub(heard, "nobody is here to allow it", "")
+	assert(times == 1, "only for one")
+	assert(greed.fs.stat(`{root}/never.txt`) == nil, "it didn't run")
+	local report = reports.list()[1]
+	assert(report.plan[1].asked.detail == "echo fixed", tostring(report.plan[1].asked.detail))
+	reports.run(report.id, report.rev)
+	assert(report.plan[1].state == "done", tostring(report.plan[1].why_not))
 end)

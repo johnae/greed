@@ -250,7 +250,11 @@ the agent that does it, which starts each time with nothing else.
 - watch: a list of searches (search_everywhere takes the same: in:chat, in:mail, in:notes, words, from:,
   is:unread...). An agent wakes only when one finds something new. Without watch it runs each time.
 - may: a list of actions it may do without asking, on what woke it, as KIND.ACTION (mail.archive,
-  chat-message.react). Leave it out unless the user asks for it: everything else it can suggest.]=]
+  chat-message.react), or commands by how they start ("run kubectl describe"). Commands that only look
+  run anyway (git log, kubectl get and logs, gh and glab's lists and views, journalctl); what Greed doesn't
+  know does is turned down, as nobody is there to ask. How things are set up (kubectl describe, or get
+  with -o yaml) needs allowing, as passwords can be in it. Leave it out unless the user asks for it, or the job
+  can't look without a command: everything else it can suggest.]=]
 
 --- Adds the tools the assistant sets jobs up with.
 function M.offer_tools()
@@ -316,9 +320,15 @@ end
 
 --- What asks you whether `job`, written as `text`, may start.
 function M.question(job: job_file.Job, text: string, changes: boolean): core.Question
-	local alone = if #job.may > 0
-		then `Without asking you, on what it finds new: {table.concat(job.may, ", ")}`
-		else nil
+	local actions, commands = job_file.alone(job)
+	local without: { string } = {}
+	if #actions > 0 then
+		table.insert(without, `on what it finds new: {table.concat(actions, ", ")}`)
+	end
+	if #commands > 0 then
+		table.insert(without, `any command starting with: {table.concat(commands, ", ")}`)
+	end
+	local alone = if #without > 0 then `Without asking you, {table.concat(without, "; ")}` else nil
 	return {
 		title = `{if changes then "Change" else "Start"} the job {job.name}?`,
 		why = `It looks {job_file.when(job)}, and reports to you`,

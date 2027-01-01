@@ -485,6 +485,28 @@ test("a fork starts with everything said so far", function(t)
 	acp.close(s)
 end)
 
+test("alt-a switches the agent's own auto mode, when it has one, and back", function(t)
+	local s: any = start(t, t:tempdir({}))
+	table.insert(s.modes, { id = "auto", name = "Auto" })
+	local before = greed.option.get("agent-auto")
+	local function press(mode: string)
+		t:keys("alt-a")
+		t:wait_for(function()
+			return s.mode == mode
+		end)
+	end
+	acp.show(s)
+	t:run("agent-mode", { "plan" })
+	t:wait_for(function()
+		return s.mode == "plan"
+	end)
+	press("auto")
+	assert(require("../auto").on(s), "the box says so")
+	press("plan")
+	assert(greed.option.get("agent-auto") == before, "Greed's own is as it was")
+	acp.close(s)
+end)
+
 test("clearing an ACP session starts a new one and keeps the old to take up", function(t)
 	local dir = t:tempdir({})
 	local s = start(t, dir)

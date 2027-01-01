@@ -942,7 +942,9 @@ local function box_text(s: Session): ({ { field: string, text: string } }, boole
 	local text: { [string]: string? } = {
 		agent = s.named or s.name,
 		auto = if auto.on(s) then "auto" else nil,
-		mode = if s.mode ~= s.first_mode then name_in(s.modes, s.mode) else nil,
+		mode = if s.mode ~= s.first_mode and s.mode ~= "auto"
+			then name_in(s.modes, s.mode)
+			else nil,
 		model = name_in(s.models, s.model),
 		effort = if s.effort then `effort {s.effort}` else nil,
 	}

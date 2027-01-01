@@ -47,7 +47,7 @@ local function brief(reads_only: boolean, limited: boolean): string
 	if limited then
 		only = " You only have the tools this task needs, each for a few calls."
 	elseif reads_only then
-		only = " You can only read and search here: say what should change rather than changing it."
+		only = " You only look here: say what should change rather than changing it."
 	end
 	return "\n\n(You're a helper another agent started through the Greed editor. Do the task "
 		.. "above, then end with a short report of what you found or did: that report is all the "
@@ -135,7 +135,8 @@ export type From = {
 --- waits for it to finish and returns what it reported, with the session.
 --- An agent program works in a workspace of its own unless `here`; Greed's
 --- own works where its caller does, and only reads unless `here`, or has
---- only the tools in `calls`, for as many calls as it says. With `from`,
+--- only the tools in `calls`, for as many calls as it says. One working
+--- `alone` has nobody to ask, so it only does what needs no asking. With `from`,
 --- the helper is one of that session's: stopping its turn stops the
 --- helper, and the call's row shows what the helper does. A turn that
 --- fails is an error, not an empty report.
@@ -145,7 +146,8 @@ function M.run(
 	task: string,
 	here: boolean?,
 	from: From?,
-	calls: { [string]: number }?
+	calls: { [string]: number }?,
+	alone: boolean?
 ): (Done?, string?)
 	if running >= M.LIMIT then
 		return nil, `{M.LIMIT} subagents are working already; wait for one to finish`
@@ -184,7 +186,7 @@ function M.run(
 		if limited then
 			native.limit(s, calls :: { [string]: number })
 		elseif reads_only then
-			native.read_only(s)
+			native.read_only(s, nil, if alone then { commands = {} } else nil)
 		end
 		if caller and not (from and from.background) then
 			local helpers = caller.helpers or {}
@@ -286,8 +288,9 @@ function M.in_background(
 end
 
 -- `agent/look {task}`: hands a task to a helper of Greed's own agent here,
--- which only reads, and answers with its report: how your assistant asks
--- about a project. It may take long (the agent plugin's slow.luau).
+-- which only looks, and answers with its report: how your assistant asks
+-- about a project. You may be anywhere, so it doesn't wait for your answer
+-- to anything. It may take long (the agent plugin's slow.luau).
 local function look(sessions: Sessions, request: greed.ControlRequest): any
 	agent.conversations.yours(request)
 	local task = (request.params or {}).task
@@ -299,7 +302,7 @@ local function look(sessions: Sessions, request: greed.ControlRequest): any
 		error("Greed's own agent isn't there", 0)
 	end
 	return agent.slow.run(function(): any
-		local done, err = M.run(sessions, chosen, task)
+		local done, err = M.run(sessions, chosen, task, nil, nil, nil, true)
 		if done == nil then
 			error(err or "it didn't finish", 0)
 		end

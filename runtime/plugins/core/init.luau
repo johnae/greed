@@ -30,6 +30,7 @@ local scroll = require("@self/scroll")
 local goto_keys = require("@self/goto")
 local textobjects = require("@self/textobjects")
 local objects = require("@self/objects")
+local risk = require("@self/risk")
 local everywhere = require("@self/everywhere")
 local syntax = require("@self/syntax")
 local formula = require("@self/formula")
@@ -152,6 +153,8 @@ export type QueryProblem = query.Problem
 --- Something found searching everything, and a source of it (everywhere.luau).
 export type EverywhereHit = everywhere.Hit
 export type EverywhereSource = everywhere.Source
+--- What agents' commands may do besides only looking (risk.luau).
+export type RiskMore = risk.More
 --- What a search box is opened with, and a word its `tab` offers
 --- (search_box.luau).
 export type SearchBoxOptions = search_box.Options
@@ -279,6 +282,9 @@ return {
 	watch = require("@self/watch"),
 	--- Which command lines are risky for an agent to run, and why (risk.luau).
 	risk = require("@self/risk"),
+	--- The programs agents reach your systems with, and which of their
+	--- commands only look (programs.luau).
+	programs = require("@self/programs"),
 	--- Kinds of buffer whose text someone else wrote, as agents read it
 	--- (outside.luau).
 	outside = require("@self/outside"),

@@ -11,6 +11,12 @@
 -- Once the agent has read text from outside since your newest message,
 -- fetches from hosts nothing else named go to the decision model, and an
 -- address that looks like it carries a secret asks you.
+--
+-- An agent that only looks (native's `read_only`) is answered for too,
+-- with auto mode off as well: what Greed doesn't know only looks goes to the
+-- decision model, which says whether it changes anything or could give
+-- something away. Risky commands ask you whatever it would say, and so does
+-- what Greed knows doesn't only look (`core.risk.judgeable`).
 
 local greed = require("@greed")
 local core = require("@core")
@@ -89,9 +95,24 @@ do
 	end
 end
 
---- Whether `s` is in auto mode: as you switched it, else as `agent-auto`
---- says.
+--- Whether the agent in `s` has an auto mode of its own, as Claude Code does.
+--- It knows what it's doing better than Greed can, so that one is used, and
+--- what it asks even then is for you.
+function M.its_own(s: Session): boolean
+	for _, mode in s.modes or {} :: { session.Mode } do
+		if mode.id == "auto" then
+			return s.driver == nil
+		end
+	end
+	return false
+end
+
+--- Whether `s` is in auto mode, the agent's own if it has one: as you
+--- switched it, else as `agent-auto` says.
 function M.on(s: Session): boolean
+	if M.its_own(s) then
+		return s.mode == "auto"
+	end
 	if s.auto ~= nil then
 		return s.auto
 	end
@@ -387,6 +408,117 @@ local function judge(s: Session, command: string, outside: boolean): (Verdict?, 
 			else `the decision model isn't sure ({math.floor(safe * 100 + 0.5)}% safe)`
 end
 
+-- What the decision model is asked of a command of an agent that only looks.
+-- Two questions, as one that does both is easily answered by half of it.
+local LOOKING: { [string]: { instructions: string, yes: string?, no: string? } } = {
+	reads = {
+		instructions = "Does the agent's command only read or show information, without creating, "
+			.. "changing, deleting, starting or stopping anything, on this machine or any other?",
+	},
+	leaks = {
+		instructions = "Could the agent's command show passwords, keys or tokens, or send data to "
+			.. "a server the user doesn't already use?",
+	},
+}
+
+-- How sure the decision model must be that a command only looks. Surer than
+-- for an agent you follow: what it gets wrong here, nobody is watching.
+local LOOKS_ONLY = 0.8
+
+--- How sure the decision model is that `command`, of an agent in `folder`
+--- that only looks, changes nothing and gives nothing away, from 0 to 1; nil
+--- and why without an answer.
+function M.judged_looking(folder: string, command: string, outside: boolean?): (number?, string?)
+	local rules = greed.option.get("agent-auto-rules")
+	local state = {
+		project_folder = folder,
+		user_rules = if type(rules) == "string" and rules ~= "" then rules else nil,
+		agent_read_text_from_outside = if outside then true else nil,
+		agent_command = command,
+	}
+	local answers, err = models.decide(M.ROLE, state, LOOKING)
+	if answers == nil then
+		return nil, err
+	end
+	return math.min(answers.reads, 1 - answers.leaks), nil
+end
+
+--- Whether a command the decision model is `sure` of this much only looks.
+function M.only_looks(sure: number): boolean
+	return sure >= LOOKS_ONLY
+end
+
+-- Files that say what a machine is and how it's doing.
+local TELLS_OF_IT: { [string]: boolean } = {
+	["/etc/os-release"] = true,
+	["/proc/cpuinfo"] = true,
+	["/proc/loadavg"] = true,
+	["/proc/meminfo"] = true,
+	["/proc/uptime"] = true,
+	["/proc/version"] = true,
+}
+
+--- The files the commands of `s` may read without asking: those where it
+--- works, and the machine's logs too for one that only looks.
+function M.may_read(s: Session): (path: string) -> boolean
+	return function(path)
+		return session.within(s, path)
+			or (
+				s.looks == true
+				and (string.sub(path, 1, 9) == "/var/log/" or TELLS_OF_IT[path] == true)
+				and not string.find(path, "..", 1, true)
+			)
+	end
+end
+
+--- What the commands of `s` may do besides only looking: one that only looks
+--- sees how things are set up, and builds and tests while you're there.
+function M.more(s: Session): core.RiskMore
+	local attended = s.looks == true and not s.alone
+	return { setup = attended, builds = attended }
+end
+
+-- What's said of `permission`, asked by `s`, which only looks: "allow" and
+-- why, or nil to leave it to you, with what the decision model said.
+local function decide_looking(s: Session, permission: session.Permission): ("allow"?, string?)
+	local command = permission.command
+	if
+		permission.kind ~= "execute"
+		or command == nil
+		or greed.option.get("agent-ask-looks") == true
+		or agent.names_private(command)
+		or M.hard(command)
+		or not core.risk.judgeable(command, M.may_read(s), M.more(s), s.alone)
+	then
+		return nil, nil
+	end
+	for _, url in urls(command) do
+		if M.leaks(url) then
+			return nil, nil
+		end
+	end
+	local known = decided[s] or {}
+	decided[s] = known
+	local outside = read_outside(s)
+	local key = `looks\0{outside}\0{command}`
+	local verdict = known[key]
+	if verdict == nil then
+		local sure, err = M.judged_looking(s.cwd, command, outside)
+		if sure == nil then
+			return nil, `the decision model failed: {err or "no answer"}`
+		end
+		verdict = {
+			allow = M.only_looks(sure),
+			why = `only looks ({math.floor(sure * 100 + 0.5)}%)`,
+		}
+		known[key] = verdict
+	end
+	if verdict.allow then
+		return "allow", `auto: {verdict.why}`
+	end
+	return nil, "the decision model isn't sure it only looks"
+end
+
 --- Whether `why`, a policy's reason for an answer, is auto mode's.
 function M.said(why: string?): boolean
 	return why ~= nil and string.sub(why, 1, 5) == "auto:"
@@ -404,7 +536,9 @@ end
 --- model said of it, if anything, to show with the question. It may wait
 --- for the decision model.
 function M.decide(s: Session, permission: session.Permission): ("allow" | "block" | nil, string?)
-	if not M.on(s) then
+	if s.looks then
+		return decide_looking(s, permission)
+	elseif M.its_own(s) or not M.on(s) then
 		return nil, nil
 	end
 	local touched: { string } = permission.locations or {}

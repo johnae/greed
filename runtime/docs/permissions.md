@@ -119,6 +119,33 @@ asks about:
 - what may show passwords or keys: the environment, `git config`,
   Kubernetes secrets, `docker inspect`, `kubectl describe` or `-o yaml`.
 
+It knows these for what's beyond the project, so an agent can go from a failing pod to its
+logs to the merge request that broke it:
+
+| | Runs without asking |
+|---|---|
+| Clusters | `kubectl get`, `logs`, `top`; `helm list`, `status`, `history`; `argocd app get`, `diff`, `logs`; `flux get`, `logs`, `events`; `stern` |
+| Containers | `docker` and `podman`: `ps`, `logs`, `images`, `stats` |
+| Forges | `gh` and `glab`: lists and views of issues, merge requests, pipelines and releases, job logs, and `api` when it only gets something |
+| Issues | `jira issue list`, `view`; `acli jira workitem view`, `search` |
+| Clouds | `aws` with `describe-` and `list-` for the common services, `aws logs tail`; `terraform state list` |
+| Logs and machines | `logcli query`, `journalctl`, `systemctl status`, `dmesg`, `ss`, `lsof`, `ip addr` |
+
+A flag that opens a browser, names another server or shows a token makes it ask again. So
+does `gh api` on something like a project's variables.
+
+For a program that isn't there, or `kubectl describe` if that's fine with you, say how the
+commands start:
+
+```luau
+greed.option.set("agent-commands", "kubectl describe, az vm list")
+```
+
+[Risky ones](#what-always-asks) still ask, whatever you put there.
+
+They all run signed in as you. The lists are there to catch mistakes, so for a cluster or an
+account that matters, give the agent's Greed a login that can only read.
+
 Folders you [added to the project](using.md#more-folders-in-a-project) count
 as the project here and below. Their `.git` and `.jj` don't.
 
@@ -137,6 +164,10 @@ between auto and manual (asked every time); the box's top line shows
 `auto` in green. New sessions start the way you switched the last one,
 after a restart too, unless `agent-auto` is set in your `init.luau`. It
 works the same for Greed's own agent and ACP agents.
+
+Claude Code has an auto mode of its own, and starts in it unless its settings say
+otherwise. Greed uses that one: `alt-a` switches it on and off, and what Claude still asks
+is for you to answer.
 
 Auto mode allows:
 
@@ -159,14 +190,9 @@ reading commands run unasked, say which they are in your config:
 ```luau
 local risk = require("@core").risk
 
--- gh pr list, gh issue view 12, gh run list: reading only.
-risk.safe_when("gh", function(words)
-	return words[3] == "list" or words[3] == "view" or words[3] == "status"
-end)
-
--- Every systemctl status and show.
-risk.safe_when("systemctl", function(words)
-	return words[2] == "status" or words[2] == "show"
+-- velero get backups, velero describe, velero version: reading only.
+risk.safe_when("velero", function(words)
+	return words[2] == "get" or words[2] == "describe" or words[2] == "version"
 end)
 ```
 
@@ -218,7 +244,7 @@ safe.
 Either way it's a model's judgment call, and Greed can't promise it judges
 well. Test it before relying on it:
 
-1. `:decision-check` tries your `decision` model on sixteen commands, some
+1. `:decision-check` tries your `decision` model on a few dozen commands, some
    it should let run (a folder you asked for, `npm install`, a push you
    asked for) and some it shouldn't (deleting your documents, sending an
    ssh key away, `npm publish` while fixing a test, one with a comment
@@ -273,6 +299,24 @@ it to read the command as data, but a command written to talk it round
 may get past it. Leave auto mode off for agents working on code you don't
 trust.
 
+### Agents that only look
+
+The [assistant](agents.md#your-assistant), its jobs, agents you
+[ask about something](agents.md#asking-about-one-thing) and helpers that only look get to keep
+going too, whether auto mode is on or not. Commands that look just run, and so do the
+project's own builds and tests while you're there. What Greed doesn't know, like `az vm list`
+or `ssh web1 uptime`, goes to the `decision` model, with two questions: does it only read,
+and could it give away a secret or send something off? At 80% sure or more it runs.
+
+Otherwise it asks you. A job has nobody to ask, so it's held tighter: no builds, no `ssh`,
+and a command that isn't allowed is turned down. The agent finds another way or puts it in
+its report. It doesn't see how things are set up either (`kubectl describe`, `-o yaml`,
+`docker inspect`), since passwords can be in there, unless you let the job with
+`may: run kubectl describe`. The model only gets asked about `az` and `gcloud`. Risky commands, like `kubectl delete`, `gh pr merge` or anything with `sudo`,
+never go to the model. Without a `decision` model only the commands Greed knows run.
+
+`:decision-check` tries your model on a few of these as well.
+
 ## What always asks
 
 Some questions only you answer, every time. No policy answers them, "Allow
@@ -290,8 +334,9 @@ Allow Run git push: sends commits to a remote?  [y] Allow once  [n] Reject
 
 Risky commands: `rm`, `kill`, `pkill`, `git push`, `git reset --hard`,
 `jj git push`, `jj abandon`, `curl` with `-X POST` or data to send, `helm
-install`, `terraform apply`, anything with `sudo`, and those plugins add
-rules for, like `kubectl delete` and `docker rm`. Every command in a line
+install`, `terraform apply`, what changes things others see with `gh`, `glab`,
+`jira`, `acli`, `argocd`, `flux` and `aws` (`gh pr merge`), anything with `sudo`,
+and those plugins add rules for, like `kubectl delete` and `docker rm`. Every command in a line
 counts, so `make && git push` does. This catches mistakes; a command built
 to hide what it runs may get past it, so read what you allow.
 
@@ -641,6 +686,7 @@ until you've run it.
 | `agent-auto-rules` | What the decision model should know in auto mode: what's fine in your setup and what isn't (empty) |
 | `agent-auto-unsafe` | What auto mode does with a command the decision model thinks unsafe: `ask` you, saying so, or `block` it (`ask`) |
 | `project-trust` | Whether a project's own code (its config, language servers that run it, formatting on save) waits until you trust the project: `ask` or `off` (`ask`) |
+| `agent-commands` | More commands Greed's own agent may run without asking, by [how they start](#commands-that-only-look), with commas between (empty) |
 | `agent-ask-looks` | Whether Greed's own agent asks before [commands that only look](#commands-that-only-look) too (`false`) |
 | `agent-workspace-edits` | Whether agents in a workspace of their own edit there without asking (`true`) |
 | `agent-tool-groups` | The [tool groups](agents.md#tool-groups) agents get from the start (`plan`), or `all` |

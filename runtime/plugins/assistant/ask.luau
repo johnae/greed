@@ -23,8 +23,10 @@ local conversations: { [string]: Session } = {}
 -- What the agent is told of its job, before the object and the question.
 local BRIEF = [[
 The user asks you about something they're looking at in Greed, given below with what it relates to.
-Look up what you need: inspect and objects take the ids below and follow them on. You only look: to
-have something done or sent, suggest it with suggest_action, and the user decides. Nobody but the
+Look up what you need: inspect and objects take the ids below and follow them on, and run has the
+project's and the user's command-line tools, for logs, history, clusters and issues. You only look: to
+have something done or sent, suggest it with suggest_action, and the user decides. For a command that's
+the action run on editor:, with the command. Nobody but the
 user sees what you answer here. Keep it short, and say what you're unsure of.]]
 
 --- `object` as what's asked about.
@@ -40,15 +42,16 @@ end
 local ASKS = { suggest_action = true, job_start = true }
 
 --- Starts Greed's agent in this session, which only looks, and suggests, or
---- has the tools `also` names instead; nil and why when it can't.
-function M.start(also: { [string]: boolean }?): (Session?, string?)
+--- has the tools `also` names instead, and with `alone` nobody to ask; nil
+--- and why when it can't.
+function M.start(also: { [string]: boolean }?, alone: acp.Alone?): (Session?, string?)
 	local greed_agent = acp.installed("greed")
 	if greed_agent == nil then
 		return nil, "Greed's own agent isn't there"
 	end
 	local s, why = acp.start(greed_agent, core.project.root())
 	if s then
-		acp.read_only(s, also or ASKS)
+		acp.read_only(s, also or ASKS, alone)
 	end
 	return s, why
 end
