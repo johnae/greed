@@ -12,14 +12,8 @@ local backend = require("./backend")
 local MOST = 100
 local SOME = 20
 
--- The most characters of one message's text a thread gives an agent.
-local LONGEST = 20000
-
 -- How long reading a thread waits for bodies not fetched yet, in ms.
 local WAIT = 15000
-
--- The width HTML is laid out at, for a message with no text of its own.
-local WIDTH = 100
 
 local ACTIONS = { "read", "unread", "flag", "unflag", "archive", "trash", "tag", "untag" }
 
@@ -101,20 +95,6 @@ return function(mail: any)
 		end
 	end
 
-	-- What `m` says: its text, or laid out from its HTML when it has no
-	-- text of its own, cut at `LONGEST`.
-	local function text_of(m: backend.Message): string
-		local text = m.text or ""
-		if string.match(text, "^%s*$") then
-			text = mail.html_text(m, WIDTH) or text
-		end
-		if #text > LONGEST then
-			local at = utf8.offset(text, LONGEST) or LONGEST
-			text = string.sub(text, 1, at - 1) .. `\n(cut here: {#text - at + 1} more bytes)`
-		end
-		return text
-	end
-
 	agent.tool({
 		name = "mail_read",
 		group = "mail",
@@ -139,9 +119,7 @@ return function(mail: any)
 					date = m.date,
 					unread = m.unread,
 					tags = greed.json.array(m.tags),
-					text = if m.text == nil and not m.html
-						then "(its text hasn't come from the server yet)"
-						else text_of(m),
+					text = mail.text_of(m),
 					attached = greed.json.array(attached),
 				})
 			end

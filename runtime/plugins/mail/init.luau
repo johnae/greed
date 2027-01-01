@@ -697,6 +697,28 @@ function M.html_text(message: backend.Message, cells: number): string?
 	return if nodes then table.concat(texts, "\n") else nil
 end
 
+-- The most of one message's text an agent gets, in bytes, and the width
+-- HTML is laid out at for a message with no text of its own.
+local LONGEST = 20000
+local WIDTH = 100
+
+--- What `m` says, for an agent: its text, or laid out from its HTML when it
+--- has no text of its own, cut when it's very long.
+function M.text_of(m: backend.Message): string
+	if m.text == nil and not m.html then
+		return "(its text hasn't come from the server yet)"
+	end
+	local text = m.text or ""
+	if string.match(text, "^%s*$") then
+		text = M.html_text(m, WIDTH) or text
+	end
+	if #text > LONGEST then
+		local at = utf8.offset(text, LONGEST) or LONGEST
+		text = string.sub(text, 1, at - 1) .. `\n(cut here: {#text - at + 1} more bytes)`
+	end
+	return text
+end
+
 -- The lines of `message`'s text, its quoted lines dimmed, and what each
 -- says.
 local function text_lines(text: string): ({ core.UiNode }, { string })
@@ -1515,7 +1537,7 @@ function M.attach(path: string)
 end
 
 -- From the thread in `ctx` back to the list, or out of a quick look.
-local function leave(ctx: greed.Context)
+local function leave(ctx: { buffer: greed.Buffer })
 	local w = writing
 	if ctx.buffer:kind() == "mail-compose" and w then
 		writing = nil
@@ -1551,38 +1573,61 @@ end
 -- and flagged.
 type Chosen = { keys: { string }, unread: boolean, flagged: boolean, tags: { string } }
 
-local function chosen(ctx: greed.Context): Chosen?
-	local r = reading
-	if ctx.buffer:kind() == "mail-thread" and r then
-		local tags: { string } = {}
-		for _, message in r.thread.messages do
-			for _, tag in message.tags do
-				if not table.find(tags, tag) then
-					table.insert(tags, tag)
-				end
+-- What a change to `thread`, being read, is made on: the messages `found`
+-- of it, or all of it.
+local function chosen_thread(thread: Thread, found: { string }?): Chosen
+	local tags: { string } = {}
+	for _, message in thread.messages do
+		for _, tag in message.tags do
+			if not table.find(tags, tag) then
+				table.insert(tags, tag)
 			end
 		end
-		return {
-			keys = r.found or { r.thread.key },
-			unread = M.any(r.thread, "unread"),
-			flagged = M.any(r.thread, "flagged"),
-			tags = tags,
-		}
 	end
-	local o = open
-	local row: Summary? = if o then o.view:value_at(ctx.view:cursor()) else nil
-	if row == nil then
-		return nil
-	end
-	-- A thread's row changes the messages found of it, not others of
-	-- the thread: archiving a thread found in the inbox leaves your replies
-	-- in Sent.
+	return {
+		keys = found or { thread.key },
+		unread = M.any(thread, "unread"),
+		flagged = M.any(thread, "flagged"),
+		tags = tags,
+	}
+end
+
+-- What a change to a list's `row` is made on. A thread's row changes the
+-- messages found of it, not others of the thread: archiving a thread found
+-- in the inbox leaves your replies in Sent.
+local function chosen_row(row: Summary): Chosen
 	return {
 		keys = row.found or { row.key },
 		unread = row.unread,
 		flagged = row.flagged,
 		tags = row.tags,
 	}
+end
+
+local function chosen(ctx: greed.Context): Chosen?
+	local r = reading
+	if ctx.buffer:kind() == "mail-thread" and r then
+		return chosen_thread(r.thread, r.found)
+	end
+	local o = open
+	local row: Summary? = if o then o.view:value_at(ctx.view:cursor()) else nil
+	return if row then chosen_row(row) else nil
+end
+
+-- As `chosen`, for the thread or row `target` is (the finder's), wherever
+-- the cursor went since; nil when it doesn't show there any more.
+local function chosen_target(target: core.Target): Chosen?
+	local r, o = reading, open
+	if r and r.buffer == target.buffer and r.thread.key == target.value then
+		return chosen_thread(r.thread, r.found)
+	elseif o and o.buffer == target.buffer then
+		for _, row in o.rows do
+			if row.key == target.value then
+				return chosen_row(row)
+			end
+		end
+	end
+	return nil
 end
 
 -- Whether you press y to delete `count` messages for good, which can't be
@@ -1595,9 +1640,36 @@ local function for_good(count: number): boolean
 	return key == "y"
 end
 
+-- Makes the change `action`, with the tag it names, on what's chosen in
+-- `buffer`, if it's from one: a thread archived or trashed there is left
+-- for the list. Deleting for good asks first.
+local function change(c: Chosen, action: string, tag: string?, buffer: greed.Buffer?)
+	local mail = backend.get()
+	local _, err, in_trash = mail.act(c.keys, action, tag)
+	if in_trash and in_trash > 0 then
+		if buffer == nil then
+			error("it's in the trash already", 0)
+		elseif not for_good(in_trash) then
+			return
+		end
+		_, err = mail.act(c.keys, action, tag, true)
+	end
+	if err then
+		if buffer == nil then
+			error(err, 0)
+		end
+		greed.echo(err)
+	elseif
+		(action == "archive" or action == "trash")
+		and buffer
+		and buffer:kind() == "mail-thread"
+	then
+		leave({ buffer = buffer })
+	end
+end
+
 -- Makes the action `which` picks for what's chosen in `ctx` (nil for none),
--- with the tag it names; a thread archived or trashed is left for the
--- list. Deleting for good asks first.
+-- as `change` does.
 local function acting(which: (chosen: Chosen) -> (string?, string?)): (ctx: greed.Context) -> ()
 	return function(ctx: greed.Context)
 		local c = chosen(ctx)
@@ -1605,23 +1677,8 @@ local function acting(which: (chosen: Chosen) -> (string?, string?)): (ctx: gree
 			return
 		end
 		local action, tag = which(c)
-		if action == nil then
-			return
-		end
-		local mail = backend.get()
-		local _, err, in_trash = mail.act(c.keys, action, tag)
-		if in_trash and in_trash > 0 then
-			if not for_good(in_trash) then
-				return
-			end
-			_, err = mail.act(c.keys, action, tag, true)
-		end
-		if err then
-			greed.echo(err)
-		elseif
-			(action == "archive" or action == "trash") and ctx.buffer:kind() == "mail-thread"
-		then
-			leave(ctx)
+		if action then
+			change(c, action, tag, ctx.buffer)
 		end
 	end
 end
@@ -1669,6 +1726,17 @@ function M.todo_text(message: Summary): string
 	return `{M.who(message.from)}: {message.subject}`
 end
 
+--- Adds the todo `text` about `message` to your inbox note, linking back.
+function M.add_todo(message: Summary, text: string)
+	local id = message.message_id
+	local link = if id then M.link(id) else nil
+	local said = notes.todos.capture(if link then `{text} {link}` else text, "inbox")
+	if link then
+		said = string.gsub(said, " " .. string.gsub(link, "%p", "%%%0"), "")
+	end
+	greed.echo(`added to your inbox: {said}`)
+end
+
 greed.command({
 	name = "mail-todo",
 	doc = "Add a todo about the message (or the thread being read) to your inbox note, linking back to it",
@@ -1679,16 +1747,9 @@ greed.command({
 		end
 		-- Ending in a space, for when it's due to be typed after it.
 		local text = core.prompt.ask("Todo for your inbox", M.todo_text(message) .. " ")
-		if text == nil or not string.match(text, "%S") then
-			return
+		if text and string.match(text, "%S") then
+			M.add_todo(message, text)
 		end
-		local id = message.message_id
-		local link = if id then M.link(id) else nil
-		local said = notes.todos.capture(if link then `{text} {link}` else text, "inbox")
-		if link then
-			said = string.gsub(said, " " .. string.gsub(link, "%p", "%%%0"), "")
-		end
-		greed.echo(`added to your inbox: {said}`)
 	end,
 })
 
@@ -2265,6 +2326,30 @@ greed.on("plugin.loaded", function(event: greed.PluginLoaded)
 	end
 end)
 
+--- Sends `text` as you, above what it quotes, as a reply to the message
+--- `key`, to everyone it went to with `all`; why it couldn't, or nil. As
+--- any mail it waits some seconds, for `:mail-undo`.
+function M.send_reply(key: string, all: boolean, text: string): string?
+	local draft, err = backend.get().draft(key, all)
+	if draft == nil then
+		return err or "that mail is gone"
+	end
+	if draft.from == nil or draft.from == "" then
+		draft.from = M.default_from()
+	end
+	draft = M.as_identity(draft)
+	draft.text = text .. draft.text
+	draft.markdown = greed.option.get("mail-markdown") == true
+	local ok, why, seconds = backend.get().send(draft)
+	if not ok then
+		return why or "it couldn't be sent"
+	end
+	-- Taken back, it's this one, not the draft sent before it.
+	sent_draft = nil
+	greed.echo(if seconds then `sending in {seconds} s: :mail-undo takes it back` else "sending")
+	return nil
+end
+
 greed.command({
 	name = "mail-send",
 	doc = "Send the mail being written",
@@ -2352,6 +2437,15 @@ local function browsed(ctx: greed.Context): string?
 	return if row then row.key else nil
 end
 
+local function show_page(key: string)
+	local path, err = backend.get().browse(key)
+	if path == nil then
+		greed.echo(err or "it has no HTML to show")
+		return
+	end
+	core.file.open_page(path)
+end
+
 greed.command({
 	name = "mail-browser",
 	doc = "Show the message in a web browser as it was sent, loading nothing from anywhere",
@@ -2361,12 +2455,7 @@ greed.command({
 			greed.echo("there's no HTML here to show")
 			return
 		end
-		local path, err = backend.get().browse(key)
-		if path == nil then
-			greed.echo(err or "it has no HTML to show")
-			return
-		end
-		core.file.open_page(path)
+		show_page(key)
 	end,
 })
 
@@ -2835,35 +2924,19 @@ core.actions.finder({
 	end,
 })
 
--- The actions on mail, each running its command on what's under the
--- cursor, as its key does; `in_list` ones only from a list.
-local MAIL_ACTIONS: { { name: string, command: string, doc: string, in_list: boolean? } } = {
-	{ name = "read", command = "mail-read", doc = "Read the thread", in_list = true },
-	{ name = "reply", command = "mail-reply", doc = "Reply to who sent it" },
-	{ name = "reply-all", command = "mail-reply-all", doc = "Reply to everyone it went to" },
-	{ name = "archive", command = "mail-archive", doc = "Move it to the archive" },
-	{ name = "trash", command = "mail-trash", doc = "Move it to the trash" },
-	{ name = "toggle-read", command = "mail-toggle-read", doc = "Mark it read, or unread" },
-	{ name = "toggle-flag", command = "mail-toggle-flag", doc = "Flag it, or take the flag off" },
-	{ name = "tag", command = "mail-tag", doc = "Put a tag on it, or take one off" },
-	{ name = "todo", command = "mail-todo", doc = "Make a todo of it" },
-	{ name = "browser", command = "mail-browser", doc = "Open it in a web browser" },
-}
-
-for _, a in MAIL_ACTIONS do
-	core.actions.action({
-		kind = "mail",
-		name = a.name,
-		doc = a.doc,
-		offers = function(target: core.Target): boolean
-			return not a.in_list or (target.buffer ~= nil and target.buffer:kind() == "mail")
-		end,
-		run = function()
-			greed.run(a.command)
-		end,
-	})
-end
-core.actions.set_default("mail", "read")
+require("@self/objects")({
+	who = M.who,
+	text_of = M.text_of,
+	tagged = M.tagged,
+	todo_text = M.todo_text,
+	add_todo = M.add_todo,
+	read = M.read,
+	write = M.write,
+	send_reply = M.send_reply,
+	show_page = show_page,
+	chosen = chosen_target,
+	act = change,
+})
 
 core.actions.action({
 	kind = "mail-attachment",

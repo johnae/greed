@@ -481,6 +481,12 @@ archive the newsletters in my inbox older than a month
 The tools reach your mail through the mail session, from any session you
 ask in, starting it if it isn't running.
 
+A mail is also an object, so everything `space .` has for it works from
+anywhere it shows up, like a search of everything (`space space`), and "ask an
+agent" on one goes to [your assistant](agents.md#your-assistant). An agent can
+suggest a reply that way: you're shown who it goes to and all it says, and it's
+sent once you say yes. `:mail-undo` takes it back for some seconds after.
+
 What an agent can and can't do:
 
 - What it reads of mail, through the tools, `read` or `focus`, is marked
@@ -500,8 +506,8 @@ What an agent can and can't do:
 
 Greed sends none of your mail to a model by itself: nothing sorts,
 summarises or answers it unless you ask an agent to. To have one help
-with a reply, press `r`, ask it to write the reply in the mail you're
-writing, then read it and send it yourself.
+with a reply, use `ask an agent` in `space .` on the mail, or press `r`, ask it
+to write the reply in the mail you're writing, then read it and send it yourself.
 
 ## What's there and what isn't
 
