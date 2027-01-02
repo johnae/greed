@@ -609,6 +609,131 @@ test("alt-t opens the thread; what's sent there goes in it; q goes back", functi
 	)
 end)
 
+test("a thread opens at what started it, its older replies fetched, ready to answer", function(t)
+	local sent = {}
+	local notify = fake(sent)
+	local function said(n: number): any
+		return {
+			id = `t{n}`,
+			event = `$t{n}`,
+			kind = "message",
+			at = 1792660030000 + n * 600000,
+			sender = { id = "@bea:x", name = "Bea" },
+			text = `reply {n}`,
+			thread = "$3",
+			replies = 0,
+			reactions = {},
+			edited = false,
+			mine = false,
+		}
+	end
+	local late = {}
+	for n = 21, 40 do
+		table.insert(late, said(n))
+	end
+	local room = on_message(t, "$3")
+	backend.use("matrix", {
+		timeline = function(params: any): any
+			return { items = if params.thread then late else {} }
+		end,
+		["timeline.back"] = function(_: any): any
+			local changes = {}
+			for n = 20, 1, -1 do
+				table.insert(changes, { op = "insert", at = 0, item = said(n) })
+			end
+			local started = said(0)
+			started.event, started.thread, started.text = "$3", nil, "noon is fine"
+			table.insert(changes, { op = "insert", at = 0, item = started })
+			notify(
+				"timeline.changed",
+				{ account = "@anna:x", room = "!plans:x", thread = "$3", changes = changes }
+			)
+			return { more = false }
+		end,
+		send = function(params: any)
+			table.insert(sent, params)
+			return nil
+		end,
+	})
+	t:keys("alt-t")
+	t:wait(300)
+	local thread = greed.view():buffer()
+	assert(thread:id() ~= room:id() and thread:kind() == "chat-room", thread:kind())
+	local function drawn(): string
+		t:draw(100, 24)
+		return table.concat(t:draw(100, 24), "\n")
+	end
+	local shown = drawn()
+	assert(string.find(shown, "noon is fine", 1, true), shown)
+	assert(string.find(shown, "reply 1%s"), shown)
+	assert(not string.find(shown, "reply 40", 1, true), "not its latest: " .. shown)
+	assert(string.find(shown, "in the thread", 1, true), "and the box: " .. shown)
+	t:keys("i")
+	t:type("sure")
+	shown = drawn()
+	assert(string.find(shown, "noon is fine", 1, true), "still while writing: " .. shown)
+	t:keys("enter")
+	t:wait(50)
+	assert(#sent == 1 and sent[1].thread == "$3", greed.json.encode(sent))
+	shown = drawn()
+	assert(string.find(shown, "reply 40", 1, true), "down to where yours comes: " .. shown)
+	t:keys("esc q")
+	assert(greed.view():buffer():id() == room:id())
+	t:keys("alt-t")
+	t:wait(50)
+	shown = drawn()
+	assert(string.find(shown, "noon is fine", 1, true), "again from its start: " .. shown)
+end)
+
+test("scrolling a thread while its older replies come in is left alone", function(t)
+	local notify = fake()
+	on_message(t, "$3")
+	local function said(n: number): any
+		return {
+			id = `t{n}`,
+			event = `$t{n}`,
+			kind = "message",
+			at = 1792660030000 + n * 600000,
+			sender = { id = "@bea:x", name = "Bea" },
+			text = `reply {n}`,
+			thread = "$3",
+			replies = 0,
+			reactions = {},
+			edited = false,
+			mine = false,
+		}
+	end
+	local pages = 0
+	backend.use("matrix", {
+		timeline = function(params: any): any
+			local items = {}
+			for n = 101, if params.thread then 130 else 100 do
+				table.insert(items, said(n))
+			end
+			return { items = items }
+		end,
+		["timeline.back"] = function(_: any): any
+			pages += 1
+			notify("timeline.changed", {
+				account = "@anna:x",
+				room = "!plans:x",
+				thread = "$3",
+				changes = { { op = "insert", at = 0, item = said(101 - pages) } },
+			})
+			return { more = pages < 3 }
+		end,
+	})
+	t:keys("alt-t")
+	t:draw(100, 24)
+	assert(greed.view():scroll() == 0, tostring(greed.view():scroll()))
+	greed.view():set_scroll(12)
+	t:draw(100, 24)
+	t:wait(600)
+	t:draw(100, 24)
+	assert(pages == 3, "all of it came: " .. pages)
+	assert(greed.view():scroll() == 12, tostring(greed.view():scroll()))
+end)
+
 test("enter on a file fetches and opens it; :chat-attach sends one", function(t)
 	fake()
 	local dir = t:tempdir({ ["notes.txt"] = "tomatoes by the fence\n", ["beds.txt"] = "beans\n" })
@@ -1380,6 +1505,38 @@ test("/ in the list searches every account; the message picked opens in its room
 		),
 		"how it reads"
 	)
+end)
+
+test("a reply found opens its thread, at the reply", function(t)
+	local notify = fake()
+	notify("messages", {
+		account = "@anna:x",
+		messages = {
+			{
+				room = "!plans:x",
+				room_name = "Plans",
+				event = "$1",
+				thread = "$3",
+				sender = { id = "@bea:x", name = "Bea" },
+				at = 1792660000000,
+				text = "lunch at noon?",
+				mine = false,
+				direct = false,
+			},
+		},
+	})
+	t:wait(50)
+	on_message(t, "$3")
+	t:keys("alt-s")
+	t:type("noon")
+	t:keys("enter")
+	t:wait(100)
+	t:keys("enter")
+	t:wait(100)
+	local opened = calls("timeline")
+	assert(opened[#opened].thread == "$3", greed.json.encode(opened))
+	local here = core.objects.at(greed.view())[1]
+	assert(here.label == "Bea: lunch at noon?", here.label)
 end)
 
 test("alt-s in a room searches only that room", function(t)

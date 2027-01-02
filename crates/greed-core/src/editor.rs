@@ -104,6 +104,9 @@ pub struct View {
     /// after it was scrolled away from the end with the cursor there, as by
     /// the wheel.
     pub following: Option<Scroll>,
+    /// It was scrolled there since it was last drawn, so what's above the
+    /// pinned lines shows that rather than its end.
+    pub placed: bool,
     /// Where it was in each buffer it showed before, moved along with their
     /// edits, so showing one again goes back there.
     pub left: HashMap<BufferId, (Selection, Scroll)>,
@@ -2364,6 +2367,7 @@ impl Editor {
             cursor_hidden: false,
             pinned: None,
             following: None,
+            placed: false,
             left: HashMap::new(),
         })
     }

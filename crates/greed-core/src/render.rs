@@ -1286,6 +1286,7 @@ impl<M: Measure> Renderer<M> {
         line_numbers: bool,
         decorations: &dyn Decorations,
     ) -> Laid {
+        let placed = std::mem::take(&mut editor.view_mut(view_id).placed);
         let Some((first, tail)) = self.pinned_rows(editor, view_id, room, line_numbers) else {
             editor.view_mut(view_id).pinned = None;
             return self.region_rows(editor, view_id, room, line_numbers, decorations, None);
@@ -1329,8 +1330,9 @@ impl<M: Measure> Renderer<M> {
             &hidden,
         );
         let current = view.scroll;
-        // Pinned for the first time, it starts at the end too.
-        let follows = view.pinned.is_none() || view.following == Some(current);
+        // Pinned for the first time, it starts at the end too, unless it was
+        // scrolled somewhere before.
+        let follows = !placed && (view.pinned.is_none() || view.following == Some(current));
         let fixed = in_pinned.then(|| {
             if follows || (current.line, current.row) > (end.line, end.row) {
                 end

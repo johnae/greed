@@ -60,7 +60,8 @@ local function offer(found: { Found }, window: greed.View)
 	end
 	picker.pick(`Found ({#found})`, items, function(chosen)
 		local one: Found = chosen.value
-		room.open(one.account, one.room, one.room_name, nil, window, one.item.event)
+		local item = one.item
+		room.open(one.account, one.room, one.room_name, item.thread, window, item.event)
 	end)
 end
 
@@ -118,7 +119,14 @@ core.everywhere.add({
 				snippet = item.text,
 				at = item.at,
 				open = function()
-					room.open(one.account, one.room, one.room_name, nil, greed.view(), item.event)
+					room.open(
+						one.account,
+						one.room,
+						one.room_name,
+						item.thread,
+						greed.view(),
+						item.event
+					)
 				end,
 			})
 		end

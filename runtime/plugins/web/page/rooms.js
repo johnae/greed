@@ -12,10 +12,12 @@ let openRoom = null;
 // What each hub said last of its rooms, by its id.
 const said = new Map();
 // What's open: `{ place, items, nodes, loaded, more, older, replying, chosen,
-// typing, problem, seeks }`, `place` being
+// typing, problem, seeks, starts }`, `place` being
 // `{ hub, account, room, name, thread?, at? }`, `nodes` the elements drawn by
-// item, `chosen` the message whose reactions and replies are offered, and
-// `seeks` the one to go to once it's loaded, by its event.
+// item, `chosen` the message whose reactions and replies are offered,
+// `seeks` the one to go to once it's loaded, by its event, and `starts`
+// whether it stays at its first message while it loads, as a thread does
+// until you scroll or write.
 let room = null;
 // Whether what's open is scrolled to its end, where it then stays.
 let atEnd = true;
@@ -326,6 +328,14 @@ function toEnd() {
   const view = $("said");
   view.scrollTop = view.scrollHeight;
   atEnd = true;
+  $("room-latest").hidden = true;
+}
+
+// Takes whether the end is on screen from where it's scrolled to.
+function whereAt() {
+  const view = $("said");
+  atEnd = view.scrollTop + view.clientHeight >= view.scrollHeight - 80;
+  $("room-latest").hidden = atEnd || !room?.loaded;
 }
 
 // Draws what's said again, with what's on screen staying where it is.
@@ -338,7 +348,8 @@ function render() {
   const before = room.nodes;
   room.nodes = new Map(room.items.map((item, i) => [item, nodeFor(item, i, before)]));
   $("said-list").replaceChildren(...[...room.nodes.values()].map((one) => one.node));
-  if (stays) toEnd();
+  if (room.starts) view.scrollTop = 0;
+  else if (stays) toEnd();
   else if (anchor?.isConnected) view.scrollTop += anchor.getBoundingClientRect().top - was;
   tell("room-empty", !room.loaded ? "Opening…" : room.items.some(isMessage) ? null : "Nothing said yet.");
   $("room-earlier").hidden = !room.loaded || !room.more;
@@ -410,9 +421,10 @@ async function load() {
     if (room !== mine) return;
     Object.assign(mine, { items, loaded: true, more: true });
     note(null);
-    if (mine.seeks) atEnd = false;
+    if (mine.seeks || mine.starts) atEnd = false;
     render();
     if (mine.seeks) seek(mine.seeks);
+    else if (mine.starts) start();
     else markRead();
   } catch (error) {
     if (room !== mine) return;
@@ -440,26 +452,42 @@ const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 // How often it asks for older messages, looking for one.
 const SEEKS = 20;
 
+// Fetches `mine`'s older messages until `found()` or there are none, saying
+// `words`, if any, meanwhile; false when you've left it.
+async function reach(mine, found, words) {
+  for (let tries = 0; !found() && mine.more && tries < SEEKS; tries += 1) {
+    if (words) note(words);
+    if (mine.older) await pause(100);
+    else await earlier();
+    // The older messages come as changes, a moment after.
+    await pause(100);
+    if (room !== mine) return false;
+  }
+  return true;
+}
+
+// Shows a thread from what started it, however many replies it has.
+async function start() {
+  const mine = room;
+  if (!await reach(mine, () => false)) return;
+  mine.starts = false;
+  whereAt();
+}
+
 /** Goes to message `event` in the room that's open, back as far as it takes. */
 export async function seek(event) {
   const mine = room;
   if (!mine) return;
   // Still loading, which goes there once it's done.
   mine.seeks = mine.loaded ? null : event;
+  mine.starts = false;
   if (!mine.loaded) return;
   atEnd = false;
   const spot = () => {
     const item = mine.items.find((one) => one.event === event);
     return item && mine.nodes.get(item)?.node;
   };
-  for (let tries = 0; !spot() && mine.more && tries < SEEKS; tries += 1) {
-    note("Looking for the message…");
-    if (mine.older) await pause(100);
-    else await earlier();
-    // The older messages come as changes, a moment after.
-    await pause(100);
-    if (room !== mine) return;
-  }
+  if (!await reach(mine, spot, "Looking for the message…")) return;
   const node = spot();
   if (!node) {
     note("That message isn't in what the room has here.");
@@ -492,7 +520,7 @@ export function open(place) {
   putAway();
   near.disconnect();
   pictures = new Map();
-  room = { place, items: [], nodes: new Map(), loaded: false, more: false, older: false, replying: null, chosen: null, typing: [], problem: null, seeks: place.at };
+  room = { place, items: [], nodes: new Map(), loaded: false, more: false, older: false, replying: null, chosen: null, typing: [], problem: null, seeks: place.at, starts: place.thread != null && !place.at };
   atEnd = true;
   document.body.dataset.chat = "room";
   $("room").setAttribute("aria-label", visible(place.name));
@@ -548,6 +576,7 @@ async function sendText() {
       if ($("room-text").value.trim() === text) $("room-text").value = "";
       grow($("room-text"));
       showReplying();
+      mine.starts = false;
       toEnd();
     }
   } catch (error) {
@@ -606,8 +635,13 @@ export function setup(opener, changed) {
     changed();
   });
   $("room-earlier").addEventListener("click", earlier);
+  $("room-latest").addEventListener("click", () => {
+    if (room) room.starts = false;
+    toEnd();
+  });
   $("said").addEventListener("scroll", ({ target }) => {
-    atEnd = target.scrollTop + target.clientHeight >= target.scrollHeight - 80;
+    if (room && target.scrollTop > 0) room.starts = false;
+    whereAt();
     if (target.scrollTop < 600) earlier();
     if (atEnd) markRead();
   }, { passive: true });

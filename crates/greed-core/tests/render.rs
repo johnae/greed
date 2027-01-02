@@ -422,6 +422,33 @@ fn pinned_lines_stay_at_the_bottom_while_the_rest_scrolls_above_them() {
 }
 
 #[test]
+fn a_view_scrolled_before_its_pinned_lines_first_show_stays_there() {
+    let text: Vec<String> = (0..10).map(|n| format!("line {n}")).collect();
+    let mut ed = editor(&format!("{}|", text.join("\n")));
+    let view = ed.focus();
+    let buffer = ed.view(view).buffer;
+    ed.set_pinned(buffer, 1);
+    // Like a thread, which opens at what started it with the cursor in the
+    // box under it.
+    ed.view_mut(view).placed = true;
+    for _ in 0..2 {
+        let f = frame(&mut ed, 20, 5);
+        assert_eq!(
+            rows(&f),
+            [" 1 line 0", " 2 line 1", " 3 line 2", "10 line 9"]
+        );
+    }
+    // Scrolled past the end, it follows that again.
+    ed.view_mut(view).scroll.line = 9;
+    ed.view_mut(view).placed = true;
+    let f = frame(&mut ed, 20, 5);
+    assert_eq!(
+        rows(&f),
+        [" 7 line 6", " 8 line 7", " 9 line 8", "10 line 9"]
+    );
+}
+
+#[test]
 fn a_scroll_margin_keeps_rows_in_sight_around_the_cursor_but_the_buffers_ends() {
     let text: Vec<String> = (0..50).map(|n| format!("line {n}")).collect();
     let mut ed = editor(&format!("|{}", text.join("\n")));

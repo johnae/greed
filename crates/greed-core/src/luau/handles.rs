@@ -185,6 +185,7 @@ impl UserData for ViewRef {
                     line: line.min(last),
                     row: 0,
                 };
+                v.placed = true;
                 Ok(())
             })
         });

@@ -115,7 +115,8 @@ which isn't great, so `open as text` on `space .` puts the whole message
 in a buffer of its own where you can scroll sideways.
 
 A room shows each thread's first message with how many replies it has;
-the replies are in the thread. A reply to a message (Matrix) gets a line
+the replies are in the thread. A thread opens at that first message, however long it
+is, with the cursor in the box so you can answer right away. A reply to a message (Matrix) gets a line
 above it saying what it answers, like `↳ Bea: lunch at noon?`.
 
 On Mattermost, a message starting with `/` runs a command, like `/away` or
@@ -225,7 +226,7 @@ room after asking.
 `/` in the list (or `:chat-search`) searches the messages of every account;
 `alt-s` in a room searches that room. What it finds comes newest first, and
 the message you pick opens in its room, older messages fetched until it
-shows.
+shows. One in a thread opens there.
 
 It's the same search as mail's and your notes': words, and `from:bea`,
 `in:plans` (a room), `before:2026-10-01`, `is:mine`, `is:direct`,

@@ -38,6 +38,9 @@ export type Open = {
 	editing: backend.Item?,
 	--- What started the thread, over its replies.
 	first: backend.Item?,
+	--- It stays at the top while a thread's older replies come in, until you
+	--- scroll or send something.
+	starting: boolean,
 	--- Who's writing in the room.
 	typing: { string },
 	--- When you last said you're writing, in seconds.
@@ -862,8 +865,17 @@ local function mark_read(r: Open)
 	end)
 end
 
--- The most pages of older messages `go_to` fetches looking for one.
+-- The most pages of older messages fetched looking for one, or for what
+-- started a thread.
 local PAGES = 20
+
+-- Fetches a page of `r`'s older messages; whether there are more. Waits.
+local function fetch_older(r: Open): boolean
+	local back = ask(r, "timeline.back")
+	-- They come as changes, a moment after.
+	greed.sleep(100)
+	return back ~= nil and back.more == true
+end
 
 --- Puts `window`'s cursor on message `event` in `r`, fetching older
 --- messages until it's there or there are none. Waits, so it runs in a
@@ -883,10 +895,7 @@ function M.go_to(r: Open, event: string, window: greed.View)
 		if show() then
 			return
 		end
-		local back = ask(r, "timeline.back")
-		-- The older messages come as changes, a moment after.
-		greed.sleep(100)
-		if back == nil or not back.more then
+		if not fetch_older(r) then
 			break
 		end
 	end
@@ -895,9 +904,47 @@ function M.go_to(r: Open, event: string, window: greed.View)
 	end
 end
 
+-- Shows `r` in `window` from where you'd read it, the cursor in its box: a
+-- room's latest, but a thread from what started it.
+local function read_from(r: Open, window: greed.View)
+	window:set_cursor(r.buffer:len())
+	if r.thread then
+		window:set_scroll(0)
+	end
+end
+
+-- Keeps the views of `r` with the cursor in its box at its top.
+local function at_start(r: Open)
+	for _, view in r.buffer:views() do
+		if view:cursor() >= r.view:input_start() then
+			view:set_scroll(0)
+		end
+	end
+end
+
+greed.on("view.scrolled", function(event: greed.ViewScrolled)
+	local r = if event.line > 0 then M.of(event.view:buffer()) else nil
+	if r then
+		r.starting = false
+	end
+end)
+
+-- Has thread `r` whole, back to what started it. Waits.
+local function fetch_thread(r: Open)
+	for _ = 1, PAGES do
+		if not fetch_older(r) or not r.buffer:valid() then
+			break
+		end
+	end
+	if r.buffer:valid() then
+		r.view:redraw()
+	end
+	r.starting = false
+end
+
 --- Opens room `room` of account `key` in `window`, or its thread `thread`
---- (by its first message's event): its messages and the box to write in;
---- with `at`, the cursor on that message.
+--- (by its first message's event): its messages and the box to write in, a
+--- thread from its first message; with `at`, the cursor on that message.
 function M.open(
 	key: string,
 	room: string,
@@ -917,7 +964,7 @@ function M.open(
 	local already = open[whole]
 	if already and already.buffer:valid() then
 		target:show(already.buffer)
-		target:set_cursor(already.buffer:len())
+		read_from(already, target)
 		if at then
 			greed.spawn(M.go_to, already, at, target)
 		end
@@ -956,6 +1003,9 @@ function M.open(
 		draw = false,
 		after = function()
 			card(r)
+			if r.starting then
+				at_start(r)
+			end
 		end,
 	})
 	local made: Open = {
@@ -970,6 +1020,7 @@ function M.open(
 		editing = nil,
 		typing = {},
 		first = nil,
+		starting = thread ~= nil and at == nil,
 		said_typing = -math.huge,
 		marked = -math.huge,
 	}
@@ -985,10 +1036,12 @@ function M.open(
 			greed.echo(`chat: {why}`)
 		end
 		view:redraw()
-		target:set_cursor(buffer:len())
+		read_from(r, target)
 		mark_read(r)
 		if at then
 			M.go_to(r, at, target)
+		elseif r.thread and opened then
+			fetch_thread(r)
 		end
 	end)
 	return r
@@ -1111,6 +1164,11 @@ function M.send(r: Open, view: greed.View)
 	r.replying, r.editing = nil, nil
 	fill(r, view, "")
 	r.view:redraw()
+	if not editing then
+		-- Down to where it comes, as from the top of a thread.
+		r.starting = false
+		view:set_scroll(r.buffer:line_count())
+	end
 	local _, why
 	if editing then
 		_, why = ask(r, "edit", { event = editing.event, text = text })

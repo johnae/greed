@@ -262,6 +262,9 @@ button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 .transcript > * { max-width: var(--column); margin-inline: auto; }
 .transcript > :is(.quiet, .note, .quiet-button) { padding-inline: var(--gutter) var(--edge); }
 .earlier { display: block; width: 100%; text-align: left; }
+/* Over what's said, taking no room in it. */
+.transcript > .latest { position: sticky; bottom: 0; display: block; height: 40px; margin-top: -40px; }
+.transcript > .latest[hidden] { display: none; }
 .entries { list-style: none; margin-block: 0; padding: 0; }
 .entry { position: relative; margin-block: 16px 0; padding: 0 var(--edge) 0 var(--gutter); overflow-wrap: anywhere; }
 .entry:first-child { margin-top: 0; }

@@ -382,7 +382,8 @@ export type View = {
 	--- The 0-based line at the top of the view.
 	scroll: (self: View) -> number,
 	--- Scrolls so `line` is at the top. Drawing scrolls again if the primary
-	--- cursor would be off screen, so move it first.
+	--- cursor would be off screen, so move it first; in lines the buffer
+	--- keeps at the bottom (`set_pinned`) it never is.
 	set_scroll: (self: View, line: number) -> (),
 	buffer: (self: View) -> Buffer,
 	--- Shows another buffer in this view, where the view left it if it

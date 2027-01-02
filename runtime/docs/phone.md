@@ -163,7 +163,8 @@ Rooms with something for you come first (`◆`), then those with anything new,
 then the latest. "Find a room" looks through all of them. In a room you read
 and write as in the editor: Markdown, pictures, replies, reactions and
 threads. Tap `⋯` on a message to react to it, answer it or open its thread,
-and scroll up for what was said before. Having a room open marks it as read.
+and scroll up for what was said before. A thread starts at its first message,
+and `Latest ↓` goes to the end. Having a room open marks it as read.
 
 With notifications on, messages for you reach the phone as well, as
 `chat-alerts` says which.
