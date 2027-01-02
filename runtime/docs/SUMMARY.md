@@ -13,6 +13,7 @@
 - [Sessions, machines and the hub](sessions.md)
 - [Several clients](clients.md)
 - [On your phone](phone.md)
+- [How the phone connects](phone-security.md)
 
 # Agents
 

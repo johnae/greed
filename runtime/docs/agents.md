@@ -30,7 +30,7 @@ What leaves the machine depends on what you use:
 - The [page on your phone](phone.md) can go over your own network, or from
   anywhere through a relay. Then it's encrypted between the phone and your
   machine, and the relay only passes on packets it can't read. What it does
-  see is [listed there](phone.md#from-anywhere).
+  see is [listed here](phone-security.md#who-sees-what).
 - [Matrix rooms](remote.md) go through your homeserver, end-to-end encrypted.
 
 You can host all of the page's parts yourself: Greed serves it on your own

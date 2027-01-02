@@ -129,7 +129,8 @@ tests them, and you read the code before it loads.
 Agents keep working when you walk away. With `:web-pair` your phone gets a page
 listing them on every machine, the ones waiting for you first, where you can read
 along, answer and allow. It's encrypted end to end between the phone and your
-machines, and the relays and app.greed.rs never see what it shows. What an agent
+machines, and the relays and app.greed.rs never see what it shows
+([how that works](runtime/docs/phone-security.md)). What an agent
 sends its model provider is another matter, and out of Greed's hands. [On your
 phone](runtime/docs/phone.md) has the rest.
 

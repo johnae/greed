@@ -226,8 +226,8 @@ the editor at once.
    and the phone stays paired.
 
 That's all of it: the phone needs no app and doesn't have to be on your
-network. [From anywhere](#from-anywhere) says how, and what you trust with
-it.
+network. [How the phone connects](phone-security.md) says how that works, and what
+you trust with it.
 
 ### Several machines
 
@@ -281,7 +281,7 @@ What isn't in Greed's hands: an agent sends its model provider what you
 write and what it reads, a web search provider sees what agents search for,
 and your mail and chat servers see your mail and chat, as they would
 anyway. Pick providers you trust, or run the model yourself.
-[From anywhere](#from-anywhere) and [Safety](#safety) have the details.
+[How the phone connects](phone-security.md) and [Safety](#safety) have the details.
 
 ## Over your own network
 
@@ -314,22 +314,13 @@ The phone loads the page itself, which is only static files, from
 host it yourself, run `crates/greed-iroh/build.sh` in Greed's source, put
 the folder it makes on any https server and set `web-page` to its address.
 
-- Everything between the phone and your machine is encrypted between those
-  two. The relay sees which devices talk to which machine, from which
-  addresses, when and how much. It can't read what they say, though how much
-  can hint at it.
-- The keys for that are agreed with X25519 and ML-KEM-768 together, so
-  traffic someone records today should stay unreadable to a quantum computer
-  later. What proves it's your machine (Ed25519) isn't post-quantum yet.
-- Your machine isn't listed anywhere. The pairing link holds its public key
-  and a relay, and a device still has to pair and sign in.
-- Whoever hosts the page could change it, and the page acts as you. With
-  app.greed.rs that's Greed's author and GitHub, which serves it.
-  [built-from.txt](https://app.greed.rs/built-from.txt) says which commit
-  it was built from.
-- A link you didn't make can pair the phone with someone else's machine, and
-  its agents would show among yours. The page asks before it adds another
-  machine to the ones it has.
+Everything between the phone and your machine is encrypted between those two, and
+the relay can't read it. Your machine isn't listed anywhere: the pairing link holds
+its public key, and a device still has to pair and sign in. You do trust whoever
+hosts the page, which for app.greed.rs is Greed's author and GitHub.
+[How the phone connects](phone-security.md) goes through it step by step, with what
+each part sees and how to check the page.
+
 - The relay is Greed's own, in Helsinki. If it can't be reached, devices
   use one of [n0](https://n0.computer)'s in Germany, which are shared and
   meant for trying things out.
