@@ -5,6 +5,8 @@
 
 use std::path::Path;
 
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::Serialize;
 
@@ -22,6 +24,7 @@ pub struct Summary {
     pub thread: Option<String>,
     pub from: String,
     pub subject: String,
+    /// RFC 3339, in this machine's time.
     pub date: Option<String>,
     pub unread: bool,
     pub flagged: bool,
@@ -96,7 +99,21 @@ const SUMMARY: &str = "SELECT 'm:' || messages.account || ':' || messages.identi
         (SELECT address || char(10) || aliases FROM accounts WHERE accounts.id = messages.account)
      FROM messages LEFT JOIN bodies.bodies ON bodies.message = messages.id";
 
+/// `date` (RFC 3339, with its sender's offset) as it is in `zone`. One that
+/// doesn't read as a date stays as it is.
+fn local(date: &str, zone: &TimeZone) -> String {
+    date.parse::<Timestamp>().map_or_else(
+        |_| date.to_string(),
+        |at| {
+            at.to_zoned(zone.clone())
+                .strftime("%Y-%m-%dT%H:%M:%S%:z")
+                .to_string()
+        },
+    )
+}
+
 fn message(r: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
+    let zone = TimeZone::system();
     let flags: String = r.get(5)?;
     let has = |flag: &str| flags.split(' ').any(|f| f.eq_ignore_ascii_case(flag));
     let attachments: Vec<Attachment> = r
@@ -122,7 +139,7 @@ fn message(r: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
             thread: r.get(1)?,
             from: r.get(2)?,
             subject: r.get(3)?,
-            date: r.get(4)?,
+            date: r.get::<_, Option<String>>(4)?.map(|d| local(&d, &zone)),
             unread: !has("\\Seen"),
             flagged: has("\\Flagged"),
             tags: indexing::tags_of(&places, &labels, &flags),
@@ -138,7 +155,7 @@ fn message(r: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
         invite: r.get::<_, Option<String>>(15)?.and_then(|ics| {
             let own: String = r.get(16).unwrap_or_default();
             let me: Vec<String> = own.lines().map(str::to_string).collect();
-            invite::read(&ics, &me, &jiff::tz::TimeZone::system())
+            invite::read(&ics, &me, &zone)
         }),
     })
 }
@@ -198,7 +215,8 @@ impl Reader {
             return Ok(None);
         };
         let mut statement = self.db.prepare(&format!(
-            "{SUMMARY} WHERE messages.account = ?1 AND messages.thread = ?2 ORDER BY messages.date"
+            "{SUMMARY} WHERE messages.account = ?1 AND messages.thread = ?2
+             ORDER BY unixepoch(messages.date), messages.id"
         ))?;
         let messages: Vec<Message> = statement
             .query_map(params![account, thread], message)?
@@ -245,7 +263,7 @@ impl Reader {
             .db
             .query_row(
                 "SELECT 'm:' || account || ':' || identity FROM messages
-                 WHERE message_id = ?1 ORDER BY date DESC LIMIT 1",
+                 WHERE message_id = ?1 ORDER BY unixepoch(date) DESC LIMIT 1",
                 [id],
                 |r| r.get(0),
             )
@@ -350,7 +368,9 @@ impl Reader {
                             to: r.get(5)?,
                             cc: r.get(6)?,
                             subject: r.get(7)?,
-                            date: r.get(8)?,
+                            date: r
+                                .get::<_, Option<String>>(8)?
+                                .map(|d| local(&d, &TimeZone::system())),
                             text: r.get(10)?,
                         },
                     ))
@@ -379,6 +399,47 @@ mod tests {
             flags: flags.iter().map(ToString::to_string).collect(),
             ..Fetched::default()
         }
+    }
+
+    #[test]
+    fn a_thread_reads_in_order_across_time_zones() {
+        let dir = std::env::temp_dir().join(format!("gm-reader-zones-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut store = Store::open(&dir).unwrap();
+        let account = store.account("a", "anna@x").unwrap();
+        let inbox = store.mailbox(account, "INBOX", Some("inbox")).unwrap();
+        let sent = |uid: u32, id: &str, at: &str, reply_to: Option<&str>| {
+            let mut mail = mail(uid, id, id, reply_to, &[]);
+            let raw = String::from_utf8(mail.raw).unwrap();
+            mail.raw = raw.replace(&format!("10:0{uid}:00 +0200"), at).into_bytes();
+            mail
+        };
+        // By the clocks they were written by, c comes before b.
+        let mails = [
+            sent(1, "a", "09:00:00 +0100", None),
+            sent(2, "b", "10:17:00 +0100", Some("a")),
+            sent(3, "c", "09:30:00 +0000", Some("b")),
+        ];
+        store.put(account, inbox.id, &mails, 3, 1).unwrap();
+        let reader = Reader::open(&dir).unwrap();
+        let thread = reader.thread("m:1:pm:b").unwrap().unwrap();
+        let subjects: Vec<&str> = thread
+            .messages
+            .iter()
+            .map(|m| m.summary.subject.as_str())
+            .collect();
+        assert_eq!(subjects, ["a", "b", "c"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_date_is_said_in_this_machines_time() {
+        let zone = TimeZone::fixed(jiff::tz::offset(1));
+        assert_eq!(
+            local("2026-12-30T09:30:00+00:00", &zone),
+            "2026-12-30T10:30:00+01:00"
+        );
+        assert_eq!(local("not a date", &zone), "not a date");
     }
 
     #[test]

@@ -1126,7 +1126,8 @@ impl Store {
         let keys = {
             let mut statement = tx.prepare(
                 "SELECT 'm:' || messages.account || ':' || messages.identity FROM arrived
-                 JOIN messages ON messages.id = arrived.message ORDER BY messages.date",
+                 JOIN messages ON messages.id = arrived.message
+                 ORDER BY unixepoch(messages.date)",
             )?;
             statement
                 .query_map([], |r| r.get(0))?
@@ -1153,7 +1154,7 @@ impl Store {
             .db
             .query_row(
                 "SELECT subject FROM messages WHERE account = ?1 AND thread = ?2
-                 ORDER BY date LIMIT 1",
+                 ORDER BY unixepoch(date), id LIMIT 1",
                 params![account, thread],
                 |r| r.get(0),
             )
@@ -1200,7 +1201,8 @@ impl Store {
             _ => return Ok(Vec::new()),
         };
         let mut statement = self.db.prepare(&format!(
-            "SELECT id FROM messages WHERE account = ?1 AND {column} = ?2 ORDER BY date"
+            "SELECT id FROM messages WHERE account = ?1 AND {column} = ?2
+             ORDER BY unixepoch(date), id"
         ))?;
         let ids = statement
             .query_map(params![account, name], |r| r.get(0))?

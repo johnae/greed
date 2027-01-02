@@ -53,10 +53,18 @@ const pickedNow = () => picked ?? searches()[0]?.query ?? "in:inbox";
 const typed = () => $("mail-find").value.trim();
 const query = () => typed() || pickedNow();
 
-function when(date, whole) {
+// When a message in a thread is from: the day and the time, and for one that's
+// `open` the weekday and the year too.
+function whenIn(date, open) {
   const at = new Date(date ?? "");
   if (Number.isNaN(at.getTime())) return "";
-  if (whole) return at.toLocaleString([], { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return at.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", ...(open && { weekday: "short", year: "numeric" }) });
+}
+
+// When a row in the list is from: the time today, else the day.
+function when(date) {
+  const at = new Date(date ?? "");
+  if (Number.isNaN(at.getTime())) return "";
   const now = new Date();
   if (at.toDateString() === now.toDateString()) return at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return at.toLocaleDateString([], { day: "numeric", month: "short", ...(at.getFullYear() !== now.getFullYear() && { year: "numeric" }) });
@@ -292,7 +300,7 @@ function messageNode(message, last) {
   });
   head.disabled = last;
   head.setAttribute("aria-expanded", String(open));
-  head.append(el("span", "name", visible(message.who)), el("span", "when", when(message.date, open)));
+  head.append(el("span", "name", visible(message.who)), el("span", "when", whenIn(message.date, open)));
   item.append(head);
   const parts = some(message.parts);
   if (!open) {
