@@ -20,8 +20,8 @@ M.page = {
 }
 
 --- How large a picture is sent, its longest side in pixels: among the
---- messages, and opened.
-M.SMALL = 720
+--- messages, where it's as wide as a phone, and opened.
+M.SMALL = 1200
 M.LARGE = 1600
 
 --- The largest picture fetched to be shown, in bytes.
@@ -233,25 +233,28 @@ function M.on_alert(listener: () -> ())
 end
 
 -- The picture message `event` carries in the room `one`, at most `longest`
--- pixels along either side, as a JPEG in base64.
+-- pixels along either side, as a JPEG in base64. Made from the picture
+-- itself: a service's thumbnail may be tiny (Mattermost's is 120 pixels), so
+-- that's only for one that's too big or that can't be read.
 local function picture(one: Open, event: string, longest: number): (any, string?)
 	local service, id = backend.split(one.account)
-	local params = { account = id, room = one.room, event = event, thumbnail = longest == M.SMALL }
-	local bytes, why = backend.media(service, params)
-	if bytes == nil and params.thumbnail then
-		params.thumbnail = false
-		bytes, why = backend.media(service, params)
+	local trouble: string? = nil
+	for _, thumbnail in { false, true } do
+		local params = { account = id, room = one.room, event = event, thumbnail = thumbnail }
+		local bytes, why = backend.media(service, params)
+		if bytes and #bytes > M.PICTURE_MOST then
+			bytes, why = nil, "it's too big to show here"
+		end
+		local jpeg: string? = nil
+		if bytes then
+			jpeg, why = M.jpeg(bytes, longest)
+		end
+		if jpeg then
+			return { jpeg = greed.base64.encode(jpeg) }
+		end
+		trouble = trouble or why
 	end
-	if bytes == nil then
-		return nil, why
-	elseif #bytes > M.PICTURE_MOST then
-		return nil, "it's too big to show here"
-	end
-	local jpeg, trouble = M.jpeg(bytes, longest)
-	if jpeg == nil then
-		return nil, trouble
-	end
-	return { jpeg = greed.base64.encode(jpeg) }
+	return nil, trouble
 end
 
 type Asked = { [string]: any }

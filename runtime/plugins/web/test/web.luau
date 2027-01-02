@@ -1380,15 +1380,16 @@ test("a picture in a room comes small, and larger when it's opened", function(t)
 	local media, jpeg = chat.backend.media, greed.image.jpeg
 	chat.backend.media = function(_, params): (string?, string?)
 		table.insert(wanted, params.thumbnail)
-		if params.thumbnail then
-			return nil, "there's none"
-		end
-		return "a picture", nil
+		return if params.thumbnail then "a thumbnail" else "a picture", nil
 	end
 	local longest: { number } = {}
-	web.rooms.jpeg = function(_, most): (string?, string?)
+	local unread = false
+	web.rooms.jpeg = function(bytes, most): (string?, string?)
+		if unread and bytes == "a picture" then
+			return nil, "not an image"
+		end
 		table.insert(longest, most)
-		return "small", nil
+		return `{bytes}, small`, nil
 	end
 	local ok, err = pcall(function()
 		captured(function(sent)
@@ -1402,14 +1403,16 @@ test("a picture in a room comes small, and larger when it's opened", function(t)
 				return sent[1][#sent[1]]
 			end
 			assert(ask("open").got)
-			assert(ask("picture").got.jpeg == greed.base64.encode("small"))
+			assert(ask("picture").got.jpeg == greed.base64.encode("a picture, small"))
 			assert(ask("picture", true).got.jpeg)
+			assert(#wanted == 2 and not wanted[1] and not wanted[2], "never its thumbnail")
+			unread = true
+			assert(ask("picture").got.jpeg == greed.base64.encode("a thumbnail, small"))
 		end)
 	end)
 	chat.backend.media, web.rooms.jpeg = media, jpeg
 	chat.backend.reset()
 	assert(ok, tostring(err))
-	assert(wanted[1] == true and wanted[2] == false and wanted[3] == false, "the thumbnail first")
 	assert(longest[1] == web.rooms.SMALL and longest[2] == web.rooms.LARGE)
 end)
 
