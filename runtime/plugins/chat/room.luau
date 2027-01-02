@@ -192,6 +192,20 @@ local function said(item: backend.Item): string
 	return item.text
 end
 
+--- What `item` says on one line, as plain text of at most `most` characters.
+function M.line_of(item: backend.Item, most: number): string
+	local media, poll = item.media, item.poll
+	local text = item.text
+	if item.kind == "deleted" then
+		text = "(deleted)"
+	elseif item.kind == "unreadable" then
+		text = "(can't be read here yet)"
+	elseif core.text.trim(text) == "" then
+		text = if media then media.name elseif poll then poll.question else ""
+	end
+	return core.text.clip((string.gsub(core.text.trim(text), "%s+", " ")), most)
+end
+
 --- Whether `item` is something someone wrote or sent, rather than a day
 --- starting or the room changing.
 function M.is_message(item: backend.Item): boolean
@@ -863,6 +877,25 @@ function M.message(place: Place, item: backend.Item): core.Object
 	}
 end
 
+--- The message that started thread `thread` of `room`, as an open room has
+--- it or as it's kept to search; nil when neither does. Waits.
+function M.started(account: string, room: string, thread: string): backend.Item?
+	local found = core.objects.get(`chat-message:{index.key(account, room, thread)}`)
+	return if found then found.value.item else nil
+end
+
+--- What started thread `r`, as far as it's known yet; nil for a room.
+function M.first_of(r: Open): backend.Item?
+	if r.thread then
+		for _, item in r.items do
+			if item.event == r.thread then
+				return item
+			end
+		end
+	end
+	return r.first
+end
+
 -- Marks a room read, at most every couple of seconds, when it's shown.
 local function mark_read(r: Open)
 	if r.thread or os.time() - r.marked < 2 or not seen(r) then
@@ -1016,6 +1049,10 @@ function M.open(
 			if r.starting then
 				at_start(r)
 			end
+			if r.thread then
+				-- Its header says what started it.
+				core.header.refresh(buffer)
+			end
 		end,
 	})
 	local made: Open = {
@@ -1049,6 +1086,10 @@ function M.open(
 		view:redraw()
 		read_from(r, target)
 		mark_read(r)
+		if r.thread and M.first_of(r) == nil then
+			r.first = M.started(r.account, r.room, r.thread)
+			view:redraw()
+		end
 		if at then
 			M.go_to(r, at, target)
 		elseif r.thread and opened then

@@ -13,13 +13,14 @@ let openRoom = null;
 // What each hub said last of its rooms, by its id.
 const said = new Map();
 // What's open: `{ place, items, nodes, loaded, more, older, replying, chosen,
-// typing, problem, seeks, starts, plays, previews }`, `place` being
+// typing, problem, seeks, starts, plays, previews, first }`, `place` being
 // `{ hub, account, room, name, thread?, at? }`, `nodes` the elements drawn by
 // item, `chosen` the message whose reactions and replies are offered,
 // `seeks` the one to go to once it's loaded, by its event, and `starts`
 // whether it stays at its first message while it loads, as a thread does
 // until you scroll or write. `plays` and `previews` say that its hub gives
-// out videos and recordings, and what links lead to.
+// out videos and recordings, and what links lead to. `first` is what started
+// the thread, if its hub says.
 let room = null;
 // Whether what's open is scrolled to its end, where it then stays.
 let atEnd = true;
@@ -380,9 +381,29 @@ function toEnd() {
   $("room-latest").hidden = true;
 }
 
+// What started the thread, over its replies while it's scrolled out of sight
+// or not fetched yet. A tap goes to it.
+const pinned = el("div", "pinned");
+pinned.hidden = true;
+
+function showFirst() {
+  const thread = room?.place.thread;
+  const first = thread && (room.items.find((item) => item.event === thread) ?? room.first);
+  const node = first && room.nodes.get(first)?.node;
+  pinned.hidden = !first || !room.loaded
+    || (node != null && node.getBoundingClientRect().bottom > $("said").getBoundingClientRect().top);
+  if (pinned.hidden || pinned.item === first) return;
+  pinned.item = first;
+  const go = button("first", null, () => seek(thread));
+  const text = { deleted: "(deleted)", unreadable: "(can't be read here yet)" }[first.kind] ?? (first.text || first.media?.name || "");
+  go.append(el("span", "name", visible(first.sender.name)), ` ${visible(text.slice(0, 300))}`);
+  pinned.replaceChildren(go);
+}
+
 // Takes whether the end is on screen from where it's scrolled to.
 function whereAt() {
   const view = $("said");
+  showFirst();
   atEnd = view.scrollTop + view.clientHeight >= view.scrollHeight - 80;
   $("room-latest").hidden = atEnd || !room?.loaded;
 }
@@ -402,6 +423,7 @@ function render() {
   else if (anchor?.isConnected) view.scrollTop += anchor.getBoundingClientRect().top - was;
   tell("room-empty", !room.loaded ? "Opening…" : room.items.some(isMessage) ? null : "Nothing said yet.");
   $("room-earlier").hidden = !room.loaded || !room.more;
+  showFirst();
 }
 
 function choose(event) {
@@ -466,9 +488,9 @@ async function load() {
   // What was on its way went with the connection.
   mine.older = false;
   try {
-    const { items, plays, previews: shows } = await ask(mine.place, "open");
+    const { items, plays, previews: shows, first } = await ask(mine.place, "open");
     if (room !== mine) return;
-    Object.assign(mine, { items, loaded: true, more: true, plays: plays === true, previews: shows === true });
+    Object.assign(mine, { items, loaded: true, more: true, plays: plays === true, previews: shows === true, first });
     note(null);
     if (mine.seeks || mine.starts) atEnd = false;
     render();
@@ -686,6 +708,7 @@ export function setup(opener, changed) {
     whole = true;
     changed();
   });
+  $("said").prepend(pinned);
   $("room-earlier").addEventListener("click", earlier);
   $("room-latest").addEventListener("click", () => {
     if (room) room.starts = false;

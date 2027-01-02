@@ -117,7 +117,8 @@ in a buffer of its own where you can scroll sideways.
 
 A room shows each thread's first message with how many replies it has;
 the replies are in the thread. A thread opens at that first message, however long it
-is, with the cursor in the box so you can answer right away. A reply to a message (Matrix) gets a line
+is, with the cursor in the box so you can answer right away, and the row over the pane
+keeps saying what started it as you scroll. A reply to a message (Matrix) gets a line
 above it saying what it answers, like `↳ Bea: lunch at noon?`.
 
 On Mattermost, a message starting with `/` runs a command, like `/away` or

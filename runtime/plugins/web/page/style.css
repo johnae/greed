@@ -265,6 +265,29 @@ button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 /* Over what's said, taking no room in it. */
 .transcript > .latest { position: sticky; bottom: 0; display: block; height: 40px; margin-top: -40px; }
 .transcript > .latest[hidden] { display: none; }
+/* What started a thread, over its replies, taking no room either. */
+.transcript > .pinned { position: sticky; top: -16px; z-index: 1; height: 0; }
+.pinned .first {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  width: 100%;
+  padding: 0 var(--edge) 0 var(--gutter);
+  /* As padding it would show the top of a third line. */
+  border: solid var(--bg);
+  border-width: 8px 0;
+  box-shadow: 0 1px var(--rule);
+  background: var(--bg);
+  color: var(--muted);
+  font: inherit;
+  font-size: 15px;
+  line-height: 20px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.pinned .name { color: var(--text); font-weight: 600; }
 .entries { list-style: none; margin-block: 0; padding: 0; }
 .entry { position: relative; margin-block: 16px 0; padding: 0 var(--edge) 0 var(--gutter); overflow-wrap: anywhere; }
 .entry:first-child { margin-top: 0; }

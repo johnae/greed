@@ -1339,6 +1339,30 @@ test("the chat shows on a device that may see it, a room at a time", function(t)
 		notify("typing.changed", { account = "@anna:x", room = "!quiet:x", who = { "Cleo" } })
 		assert(last(1, "room-typing").who[1] == "Bea", "only what's open")
 
+		-- A thread comes with what started it, whatever of it is fetched.
+		notify("messages", {
+			account = "@anna:x",
+			messages = {
+				{
+					room = "!plans:x",
+					room_name = "Plans",
+					event = "$t1",
+					sender = { id = "@bea:x", name = "Bea" },
+					at = 1792660000000,
+					text = "who brings the tent?",
+					mine = false,
+					direct = false,
+				},
+			},
+		})
+		t:wait(50)
+		ask(1, "open", { thread = "$t1" })
+		t:wait_for(function()
+			local first = last(1, "chat").got.first
+			return first ~= nil and first.text == "who brings the tent?"
+		end)
+		assert(ask(1, "open").got.first == nil)
+
 		table.clear(asked)
 		assert(ask(1, "send", { text = " \n" }).why == "there's nothing to send")
 		assert(ask(1, "send", { text = "noon", reply_to = "$1" }).got == true)

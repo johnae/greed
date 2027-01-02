@@ -151,21 +151,19 @@ function M.gather(saved: Saved, only: search.Only?): ({ Row }?, string?)
 	return out, nil
 end
 
--- What `item` says, on one line.
-local function line_of(item: backend.Item): string
-	return core.text.clip((string.gsub(core.text.trim(item.text), "%s+", " ")), 200)
-end
-
 -- A row: what it's about, then who wrote last in it.
 local function row_spans(row: Row): { core.UiSpan }
 	local about, newest = row.about, row.newest
 	local spans = {
 		ui.span(" "),
 		ui.span(about.sender.name, room.author_style(about.sender, about.mine)),
-		ui.span(`  {line_of(about)}`),
+		ui.span(`  {room.line_of(about, 200)}`),
 	}
 	if newest.event ~= about.event then
-		table.insert(spans, ui.span(`  ↳ {newest.sender.name}: {line_of(newest)}`, "ui.meta"))
+		table.insert(
+			spans,
+			ui.span(`  ↳ {newest.sender.name}: {room.line_of(newest, 200)}`, "ui.meta")
+		)
 	end
 	return spans
 end

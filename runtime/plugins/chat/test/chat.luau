@@ -677,6 +677,10 @@ test("a thread opens at what started it, its older replies fetched, ready to ans
 	assert(#sent == 1 and sent[1].thread == "$3", greed.json.encode(sent))
 	shown = drawn()
 	assert(string.find(shown, "reply 40", 1, true), "down to where yours comes: " .. shown)
+	assert(
+		string.find(shown, "thread  Bea  noon is fine", 1, true),
+		"what started it stays in the header: " .. shown
+	)
 	t:keys("esc q")
 	assert(greed.view():buffer():id() == room:id())
 	t:keys("alt-t")
@@ -1598,6 +1602,17 @@ test(
 		assert(greed.view():buffer() == buffer, "back to the threads")
 	end
 )
+
+test("a thread opened at a reply says what started it, before that's fetched", function(t)
+	threads(fake())
+	t:wait(50)
+	t:buffer("|x")
+	chat.rooms.open("matrix @anna:x", "!plans:x", "Plans", "$t1", nil, "$1")
+	t:wait(100)
+	local header = core.header.build(greed.view())
+	local said = greed.json.encode(header)
+	assert(string.find(said, "who brings the tent?", 1, true), said)
+end)
 
 test("q on what a room's search found goes to the rooms once that room is closed", function(t)
 	threads(fake())

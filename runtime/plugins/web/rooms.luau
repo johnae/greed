@@ -36,13 +36,15 @@ M.FILE_MOST = 50 * 1024 * 1024
 M.PIECE = 512 * 1024
 
 -- The room, or with `thread` the thread in it, a connection has open.
--- Changes go to it once it has what was there (`ready`). `files` are those
--- it's fetching, by their message's event, until it has the last of each.
+-- Changes go to it once it has what was there (`ready`), and before that into
+-- `items`, which it's about to get. `files` are those it's fetching,
+-- by their message's event, until it has the last of each.
 type Open = {
 	account: string,
 	room: string,
 	thread: string?,
 	ready: boolean,
+	items: { any }?,
 	files: { [string]: string },
 }
 local open: { [number]: Open } = {}
@@ -192,7 +194,10 @@ end)
 
 backend.on_timeline(function(key: string, room: string, thread: string?, changes: { any })
 	for connection, one in open do
-		if one.ready and same(one, key, room, thread) then
+		if not same(one, key, room, thread) then
+			continue
+		end
+		if one.ready then
 			M.page.send(connection, {
 				type = "room-changed",
 				account = key,
@@ -200,6 +205,8 @@ backend.on_timeline(function(key: string, room: string, thread: string?, changes
 				thread = thread,
 				changes = greed.json.array(changes),
 			})
+		elseif one.items then
+			chat.rooms.apply(one.items, changes)
 		end
 	end
 end)
@@ -373,9 +380,13 @@ local function enter(connection: number, asked: Asked): (any, string?)
 	if opened == nil then
 		return nil, why
 	end
-	one.ready = true
+	one.items = opened.items
+	-- What started the thread, which its latest replies may not reach.
+	local first = if one.thread then chat.rooms.started(account, room, one.thread) else nil
+	one.ready, one.items = true, nil
 	return {
 		items = greed.json.array(opened.items),
+		first = first,
 		plays = true,
 		previews = greed.option.get("chat-previews") == true,
 	}
@@ -388,9 +399,9 @@ end
 --- `read`, `send` (`text`, `reply_to`), `react` (`event`, `key`),
 --- `picture` (`event`, `large`), `file` (`event`, `from` that many bytes in)
 --- and `preview` (`url`). `open` says whether it `plays` files and shows
---- `previews`. It hears `{ type = "chat", n, got }` or
---- `why` not. Each names the room, so one meant for another isn't done in
---- this one.
+--- `previews`, and what's `first` in a thread. It hears
+--- `{ type = "chat", n, got }` or `why` not. Each names the room,
+--- so one meant for another isn't done in this one.
 function M.asked(connection: number, asked: Asked)
 	local what = asked.what
 	local got: any, why: string? = nil, nil

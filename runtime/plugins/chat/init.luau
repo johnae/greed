@@ -376,7 +376,8 @@ local function listed_room(account: string, room_id: string): backend.Room?
 end
 
 -- A room pane's header: its marker and name, then its topic and whether
--- it's encrypted, as far as the list knows them.
+-- it's encrypted, as far as the list knows them. A thread's has what started
+-- it, which stays there while its replies scroll.
 core.header.kind("chat-room", function(view: greed.View): greed.StatusParts?
 	local r = room.of(view:buffer())
 	if r == nil then
@@ -392,6 +393,13 @@ core.header.kind("chat-room", function(view: greed.View): greed.StatusParts?
 	}
 	if r.thread then
 		table.insert(left, "  thread")
+		local first = room.first_of(r)
+		if first then
+			local style = room.author_style(first.sender, first.mine)
+			table.insert(left, { text = `  {first.sender.name}`, style = style })
+			table.insert(left, { text = `  {room.line_of(first, 300)}`, style = "ui.text" })
+			return { left = left }
+		end
 	end
 	local about: { string } = {}
 	if found and found.topic and found.topic ~= "" then
