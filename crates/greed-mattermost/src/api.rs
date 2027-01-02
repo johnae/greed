@@ -181,7 +181,8 @@ pub(crate) struct File {
     pub(crate) has_preview_image: bool,
 }
 
-/// Posts as the server lists them: their ids newest first.
+/// Posts as the server lists them, by their ids: a channel's newest first,
+/// a thread's in no order to count on.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub(crate) struct Posts {
     #[serde(default)]
@@ -193,11 +194,14 @@ pub(crate) struct Posts {
 impl Posts {
     /// The posts, oldest first.
     pub(crate) fn oldest_first(mut self) -> Vec<Post> {
-        self.order
+        let mut posts: Vec<Post> = self
+            .order
             .iter()
             .rev()
             .filter_map(|id| self.posts.remove(id))
-            .collect()
+            .collect();
+        posts.sort_by_key(|post| post.create_at);
+        posts
     }
 }
 

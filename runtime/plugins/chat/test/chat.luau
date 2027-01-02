@@ -689,6 +689,65 @@ test("a thread opens at what started it, its older replies fetched, ready to ans
 	assert(string.find(shown, "noon is fine", 1, true), "again from its start: " .. shown)
 end)
 
+test("each day has a line over it, and a thread how many replies under its start", function(t)
+	fake()
+	local noon = (core.dates.moment("2026-10-20", "12:00") :: number) * 1000
+	local function said(id: string, at: number, text: string): any
+		return {
+			id = id,
+			event = `${id}`,
+			kind = "message",
+			at = at,
+			sender = { id = "@bea:x", name = "Bea" },
+			text = text,
+			replies = 0,
+			reactions = {},
+			edited = false,
+			mine = false,
+		}
+	end
+	local midnight = noon + 12 * 3600 * 1000
+	local start, marker = said("s", 0, ""), said("m", 0, "")
+	start.kind, start.event = "start", nil
+	marker.kind, marker.event = "read_marker", nil
+	local thread = {
+		start,
+		said("3", noon, "did anyone run a load test?"),
+		said("a", midnight - 60000, "not me"),
+		marker,
+		said("b", midnight + 60000, "me neither"),
+	}
+	on_message(t, "$3")
+	backend.use("matrix", {
+		timeline = function(params: any): any
+			return { items = if params.thread then thread else {} }
+		end,
+		["timeline.back"] = function(_: any): any
+			return { more = false }
+		end,
+	})
+	t:keys("alt-t")
+	t:wait(300)
+	local text = table.concat(t:draw(100, 30), "\n")
+	local at = 1
+	for _, next_up in
+		{
+			"─ 20 Oct[ 0-9]* ─",
+			"load test",
+			"─ 2 replies ─",
+			"not me",
+			"─ 21 Oct[ 0-9]* ─",
+			"Bea",
+			"me neither",
+		}
+	do
+		local from, to = string.find(text, next_up, at)
+		assert(from and to, `{next_up} in its place: {text}`)
+		at = to + 1
+	end
+	assert(not string.find(text, "1970", 1, true), "what has no time has no day: " .. text)
+end)
+
 test("scrolling a thread while its older replies come in is left alone", function(t)
 	local notify = fake()
 	on_message(t, "$3")

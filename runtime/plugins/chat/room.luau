@@ -441,10 +441,7 @@ function M.item_node(
 	preview: backend.Preview?,
 	answered: { name: string, text: string }?
 ): core.UiNode?
-	if item.kind == "day" then
-		local day = core.dates.day(os.date("%Y-%m-%d", item.at // 1000) :: string)
-		return ui.rule(string.upper(string.sub(day, 1, 1)) .. string.sub(day, 2), "message.day")
-	elseif item.kind == "read_marker" then
+	if item.kind == "read_marker" then
 		return ui.line({ ui.span("── new ──", "message.new") })
 	elseif item.kind == "start" then
 		return ui.line({ ui.span("The start of the room", "message.day") })
@@ -697,9 +694,7 @@ local function drawn(
 	local same, apart = follows(item, previous)
 	local seen = if preview then number_of(preview) else 0
 	local quoted = if answered then `{answered.name}: {answered.text}` else ""
-	-- "today" is yesterday a day later.
-	local today = if item.kind == "day" then core.dates.today() else ""
-	local version = `{number_of(item)}|{same}|{apart}|{looks}|{seen}|{today}|{quoted}`
+	local version = `{number_of(item)}|{same}|{apart}|{looks}|{seen}|{quoted}`
 	return ui.keyed(key, version, function()
 		return M.item_node(item, previous, in_thread, shown, preview, answered) or ui.column({})
 	end)
@@ -728,6 +723,31 @@ local function changes_line(run: { backend.Item }): core.UiNode
 	end)
 end
 
+-- The day `item` was sent, here where you read it.
+local function day_of(item: backend.Item): string
+	return os.date("%Y-%m-%d", item.at // 1000) :: string
+end
+
+-- The line over what was said on `date`.
+local function day_line(date: string): core.UiNode
+	local day = core.dates.day(date)
+	return ui.rule(string.upper(string.sub(day, 1, 1)) .. string.sub(day, 2), "message.day")
+end
+
+-- The line under what started a thread: how many replies are here.
+local function replies_line(r: Open): core.UiNode?
+	local replies = 0
+	for _, item in r.items do
+		if M.is_message(item) and item.event ~= r.thread then
+			replies += 1
+		end
+	end
+	if replies == 0 then
+		return nil
+	end
+	return ui.rule(if replies == 1 then "1 reply" else `{replies} replies`, "message.meta")
+end
+
 local function render(r: Open): core.UiNode
 	local parts: { core.UiNode } = {}
 	local top = bar(r)
@@ -735,7 +755,28 @@ local function render(r: Open): core.UiNode
 		table.insert(parts, top)
 		table.insert(parts, ui.gap())
 	end
+	local run: { backend.Item } = {}
+	local function flush()
+		if #run > 0 then
+			table.insert(parts, changes_line(run))
+			run = {}
+		end
+	end
 	local previous: backend.Item? = nil
+	-- A line goes over each day, whether the service marks them or not, and
+	-- one under what started a thread.
+	local day: string? = nil
+	local function on_day(item: backend.Item)
+		local date = day_of(item)
+		if date ~= day then
+			flush()
+			if day then
+				table.insert(parts, ui.gap())
+			end
+			table.insert(parts, day_line(date))
+			day, previous = date, nil
+		end
+	end
 	local first = r.first
 	local shown = first ~= nil
 	for _, item in r.items do
@@ -743,6 +784,7 @@ local function render(r: Open): core.UiNode
 	end
 	if shown then
 		local started = first :: backend.Item
+		on_day(started)
 		table.insert(parts, drawn(r, "first", started, nil, true, nil))
 		previous = first
 	end
@@ -753,14 +795,14 @@ local function render(r: Open): core.UiNode
 			by_event[item.event] = item
 		end
 	end
-	local run: { backend.Item } = {}
-	local function flush()
-		if #run > 0 then
-			table.insert(parts, changes_line(run))
-			run = {}
-		end
-	end
 	for _, item in r.items do
+		if item.kind == "day" then
+			continue
+		end
+		-- Where you stopped reading and where the room starts have no time.
+		if item.at > 0 then
+			on_day(item)
+		end
 		if item.kind == "change" then
 			table.insert(run, item)
 		else
@@ -772,6 +814,12 @@ local function render(r: Open): core.UiNode
 			)
 		end
 		previous = item
+		local replies = if r.thread and item.event == r.thread then replies_line(r) else nil
+		if replies then
+			table.insert(parts, ui.gap())
+			table.insert(parts, replies)
+			previous = nil
+		end
 	end
 	flush()
 	table.insert(parts, ui.gap())

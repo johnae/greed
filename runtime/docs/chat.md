@@ -32,8 +32,9 @@ messages, and on Matrix "seen by" says who has read up to where.
 
 Over the rooms, `jump to…` (or `alt-g`) goes to any room by name, and the
 title says how many accounts you have. In a room a line across marks each
-day, things happening in a row (joined, named the room, changed the topic)
-share one faint line, and replies are a chip beside the reactions.
+day (the days where you are), things happening in a row (joined, named the
+room, changed the topic) share one faint line, and replies are a chip beside
+the reactions.
 
 Each person's name has one of five colours, picked by who they are, the
 same in every room. Theme keys: `message.author.1` to `.5` (those
@@ -116,9 +117,10 @@ which isn't great, so `open as text` on `space .` puts the whole message
 in a buffer of its own where you can scroll sideways.
 
 A room shows each thread's first message with how many replies it has;
-the replies are in the thread. A thread opens at that first message, however long it
-is, with the cursor in the box so you can answer right away, and the row over the pane
-keeps saying what started it as you scroll. A reply to a message (Matrix) gets a line
+the replies are in the thread. However long it is, a thread opens at that
+first message, with how many replies there are under it and the cursor in
+the box so you can answer right away. The row over the pane keeps saying
+what started it as you scroll. A reply to a message (Matrix) gets a line
 above it saying what it answers, like `↳ Bea: lunch at noon?`.
 
 On Mattermost, a message starting with `/` runs a command, like `/away` or

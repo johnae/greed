@@ -782,6 +782,47 @@ async fn crew(server: &Server) -> Crew {
 }
 
 #[test]
+fn a_thread_reads_from_its_first_message_on() {
+    let Some(server) = Server::start("threads", &[]) else {
+        return;
+    };
+    server.user("anna", "Secret-pass1");
+    server.user("bea", "Secret-pass1");
+    run(async {
+        let Crew {
+            bea,
+            channel,
+            service,
+            account,
+            notices: _notices,
+            ..
+        } = crew(&server).await;
+        let lunch = bea
+            .post(
+                "posts",
+                &json!({ "channel_id": channel, "message": "lunch?" }),
+            )
+            .await;
+        let mut said = vec!["lunch?".to_string()];
+        for n in 1..6 {
+            let text = format!("reply {n}");
+            let reply = json!({ "channel_id": channel, "root_id": lunch["id"], "message": text });
+            bea.post("posts", &reply).await;
+            said.push(text);
+        }
+        let thread = json!({ "account": account, "room": channel, "thread": lunch["id"] });
+        let opened = call(&service, "timeline", thread).await;
+        let texts: Vec<&str> = opened["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["text"].as_str())
+            .collect();
+        assert_eq!(texts, said);
+    });
+}
+
+#[test]
 fn posts_for_you_are_alerts() {
     let Some(server) = Server::start("alerts", &[]) else {
         return;

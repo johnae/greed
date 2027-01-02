@@ -266,7 +266,7 @@ button.row:focus-visible, .project:focus-visible { outline-offset: -2px; }
 .transcript > .latest { position: sticky; bottom: 0; display: block; height: 40px; margin-top: -40px; }
 .transcript > .latest[hidden] { display: none; }
 /* What started a thread, over its replies, taking no room either. */
-.transcript > .pinned { position: sticky; top: -16px; z-index: 1; height: 0; }
+.transcript > .pinned { position: sticky; top: -16px; z-index: 2; height: 0; }
 .pinned .first {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -419,7 +419,7 @@ ul.plan { list-style: none; margin: 0; padding: 0; }
 .said .who { display: flex; gap: 10px; align-items: baseline; padding-right: 30px; }
 .said .who .name { font-weight: 650; }
 .said.mine .who .name { color: var(--you); }
-.said .when { font-size: 13px; color: var(--muted); }
+.said .when { font-size: 14px; color: var(--muted); }
 .said .when.problem { color: var(--failed); }
 .said .answers { margin: 0; padding-right: 30px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 15px; }
 .said .where { margin: 0; }
@@ -433,12 +433,17 @@ ul.plan { list-style: none; margin: 0; padding: 0; }
 .poll { list-style: none; margin: 0; padding: 0; }
 .aside { margin-top: 12px; font-size: 14px; color: var(--muted); }
 .aside + .aside { margin-top: 0; }
-.aside.day { margin-top: 22px; padding-bottom: 2px; border-bottom: 1px solid var(--rule); font-weight: 600; }
+/* A line with words in it. The day stays at the top while you read it. */
+.aside:is(.day, .replies) { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding-block: 6px; }
+.aside:is(.day, .replies)::before, .aside:is(.day, .replies)::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
+.aside.day { position: sticky; top: calc(var(--pinned, 0px) - 16px); z-index: 1; background: var(--bg); color: var(--text); font-weight: 600; }
+.aside.day:first-child { margin-top: 0; }
 .aside.new { color: var(--waiting); font-weight: 600; }
 .reactions, .offers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .reaction { min-height: 32px; padding: 0 10px; border: 0; border-radius: 16px; background: var(--high); font-size: 14px; line-height: 20px; }
 .reaction[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
 .offers { align-items: center; }
+.offers .when { width: 100%; }
 .offer { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; background: var(--high); font-size: 20px; }
 /* Faint beside each message until you reach for it; as big as a finger
    needs, over the space around it. */

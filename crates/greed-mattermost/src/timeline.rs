@@ -343,7 +343,8 @@ impl Mattermost {
     }
 
     /// Puts `item` in its place in a timeline, by id or by the post it
-    /// is, or at the end, and tells the client.
+    /// is, or by when it was sent, and tells the client. One from before
+    /// what a channel's timeline has so far is left to come with `back`.
     fn upsert(&self, account: &str, room: &str, thread: Option<&str>, item: Item) {
         let change = {
             let mut timelines = self.timelines.borrow_mut();
@@ -361,11 +362,20 @@ impl Mattermost {
                 items[at] = item.clone();
                 Change::Set { at, item }
             } else {
-                items.push(item.clone());
-                Change::Insert {
-                    at: items.len() - 1,
-                    item,
+                // What you're sending goes last, whatever the clock here says.
+                let at = if item.sending.is_some() {
+                    items.len()
+                } else {
+                    items
+                        .iter()
+                        .rposition(|it| it.at <= item.at)
+                        .map_or(0, |before| before + 1)
+                };
+                if at == 0 && thread.is_none() && items.iter().any(|it| it.sending.is_none()) {
+                    return;
                 }
+                items.insert(at, item.clone());
+                Change::Insert { at, item }
             }
         };
         self.tell(account, room, thread, &[change]);
@@ -492,7 +502,76 @@ fn media_of(file: &crate::api::File) -> Media {
 
 #[cfg(test)]
 mod tests {
-    use super::{emoji_name, emoji_shown};
+    use greed_chat::protocol::{Item, Sending};
+    use greed_chat::rpc;
+    use serde_json::json;
+
+    use super::{emoji_name, emoji_shown, key};
+    use crate::Mattermost;
+    use crate::api::Posts;
+
+    #[test]
+    fn a_thread_reads_oldest_first_however_the_server_orders_it() {
+        let posts: Posts = serde_json::from_value(json!({
+            "order": ["root", "third", "first", "second"],
+            "posts": {
+                "root": { "id": "root", "channel_id": "c", "user_id": "u", "create_at": 10 },
+                "first": { "id": "first", "channel_id": "c", "user_id": "u", "create_at": 20 },
+                "second": { "id": "second", "channel_id": "c", "user_id": "u", "create_at": 30 },
+                "third": { "id": "third", "channel_id": "c", "user_id": "u", "create_at": 40 },
+            },
+        }))
+        .unwrap();
+        let ids: Vec<String> = posts.oldest_first().into_iter().map(|p| p.id).collect();
+        assert_eq!(ids, ["root", "first", "second", "third"]);
+    }
+
+    #[test]
+    fn a_post_goes_where_its_time_puts_it() {
+        let (notifier, _notices) = rpc::notifier();
+        let service = Mattermost::new(std::env::temp_dir().join("greed-no-accounts"), notifier);
+        let item = |id: &str, at: i64| Item {
+            id: id.to_string(),
+            event: Some(id.to_string()),
+            at,
+            ..Item::default()
+        };
+        let sending = Item {
+            sending: Some(Sending::Sending),
+            ..item("mine", 1)
+        };
+        for (thread, expected) in [
+            (None, vec!["a", "late", "b", "c", "mine"]),
+            (Some("t"), vec!["old", "a", "late", "b", "c", "mine"]),
+        ] {
+            let kept = key("me", "room", thread);
+            service
+                .timelines
+                .borrow_mut()
+                .insert(kept.clone(), vec![item("a", 10), item("b", 30)]);
+            // "old" in the channel is from before what's been fetched.
+            for one in [item("c", 40), item("old", 5), item("late", 20)] {
+                service.upsert("me", "room", thread, one);
+            }
+            service.upsert("me", "room", thread, sending.clone());
+            // A clock that's ahead here doesn't hide what others write.
+            let alone = key("me", "alone", thread);
+            let ahead = Item {
+                at: 90,
+                ..sending.clone()
+            };
+            service
+                .timelines
+                .borrow_mut()
+                .insert(alone.clone(), vec![ahead]);
+            service.upsert("me", "alone", thread, item("theirs", 50));
+            assert_eq!(service.timelines.borrow()[&alone].len(), 2, "{thread:?}");
+
+            let timelines = service.timelines.borrow();
+            let ids: Vec<&str> = timelines[&kept].iter().map(|it| it.id.as_str()).collect();
+            assert_eq!(ids, expected, "{thread:?}");
+        }
+    }
 
     #[test]
     fn reactions_go_by_mattermost_s_names_and_show_as_emoji() {

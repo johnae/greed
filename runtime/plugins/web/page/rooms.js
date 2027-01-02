@@ -135,6 +135,16 @@ function day(at) {
   return new Date(at).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", ...(days > 300 && { year: "numeric" }) });
 }
 
+// The day and the time, whole.
+const moment = (at) => new Date(at).toLocaleString([], { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+// When `item` was sent: the time, and the day too where you point at it.
+function whenNode(item) {
+  const node = el("span", "when", time(item.at));
+  node.title = moment(item.at);
+  return node;
+}
+
 const ASIDE = ["day", "read_marker", "start", "change", "call"];
 const isMessage = (item) => !ASIDE.includes(item.kind);
 
@@ -247,7 +257,6 @@ function fileNode(event, media) {
 
 // Something that happened, on a line of its own.
 function asideNode(item) {
-  if (item.kind === "day") return el("li", "aside day", day(item.at));
   if (item.kind === "read_marker") return el("li", "aside new", "New");
   if (item.kind === "start") return el("li", "aside", "The start of the room");
   const node = el("li", "aside", `${time(item.at)}  ${item.kind === "call" ? `${visible(item.sender.name)} started a call` : visible(item.text)}`);
@@ -291,6 +300,7 @@ const openThread = (item) => openRoom({ ...room.place, thread: item.thread ?? it
 // What you can do with the message that's tapped.
 function offers(item) {
   const row = el("div", "offers");
+  row.append(el("span", "when", moment(item.at)));
   for (const key of QUICK) {
     const one = button("offer", key, () => react(item.event, key));
     one.setAttribute("aria-label", `React with ${key}`);
@@ -311,7 +321,7 @@ function messageNode(item, goesOn) {
   node.classList.toggle("mine", item.mine);
   if (!goesOn) {
     const head = el("div", "who");
-    head.append(el("span", "name", visible(item.sender.name)), el("span", "when", time(item.at)));
+    head.append(el("span", "name", visible(item.sender.name)), whenNode(item));
     node.append(head);
   }
   if (item.reply_to) {
@@ -359,10 +369,10 @@ function messageNode(item, goesOn) {
   return node;
 }
 
-// The element for item `i`, the one there was if it reads the same. One that
-// can't be drawn says so, and leaves the rest as it is.
-function nodeFor(item, i, before) {
-  const goesOn = isMessage(item) && follows(item, room.items[i - 1]);
+// The element for `item` after `previous`, the one there was if it reads the
+// same. One that can't be drawn says so, and leaves the rest as it is.
+function nodeFor(item, previous, before) {
+  const goesOn = isMessage(item) && follows(item, previous);
   const key = `${goesOn}|${room.chosen !== null && room.chosen === item.event}`;
   const had = before.get(item);
   if (had?.key === key) return had;
@@ -372,6 +382,38 @@ function nodeFor(item, i, before) {
     console.error(error);
     return { key, node: el("li", "aside", "This can't be shown here; it's in the editor.") };
   }
+}
+
+// Draws the items into `room.nodes`, and gives all there is to show: a line
+// over each day as it is where you read this, whether the service marks them
+// or not, and one under what started a thread.
+function draws() {
+  const { thread } = room.place;
+  const before = room.nodes;
+  const shown = [];
+  let previous = null;
+  let on = null;
+  room.nodes = new Map();
+  for (const item of room.items) {
+    if (item.kind === "day") continue;
+    const date = new Date(item.at).toDateString();
+    // Where you stopped reading and where the room starts have no time.
+    if (item.at > 0 && date !== on) {
+      shown.push(el("li", "aside day", day(item.at)));
+      on = date;
+      previous = null;
+    }
+    const one = nodeFor(item, previous, before);
+    room.nodes.set(item, one);
+    shown.push(one.node);
+    previous = item;
+    if (thread && item.event === thread) {
+      const replies = room.items.filter((other) => isMessage(other) && other !== item).length;
+      if (replies > 0) shown.push(el("li", "aside replies", replies === 1 ? "1 reply" : `${replies} replies`));
+      previous = null;
+    }
+  }
+  return shown;
 }
 
 function toEnd() {
@@ -390,9 +432,15 @@ function showFirst() {
   const thread = room?.place.thread;
   const first = thread && (room.items.find((item) => item.event === thread) ?? room.first);
   const node = first && room.nodes.get(first)?.node;
+  const view = $("said");
   pinned.hidden = !first || !room.loaded
-    || (node != null && node.getBoundingClientRect().bottom > $("said").getBoundingClientRect().top);
-  if (pinned.hidden || pinned.item === first) return;
+    || (node != null && node.getBoundingClientRect().bottom > view.getBoundingClientRect().top);
+  if (!pinned.hidden && pinned.item !== first) fillFirst(first, thread);
+  // The day you're at stays under it.
+  view.style.setProperty("--pinned", `${pinned.hidden ? 0 : pinned.firstElementChild.offsetHeight}px`);
+}
+
+function fillFirst(first, thread) {
   pinned.item = first;
   const go = button("first", null, () => seek(thread));
   const text = { deleted: "(deleted)", unreadable: "(can't be read here yet)" }[first.kind] ?? (first.text || first.media?.name || "");
@@ -413,11 +461,9 @@ function render() {
   const view = $("said");
   const stays = atEnd;
   const top = view.getBoundingClientRect().top;
-  const anchor = stays ? null : [...$("said-list").children].find((node) => node.getBoundingClientRect().bottom > top);
+  const anchor = stays ? null : [...$("said-list").children].find((node) => !node.matches(".day, .replies") && node.getBoundingClientRect().bottom > top);
   const was = anchor?.getBoundingClientRect().top;
-  const before = room.nodes;
-  room.nodes = new Map(room.items.map((item, i) => [item, nodeFor(item, i, before)]));
-  $("said-list").replaceChildren(...[...room.nodes.values()].map((one) => one.node));
+  $("said-list").replaceChildren(...draws());
   if (room.starts) view.scrollTop = 0;
   else if (stays) toEnd();
   else if (anchor?.isConnected) view.scrollTop += anchor.getBoundingClientRect().top - was;

@@ -163,9 +163,11 @@ Rooms with something for you come first (`◆`), then those with anything new,
 then the latest. "Find a room" looks through all of them. In a room you read
 and write as in the editor: Markdown, pictures, replies, reactions and
 threads. Tap `⋯` on a message to react to it, answer it or open its thread,
-and scroll up for what was said before. A thread starts at its first message,
-which stays at the top as you scroll (tap it to go back there), and `Latest ↓` goes to
-the end. Having a room open marks it as read.
+and scroll up for what was said before. Each day has a line over it, which
+stays at the top while you're in that day, and `⋯` says the whole date and
+time of a message. A thread starts at its first message, which stays at the
+top as you scroll (tap it to go back there), and `Latest ↓` goes to the end.
+Having a room open marks it as read.
 
 A video or a recording plays in the room: tap it, and it's fetched whole before it
 starts, up to 50 MB. Your browser has to know the format, so an iPhone's `.mov` may not
