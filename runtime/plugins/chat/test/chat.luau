@@ -1476,7 +1476,7 @@ test("search everywhere finds chat messages with in:chat", function(t)
 	)
 end)
 
-test("/ in the list searches every account; the message picked opens in its room", function(t)
+test("/ in the list searches every account; the message found opens in its room", function(t)
 	local notify = fake()
 	told(notify)
 	t:buffer("|x")
@@ -1493,18 +1493,6 @@ test("/ in the list searches every account; the message picked opens in its room
 	assert(r and r.room == "!plans:x", "the room opens")
 	local value = r.view:value_at(view:cursor())
 	assert(value and value.item.event == "$1", "on the message found")
-	assert(
-		string.find(
-			chat.search.label({
-				account = "matrix @anna:x",
-				room = "!plans:x",
-				room_name = "Plans",
-				item = value.item,
-			}),
-			"^Plans · Bea: lunch at noon%? · "
-		),
-		"how it reads"
-	)
 end)
 
 test("a reply found opens its thread, at the reply", function(t)
@@ -1552,8 +1540,121 @@ test("alt-s in a room searches only that room", function(t)
 	t:keys("enter")
 	t:wait(100)
 	local picked = greed.view():buffer():text()
-	assert(string.find(picked, "Anna: noon is fine", 1, true), picked)
+	assert(string.find(picked, "Anna  noon is fine", 1, true), picked)
 	assert(not string.find(picked, "Quiet", 1, true), "only this room's: " .. picked)
+end)
+
+-- Keeps two threads of Plans, one Anna wrote in and one she didn't.
+local function threads(notify: (method: string, params: any) -> ())
+	local function said(event: string, who: string, text: string, at: number, thread: string?): any
+		return {
+			room = "!plans:x",
+			room_name = "Plans",
+			event = event,
+			thread = thread,
+			sender = { id = `@{string.lower(who)}:x`, name = who },
+			at = 1792660000000 + at * 1000,
+			text = text,
+			mine = who == "Anna",
+			direct = false,
+		}
+	end
+	notify("messages", {
+		account = "@anna:x",
+		messages = {
+			said("$t1", "Bea", "who brings the tent?", 1),
+			said("$t2", "Anna", "I can", 2, "$t1"),
+			said("$t3", "Cal", "the tent needs pegs", 3, "$t1"),
+			said("$u1", "Cal", "broken lamp", 4),
+			said("$u2", "Bea", "mine too", 5, "$u1"),
+			said("$n1", "Cal", "see you there", 6),
+		},
+	})
+end
+
+test(
+	"Threads lists the threads you're in; enter reads one from its start, q comes back",
+	function(t)
+		threads(fake())
+		t:wait(50)
+		t:buffer("|x")
+		t:run("chat-threads")
+		t:wait(100)
+		local buffer = greed.view():buffer()
+		assert(buffer:kind() == "chat-found", buffer:kind())
+		local text = buffer:text()
+		assert(
+			string.find(text, "Bea  who brings the tent?  ↳ Cal: the tent needs pegs", 1, true),
+			text
+		)
+		assert(not string.find(text, "lamp", 1, true), "a thread of others: " .. text)
+		assert(not string.find(text, "see you", 1, true), "no thread: " .. text)
+		t:keys("enter")
+		t:wait(100)
+		local r = chat.rooms.of(greed.view():buffer())
+		assert(r and r.thread == "$t1", "the thread opens")
+		t:run("chat-close")
+		t:wait(50)
+		assert(greed.view():buffer() == buffer, "back to the threads")
+	end
+)
+
+test("q on what a room's search found goes to the rooms once that room is closed", function(t)
+	threads(fake())
+	t:wait(50)
+	on_message(t, "$1")
+	t:keys("alt-s")
+	t:type("pegs")
+	t:keys("enter")
+	t:wait(100)
+	t:keys("enter")
+	t:wait(100)
+	t:run("chat-close")
+	t:wait(50)
+	local found = greed.view():buffer()
+	assert(found:kind() == "chat-found", found:kind())
+	-- The room it was searched from closes.
+	for _, buffer in greed.buffers() do
+		if chat.rooms.of(buffer) then
+			buffer:close()
+		end
+	end
+	t:keys("q")
+	t:wait(50)
+	local kind = greed.view():buffer():kind()
+	assert(kind == "chat", kind)
+end)
+
+test("a search shows a thread once, with what started it", function(t)
+	threads(fake())
+	t:wait(50)
+	t:buffer("|x")
+	t:run("chat")
+	t:wait(50)
+	t:keys("/")
+	t:type("tent")
+	t:keys("enter")
+	t:wait(100)
+	local text = greed.view():buffer():text()
+	local _, times = string.gsub(text, "who brings the tent", "")
+	assert(times == 1, text)
+	assert(string.find(text, "(2)", 1, true), "how many were found: " .. text)
+end)
+
+test("the saved searches are over the rooms; enter shows what one finds", function(t)
+	threads(fake())
+	t:wait(50)
+	t:buffer("|x")
+	t:run("chat")
+	t:wait(50)
+	local view = greed.view()
+	local at = string.find(view:buffer():text(), "Threads", 1, true)
+	assert(at, view:buffer():text())
+	view:set_cursor(at - 1)
+	t:keys("enter")
+	t:wait(100)
+	local text = greed.view():buffer():text()
+	assert(string.find(text, "who brings the tent?", 1, true), text)
 end)
 
 test("the first link in a message, without what ends the sentence", function()

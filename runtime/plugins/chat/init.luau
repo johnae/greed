@@ -20,6 +20,7 @@ local accounts = require("@self/accounts")
 local encryption = require("@self/encryption")
 local alerts = require("@self/alerts")
 local search = require("@self/search")
+local found_page = require("@self/found")
 local index = require("@self/index")
 local join = require("@self/join")
 local room = require("@self/room")
@@ -33,6 +34,7 @@ M.backend = backend
 M.accounts = accounts
 M.alerts = alerts
 M.search = search
+M.found = found_page
 M.index = index
 M.join = join
 M.members = members
@@ -215,6 +217,25 @@ local function jump_line(): core.UiNode
 	})
 end
 
+-- The saved searches, a line each over the rooms; `search` is its value.
+local function search_lines(): core.UiNode
+	local lines: { core.UiNode } = {}
+	for _, saved in found_page.searches do
+		local function press()
+			found_page.show(saved, nil, greed.view())
+		end
+		local value = { search = saved }
+		table.insert(
+			lines,
+			ui.line({
+				{ text = " ≡ ", style = "ui.meta", value = value, press = press },
+				{ text = saved.name, value = value, press = press },
+			})
+		)
+	end
+	return ui.column(lines)
+end
+
 local function render_list(o: List): core.UiNode
 	local parts: { core.UiNode } = {}
 	if o.trouble then
@@ -241,6 +262,10 @@ local function render_list(o: List): core.UiNode
 	if #keys > 0 then
 		table.insert(parts, jump_line())
 		table.insert(parts, ui.gap())
+		if #found_page.searches > 0 then
+			table.insert(parts, search_lines())
+			table.insert(parts, ui.gap())
+		end
 	end
 	for _, key in keys do
 		local account = backend.accounts[key]
@@ -386,9 +411,10 @@ end)
 local function on_room(o: List, window: greed.View, left: { account: string, room: string }?)
 	local line = o.view:line_of(function(value: any): boolean
 		return value ~= nil
+			and value.room ~= nil
 			and (left == nil or (value.account == left.account and value.room.id == left.room))
 	end) or o.view:line_of(function(value: any): boolean
-		return value ~= nil
+		return value ~= nil and value.room ~= nil
 	end)
 	if line then
 		window:set_cursor(o.buffer:line_start(line))
@@ -423,7 +449,8 @@ local function new_list(): List
 		return render_list(o)
 	end, {}, {
 		key = function(value: any): string
-			return `{value.account} {value.room.id}`
+			local saved: found_page.Saved? = value.search
+			return if saved then `search {saved.name}` else `{value.account} {value.room.id}`
 		end,
 		draw = false,
 	})
@@ -766,14 +793,16 @@ greed.command({
 
 greed.command({
 	name = "chat-open",
-	doc = "In the list of rooms: open the room under the cursor, answer its invite, or offer a space's rooms",
+	doc = "In the list of rooms: open the room or saved search under the cursor, answer its invite, or offer a space's rooms",
 	run = function(ctx)
 		local o = list
 		if o == nil or o.buffer ~= ctx.buffer then
 			return
 		end
 		local value = o.view:value_at(ctx.view:cursor())
-		if value then
+		if value and value.search then
+			found_page.show(value.search, nil, ctx.view)
+		elseif value then
 			greed.spawn(M.enter, value.account, value.room, ctx.view)
 		end
 	end,
@@ -791,7 +820,7 @@ greed.command({
 			end)
 		elseif o and o.buffer == ctx.buffer then
 			local value = o.view:value_at(ctx.view:cursor())
-			if value then
+			if value and value.room then
 				greed.spawn(join.leave, value.account, value.room.id, value.room.name)
 			end
 		end
@@ -1084,7 +1113,8 @@ end
 --- account and the room.
 function M.listed_at(buffer: greed.Buffer, at: number): { account: string, room: backend.Room }?
 	local o = list
-	return if o and o.buffer == buffer then o.view:value_at(at) else nil
+	local value = if o and o.buffer == buffer then o.view:value_at(at) else nil
+	return if value and value.room then value else nil
 end
 
 --- Where room `room_id` of an account, or a message in it, opens

@@ -13,6 +13,7 @@ local accounts = require("./accounts")
 local index = require("./index")
 local room = require("./room")
 local search = require("./search")
+local found_page = require("./found")
 
 -- How many of a room's latest messages it relates to.
 local LATEST = 20
@@ -304,7 +305,7 @@ return function(chat: any)
 		end,
 		run = function(target: core.Target)
 			local listed: Listed = target.value
-			search.ask(greed.view(), { account = listed.account, room = listed.room.id })
+			found_page.ask(greed.view(), { account = listed.account, room = listed.room.id })
 		end,
 	})
 	core.actions.set_default("chat-room", "open")

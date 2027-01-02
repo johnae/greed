@@ -41,6 +41,8 @@ export type Open = {
 	--- It stays at the top while a thread's older replies come in, until you
 	--- scroll or send something.
 	starting: boolean,
+	--- What a search found, when it was opened from there, to go back to.
+	from: greed.Buffer?,
 	--- Who's writing in the room.
 	typing: { string },
 	--- When you last said you're writing, in seconds.
@@ -74,6 +76,9 @@ M.on_leave = function(_view: greed.View) end
 M.window_for = function(view: greed.View): greed.View
 	return view
 end
+
+--- Called when what a search found shows again (set by found.luau).
+M.on_return = function(_found: greed.Buffer) end
 
 -- Whether `r` is in front of someone: in a view here, with a client
 -- attached to see it. A room left open in a session nobody's attached to
@@ -320,6 +325,13 @@ end
 -- link with none), or nothing while it's asked.
 local previews: { [string]: { preview: backend.Preview? } } = {}
 
+--- Whether the service of account `key` can be asked what a link leads to,
+--- and you want to see it.
+function M.can_preview(key: string): boolean
+	local can = backend.can[(backend.split(key))]
+	return greed.option.get("chat-previews") == true and can ~= nil and can.previews == true
+end
+
 -- What `item`'s first link leads to: as it came with the message, or
 -- asked of a service that previews; nothing until it's come.
 local function link_preview(r: Open, item: backend.Item): backend.Preview?
@@ -327,10 +339,7 @@ local function link_preview(r: Open, item: backend.Item): backend.Preview?
 		return nil
 	elseif item.preview then
 		return item.preview
-	end
-	local service = backend.split(r.account)
-	local can = backend.can[service]
-	if not (can and can.previews) then
+	elseif not M.can_preview(r.account) then
 		return nil
 	end
 	local link = M.first_link(item.text)
@@ -963,6 +972,7 @@ function M.open(
 	end
 	local already = open[whole]
 	if already and already.buffer:valid() then
+		already.from = nil
 		target:show(already.buffer)
 		read_from(already, target)
 		if at then
@@ -1021,6 +1031,7 @@ function M.open(
 		typing = {},
 		first = nil,
 		starting = thread ~= nil and at == nil,
+		from = nil,
 		said_typing = -math.huge,
 		marked = -math.huge,
 	}
@@ -1622,7 +1633,7 @@ greed.command({
 
 greed.command({
 	name = "chat-close",
-	doc = "In a room: stop answering or changing; else back to the room from a thread, or to the list",
+	doc = "In a room: stop answering or changing; else back to what a search found, to the room from a thread, or to the list",
 	run = function(ctx)
 		local r = M.of(ctx.buffer)
 		if r == nil then
@@ -1640,7 +1651,10 @@ greed.command({
 		open[key_of(r.account, r.room, r.thread)] = nil
 		greed.spawn(backend.close_timeline, r.account, r.room, r.thread)
 		local room = if r.thread then open[key_of(r.account, r.room, nil)] else nil
-		if room and room.buffer:valid() then
+		if r.from and r.from:valid() then
+			ctx.view:show(r.from)
+			M.on_return(r.from)
+		elseif room and room.buffer:valid() then
 			ctx.view:show(room.buffer)
 		else
 			M.on_leave(ctx.view)

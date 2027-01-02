@@ -86,6 +86,9 @@ M.source = {
 		direct = function(m: Kept): boolean
 			return m.direct
 		end,
+		thread = function(m: Kept): boolean
+			return m.thread ~= nil
+		end,
 	},
 	text = function(m: Kept): string
 		return m.text
@@ -94,7 +97,7 @@ M.source = {
 	key = function(m: Kept): string
 		return m.key
 	end,
-	stored = { "mine", "direct" },
+	stored = { "mine", "direct", "thread" },
 } :: core.QuerySource
 
 -- The index, once it's opened, in the owner only.
@@ -264,10 +267,10 @@ local PAGES = 100
 -- Where the rooms caught up to the horizon are noted, by "account|room".
 -- A new name walks every room back once more, for messages a service now
 -- gives that it used to leave out (2: Mattermost's posts with attachments,
--- as webhooks send).
+-- as webhooks send) or to keep them anew (4: which are in a thread).
 local function caught_file(): string?
 	local data = greed.fs.dirs().data
-	return if data then `{data}/chat/caught-up-3.json` else nil
+	return if data then `{data}/chat/caught-up-4.json` else nil
 end
 
 local function caught(): { [string]: boolean }

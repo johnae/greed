@@ -87,6 +87,7 @@ usually the people you share a room with plus public profiles.
 | `space M w` | Write to someone |
 | `space M j` | Join a room |
 | `space M /` | Search messages |
+| `space M t` | The threads you take part in |
 
 | Key | In a room |
 | --- | --- |
@@ -103,7 +104,7 @@ usually the people you share a room with plus public profiles.
 | `alt-up` | fetch older messages |
 | `] m`, `[ m` | the next or previous message |
 | `tab`, `shift-tab` | the next or previous room in the bar over a room (the rooms you opened); `alt-1`…`alt-9` one of them |
-| `q`, `esc` | stop answering or changing; else back to the room, or to the list (the sidebar) |
+| `q`, `esc` | stop answering or changing; else back to what a search found, to the room, or to the list (the sidebar) |
 
 `space .` on a message offers the same, and copying what it says. In the
 list of rooms it's about the room under the cursor: open it, mark it read,
@@ -224,13 +225,33 @@ room after asking.
 ## Searching
 
 `/` in the list (or `:chat-search`) searches the messages of every account;
-`alt-s` in a room searches that room. What it finds comes newest first, and
-the message you pick opens in its room, older messages fetched until it
-shows. One in a thread opens there.
+`alt-s` in a room searches that room. What it finds is a page you read from,
+like the mail list: newest first, one row a thread, with what started it,
+who wrote last and how many messages were found. `enter` opens the message in
+its room or thread, older messages fetched until it shows, and `q` there
+comes back to what you found.
+
+**Threads** sits over your rooms, and `space M t` (or `:chat-threads`) goes
+there from anywhere: the threads you started or wrote in, the latest first.
+`enter` reads one from its first message. New replies show up while you're
+looking.
+
+It's a saved search, and you can keep your own next to it. `tab` and
+`shift-tab` go between them:
+
+```luau
+require("@chat").found.searches = {
+  { name = "Threads", query = "is:thread", yours = true },
+  { name = "Infra", query = "in:infra" },
+  { name = "From Bea", query = "from:bea is:direct" },
+}
+```
+
+`yours` leaves out the threads you're not in.
 
 It's the same search as mail's and your notes': words, and `from:bea`,
 `in:plans` (a room), `before:2026-10-01`, `is:mine`, `is:direct`,
-`"a phrase"`.
+`is:thread`, `"a phrase"`.
 
 The chat service keeps every message it sees to search, on this machine,
 in Greed's data folder: as they come, and each room's older ones fetched
