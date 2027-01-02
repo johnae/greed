@@ -87,13 +87,13 @@ export const list = () => [...hubs.values()].map((hub) => ({
   live: hub.signedIn,
   away: isAway(hub),
   problem: hub.problem,
-  // There's chat on it, which this device may not see.
-  hidden: hub.chat && hub.sees?.chat === false,
+  // What's on it that this device may not see.
+  hidden: ["chat", "mail"].filter((area) => hub[area] && hub.sees?.[area] === false),
 }));
 
 /**
  * Whether hub `id`, or without one any hub, lets this device see `area`:
- * "agents", "chat". An older hub, or one not heard from yet, shows its agents.
+ * "agents", "chat", "mail". An older hub, or one not heard from yet, shows its agents.
  */
 export function sees(area, id) {
   const all = id === undefined ? [...hubs.values()] : [hubs.get(id)].filter(Boolean);
@@ -144,6 +144,7 @@ function took(hub, message) {
     hub.problem = null;
     hub.sees = message.sees ?? null;
     hub.chat = message.chat === true;
+    hub.mail = message.mail === true;
   } else if (message.type === "status") {
     hub.status = tagged(hub.id, message);
     const called = message.machines.find((machine) => machine.here)?.name;

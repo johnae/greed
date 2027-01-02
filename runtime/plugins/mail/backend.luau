@@ -143,10 +143,11 @@ export type Backend = {
 		action: string,
 		tag: string?,
 		for_good: boolean?
-	) -> (number?, string?, number?),
+	) -> (number?, string?, number?, number?),
 	--- Undoes the last change, or takes back the mail just sent while it
-	--- waits: "changes" or "sent", or nil and why not.
-	undo: () -> (string?, string?),
+	--- waits: "changes" or "sent", or nil and why not. With `number`, as `act`
+	--- gives fourth, that change, whatever came after it.
+	undo: (number: number?) -> (string?, string?),
 	--- A reply to the message `key`, to everyone it went to with `all`.
 	draft: (key: string, all: boolean) -> (Draft?, string?),
 	--- The accounts, in mail.toml's order.
@@ -561,16 +562,16 @@ M.served = {
 		action: string,
 		tag: string?,
 		for_good: boolean?
-	): (number?, string?, number?)
+	): (number?, string?, number?, number?)
 		local done, err =
 			ask("act", { keys = keys, action = action, tag = tag, for_good = for_good })
 		if done == nil then
-			return nil, err, nil
+			return nil, err, nil, nil
 		end
-		return done.changed, nil, done.in_trash
+		return done.changed, nil, done.in_trash, done.undo
 	end,
-	undo = function(): (string?, string?)
-		local done, err = ask("undo", {})
+	undo = function(number: number?): (string?, string?)
+		local done, err = ask("undo", { number = number })
 		return if done then done.undone else nil, err
 	end,
 	draft = function(key: string, all: boolean): (Draft?, string?)

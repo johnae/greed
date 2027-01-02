@@ -4,6 +4,7 @@ local core = require("@core")
 local hub = require("@hub")
 local web = require("@web")
 local chat = require("@chat")
+local mail = require("@mail")
 
 -- What the page was sent, by connection, and which connections were
 -- closed, while `run` goes.
@@ -450,7 +451,8 @@ test(":web-devices changes what a device may see, and lets it go", function(t)
 	t:run("web-devices")
 	shows("phone  sees agents and chat,")
 	t:keys("enter")
-	t:keys("down down enter")
+	shows("Let it see your mail")
+	t:keys("down down down enter")
 	t:keys("y")
 	t:wait_for(function()
 		return #web.devices.list() == 0
@@ -1454,13 +1456,13 @@ test("a video in a room comes in pieces, and links say where they lead", functio
 			return { url = params.url, title = "Plots of land" }
 		end,
 	}, { "previews" })
-	local media, most, size = chat.backend.media, web.rooms.FILE_MOST, web.rooms.PIECE
+	local media, most, size = chat.backend.media, web.pieces.MOST, web.pieces.PIECE
 	local fetched = 0
 	chat.backend.media = function(_, params): (string?, string?)
 		fetched += 1
 		return if params.event == "$big" then string.rep("x", 30) else "a whole video", nil
 	end
-	web.rooms.FILE_MOST, web.rooms.PIECE = 20, 8
+	web.pieces.MOST, web.pieces.PIECE = 20, 8
 	local ok, err = pcall(function()
 		captured(function(sent)
 			local device, token = web.devices.pair(web.devices.code(), "phone")
@@ -1490,7 +1492,7 @@ test("a video in a room comes in pieces, and links say where they lead", functio
 		end)
 	end)
 	greed.option.set("chat-previews", true)
-	chat.backend.media, web.rooms.FILE_MOST, web.rooms.PIECE = media, most, size
+	chat.backend.media, web.pieces.MOST, web.pieces.PIECE = media, most, size
 	chat.backend.reset()
 	assert(ok, tostring(err))
 end)
@@ -1954,5 +1956,202 @@ test("the page gets what the assistant has, and has it do only what it offers", 
 		end)
 	end)
 	faked.sessions, assistant.call = sessions, call
+	assert(ok, tostring(err))
+end)
+
+-- Mail of one thread of two messages and one of its own; what's asked of it
+-- goes in `asked`. Gives the way to say the mail changed.
+local function fake_mail(asked: { any }, file: string?): () -> ()
+	local function one(key: string, thread: string, more: { [string]: any }): any
+		local made: { [string]: any } = {
+			key = key,
+			thread = thread,
+			from = "Bea Berg <bea@example.com>",
+			to = "me@example.com",
+			cc = "",
+			subject = "Plots",
+			date = "2026-12-29T22:36:00+01:00",
+			unread = false,
+			flagged = false,
+			tags = { "INBOX" },
+			attachments = {},
+			complete = true,
+			html = false,
+			text = "",
+		}
+		for name, value in more do
+			made[name] = value
+		end
+		return made
+	end
+	local quote = "> a\n> b\n> c\n> d\n"
+	local all = {
+		one("m:1", "t:1", { unread = true, text = `yes\n\nOn Tuesday, I wrote:\n{quote}bye` }),
+		one("m:2", "t:1", { from = "me@example.com", text = "plots?" }),
+		one("m:3", "t:3", {
+			subject = "News",
+			html = true,
+			attachments = { { name = "a.pdf", mime = "application/pdf", size = 12 } },
+		}),
+	}
+	return mail.backend.use({
+		search = function(parsed: any): ({ string }?, string?)
+			table.insert(asked, { method = "search", limit = parsed.view.limit })
+			local keys = { "m:1", "m:2", "m:3" }
+			return table.move(keys, 1, math.min(#keys, parsed.view.limit), 1, {}), nil
+		end,
+		summaries = function(keys: { string }): any
+			local out = {}
+			for _, m in all do
+				if table.find(keys, m.key) then
+					table.insert(out, m)
+				end
+			end
+			return out
+		end,
+		thread = function(key: string): any
+			local messages = {}
+			for i = #all, 1, -1 do
+				if all[i].key == key or all[i].thread == key or (key == "m:1" and i == 2) then
+					table.insert(messages, all[i])
+				end
+			end
+			local first = messages[1]
+			return if first
+				then { key = first.thread, subject = first.subject, messages = messages }
+				else nil
+		end,
+		find = function(id: string): string?
+			return if id == "abc@example.com" then "m:3" else nil
+		end,
+		render = function(_: string, _: number): any
+			return {
+				lines = {
+					{ { text = "Read " }, { text = "on", style = "link", link = 0 } },
+					{ { text = `a{string.rep(" ", 300)}b` } },
+					{ { text = "far", style = "link", link = 1 } },
+				},
+				links = { "https://example.com/x", `https://example.com/{string.rep("x", 5000)}` },
+			}
+		end,
+		act = function(keys: { string }, action: string): (number?, string?, number?, number?)
+			table.insert(asked, { method = action, keys = keys })
+			return #keys, nil, nil, 41
+		end,
+		undo = function(number: number?): string?
+			return if number == 41 then "changes" else nil
+		end,
+		sync = function() end,
+		attachment = function(_: string, _: number): (string?, string?)
+			return file, if file then nil else "it didn't come"
+		end,
+	} :: any)
+end
+
+test("the mail shows on a device that may see it: a list, a thread, and what it does", function(t)
+	web.devices.dirs.data = t:tempdir()
+	local there = mail.backend.configured
+	local asked: { any } = {}
+	local file = `{t:tempdir()}/a.pdf`
+	assert(greed.fs.write(file, "hello, \xffages"))
+	local changed = fake_mail(asked, file)
+	mail.backend.configured = function(): boolean
+		return true
+	end
+	local most, size = web.pieces.MOST, web.pieces.PIECE
+	local ok, err = pcall(function()
+		captured(function(sent)
+			local function last(n: number, type: string): any
+				for i = #(sent[n] or {}), 1, -1 do
+					if sent[n][i].type == type then
+						return sent[n][i]
+					end
+				end
+				return nil
+			end
+			local function ask(n: number, what: string, more: { [string]: any }?): any
+				local one: { [string]: any } = { type = "mail", n = 7, what = what }
+				for key, value in more or {} :: { [string]: any } do
+					one[key] = value
+				end
+				web.receive(n, message(one))
+				return last(n, "mail")
+			end
+			for n, sees in { true, false } do
+				local device, token = web.devices.pair(web.devices.code(), `phone {n}`)
+				assert(device and token)
+				if sees then
+					assert(web.devices.let_see(device.id, "mail", true))
+				end
+				web.receive(n, message({ type = "hello", token = token }))
+			end
+			t:wait_for(function()
+				return last(1, "mails") ~= nil
+			end)
+			assert(last(1, "mails").searches[1].name == "Inbox")
+			assert(last(2, "welcome").mail == true and last(2, "welcome").sees.mail == false)
+			assert(ask(2, "list") == nil and last(2, "error").kind == "not-allowed")
+			assert(last(2, "mails") == nil, "the other hears nothing of it")
+
+			local listed = ask(1, "list", { query = "in:inbox", most = 2 }).got
+			assert(#listed.rows == 1 and listed.more == true, greed.json.encode(listed))
+			local row = listed.rows[1]
+			assert(row.from == "Bea Berg" and row.unread and #row.found == 2, "a row a thread")
+			assert(#ask(1, "list", { query = "in:inbox" }).got.rows == 2)
+			assert(ask(1, "list", { query = "date:nonsense" }).why, "says why a search won't read")
+
+			table.clear(asked)
+			local thread = ask(1, "read", { key = "t:1" }).got
+			assert(#thread.messages == 2 and thread.messages[1].key == "m:2", "oldest first")
+			local parts = thread.messages[2].parts
+			assert(#parts == 3 and parts[2].quoted and not parts[3].quoted, "quotes come apart")
+			assert(parts[1].lines[1] == "yes" and parts[3].lines[1] == "bye")
+			assert(asked[1].method == "read" and asked[1].keys[1] == "t:1", "read is read")
+
+			-- By its Message-ID, as notes have it, and HTML as it reads.
+			local news = ask(1, "read", { key = "abc@example.com" }).got
+			local line = news.messages[1].parts[1].lines[1]
+			assert(line[2].link == "https://example.com/x" and line[2].text == "on")
+			assert(news.messages[1].parts[1].lines[2] == "a   b", "columns come closer")
+			assert(news.messages[1].parts[1].lines[3][1].link == nil, "no endless links")
+			assert(ask(1, "read", { key = "gone" }).why)
+			local longest = web.mails.LONGEST
+			web.mails.LONGEST = 5
+			assert(ask(1, "read", { key = "m:1" }).got.messages[2].cut == true)
+			-- What a link leads to counts too.
+			web.mails.LONGEST = 20
+			assert(ask(1, "read", { key = "m:3" }).got.messages[1].cut == true)
+			web.mails.LONGEST = longest
+
+			table.clear(asked)
+			local archived = ask(1, "act", { keys = { "m:1" }, action = "archive" }).got
+			assert(archived.changed == 1)
+			assert(asked[1].method == "archive" and asked[1].keys[1] == "m:1")
+			assert(ask(1, "undo", { undo = archived.undo }).got == "changes")
+			assert(ask(1, "undo").why, "only a change it made")
+			assert(ask(1, "act", { keys = { "m:1" }, action = "tag" }).why)
+			assert(ask(1, "act", { keys = {}, action = "archive" }).why)
+			assert(ask(1, "send", { to = "x" }).why == "Greed doesn't know that")
+			assert(#asked == 1, "nothing else is done")
+
+			web.pieces.PIECE = 8
+			local piece = ask(1, "file", { key = "m:3", index = 0, from = 0 }).got
+			assert(piece.size == 12 and greed.base64.decode(piece.data) == "hello, \xff")
+			piece = ask(1, "file", { key = "m:3", index = 0, from = 8 }).got
+			assert(greed.base64.decode(piece.data) == "ages")
+			web.pieces.MOST = 4
+			assert(ask(1, "file", { key = "m:3", index = 0, from = 0 }).why)
+
+			-- New mail is told once for a burst of changes.
+			local heard = #sent[1]
+			changed()
+			changed()
+			t:wait(500)
+			assert(#sent[1] == heard + 1 and sent[1][#sent[1]].type == "mails")
+		end)
+	end)
+	web.pieces.MOST, web.pieces.PIECE = most, size
+	mail.backend.configured = there
+	mail.backend.use(nil)
 	assert(ok, tostring(err))
 end)

@@ -21,6 +21,8 @@ local anywhere = require("@self/anywhere")
 local devices = require("@self/devices")
 local push = require("@self/push")
 local rooms = require("@self/rooms")
+local mails = require("@self/mails")
+local pieces = require("@self/pieces")
 local todos = require("@self/todos")
 
 local ui = core.ui
@@ -31,6 +33,8 @@ M.anywhere = anywhere
 M.devices = devices
 M.push = push
 M.rooms = rooms
+M.mails = mails
+M.pieces = pieces
 M.todos = todos
 
 agent.private_file(devices.file)
@@ -144,18 +148,23 @@ function M.closed(connection: number)
 	rooms.closed(connection)
 end
 
-rooms.page = {
-	send = send,
-	connections = function(): { number }
-		local out: { number } = {}
-		for connection, device in signed do
-			if devices.sees(device, "chat") then
-				table.insert(out, connection)
+-- How what's in `area` reaches the connections that may see it.
+local function page_of(area: string)
+	return {
+		send = send,
+		connections = function(): { number }
+			local out: { number } = {}
+			for connection, device in signed do
+				if devices.sees(device, area) then
+					table.insert(out, connection)
+				end
 			end
-		end
-		return out
-	end,
-}
+			return out
+		end,
+	}
+end
+rooms.page = page_of("chat")
+mails.page = page_of("mail")
 
 -- A device as the page hears about it: whether it takes push messages, and
 -- the key the browser needs to take them.
@@ -629,6 +638,9 @@ local function signed_in(connection: number, device: devices.Device)
 	update()
 	if signed[connection] and devices.sees(device, "chat") then
 		greed.spawn(rooms.welcome)
+	end
+	if signed[connection] and devices.sees(device, "mail") then
+		greed.spawn(mails.welcome)
 	end
 end
 
@@ -1128,6 +1140,8 @@ local function greeting(type: string, device: devices.Device): { [string]: any }
 		themes = true,
 		-- Whether there's chat on this machine, which it may see or not.
 		chat = rooms.there(),
+		-- And whether there's mail.
+		mail = mails.there(),
 		-- And what this machine's assistant is called, which it can ask.
 		assistant = if devices.sees(device, "agents") then assistant.name() else nil,
 	}
@@ -1137,6 +1151,7 @@ end
 -- `devices.AREAS` or "any"; the agents for a type that isn't here.
 local NEEDS: { [string]: string } = {
 	chat = "chat",
+	mail = "mail",
 	themes = "any",
 	visible = "any",
 	subscribe = "any",
@@ -1221,6 +1236,8 @@ function M.receive(connection: number, text: string)
 		send(connection, { type = "themes", themes = greed.json.array(M.themes()) })
 	elseif message.type == "chat" then
 		rooms.asked(connection, message)
+	elseif message.type == "mail" then
+		mails.asked(connection, message)
 	elseif message.type == "assistant" then
 		M.assist(connection, message)
 	elseif message.type == "new" then

@@ -306,7 +306,7 @@ local function fake()
 			action: string,
 			tag: string?,
 			for_good: boolean?
-		): (number?, string?, number?)
+		): (number?, string?, number?, number?)
 			local hits: { Fake } = {}
 			for _, m in now do
 				if table.find(keys, m.key) or table.find(keys, m.thread) then
@@ -319,7 +319,7 @@ local function fake()
 					in_trash += if table.find(m.tags, "Trash") then 1 else 0
 				end
 				if in_trash > 0 then
-					return 0, nil, in_trash
+					return 0, nil, in_trash, nil
 				end
 			end
 			before = copy(now)
@@ -330,7 +330,7 @@ local function fake()
 				ACTIONS[action](m, tag)
 			end
 			changed()
-			return #keys, nil, nil
+			return #keys, nil, nil, nil
 		end,
 		undo = function(): (string?, string?)
 			if sending then

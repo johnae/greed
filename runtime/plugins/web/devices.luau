@@ -13,6 +13,7 @@ local M = {}
 M.AREAS = {
 	{ name = "agents", what = "your agents, assistant and todos", first = true },
 	{ name = "chat", what = "your chat", first = false },
+	{ name = "mail", what = "your mail", first = false },
 }
 
 --- A paired device: its name as it said it, when it was paired and last

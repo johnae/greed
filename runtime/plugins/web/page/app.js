@@ -1,7 +1,7 @@
 // The web page: connects to your machines (hubs.js) and shows your
 // assistants, your agents on every machine, your chat, your todos, and the
-// machines. Opening an agent is chat.js, starting one start.js, and a room
-// of your chat rooms.js.
+// machines. Opening an agent is chat.js, starting one start.js, a room of
+// your chat rooms.js, and your mail mail.js.
 
 import * as asks from "./asks.js";
 import * as assistant from "./assistant.js";
@@ -10,6 +10,7 @@ import * as chat from "./chat.js";
 import { $, ago, basename, button, el, mark, onMachine, refill, tell, tilde } from "./dom.js";
 import { pairingOf } from "./connect.js";
 import * as hubs from "./hubs.js";
+import * as mail from "./mail.js";
 import * as paper from "./paper.js";
 import * as push from "./push.js";
 import * as rooms from "./rooms.js";
@@ -32,7 +33,7 @@ function deviceName() {
 function showLink(machines) {
   const all = hubs.list();
   const live = all.filter((hub) => hub.live);
-  const at = chat.current() ? hubs.hubOf(chat.current()) : rooms.hub();
+  const at = chat.current() ? hubs.hubOf(chat.current()) : rooms.hub() ?? mail.hub();
   const open = at && all.find((hub) => hub.id === at);
   const there = open ? open.live : live.length > 0;
   let text = "reconnecting";
@@ -94,7 +95,10 @@ function pairedRow({ id, name, live, away, problem, hidden }) {
   const item = el("li", "session paired");
   item.append(el("span", "name", name));
   item.append(el("span", "where", problem || (live ? "connected" : away ? "out of reach, trying again" : "connecting")));
-  if (hidden) item.append(el("span", "where", "Its chat isn't shown here. Turn it on with :web-devices there."));
+  if (hidden.length > 0) {
+    const what = hidden.length > 1 ? `${hidden.join(" and ")} aren't` : `${hidden[0]} isn't`;
+    item.append(el("span", "where", `Its ${what} shown here. Turn it on with :web-devices there.`));
+  }
   const forget = button("quiet-button", "Forget", () => {
     if (!confirm(`Forget ${name}? This page shows it again once you pair it with :web-pair there.`)) return;
     push.forget(id);
@@ -113,12 +117,14 @@ function render() {
   calls.linked(paired);
   assistant.linked(paired);
   rooms.linked(paired);
+  mail.linked(paired);
   if (paired.length === 0) {
     if (document.body.dataset.view !== "pair") showPairing();
     return;
   }
   todos.draw();
   rooms.draw();
+  mail.draw();
   // Nothing to show until one said what it has.
   if (machines.length === 0) return;
   const { view } = document.body.dataset;
@@ -201,7 +207,7 @@ function render() {
 let arrived = false;
 let from = null;
 
-const home = () => (assistant.there() ? "assistant" : hubs.sees("agents") ? "agents" : rooms.there() ? "rooms" : "machines");
+const home = () => (assistant.there() ? "assistant" : hubs.sees("agents") ? "agents" : rooms.there() ? "rooms" : mail.there() ? "mail" : "machines");
 
 // The views there's something for, by what your machines let this device see.
 function showTabs() {
@@ -211,6 +217,7 @@ function showTabs() {
     document.querySelector(`.tab[data-view="${view}"]`).hidden = hidden;
   }
   for (const id of ["rooms", "rooms-tab"]) $(id).hidden = !rooms.there();
+  for (const id of ["mail", "mail-tab"]) $(id).hidden = !mail.there();
 }
 
 function show(view) {
@@ -221,23 +228,28 @@ function show(view) {
   }
 }
 
-// What's open beside the lists, or over them on a phone: an agent or a room.
-const opened = () => chat.current() ?? rooms.current();
-const keyIn = (state) => state?.agent ?? (state?.room && rooms.keyOf(state.room));
+// What's open beside the lists, or over them on a phone: an agent, a
+// room or a thread of mail.
+const opened = () => chat.current() ?? rooms.current() ?? mail.current();
+const keyIn = (state) => state?.agent ?? (state?.room ? rooms.keyOf(state.room) : state?.mail && mail.keyOf(state.mail));
 
-// Shows the agent or the room the step `state` is at.
+// Leaves what's open.
+function leave() {
+  for (const part of [chat, rooms, mail]) part.close();
+}
+
+// Shows what the step `state` is at.
 function enter(state) {
-  if (state.room) {
-    chat.close();
-    rooms.open(state.room);
-  } else {
-    rooms.close();
-    chat.open(state.agent, state.about);
-  }
+  // One agent makes way for another by itself.
+  if (!(state.agent && chat.current())) leave();
+  if (state.room) rooms.open(state.room);
+  else if (state.mail) mail.open(state.mail);
+  else chat.open(state.agent, state.about);
 }
 
 const openAgent = (key, about) => go({ agent: key, about });
 const openRoom = (room) => go({ room });
+const openMail = (place) => go({ mail: place });
 
 // `linked`: from a link in what's open, which one step back shows again.
 function go(state, linked) {
@@ -261,14 +273,21 @@ function go(state, linked) {
   render();
 }
 
-// Opens the message, or the room, a link names.
-async function openSaid(hub, key) {
-  const room = await rooms.locate(hub, ...key.split("|"));
-  // A report over the page comes back with one step back.
+// Opens what a link names. A report over the page comes back with one step
+// back.
+function follow(state) {
   const reading = assistant.at();
   if (reading && !sheet) history.replaceState({ ...history.state, reading }, "");
   paper.clear();
-  go({ room }, true);
+  go(state, true);
+}
+
+// Opens the message, or the room, a link names.
+const openSaid = async (hub, key) => follow({ room: await rooms.locate(hub, ...key.split("|")) });
+
+function openLetter(hub, key) {
+  if (!hubs.sees("mail", hub)) throw new Error("This device may not see your mail. Turn it on with :web-devices there.");
+  follow({ mail: { hub, key } });
 }
 
 // The hub of the machine that said what `node` is in.
@@ -298,7 +317,7 @@ function setSheet(open) {
   // What's behind it takes no keys; a tap there closes it. It stays so for a
   // moment after, or a second tap on a row could answer the question under it.
   const inert = () => {
-    for (const id of ["chat", "room"]) $(id).inert = sheet;
+    for (const id of ["chat", "room", "letter"]) $(id).inert = sheet;
   };
   if (open) inert();
   else setTimeout(inert, INERT_AFTER);
@@ -336,7 +355,7 @@ $("chat-state").addEventListener("click", () => {
     closeSheet();
     return;
   }
-  const [view, id] = rooms.current() ? ["rooms", "room-list"]
+  const [view, id] = rooms.current() ? ["rooms", "room-list"] : mail.current() ? ["mail", "mail-list"]
     : talksNow() ? ["assistant", "talk-list"] : ["agents", "agent-list"];
   raise(view);
   const list = $(id);
@@ -365,8 +384,7 @@ function step(state) {
   if (!keyIn(state)) {
     // Whatever was looked at in the sheet, a phone goes back to the list.
     if (opened() && !wide.matches) show(from ?? home());
-    chat.close();
-    rooms.close();
+    leave();
   } else if (!opened() || (!state.sheet && keyIn(state) !== opened())) {
     // The sheet comes up over what's open now, also when another was picked
     // in it since.
@@ -407,7 +425,7 @@ setInterval(() => {
 // What the hubs say -------------------------------------------------------
 
 function heard(message) {
-  if (rooms.heard(message)) {
+  if (rooms.heard(message) || mail.heard(message)) {
     render();
     return;
   }
@@ -418,6 +436,7 @@ function heard(message) {
     assistant.welcomed(hub, message);
     chat.welcomed(hub, message);
     rooms.welcomed(hub);
+    mail.welcomed(hub);
     themes.welcomed(hub, message);
     hubs.send({ type: "visible", visible: isShown(), hub });
     if (hubs.sees("agents", hub)) {
@@ -462,9 +481,11 @@ chat.setup(hubs.send, openAgent);
 assistant.setup(hubs.send, openAgent, () => raise("assistant"));
 start.setup(hubs.send, hubs.sendAll, openAgent);
 rooms.setup(openRoom, render);
+mail.setup(openMail, render);
 things.setup({
   "chat-message": openSaid,
   "chat-room": openSaid,
+  mail: openLetter,
   report: (hub, key) => assistant.read(hub, "report", key),
   job: (hub, key) => assistant.read(hub, "job", key),
 }, hubAt);

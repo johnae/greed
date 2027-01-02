@@ -149,6 +149,9 @@ export function keep(name, value) {
   }
 }
 
+/** A list as a hub passes it on, where an empty one may come as `{}`. */
+export const some = (list) => (Array.isArray(list) ? list : []);
+
 /** The last part of a path. */
 export const basename = (path) => path.replace(/\/+$/, "").split("/").pop() || path;
 

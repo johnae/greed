@@ -8,8 +8,8 @@ your own Greed, only to devices you paired.
 
 The line at the bottom is Greed's status line: it takes you to your
 [assistant](#your-assistant), your agents, your [chat](#your-chat), your
-todos and the machines. With an agent open it says how the agent is doing
-(`working`, `asks you`, `idle` or `failed`), its project, how many
+[mail](#your-mail), your todos and the machines. With an agent open it says
+how the agent is doing (`working`, `asks you`, `idle` or `failed`), its project, how many
 others wait for you (`◆ 2`) and the machine. The agent's name is at the
 top. Tap how it's doing and your agents, todos and machines come up over
 the chat: pick another agent, or tap outside, press `esc` or go back to
@@ -45,7 +45,7 @@ you get to look again. The button only shows when that machine's Greed is new en
 
 Links in a report or an answer go to what they're about. A chat message opens in its room,
 if this device may [see your chat](#your-chat), and back brings the report up again. Mail
-isn't on the page yet, so those you open in Greed.
+opens the same way, if the device may [see that](#your-mail).
 
 Tap a job to see what it did lately, pause it or have it look now. `Change it` starts
 a message for you to finish.
@@ -181,6 +181,26 @@ It's new, so some things are still only in the editor: changing or deleting
 what you wrote, sending files, opening other files, voting in
 polls, invites and searching messages.
 
+## Your mail
+
+If you use Greed's [mail](mail.md), you can read it on the page too. It's off until you
+say which devices may see it: run `:web-devices`, pick the device, and then "Let it see
+your mail".
+
+Your saved searches are at the top, Inbox first, and the box searches all of your mail with
+the same words as the editor: `from:anna`, `is:unread`, `in:inbox`. Tap a thread to read
+it. The newest message and the unread ones are open, the rest fold to a line, and so does
+quoted text. Opening a thread marks it as read.
+
+Under it are `Archive`, `Trash`, `Mark unread` and `Flag`. Archive and Trash take you back
+to the list, with an `Undo` for ten seconds. Nothing is deleted for good from the page.
+
+Mail shows as text, and nothing in it is loaded from anywhere, so a sender can't tell that
+you read it. If a link's text names one site and the link goes to another, the page says
+where it really goes. Tap an attachment to save it, up to 50 MB.
+
+You can't write or reply from the page yet.
+
 ## Todos
 
 The page lists the open todos in your notes (and the hub session's
@@ -246,7 +266,7 @@ as an app.
 ## Who sees what
 
 The page is served by the hub session on your machine. Everything it shows
-(agents, transcripts, todos, docs, images) comes from there, and only to
+(agents, transcripts, todos, chat, mail, docs, images) comes from there, and only to
 devices you paired.
 
 - From anywhere, it's encrypted end to end between the phone and your
@@ -348,14 +368,14 @@ tried on many phones yet.
 | `:web-pair` | Pair a phone or browser |
 | `:web-devices` | The paired devices, what each may see and when it was last seen; pick one to change that or let it go |
 
-A new device sees your agents, your assistant and your todos. Your chat is
-off until you turn it on for that device in `:web-devices`, and you can turn
-the agents off too. Greed checks this on your machine, whatever the page
+A new device sees your agents, your assistant and your todos. Your chat and
+your mail are off until you turn them on for that device in `:web-devices`, and
+you can turn the agents off too. Greed checks this on your machine, whatever the page
 asks for. A device you change connects again by itself and shows what it may
 see now.
 
 One thing to keep in mind: a device that sees your agents can ask one of
-them to read your chat or mail. So turning chat off for it hides the chat,
+them to read your chat or mail. So turning chat or mail off for it hides it,
 but it doesn't keep it from someone who has the phone. Turn the agents off
 too for that, or let the device go.
 

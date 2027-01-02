@@ -1,5 +1,5 @@
 // Questions to a hub that it answers once, told apart by a number: what its
-// assistant is asked, and its chat.
+// assistant is asked, its chat and its mail.
 
 let send = null;
 // What's asked of a hub and not answered yet, by its number.
@@ -28,7 +28,7 @@ export function linked(hubs) {
 
 /** Handles an answer; false for anything else. */
 export function heard(message) {
-  if (message.type !== "assistant" && message.type !== "chat") return false;
+  if (!["assistant", "chat", "mail"].includes(message.type)) return false;
   const one = asked.get(message.n);
   // Only the one asked answers.
   if (one?.hub !== message.hub) return true;

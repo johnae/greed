@@ -5,6 +5,7 @@
 
 local greed = require("@greed")
 local chat = require("@chat")
+local pieces = require("./pieces")
 
 local backend = chat.backend
 
@@ -29,11 +30,6 @@ M.PICTURE_MOST = 20 * 1024 * 1024
 
 --- Makes a picture a JPEG at most so large; tests put their own in.
 M.jpeg = greed.image.jpeg
-
---- The biggest video or recording played on the page, and how much of one
---- goes at a time, in bytes.
-M.FILE_MOST = 50 * 1024 * 1024
-M.PIECE = 512 * 1024
 
 -- The room, or with `thread` the thread in it, a connection has open.
 -- Changes go to it once it has what was there (`ready`), and before that into
@@ -276,38 +272,6 @@ local function picture(one: Open, event: string, longest: number): (any, string?
 	return nil, trouble
 end
 
--- The file message `event` carries in `one`, fetched unless it's being sent.
-local function file_of(one: Open, event: string): (string?, string?)
-	local kept = one.files[event]
-	if kept then
-		return kept, nil
-	end
-	local service, id = backend.split(one.account)
-	local params = { account = id, room = one.room, event = event, thumbnail = false }
-	local bytes, why = backend.media(service, params)
-	if bytes and #bytes > M.FILE_MOST then
-		return nil, `it's over {M.FILE_MOST // (1024 * 1024)} MB`
-	end
-	return bytes, why
-end
-
--- The piece of it from byte `from`, and the size of it all.
-local function piece(one: Open, event: string, from: number): (any, string?)
-	local bytes, why = file_of(one, event)
-	if bytes == nil then
-		return nil, why
-	end
-	if from + M.PIECE < #bytes then
-		one.files[event] = bytes
-	else
-		one.files[event] = nil
-	end
-	return {
-		data = greed.base64.encode(string.sub(bytes, from + 1, from + M.PIECE)),
-		size = #bytes,
-	}
-end
-
 type Asked = { [string]: any }
 
 -- What a page may have done in the room it has open, by name.
@@ -346,8 +310,12 @@ local IN_ROOM: { [string]: (one: Open, asked: Asked) -> (any, string?) } = {
 		return picture(one, tostring(asked.event), longest)
 	end,
 	file = function(one, asked)
-		local from = math.max(0, math.floor(tonumber(asked.from) or 0))
-		return piece(one, tostring(asked.event), from)
+		local event = tostring(asked.event)
+		return pieces.of(one.files, event, asked.from, function(): (string?, string?)
+			local service, id = backend.split(one.account)
+			local params = { account = id, room = one.room, event = event, thumbnail = false }
+			return backend.media(service, params)
+		end)
 	end,
 	preview = function(one, asked)
 		local url = tostring(asked.url)

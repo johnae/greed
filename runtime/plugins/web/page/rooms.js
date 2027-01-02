@@ -3,7 +3,7 @@
 
 import { call } from "./calls.js";
 import { clipNode, reset as resetClips } from "./clips.js";
-import { $, ago, button, el, grow, mark, onMachine, refill, tell, visible } from "./dom.js";
+import { $, ago, button, el, grow, mark, onMachine, refill, some, tell, visible } from "./dom.js";
 import { size } from "./files.js";
 import * as hubs from "./hubs.js";
 import { link, markdown } from "./markdown.js";
@@ -28,9 +28,6 @@ let atEnd = true;
 const drafts = new Map();
 // Whether the whole list shows, or only the first rooms.
 let whole = false;
-
-// A list as the hub passes it on, where an empty one may come as `{}`.
-const some = (list) => (Array.isArray(list) ? list : []);
 
 // How many rooms the list starts with.
 const FIRST = 15;

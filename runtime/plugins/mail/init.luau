@@ -21,6 +21,7 @@ local ui = core.ui
 
 type Summary = backend.Summary
 type Thread = backend.Thread
+export type Message = backend.Message
 type Draft = backend.Draft
 
 local M = {}
@@ -264,9 +265,6 @@ end
 -- How many unread messages a saved search counts at most.
 local COUNTED = 999
 
--- Counts the unread messages each saved search finds, in the background,
--- then draws the list again. From the index alone: counting asks
--- greed-mail nothing.
 -- How many unread messages each saved search finds, by its query, once
 -- counted; the list's tabs, the drawer and the pickers show them.
 local unread: { [string]: number } = {}
@@ -292,18 +290,28 @@ local function counted(made: Open?)
 	end
 end
 
+--- How many unread messages the search `query` finds, counted to one over
+--- COUNTED (999) at most.
+function M.count_unread(query: string): number
+	local text = if query == "" then "is:unread" else `({query}) is:unread`
+	local parsed = core.search_box.read(text, { source = M.source })
+	if not parsed.ok then
+		return 0
+	end
+	parsed.view.limit = COUNTED + 1
+	return #(M.found(parsed) or {})
+end
+
+-- Counts the unread messages each saved search finds, in the background,
+-- then draws the list again. From the index alone: counting asks
+-- greed-mail nothing.
 local function count(o: Open?)
 	counts += 1
 	local this = counts
 	greed.spawn(function()
 		local found: { [string]: number } = {}
 		for _, saved in M.searches do
-			local text = if saved.query == "" then "is:unread" else `({saved.query}) is:unread`
-			local parsed = core.search_box.read(text, { source = M.source })
-			if parsed.ok then
-				parsed.view.limit = COUNTED + 1
-				found[saved.query] = #(M.found(parsed) or {})
-			end
+			found[saved.query] = M.count_unread(saved.query)
 		end
 		if this == counts then
 			unread = found

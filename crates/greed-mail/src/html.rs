@@ -32,10 +32,14 @@ pub struct Rendered {
     pub links: Vec<String>,
 }
 
+/// The widest HTML is laid out: a whole paragraph on one line, for a reader
+/// that wraps it itself.
+const WIDEST: usize = 1000;
+
 /// `html` laid out `width` cells wide. Lines lose the spaces they end
 /// with, and runs of empty lines become one.
 pub fn render(html: &str, width: usize) -> Rendered {
-    let width = width.clamp(20, 200);
+    let width = width.clamp(20, WIDEST);
     let lines = html2text::config::rich()
         .use_doc_css()
         .no_table_borders()
@@ -153,6 +157,12 @@ mod tests {
         </td></tr></table>
         <img src="https://t.example.com/open.gif" width="1" height="1" alt="">
         </body></html>"#;
+
+    #[test]
+    fn a_long_paragraph_is_one_line_when_asked_for_wide() {
+        let html = format!("<p>{}</p><p>end</p>", "word ".repeat(100));
+        assert_eq!(render(&html, 1000).lines.len(), 3);
+    }
 
     #[test]
     fn a_newsletter_reads_as_text_with_what_it_hides_hidden() {

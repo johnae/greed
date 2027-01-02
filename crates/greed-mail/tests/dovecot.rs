@@ -1121,6 +1121,19 @@ fn undo_moves_back_what_the_server_has_and_takes_back_mail_just_sent() {
     });
     let again = served.answer("undo", &serde_json::json!({}));
     assert_eq!(again["error"]["message"], "nothing to undo", "{again}");
+    // By its number, with another change since.
+    let params = serde_json::json!({ "action": "archive", "keys": [key] });
+    let archived = served.ask("act", &params);
+    wait_until("in the archive again", || {
+        files(&dovecot, "Archive").len() == 1
+    });
+    assert_eq!(act(&mut served, "read", &key), 1);
+    let number = serde_json::json!({ "number": archived["undo"] });
+    let undone = served.ask("undo", &number);
+    assert_eq!(undone["undone"], "changes", "{undone}");
+    wait_until("back in the inbox again", || {
+        files(&dovecot, "Archive").is_empty() && files(&dovecot, "").len() == 1
+    });
     let draft = serde_json::json!({ "to": "zoe@example.com", "subject": "hi", "text": "x" });
     let posted = served.ask("send", &draft);
     assert_eq!(posted["seconds"], 10, "{posted}");

@@ -1,4 +1,4 @@
-// Links to what's yours: a chat message, a room, a report or a job, as your
+// Links to what's yours: a chat message, a room, a mail, a report or a job, as your
 // agents write them. Tapped, one opens here, at the machine it was written on.
 
 import { el } from "./dom.js";
@@ -9,8 +9,6 @@ let opens = {};
 // The hub of the machine that said what `node` is in.
 let hubAt = () => null;
 
-const WORDS = { mail: "Mail isn't on this page yet: open it in Greed." };
-
 async function follow(node) {
   if (node.hasAttribute("aria-busy")) return;
   node.setAttribute("aria-busy", "true");
@@ -18,7 +16,7 @@ async function follow(node) {
   try {
     const [, kind, rest] = node.dataset.thing.match(/^([^:]*):(.*)$/s);
     const hub = hubAt(node);
-    if (!opens[kind]) throw new Error(WORDS[kind] ?? "This opens in Greed, not here.");
+    if (!opens[kind]) throw new Error("This opens in Greed, not here.");
     if (!hub) throw new Error("Its machine isn't paired here any more.");
     await opens[kind](hub, decodeURIComponent(rest));
   } catch (error) {

@@ -526,6 +526,7 @@ There now:
   drafts that outlast closing, and ten seconds to take mail back.
 - Read, flag, tag, archive and trash, undoable and sent to the server;
   rules for new mail and for mail of an age; saved searches as tabs.
+- Reading, searching and archiving [on your phone](phone.md#your-mail).
 - Answering calendar invites, and todos in Hoard linking back to mail.
 
 Not yet:

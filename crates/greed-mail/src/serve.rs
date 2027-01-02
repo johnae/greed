@@ -14,8 +14,9 @@
 //! unflag, archive, trash, move `to` a mailbox, or tag and untag with
 //! `tag`; made here at once and sent to the server in the next round,
 //! which starts right away; trashing what's in the trash only with
-//! `for_good`), `undo` (the last change, or the mail just sent while it
-//! waits `SENDING` in the outbox),
+//! `for_good`; its `undo` is the change's number), `undo` (the last
+//! change, or the mail just sent while it waits `SENDING` in the outbox;
+//! with `number`, that change, whatever came after it),
 //! `draft` (a reply to the message `key`, to everyone with `all`), `send`
 //! (a draft, put in the outbox and sent in the next round, or between
 //! batches of a long catch-up of the index), `respond`
@@ -46,7 +47,7 @@
 //! fails is tried again after a wait twice as long each time.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -149,8 +150,8 @@ struct Shared {
     wake: Notify,
     /// A nudge to fetch the bodies and attachments asked for now.
     asked: Notify,
-    /// What undoes the last change asked for.
-    last: Mutex<Option<Undoing>>,
+    /// What undoes the last changes asked for.
+    undos: Mutex<Undos>,
 }
 
 /// What `mutex` holds, even after a thread panicked holding it: the
@@ -177,7 +178,7 @@ impl Shared {
             standing: Mutex::new(BTreeMap::new()),
             wake: Notify::new(),
             asked: Notify::new(),
-            last: Mutex::new(None),
+            undos: Mutex::new(Undos::new()),
         }
     }
 
@@ -361,7 +362,7 @@ fn handle(method: &str, params: &Value, with: &Answering<'_>) -> Result<Value, S
                 .collect::<Vec<_>>()
         )),
         "act" => act(params, with),
-        "undo" => undo(with),
+        "undo" => undo(params, with),
         "render" => render(params, reader),
         "browse" => browse(params, with),
         "attachment" => attachment(params, with),
@@ -538,7 +539,7 @@ fn post_draft(draft: &Draft, account: Option<&str>, with: &Answering<'_>) -> Res
     let posted = store
         .post(id, &outgoing, replying, after)
         .map_err(|e| e.0)?;
-    *lock(&shared.last) = Some(Undoing::Sent(posted));
+    lock(&shared.undos).keep(Undoing::Sent(posted));
     shared.wake.notify_one();
     Ok(json!({ "posted": posted, "seconds": SENDING.as_secs() }))
 }
@@ -549,11 +550,56 @@ const CONTACTS: u32 = 12;
 /// How long mail waits in the outbox before it goes, to be taken back.
 const SENDING: Duration = Duration::from_secs(10);
 
-/// What undoes the last change asked for: each message's undo, or taking
-/// back mail just sent.
+/// What undoes a change asked for: each message's undo, or taking back mail
+/// just sent.
 enum Undoing {
     Changes(Vec<(i64, Undo)>),
     Sent(i64),
+}
+
+/// How many changes can be undone by their number.
+const UNDOS: usize = 20;
+
+/// What undoes the last changes, oldest first, each with its number.
+struct Undos {
+    next: u64,
+    kept: VecDeque<(u64, Undoing)>,
+}
+
+impl Undos {
+    /// Numbered from the time it starts, so a number from before a restart
+    /// never names another change.
+    fn new() -> Self {
+        let now = jiff::Timestamp::now().as_millisecond();
+        Undos {
+            next: u64::try_from(now).unwrap_or_default(),
+            kept: VecDeque::new(),
+        }
+    }
+
+    /// Keeps what undoes a change just made, and gives its number.
+    fn keep(&mut self, undoing: Undoing) -> u64 {
+        self.next += 1;
+        self.kept.push_back((self.next, undoing));
+        if self.kept.len() > UNDOS {
+            self.kept.pop_front();
+        }
+        self.next
+    }
+
+    /// Takes change `number`, or the last one. Undoing the last is once:
+    /// those before it can only be undone by number, so they're let go.
+    fn take(&mut self, number: Option<u64>) -> Option<Undoing> {
+        let at = match number {
+            Some(number) => self.kept.iter().position(|(n, _)| *n == number)?,
+            None => self.kept.len().checked_sub(1)?,
+        };
+        let (_, undoing) = self.kept.remove(at)?;
+        if number.is_none() {
+            self.kept.clear();
+        }
+        Some(undoing)
+    }
 }
 
 /// An `act` request: `action` on the messages `keys` name, kept to be
@@ -607,20 +653,27 @@ fn act(params: &Value, with: &Answering<'_>) -> Result<Value, String> {
             undos.extend(undo.map(|u| (id, u)));
         }
     }
+    let mut undo = None;
     if !changed.is_empty() {
-        *lock(&with.shared.last) = Some(Undoing::Changes(undos));
+        undo = Some(lock(&with.shared.undos).keep(Undoing::Changes(undos)));
         // Only what changed: a long catch-up going on mustn't hold it up.
         indexing::catch_up_on(store, index, &changed).map_err(|e| e.0)?;
         with.shared.notify("changed", &json!({}));
         with.shared.wake.notify_one();
     }
-    Ok(json!({ "changed": changed.len() }))
+    Ok(json!({ "changed": changed.len(), "undo": undo }))
 }
 
-/// An `undo` request: the last change asked for undone, or the mail just
-/// sent taken back while it waits; says which.
-fn undo(with: &Answering<'_>) -> Result<Value, String> {
-    let last = lock(&with.shared.last).take().ok_or("nothing to undo")?;
+/// An `undo` request: change `number`, or the last one asked for, undone, or
+/// the mail just sent taken back while it waits; says which.
+fn undo(params: &Value, with: &Answering<'_>) -> Result<Value, String> {
+    let number = match &params["number"] {
+        Value::Null => None,
+        number => Some(number.as_u64().ok_or("undo takes number, a change's")?),
+    };
+    let last = lock(&with.shared.undos)
+        .take(number)
+        .ok_or("nothing to undo")?;
     let (store, index) = &mut *with.writer.borrow_mut();
     match last {
         Undoing::Sent(id) => {
@@ -1311,6 +1364,27 @@ fn attachment(params: &Value, with: &Answering<'_>) -> Result<Value, String> {
 mod tests {
     use super::*;
     use crate::header::Fetched;
+
+    #[test]
+    fn a_change_is_undone_by_its_number_whatever_came_after() {
+        let sent = |undoing: Option<Undoing>| match undoing {
+            Some(Undoing::Sent(id)) => Some(id),
+            _ => None,
+        };
+        let mut undos = Undos::new();
+        let first = undos.keep(Undoing::Sent(1));
+        undos.keep(Undoing::Sent(2));
+        undos.keep(Undoing::Sent(3));
+        assert_eq!(sent(undos.take(Some(first))), Some(1));
+        assert!(undos.take(Some(first)).is_none(), "only once");
+        assert_eq!(sent(undos.take(None)), Some(3));
+        assert!(undos.take(None).is_none(), "the last is all that's undone");
+        let old = undos.keep(Undoing::Sent(4));
+        for id in 0..20 {
+            undos.keep(Undoing::Sent(id));
+        }
+        assert!(undos.take(Some(old)).is_none(), "the oldest is let go");
+    }
 
     #[test]
     fn the_mail_plugin_speaks_the_protocol_this_does() {

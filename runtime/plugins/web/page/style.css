@@ -127,9 +127,10 @@ main { flex: 1; min-height: 0; display: grid; }
 [data-view="assistant"] :where(#assistant),
 [data-view="agents"] :where(#agents),
 [data-view="rooms"] :where(#rooms),
+[data-view="mail"] :where(#mail),
 [data-view="todos"] :where(#todos),
 [data-view="machines"] :where(#machines) { display: block; }
-body:not([data-chat]) .chat, [data-chat="room"] #chat, body:not([data-chat="room"]) #room { display: none; }
+body:not([data-chat]) .chat, [data-chat="room"] #chat, body:not([data-chat="room"]) #room, [data-chat="mail"] #chat, body:not([data-chat="mail"]) #letter { display: none; }
 
 .view > header, dialog > header { display: flex; align-items: center; gap: 8px; min-height: 48px; margin-bottom: 8px; }
 .view > header h1, dialog > header h1 { flex: 1; }
@@ -456,6 +457,33 @@ ul.plan { list-style: none; margin: 0; padding: 0; }
 .replying { flex: 0 0 100%; display: flex; align-items: center; justify-content: space-between; padding-left: 12px; color: var(--muted); font-size: 14px; }
 #room-text { padding-left: 12px; }
 
+/* Your mail: the searches over the list, and a thread to read. */
+#mail-picks { margin: 8px 0; padding-left: calc(var(--gutter) - 16px); }
+#mail-more { padding-left: calc(var(--gutter) - 16px); }
+#mail-note { white-space: pre-line; }
+#mail-list :is(.name, .says) { -webkit-line-clamp: 1; }
+#mail-list .name { font-weight: 400; }
+#mail-list .unread .name { font-weight: 650; }
+#mail-list .unread .says { color: var(--text); }
+.undo { display: flex; align-items: center; justify-content: space-between; padding-left: calc(var(--gutter) - 16px); color: var(--text); }
+.undo[hidden] { display: none; }
+.undo .quiet-button { color: var(--accent); }
+.letter { padding: 0 var(--edge) 0 var(--gutter); overflow-wrap: anywhere; }
+.letter + .letter { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--rule); }
+.letter-head { display: flex; gap: 12px; align-items: baseline; width: 100%; min-height: 32px; padding: 0; border: 0; background: none; text-align: left; }
+.letter-head:disabled { opacity: 1; }
+.letter-head .name { flex: 1; min-width: 0; font-weight: 650; }
+.letter-head .when { flex: none; font-size: 14px; color: var(--muted); }
+.letter .where { margin: 0 0 12px; white-space: pre-line; }
+.letter-start { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 15px; }
+.letter-text { white-space: pre-wrap; }
+.letter-text a { color: var(--accent); }
+.letter .goes { color: var(--waiting); font-size: 14px; }
+.letter .quoted { padding-left: 0; }
+.letter-bar { display: flex; flex: none; justify-content: center; border-top: 1px solid var(--rule); }
+.letter-bar[hidden] { display: none; }
+.letter-bar .quiet-button { padding: 8px 12px; color: var(--accent); }
+
 /* A doc an agent wrote: its card in the chat, and the doc to read, which
    fills a phone's screen. */
 .doc-card {
@@ -589,7 +617,7 @@ ul.plan { list-style: none; margin: 0; padding: 0; }
   font: 14px/1 var(--mono);
   white-space: nowrap;
 }
-/* Five views fit a phone; with large numbers it scrolls. */
+/* The views fit a phone; with large numbers it scrolls. */
 .statusline nav { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .pill {
   display: inline-flex;
@@ -772,14 +800,18 @@ dialog.small { height: fit-content; max-height: 70dvh; }
      it's gone. */
   .statusline:has(#assistant-tab:not([hidden])) .tab { padding: 0 9px; }
   body:not([data-chat]) .statusline:has(#assistant-tab:not([hidden])) .host.live { display: none; }
+  .statusline:has(#mail-tab:not([hidden])) { font-size: 13px; }
+  .statusline:has(#mail-tab:not([hidden])) .tab { gap: 4px; padding: 0 7px; }
 }
 @media (max-width: 419px) {
-  /* Four views with their numbers, on the smallest phones too. */
+  /* Every view with its number, on the smallest phones too. */
   .statusline:has(#assistant-tab:not([hidden])) { padding: 0 6px; font-size: 13px; }
   .statusline:has(#assistant-tab:not([hidden])) .tab { gap: 4px; padding: 0 7px; }
   [data-sheet] .sheet-head:has(#assistant-tab:not([hidden])) { padding: 0 6px 0 10px; }
   .sheet-head:has(#assistant-tab:not([hidden])) nav { gap: 0; }
   .sheet-head:has(#assistant-tab:not([hidden])) .tab { gap: 3px; padding: 0 3px; }
+  .statusline:has(#mail-tab:not([hidden])), [data-sheet] .sheet-head:has(#mail-tab:not([hidden])) { font-size: 12px; }
+  .statusline:has(#mail-tab:not([hidden])) .tab { gap: 3px; padding: 0 5px; }
 }
 /* With the keyboard up on a small screen, the chat and the box get what room
    there is. */

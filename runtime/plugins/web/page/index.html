@@ -70,6 +70,17 @@
     <p class="quiet" id="no-rooms" hidden></p>
   </section>
 
+  <section class="view" id="mail" aria-labelledby="mail-title" hidden>
+    <header><h1 id="mail-title">Mail</h1></header>
+    <input type="search" class="field" id="mail-find" placeholder="Search your mail" aria-label="Search your mail" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="reactions" id="mail-picks" role="group" aria-label="Searches"></div>
+    <div class="note undo" id="mail-undo" role="status" hidden></div>
+    <p class="note problem" id="mail-note" role="alert" hidden></p>
+    <ol class="rows" id="mail-list"></ol>
+    <button type="button" class="quiet-button" id="mail-more" hidden>Show more</button>
+    <p class="quiet" id="no-mail" hidden></p>
+  </section>
+
   <section class="view" id="todos" aria-labelledby="todos-title">
     <header><h1 id="todos-title">Todos</h1></header>
     <form class="todo-add" id="todo-add">
@@ -139,6 +150,16 @@
       <button type="submit" class="button" id="room-send">Send</button>
     </form>
   </section>
+  <section class="chat" id="letter" aria-label="Mail">
+    <h1 class="chat-name" id="letter-name"></h1>
+    <div class="transcript" id="letter-body">
+      <ol class="entries" id="letter-list"></ol>
+      <p class="quiet" id="letter-empty" hidden></p>
+      <p class="note problem" id="letter-note" role="alert" hidden></p>
+    </div>
+    <div class="note undo" id="letter-undo" role="status" hidden></div>
+    <div class="letter-bar" id="letter-bar" hidden></div>
+  </section>
   <p class="quiet" id="no-chat">Pick an agent to follow it here, or start a new one.</p>
 
   <dialog class="paper" id="docs" aria-labelledby="docs-title">
@@ -168,6 +189,7 @@
     <button type="button" class="pill tab" id="assistant-tab" data-view="assistant" hidden>assistant<span class="count" id="assistant-count"></span></button>
     <button type="button" class="pill tab" data-view="agents" aria-current="page">agents<span class="count" id="agent-count"></span></button>
     <button type="button" class="pill tab" id="rooms-tab" data-view="rooms" hidden>chat<span class="count" id="room-count"></span></button>
+    <button type="button" class="pill tab" id="mail-tab" data-view="mail" hidden>mail<span class="count" id="mail-count"></span></button>
     <button type="button" class="pill tab" data-view="todos">todos<span class="count" id="todo-count"></span></button>
     <button type="button" class="pill tab" data-view="machines">machines</button>
   </nav>

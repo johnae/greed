@@ -3,7 +3,7 @@
 
 import { button, el, visible } from "./dom.js";
 import { size } from "./files.js";
-import { bytesOf, playerOf } from "./player.js";
+import { piecesOf, playerOf } from "./player.js";
 
 // What a browser may play, by how its name ends; also the only kinds it's
 // told a file is.
@@ -21,7 +21,7 @@ const KINDS = new Map([
   ["flac", "audio/flac"],
   ["aac", "audio/aac"],
 ]);
-// The biggest one played here (the web plugin's rooms.luau).
+// The biggest one played here (the web plugin's pieces.luau).
 const MOST = 50 * 1024 * 1024;
 
 // Those of the room that's open, by their message's event, which keep their
@@ -56,24 +56,16 @@ function giveUp(clip, why) {
 
 async function fetchClip(clip) {
   say(clip, `Loading ${clip.label}…`);
-  const pieces = [];
-  let got = 0;
+  // Until you go to another room.
+  const wanted = () => clips.get(clip.event) === clip;
+  let pieces;
   try {
-    for (;;) {
-      const piece = await clip.ask(got);
-      // You went to another room.
-      if (clips.get(clip.event) !== clip) return;
-      const bytes = bytesOf(piece.data);
-      if (bytes.length === 0) throw new Error("it came without the end");
-      pieces.push(bytes);
-      got += bytes.length;
-      if (got >= piece.size) break;
-      say(clip, `Loading ${clip.label}… ${Math.floor((100 * got) / piece.size)}%`);
-    }
+    pieces = await piecesOf(clip.ask, wanted, (percent) => say(clip, `Loading ${clip.label}… ${percent}%`));
   } catch (error) {
-    if (clips.get(clip.event) === clip) giveUp(clip, error.message);
+    if (wanted()) giveUp(clip, error.message);
     return;
   }
+  if (!pieces) return;
   clip.url = URL.createObjectURL(new Blob(pieces, { type: clip.kind }));
   playerOf(clip.node, clip.url, clip.kind, clip.label);
 }
