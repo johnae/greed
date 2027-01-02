@@ -487,7 +487,8 @@ agent.tool({
 	name = "search_everywhere",
 	group = "everywhere",
 	description = "Search the user's notes, mail and chat at once, newest first: each hit's source, "
-		.. "kind and id, what it is, a snippet and when. One query in Greed's search language, "
+		.. "kind and id, what it is, a snippet, when, and `link`, for a link to it in what you write: "
+		.. "[like this](LINK). One query in Greed's search language, "
 		.. "words and fields like from:, and in:notes, in:mail or in:chat to search only those "
 		.. "(any other in: is a place inside them, like a mail folder or a chat room). ref: finds "
 		.. "what mentions a ticket, issue, merge request, commit or link: ref:PLAT-12, ref:api!42 "
@@ -523,6 +524,7 @@ agent.tool({
 				what = hit.label,
 				snippet = hit.snippet,
 				at = if hit.at then core.time.iso_text(hit.at // 1000) else nil,
+				link = core.objects.link(hit.id),
 			})
 		end
 		return untrusted(

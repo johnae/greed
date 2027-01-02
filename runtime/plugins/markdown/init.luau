@@ -60,6 +60,11 @@ export type Data = values.Data
 --- text: its headings, code blocks, list items, tables and links.
 M.structure = structure.of
 
+--- Where the link over `pos` in a buffer goes, if there's one.
+function M.link_at(buffer: greed.Buffer, pos: number): string?
+	return (links.at(buffer, pos))
+end
+
 --- Draws over the Markdown buffers a concealer wants, as they change, a
 --- few lines at a time; see conceal.luau.
 M.conceal = conceal.add

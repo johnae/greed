@@ -307,6 +307,9 @@ with all of it shown, unless you let agents send in that room (below).
 Deleting asks you too, and it can't mark a room read. `ask an agent` on a
 message asks about [just that](agents.md#asking-about-one-thing).
 
+What an agent finds in chat comes with a link to it, which it can use in a note, a doc
+or its answer to you. Following one opens the room at that message, or its thread.
+
 ### Sending without asking
 
 To let agents send and react in some rooms without asking you, name the

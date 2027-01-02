@@ -299,3 +299,23 @@ test("what a thing is known as elsewhere: its kind says, or its text does", func
 	assert(table.find(link, "a/b!9") and table.find(link, "b!9"), table.concat(link, " "))
 	assert(#objects.refs({ kind = "test-unknown", label = "plain", value = 4 }) == 0)
 end)
+
+test("a link to an object opens it, when its kind can be opened from one", function(t)
+	tickets()
+	assert(objects.link("ticket:A-1") == nil and objects.link("no-kind:a") == nil)
+	local opened: { string } = {}
+	objects.kind({
+		name = "test-letter",
+		open = function(key)
+			table.insert(opened, key)
+		end,
+	})
+	local id = "test-letter:matrix @a:x|!r:x|$e (1)"
+	local link = assert(objects.link(id))
+	assert(link == "test-letter:matrix%20@a:x%7C!r:x%7C$e%20%281%29", link)
+	core.file.open_link(link)
+	assert(opened[1] == "matrix @a:x|!r:x|$e (1)", tostring(opened[1]))
+	core.file.open_link("ticket:A-1")
+	local said = table.concat(t:messages(), "\n")
+	assert(string.find(said, "not opening ticket:A-1", 1, true) ~= nil, said)
+end)

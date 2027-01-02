@@ -1013,3 +1013,40 @@ test("a language's lines in a box are one text to highlight, the border left out
 	kept = string.gsub(kept, " +\n", "\n")
 	assert(kept == "if true; then\n  echo hi\nfi", kept)
 end)
+
+test("ui.markdown shows links as what they're called, and a press follows them", function()
+	local followed: { string } = {}
+	local function spans(text: string, cells: number): { core.UiSpan }
+		local out: { core.UiSpan } = {}
+		local lines = core.ui
+			.markdown(text, function(target)
+				table.insert(followed, target)
+			end)
+			.lay(cells)
+		for _, line in lines do
+			for _, span in line do
+				table.insert(out, span)
+			end
+		end
+		return out
+	end
+	local shown = spans("**See** [Anna's question](thing:a%20b) or https://x.y/z.", 80)
+	local said = ""
+	for _, span in shown do
+		said ..= span.text
+		if span.press then
+			assert(span.style == "markdown.link")
+			span.press()
+		end
+	end
+	assert(said == "See Anna's question or https://x.y/z.", said)
+	assert(table.concat(followed, " ") == "thing:a%20b https://x.y/z", table.concat(followed, " "))
+	local pressed = 0
+	for _, span in spans("go to [a long name](thing:b)", 9) do
+		pressed += if span.press then 1 else 0
+	end
+	assert(pressed == 2, "on both lines it's on")
+	for _, span in spans("`[a](thing:b)`", 80) do
+		assert(span.press == nil, "code is code")
+	end
+end)

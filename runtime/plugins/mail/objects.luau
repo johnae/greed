@@ -17,6 +17,7 @@ export type Mail = {
 	todo_text: (message: backend.Summary) -> string,
 	add_todo: (message: backend.Summary, text: string) -> (),
 	read: (key: string, found: { string }?, at: string?) -> (),
+	open_link: (named: string) -> (),
 	write: (draft: backend.Draft, kept: string?) -> (),
 	send_reply: (key: string, all: boolean, text: string) -> string?,
 	show_page: (key: string) -> (),
@@ -76,6 +77,7 @@ return function(mail: Mail)
 			out.id, out.value = `mail:{key}`, key
 			return out
 		end,
+		open = mail.open_link,
 		inspect = function(key: string): { [string]: any }
 			local thread = found(key)
 			local m = message(key)

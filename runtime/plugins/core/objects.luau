@@ -22,6 +22,8 @@
 local greed = require("@greed")
 local registry = require("./registry")
 local actions = require("./actions")
+local file = require("./file")
+local text = require("./text")
 
 local M = {}
 
@@ -49,6 +51,9 @@ export type Kind = {
 	get: ((key: string) -> Object?)?,
 	--- The key in the id of the thing with `value`, as a finder found it.
 	key: ((value: any) -> string?)?,
+	--- Shows the one with `key`, as a link to it (`link`) does. Only what
+	--- looks: anybody can write a link.
+	open: ((key: string) -> ())?,
 	--- Its state, as a table to show or send as JSON.
 	inspect: ((value: any) -> { [string]: any })?,
 	--- The objects it relates to, by name: a buffer's views, a tab's panes.
@@ -94,6 +99,12 @@ function M.kind(kind: Kind)
 	greed.plugin.cleanup(registry.put(kinds, kind, function(other: Kind)
 		return other.name == kind.name
 	end))
+	local open = kind.open
+	if open then
+		file.link_scheme(kind.name, function(uri: string)
+			open(text.percent_decode(string.sub(uri, #kind.name + 2)))
+		end)
+	end
 end
 
 --- Adds a source of objects, or replaces one by the same name, until the
@@ -146,6 +157,18 @@ end
 function M.is_id(text: string): boolean
 	local name = string.match(text, "^([%w%-]+):")
 	return name ~= nil and kind_named(name) ~= nil
+end
+
+-- What ids have that a Markdown link's target can hold as it is.
+local PLAIN = "!$:@+=/,;"
+
+--- What a link to the object `id` has as its target, in a note, a report or
+--- an agent's answer: its id, with what a target can't hold as %XX. Nil for
+--- kinds that can't be opened from one.
+function M.link(id: string): string?
+	local name, key = string.match(id, "^([^:]+):(.*)$")
+	local kind = if name then kind_named(name) else nil
+	return if kind and kind.open and key then `{name}:{text.percent_encode(key, PLAIN)}` else nil
 end
 
 --- The id of the thing of `kind` with `value`: by its kind's `key`, or the

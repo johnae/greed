@@ -402,7 +402,8 @@ session or as a quick look anywhere else. The link names the one message
 by its Message-ID, so it keeps
 working after the mail is archived or moved, and the todo reads well
 without it too, on your phone say. A `[mail](mail:ID)` link works in any
-note, so a meeting's notes can link the thread they're about.
+note, so a meeting's notes can link the thread they're about. Agents get
+that link with what they find in your mail.
 
 ## Rules
 

@@ -2362,6 +2362,10 @@ local function for_agents(sent: { any }): (method: string, params: any) -> ()
 	return notify
 end
 
+local function message_id(event: string): string
+	return `chat-message:matrix @anna:x|!plans:x|{event}`
+end
+
 test("an agent lists the rooms, reads one and searches, marked as from outside", function(t)
 	local notify = for_agents({})
 	local rooms = tool("chat_rooms", {})
@@ -2384,6 +2388,8 @@ test("an agent lists the rooms, reads one and searches, marked as from outside",
 		not pcall(tool, "chat_read", { account = "nobody", room = "!plans:x" }),
 		"an unknown account fails"
 	)
+	local link = `{said.link}{said.messages[1].event}`
+	assert(link == core.objects.link(message_id(said.messages[1].event)), link)
 
 	told(notify)
 	t:wait(50)
@@ -2398,6 +2404,7 @@ test("an agent lists the rooms, reads one and searches, marked as from outside",
 		#found == 1 and found[1].room_name == "Plans" and found[1].from == "Bea",
 		greed.json.encode(found)
 	)
+	assert(found[1].link == core.objects.link(message_id(found[1].event)), found[1].link)
 end)
 
 test("an agent sends a message only after asking, saying what goes where", function(t)
@@ -2913,10 +2920,6 @@ local function talked(notify: (method: string, params: any) -> ())
 end
 
 local PLANS = "chat-room:matrix @anna:x|!plans:x"
-local function message_id(event: string): string
-	return `chat-message:matrix @anna:x|!plans:x|{event}`
-end
-
 -- The labels of `list`, one after another.
 local function labels(list: { core.Object }?): string
 	local out: { string } = {}
@@ -3093,6 +3096,25 @@ test("what an agent sees of rooms and messages is marked as from outside", funct
 	assert(got.state.text == "see https://jira.x/browse/PLAT-9", got.state.text)
 	assert(got.related.thread.total == 3, "with what it relates to")
 	assert(type(said.plain) == "table", "the editor's own isn't")
+end)
+
+test("a link to a message opens its room there, or its thread, and says when it can't", function(t)
+	fake()
+	t:buffer("|x")
+	t:run("chat")
+	t:wait(50)
+	core.file.open_link(assert(core.objects.link(message_id("$3"))))
+	t:wait(300)
+	assert(greed.view():buffer():kind() == "chat-room", greed.view():buffer():kind())
+	local here = core.objects.at(greed.view())[1]
+	assert(here.id == message_id("$3"), here.id)
+	core.file.open_link(assert(core.objects.link("chat-room:matrix @anna:x|!gone:x")))
+	t:wait(50)
+	local said = table.concat(t:messages(), "\n")
+	assert(string.find(said, "isn't among yours", 1, true), said)
+	core.file.open_link("chat-message:nonsense")
+	said = table.concat(t:messages(), "\n")
+	assert(string.find(said, "isn't a link to your chat", 1, true), said)
 end)
 
 test("a message in an open room is found by its id before it's kept to search", function(t)

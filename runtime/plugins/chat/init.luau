@@ -805,7 +805,7 @@ local function ask_fields(fields: { any }, why: string?): { [string]: string }?
 	end
 	local values: { [string]: string } = {}
 	for _, field in fields do
-		local answer = core.prompt.ask(field.label, nil, { secret = field.secret })
+		local answer = core.prompt.ask(field.label, nil, { secret = field.secret == true })
 		if answer == nil then
 			return nil
 		end
@@ -1087,7 +1087,9 @@ function M.listed_at(buffer: greed.Buffer, at: number): { account: string, room:
 	return if o and o.buffer == buffer then o.view:value_at(at) else nil
 end
 
-require("@self/objects")(M)
+--- Where room `room_id` of an account, or a message in it, opens
+--- (objects.luau).
+M.locate = require("@self/objects")(M)
 
 -- Agents' tools for chat, while there are agents (tools.luau).
 local function offer_tools()

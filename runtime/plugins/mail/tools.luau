@@ -6,6 +6,7 @@
 
 local greed = require("@greed")
 local agent = require("@agent")
+local core = require("@core")
 local backend = require("./backend")
 
 -- The most messages a search gives an agent, and how many by default.
@@ -31,7 +32,8 @@ return function(mail: any)
 		group = "mail",
 		description = "Search the user's mail, every account, newest first: each message's key "
 			.. "(for mail_read, mail_show and mail_act), thread, sender, subject, date, whether "
-			.. "it's unread or flagged, its folders and tags, and how many things are attached. "
+			.. "it's unread or flagged, its folders and tags, how many things are attached, and "
+			.. "`link`, for a link to it: [like this](LINK). "
 			.. "The query is the one the mail list's search box takes: words, from:, to:, "
 			.. "subject:, in:inbox (a folder, label or tag), account:NAME, list:, file: and "
 			.. "type:pdf (what's attached), date:2w.. or date:2026-01..2026-03, is:unread, "
@@ -65,6 +67,7 @@ return function(mail: any)
 					flagged = m.flagged,
 					tags = greed.json.array(m.tags),
 					attached = m.attached,
+					link = core.objects.link(`mail:{m.key}`),
 				})
 			end
 			return agent.untrusted(

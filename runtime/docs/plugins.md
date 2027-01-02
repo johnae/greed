@@ -465,6 +465,11 @@ When they're the person's rather than a project's, like their messages, give
 the kind `personal = true`. Asking an agent about one then goes to [the
 assistant](agents.md#your-assistant), whichever session you're in.
 
+With `open = function(key) ... end`, which shows the thing, others can link to it.
+`objects.link("ticket:PROJ-12")` gives the link, for a note or for what one of your tools
+answers an agent. Following it calls `open`, wherever it was written. It's nil for a kind
+without `open`.
+
 An action gets the object's value, so let it work from that rather than
 from what's under the cursor: then it also works from the inspector, a
 search or an agent, where there's no cursor on the thing.
@@ -816,8 +821,9 @@ end)
 Files opened another way, like `greed FILE` from a shell or `greed.open`,
 open as text first and the opener then takes over the views showing them.
 
-Links of a scheme of your own, like `ticket:PROJ-12` in a note, open in
-Greed once a plugin says how; `open_link` then calls it, wherever the link
+Links to [objects](#objects) open by their kind's `open`. Links of any other
+scheme of your own, like `ticket:PROJ-12` in a note, open in Greed once a
+plugin says how; `open_link` then calls it, wherever the link
 was:
 
 ```luau
@@ -1452,7 +1458,8 @@ These wait like this:
 that stay open while you work. `core.prompt.open` returns the prompt's
 view, to put a label on its border, and its `kind` option gives the prompt
 keys of its own, the way the vscode style's find bar binds `enter` to the
-next match.
+next match. With `{ lines = true }` the prompt is a box for several lines:
+`enter` is a new line there, and `alt-enter` is done.
 
 An item can have a `detail` beside its `label`: it's dimmed in a column of
 its own, lined up after the labels, and what's typed matches it too. One

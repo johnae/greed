@@ -1817,6 +1817,8 @@ Following a link:
 - A web or mail link opens in your browser or mail program (the
   `link-opener` option says which).
 - A `file://` link opens the file in Greed.
+- A link to a mail, a chat message, a room or one of your assistant's reports
+  shows it in Greed. Agents write those when they point at one.
 
 Links of other kinds don't open, since any file you read could hold them.
 

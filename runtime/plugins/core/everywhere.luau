@@ -20,7 +20,8 @@ local M = {}
 
 --- Something a source found: what it is (an object's `kind` and `id`),
 --- how it reads, a line of what it says, when (milliseconds since 1970)
---- if it has a time, and how to open it.
+--- if it has a time, and how to open it. What a link to it has as its
+--- target is `core.objects.link(id)`.
 export type Hit = {
 	source: string,
 	kind: string,

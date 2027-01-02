@@ -159,15 +159,15 @@ local function fit(line: Line, cells: number): Line
 end
 
 -- Spans one after another, as one line, the neighbours of one style
--- joined into one span.
+-- joined into one span, unless only one of them can be pressed.
 local function joined(spans: Line): Line
 	local out: Line = {}
 	for _, span in spans do
 		local last = out[#out]
-		if last and last.style == span.style then
+		if last and last.style == span.style and last.press == span.press then
 			last.text ..= span.text
 		else
-			table.insert(out, { text = span.text, style = span.style })
+			table.insert(out, { text = span.text, style = span.style, press = span.press })
 		end
 	end
 	return out
@@ -188,7 +188,11 @@ local function wrap(paragraphs: { Line }, cells: number): { Line }
 				local gap, after = string.find(text, "%s+", at)
 				local stop = if gap then gap - 1 else #text
 				if stop >= at then
-					local piece: Span = { text = string.sub(text, at, stop), style = span.style }
+					local piece: Span = {
+						text = string.sub(text, at, stop),
+						style = span.style,
+						press = span.press,
+					}
 					if inside then
 						table.insert(words[#words], piece)
 					else
@@ -214,8 +218,11 @@ local function wrap(paragraphs: { Line }, cells: number): { Line }
 				line, used = {}, 0
 			end
 			if #line > 0 then
-				local before, next = line[#line].style, word[1].style
-				local space: Span = { text = " ", style = if before == next then before else nil }
+				local before, next = line[#line], word[1]
+				local space: Span = { text = " " }
+				if before.style == next.style and before.press == next.press then
+					space.style, space.press = before.style, before.press
+				end
 				table.insert(line, space)
 				used += 1
 			end
@@ -380,14 +387,62 @@ function M.inline(text: string, style: string?): Line
 	return out
 end
 
+-- `prose`, a line of Markdown, as spans (`inline`), its links as what they're
+-- called: pressed, `follow` gets where they go.
+local function linked(prose: string, follow: (target: string) -> ()): Line
+	local out: Line = {}
+	local at = 1
+	local function plain(to: number)
+		if to >= at then
+			for _, span in M.inline(string.sub(prose, at, to)) do
+				table.insert(out, span)
+			end
+		end
+	end
+	local from = 1
+	while true do
+		local first, last, label, target = string.find(prose, "%[([^%]]*)%]%(([^%s%)]+)%)", from)
+		-- An address by itself, without the sentence's end.
+		local bare, _, address = string.find(prose, "(https?://[^%s<>%)%]]+)", from)
+		if bare and address and (first == nil or bare < first) then
+			address = string.gsub(address, "[.,;:!?'\"]+$", "")
+			first, last, label, target = bare, bare + #address - 1, address, address
+		end
+		if first == nil or last == nil or target == nil then
+			break
+		end
+		local start, stop, goes = first :: number, last :: number, target :: string
+		-- One in code is code.
+		local _, ticks = string.gsub(string.sub(prose, 1, start - 1), "`", "")
+		if ticks % 2 == 0 then
+			plain(start - 1)
+			table.insert(out, {
+				text = if label and label ~= "" then label else goes,
+				style = "markdown.link",
+				press = function()
+					follow(goes)
+				end,
+			})
+			at = stop + 1
+		end
+		from = stop + 1
+	end
+	plain(#prose)
+	return if #out > 0 then out else M.inline(prose)
+end
+
 --- Markdown `text` as `text` lays it out, prose wrapped to the view's
 --- width and its inline markup styled (`inline`), except that code
 --- (fenced) and tables keep their lines, cut short with … at the edge, so
 --- a box-drawn table or a stack trace stays lined up. A table's columns
---- are lined up first.
-function M.markdown(text: string): Node
+--- are lined up first. With `follow`, links in prose show as what they're
+--- called, and pressing one calls it with where it goes.
+function M.markdown(text: string, follow: ((target: string) -> ())?): Node
 	-- Runs of lines: prose to wrap, or lines to keep as they are.
 	local runs: { { kept: boolean, lines: { string } } } = {}
+	local function spans(prose: string): Line
+		return if follow then linked(prose, follow) else M.inline(prose)
+	end
 	local function add(kept: boolean, line: string)
 		local last = runs[#runs]
 		if last and last.kept == kept then
@@ -443,7 +498,7 @@ function M.markdown(text: string): Node
 				else
 					local paragraphs: { Line } = {}
 					for _, prose in run.lines do
-						table.insert(paragraphs, M.inline(prose))
+						table.insert(paragraphs, spans(prose))
 					end
 					for _, laid in wrap(paragraphs, cells) do
 						table.insert(out, laid)

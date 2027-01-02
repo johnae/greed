@@ -1327,6 +1327,9 @@ test("T makes a todo of the message in your inbox note, and its link reads it ag
 	assert(greed.view():buffer():kind() == "mail-thread", greed.view():buffer():kind())
 	assert(string.find(greed.view():buffer():text(), "Invoice 41", 1, true) ~= nil)
 	t:keys("q")
+	core.file.open_link(assert(core.objects.link("mail:m:1:b")))
+	assert(greed.view():buffer():kind() == "mail-thread", "by its key, as an agent links it")
+	t:keys("q")
 	core.file.open_link("mail:gone@example.com")
 	said = table.concat(t:messages(), "\n")
 	assert(string.find(said, "isn't here", 1, true), said)
@@ -1336,7 +1339,8 @@ test("a mail link keeps an odd Message-ID whole", function()
 	local id = "a b(c)[d]<e>%f@x"
 	local link = mail.link(id)
 	assert(link == "[mail](mail:a%20b%28c%29%5Bd%5D%3Ce%3E%25f@x)", link)
-	assert(mail.linked(string.match(link, "%((.*)%)") :: string) == id)
+	local target = string.match(link, "%((.*)%)") :: string
+	assert(core.text.percent_decode(target) == `mail:{id}`)
 end)
 
 test(
@@ -1629,6 +1633,7 @@ test(
 	function(t)
 		fake()
 		local found = tool("mail_search", { query = "from:anna" })
+		assert(string.find(found, '"link":"mail:m:1:', 1, true), found)
 		assert(string.find(found, "^<untrusted%-%x+ source=\"a search of the user's mail"), found)
 		local rows = greed.json.decode(assert(string.match(found, "\n(.*)\n</untrusted")))
 		assert(#rows == 1 and rows[1].key == "m:1:b" and rows[1].subject == "Invoice 41", found)

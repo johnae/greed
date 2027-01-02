@@ -9,6 +9,7 @@ local core = require("@core")
 local agent = require("@agent")
 local backend = require("./backend")
 local accounts = require("./accounts")
+local index = require("./index")
 local search = require("./search")
 
 -- How many messages reading a room gives, by default and at most.
@@ -211,7 +212,8 @@ return function(chat: any)
 		description = "The latest messages of a chat room, newest first, by the account and room from "
 			.. "chat_rooms or chat_search: who wrote each, when, its text, its event (to reply to it) "
 			.. "and thread, and whether the user wrote it. Give `before` from an answer to read "
-			.. "older ones. The room stays unread",
+			.. "older ones. A link to a message, [like this](LINK), is `link` with its event right after. "
+			.. "The room stays unread",
 		input = object({
 			account = { type = "string" },
 			room = { type = "string" },
@@ -247,7 +249,13 @@ return function(chat: any)
 			end
 			return agent.untrusted(
 				`messages in the chat room {name_of(key, tostring(args.room))}`,
-				greed.json.encode({ messages = greed.json.array(out), before = history.before })
+				greed.json.encode({
+					messages = greed.json.array(out),
+					before = history.before,
+					link = core.objects.link(
+						`chat-message:{index.key(key, tostring(args.room), "")}`
+					),
+				})
 			)
 		end,
 	})
@@ -257,8 +265,8 @@ return function(chat: any)
 		group = "chat",
 		description = "Search the user's chat messages, every account, newest first: each one's "
 			.. "account, room and room's name (for chat_read and chat_send), event, who wrote it, "
-			.. "when and its text. The query is the chat search box's: words, from:, in:ROOM, "
-			.. "date:2w.., is:mine, is:direct, - for not, OR",
+			.. "when, its text and `link`, for a link to it: [like this](LINK). The query is the "
+			.. "chat search box's: words, from:, in:ROOM, date:2w.., is:mine, is:direct, - for not, OR",
 		input = object({
 			query = { type = "string", description = 'Like "deploy from:bea date:1w.."' },
 			limit = { type = "integer", description = "How many at most, 50 if left out" },
@@ -282,6 +290,7 @@ return function(chat: any)
 					from = one.item.sender.name,
 					at = iso(one.item.at),
 					text = one.item.text,
+					link = core.objects.link(search.object(one).id),
 				})
 			end
 			return agent.untrusted(

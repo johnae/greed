@@ -129,6 +129,41 @@ return function(chat: any)
 		return {}
 	end
 
+	--- What room `room_id` of `account` is called, and the thread message
+	--- `event` is in, when it's in one: where to open it. Nil and why when it
+	--- isn't there. May wait.
+	local function locate(
+		account: string,
+		room_id: string,
+		event: string?
+	): ({ name: string, thread: string? }?, string?)
+		local one = room_by_id(account, room_id)[1]
+		if one == nil then
+			return nil,
+				if backend.accounts[account]
+					then "that room isn't among yours any more"
+					else "that chat account isn't signed in here"
+		end
+		local said = if event then message(account, room_id, event) else nil
+		return { name = one.label, thread = if said then said.value.item.thread else nil }, nil
+	end
+
+	-- Shows room `room_id` of `account`, at message `event` if given.
+	local function open(account: string?, room_id: string?, event: string?)
+		if account == nil or room_id == nil then
+			greed.echo("that isn't a link to your chat")
+			return
+		end
+		greed.spawn(function()
+			local found, why = locate(account, room_id, event)
+			if found then
+				room.open(account, room_id, found.name, found.thread, greed.view(), event)
+			else
+				greed.echo(`chat: {why}`)
+			end
+		end)
+	end
+
 	core.objects.kind({
 		name = "chat-room",
 		doc = "Your chat rooms, channels and direct messages",
@@ -147,6 +182,9 @@ return function(chat: any)
 		get = function(key: string): core.Object?
 			local account, room_id = string.match(key, "^([^|]+)|([^|]+)$")
 			return if account and room_id then room_by_id(account, room_id)[1] else nil
+		end,
+		open = function(key: string)
+			open(string.match(key, "^([^|]+)|([^|]+)$"))
 		end,
 		key = function(value: Listed): string
 			return `{value.account}|{value.room.id}`
@@ -184,6 +222,9 @@ return function(chat: any)
 		get = function(key: string): core.Object?
 			local account, room_id, event = string.match(key, "^([^|]+)|([^|]+)|([^|]+)$")
 			return if account and room_id and event then message(account, room_id, event) else nil
+		end,
+		open = function(key: string)
+			open(string.match(key, "^([^|]+)|([^|]+)|([^|]+)$"))
 		end,
 		key = function(value: Message): string
 			return index.key(value.place.account, value.place.room, value.item.event or "")
@@ -267,4 +308,5 @@ return function(chat: any)
 		end,
 	})
 	core.actions.set_default("chat-room", "open")
+	return locate
 end

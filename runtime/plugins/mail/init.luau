@@ -1715,11 +1715,6 @@ function M.link(id: string): string
 	return `[mail](mail:{core.text.percent_encode(id, "@+=")})`
 end
 
---- The Message-ID a `mail:` link names.
-function M.linked(uri: string): string
-	return core.text.percent_decode(string.sub(uri, #"mail:" + 1))
-end
-
 --- What a todo made from `message` says to start with: who sent it and
 --- what about.
 function M.todo_text(message: Summary): string
@@ -1753,15 +1748,19 @@ greed.command({
 	end,
 })
 
--- A mail: link, in a note or anywhere, reads its thread.
-core.file.link_scheme("mail", function(uri: string)
-	local key, err = backend.get().find(M.linked(uri))
+--- Reads the thread a `mail:` link names: by a message's Message-ID, as in
+--- your notes, or its key here, as agents link what they found.
+function M.open_link(named: string)
+	local key, err = backend.get().find(named)
+	if key == nil and backend.get().thread(named) then
+		key = named
+	end
 	if key == nil then
 		greed.echo(err or "that mail isn't here: it may not have synced yet")
 		return
 	end
 	M.read(key, nil, key)
-end)
+end
 
 -- The mail, when everything that's yours is searched at once.
 core.everywhere.add({
@@ -2931,6 +2930,7 @@ require("@self/objects")({
 	todo_text = M.todo_text,
 	add_todo = M.add_todo,
 	read = M.read,
+	open_link = M.open_link,
 	write = M.write,
 	send_reply = M.send_reply,
 	show_page = show_page,

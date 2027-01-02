@@ -1051,10 +1051,11 @@ function M.open_page(path: string)
 	outside(`file://{text.percent_encode(path, "/")}`)
 end
 
---- Opens `uri`: a link of a scheme a plugin opens (`link_scheme`) with
---- that plugin, a web or mail address with the link-opener option or the
---- system's opener, and a file:// link as the file here. Says why when it
---- can't; a web or mail address that didn't open shows to copy.
+--- Opens `uri`: a link of a scheme a plugin opens (`link_scheme`), as links
+--- to objects are (`core.objects.link`), with that plugin, a web or mail
+--- address with the link-opener option or the system's opener, and a file://
+--- link as the file here. Says why when it can't; a web or mail address that
+--- didn't open shows to copy.
 function M.open_link(uri: string)
 	local scheme = string.lower(string.match(uri, "^(%a[%w+.-]*):") or "")
 	local path = if scheme == "file" then string.match(uri, "^%a+://(/.*)$") else nil
