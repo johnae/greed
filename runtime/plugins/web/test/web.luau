@@ -1416,6 +1416,61 @@ test("a picture in a room comes small, and larger when it's opened", function(t)
 	assert(longest[1] == web.rooms.SMALL and longest[2] == web.rooms.LARGE)
 end)
 
+test("a video in a room comes in pieces, and links say where they lead", function(t)
+	web.devices.dirs.data = t:tempdir()
+	fake_chat({})
+	chat.backend.use("matrix", {
+		timeline = function(): any
+			return { items = {} }
+		end,
+		["timeline.close"] = function()
+			return nil
+		end,
+		preview = function(params: any): any
+			return { url = params.url, title = "Plots of land" }
+		end,
+	}, { "previews" })
+	local media, most, size = chat.backend.media, web.rooms.FILE_MOST, web.rooms.PIECE
+	local fetched = 0
+	chat.backend.media = function(_, params): (string?, string?)
+		fetched += 1
+		return if params.event == "$big" then string.rep("x", 30) else "a whole video", nil
+	end
+	web.rooms.FILE_MOST, web.rooms.PIECE = 20, 8
+	local ok, err = pcall(function()
+		captured(function(sent)
+			local device, token = web.devices.pair(web.devices.code(), "phone")
+			assert(device and token and web.devices.let_see(device.id, "chat", true))
+			web.receive(1, message({ type = "hello", token = token }))
+			local function ask(what: string, more: { [string]: any }): any
+				more.type, more.what = "chat", what
+				more.account, more.room = "matrix @anna:x", "!plans:x"
+				web.receive(1, message(more))
+				return sent[1][#sent[1]]
+			end
+			local opened = ask("open", {}).got
+			assert(opened.plays and opened.previews)
+			local first = ask("file", { event = "$1", from = 0 }).got
+			assert(greed.base64.decode(first.data) == "a whole " and first.size == 13)
+			local rest = ask("file", { event = "$1", from = 8 }).got
+			assert(greed.base64.decode(rest.data) == "video" and fetched == 1, "fetched once")
+			ask("file", { event = "$1", from = 0 })
+			assert(fetched == 2, "and not kept once it's there")
+			assert(ask("file", { event = "$big", from = 0 }).why, "one too big")
+			local led = ask("preview", { url = "https://x.org/plots" }).got
+			assert(led.preview.title == "Plots of land", greed.json.encode(led))
+			assert(ask("preview", { url = "file:///etc/passwd" }).got.preview == nil)
+			greed.option.set("chat-previews", false)
+			assert(ask("preview", { url = "https://x.org/plots" }).got.preview == nil)
+			assert(ask("open", {}).got.previews == false, "turned off")
+		end)
+	end)
+	greed.option.set("chat-previews", true)
+	chat.backend.media, web.rooms.FILE_MOST, web.rooms.PIECE = media, most, size
+	chat.backend.reset()
+	assert(ok, tostring(err))
+end)
+
 test("todos are listed, added, ticked and reminded from the page", function(t)
 	web.devices.dirs.data = t:tempdir()
 	local dir =

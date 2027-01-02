@@ -30,9 +30,21 @@ M.PICTURE_MOST = 20 * 1024 * 1024
 --- Makes a picture a JPEG at most so large; tests put their own in.
 M.jpeg = greed.image.jpeg
 
+--- The biggest video or recording played on the page, and how much of one
+--- goes at a time, in bytes.
+M.FILE_MOST = 50 * 1024 * 1024
+M.PIECE = 512 * 1024
+
 -- The room, or with `thread` the thread in it, a connection has open.
--- Changes go to it once it has what was there (`ready`).
-type Open = { account: string, room: string, thread: string?, ready: boolean }
+-- Changes go to it once it has what was there (`ready`). `files` are those
+-- it's fetching, by their message's event, until it has the last of each.
+type Open = {
+	account: string,
+	room: string,
+	thread: string?,
+	ready: boolean,
+	files: { [string]: string },
+}
 local open: { [number]: Open } = {}
 
 -- What each connection was last sent of the rooms, as JSON.
@@ -257,6 +269,38 @@ local function picture(one: Open, event: string, longest: number): (any, string?
 	return nil, trouble
 end
 
+-- The file message `event` carries in `one`, fetched unless it's being sent.
+local function file_of(one: Open, event: string): (string?, string?)
+	local kept = one.files[event]
+	if kept then
+		return kept, nil
+	end
+	local service, id = backend.split(one.account)
+	local params = { account = id, room = one.room, event = event, thumbnail = false }
+	local bytes, why = backend.media(service, params)
+	if bytes and #bytes > M.FILE_MOST then
+		return nil, `it's over {M.FILE_MOST // (1024 * 1024)} MB`
+	end
+	return bytes, why
+end
+
+-- The piece of it from byte `from`, and the size of it all.
+local function piece(one: Open, event: string, from: number): (any, string?)
+	local bytes, why = file_of(one, event)
+	if bytes == nil then
+		return nil, why
+	end
+	if from + M.PIECE < #bytes then
+		one.files[event] = bytes
+	else
+		one.files[event] = nil
+	end
+	return {
+		data = greed.base64.encode(string.sub(bytes, from + 1, from + M.PIECE)),
+		size = #bytes,
+	}
+end
+
 type Asked = { [string]: any }
 
 -- What a page may have done in the room it has open, by name.
@@ -294,6 +338,19 @@ local IN_ROOM: { [string]: (one: Open, asked: Asked) -> (any, string?) } = {
 		local longest = if asked.large == true then M.LARGE else M.SMALL
 		return picture(one, tostring(asked.event), longest)
 	end,
+	file = function(one, asked)
+		local from = math.max(0, math.floor(tonumber(asked.from) or 0))
+		return piece(one, tostring(asked.event), from)
+	end,
+	preview = function(one, asked)
+		local url = tostring(asked.url)
+		if not string.match(url, "^https?://") or not chat.rooms.can_preview(one.account) then
+			return {}
+		end
+		local preview, why =
+			chat.accounts.ask(one.account, "preview", { room = one.room, url = url })
+		return { preview = preview }, why
+	end,
 }
 
 -- Opens the room (or thread) `asked` names for `connection`, in place of
@@ -309,6 +366,7 @@ local function enter(connection: number, asked: Asked): (any, string?)
 		room = room,
 		thread = if type(asked.thread) == "string" then asked.thread else nil,
 		ready = false,
+		files = {},
 	}
 	open[connection] = one
 	local opened, why = backend.open_timeline(one.account, one.room, one.thread)
@@ -316,15 +374,21 @@ local function enter(connection: number, asked: Asked): (any, string?)
 		return nil, why
 	end
 	one.ready = true
-	return { items = greed.json.array(opened.items) }
+	return {
+		items = greed.json.array(opened.items),
+		plays = true,
+		previews = greed.option.get("chat-previews") == true,
+	}
 end
 
 --- Does what the page asks of the chat for `connection`: `{ type = "chat",
 --- n, what }`, `what` being `open` (with `account`, `room` and maybe
 --- `thread`), `find` (the room's name, and the thread message `event` is in),
 --- `close`, or one of these in the room that's open: `back`,
---- `read`, `send` (`text`, `reply_to`), `react` (`event`, `key`) and
---- `picture` (`event`, `large`). It hears `{ type = "chat", n, got }` or
+--- `read`, `send` (`text`, `reply_to`), `react` (`event`, `key`),
+--- `picture` (`event`, `large`), `file` (`event`, `from` that many bytes in)
+--- and `preview` (`url`). `open` says whether it `plays` files and shows
+--- `previews`. It hears `{ type = "chat", n, got }` or
 --- `why` not. Each names the room, so one meant for another isn't done in
 --- this one.
 function M.asked(connection: number, asked: Asked)

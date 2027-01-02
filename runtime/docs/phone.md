@@ -166,11 +166,16 @@ threads. Tap `⋯` on a message to react to it, answer it or open its thread,
 and scroll up for what was said before. A thread starts at its first message,
 and `Latest ↓` goes to the end. Having a room open marks it as read.
 
+A video or a recording plays in the room: tap it, and it's fetched whole before it
+starts, up to 50 MB. Your browser has to know the format, so an iPhone's `.mov` may not
+play everywhere. Links show where they lead, as in the editor; `chat-previews` turns
+that off in both.
+
 With notifications on, messages for you reach the phone as well, as
 `chat-alerts` says which.
 
 It's new, so some things are still only in the editor: changing or deleting
-what you wrote, sending files, opening files that aren't pictures, voting in
+what you wrote, sending files, opening other files, voting in
 polls, invites and searching messages.
 
 ## Todos

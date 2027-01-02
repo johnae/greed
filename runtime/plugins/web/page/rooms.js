@@ -2,6 +2,7 @@
 // and the room or thread that's open, live, to read and write in.
 
 import { call } from "./calls.js";
+import { clipNode, reset as resetClips } from "./clips.js";
 import { $, ago, button, el, grow, mark, onMachine, refill, tell, visible } from "./dom.js";
 import { size } from "./files.js";
 import * as hubs from "./hubs.js";
@@ -12,12 +13,13 @@ let openRoom = null;
 // What each hub said last of its rooms, by its id.
 const said = new Map();
 // What's open: `{ place, items, nodes, loaded, more, older, replying, chosen,
-// typing, problem, seeks, starts }`, `place` being
+// typing, problem, seeks, starts, plays, previews }`, `place` being
 // `{ hub, account, room, name, thread?, at? }`, `nodes` the elements drawn by
 // item, `chosen` the message whose reactions and replies are offered,
 // `seeks` the one to go to once it's loaded, by its event, and `starts`
 // whether it stays at its first message while it loads, as a thread does
-// until you scroll or write.
+// until you scroll or write. `plays` and `previews` say that its hub gives
+// out videos and recordings, and what links lead to.
 let room = null;
 // Whether what's open is scrolled to its end, where it then stays.
 let atEnd = true;
@@ -197,6 +199,51 @@ function pictureNode(item) {
   return row;
 }
 
+// What links lead to, by address: a promise of the preview, or of null for
+// one without.
+let previews = new Map();
+
+// The first link in `text`, without what ends the sentence after it, as the
+// editor finds it.
+const firstLink = (text) => text.match(/https?:\/\/[^\s<>()[\]"'`]+/)?.[0].replace(/[.,;:!?]+$/, "");
+
+function fillPreview(node, { url, title, description, site }) {
+  let from = site;
+  try {
+    from ??= new URL(url).hostname;
+  } catch { /* It goes without. */ }
+  node.replaceChildren(el("span", "where", visible(from ?? "")), link(visible(title ?? url), url));
+  if (description) node.append(el("span", "says", visible(description)));
+  node.hidden = false;
+}
+
+// What the first link in `item` leads to, hidden until that's known.
+function previewNode(item) {
+  const url = item.preview?.url ?? firstLink(item.text);
+  if (!url) return null;
+  const node = el("div", "preview");
+  node.hidden = true;
+  if (item.preview) {
+    fillPreview(node, item.preview);
+    return node;
+  }
+  const mine = room;
+  if (!previews.has(url)) previews.set(url, ask(mine.place, "preview", { url }).then(({ preview }) => preview ?? null).catch(() => null));
+  previews.get(url).then((preview) => {
+    if (!preview || room !== mine) return;
+    fillPreview(node, preview);
+    if (atEnd) toEnd();
+  });
+  return node;
+}
+
+// The video, recording or other file message `event` carries.
+function fileNode(event, media) {
+  const mine = room;
+  return (mine.plays && event && clipNode(event, media, (from) => ask(mine.place, "file", { event, from })))
+    || el("p", "where", `${visible(media.name)}  ${media.size ? size(media.size) : ""}`);
+}
+
 // Something that happened, on a line of its own.
 function asideNode(item) {
   if (item.kind === "day") return el("li", "aside day", day(item.at));
@@ -280,7 +327,9 @@ function messageNode(item, goesOn) {
   }
   const { media, poll, location } = item;
   if (media && item.event && ["image", "sticker"].includes(item.kind)) node.append(pictureNode(item));
-  else if (media) node.append(el("p", "where", `${visible(media.name)}  ${media.size ? size(media.size) : ""}`));
+  else if (media) node.append(fileNode(item.event, media));
+  const preview = room.previews && text ? previewNode(item) : null;
+  if (preview) node.append(preview);
   if (poll) {
     const list = el("ul", "poll");
     for (const answer of some(poll.answers)) {
@@ -417,9 +466,9 @@ async function load() {
   // What was on its way went with the connection.
   mine.older = false;
   try {
-    const { items } = await ask(mine.place, "open");
+    const { items, plays, previews: shows } = await ask(mine.place, "open");
     if (room !== mine) return;
-    Object.assign(mine, { items, loaded: true, more: true });
+    Object.assign(mine, { items, loaded: true, more: true, plays: plays === true, previews: shows === true });
     note(null);
     if (mine.seeks || mine.starts) atEnd = false;
     render();
@@ -520,7 +569,9 @@ export function open(place) {
   putAway();
   near.disconnect();
   pictures = new Map();
-  room = { place, items: [], nodes: new Map(), loaded: false, more: false, older: false, replying: null, chosen: null, typing: [], problem: null, seeks: place.at, starts: place.thread != null && !place.at };
+  previews = new Map();
+  resetClips();
+  room = { place, items: [], nodes: new Map(), loaded: false, more: false, older: false, replying: null, chosen: null, typing: [], problem: null, seeks: place.at, starts: place.thread != null && !place.at, plays: false, previews: false };
   atEnd = true;
   document.body.dataset.chat = "room";
   $("room").setAttribute("aria-label", visible(place.name));
@@ -544,6 +595,7 @@ export function close() {
   putAway();
   call({ type: "chat", hub: room.place.hub, what: "close" }).catch(() => {});
   near.disconnect();
+  resetClips();
   room = null;
   delete document.body.dataset.chat;
   $("chat-state").hidden = true;

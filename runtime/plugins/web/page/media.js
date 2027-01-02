@@ -4,6 +4,7 @@
 
 import { button, el } from "./dom.js";
 import { show } from "./photos.js";
+import { bytesOf, playerOf } from "./player.js";
 
 const KINDS = ["image/png", "image/jpeg", "image/gif", "image/webp", "video/mp4", "video/webm", "video/quicktime"];
 const VIDEO = /\.(mp4|m4v|webm|mov)$/i;
@@ -84,13 +85,7 @@ function whole(file, kind) {
   file.wanted = false;
   file.pieces = [];
   if (kind.startsWith("video/")) {
-    const player = el("video");
-    Object.assign(player, { src: file.url, controls: true, playsInline: true });
-    player.setAttribute("aria-label", file.label);
-    player.addEventListener("error", () => say(file, `This browser can't play ${file.label}.`));
-    file.node.replaceChildren(player);
-    // A browser that thinks the tap was too long ago leaves it to you.
-    player.play().catch(() => {});
+    playerOf(file.node, file.url, kind, file.label);
   } else {
     const image = el("img");
     Object.assign(image, { src: file.url, alt: file.label });
@@ -99,8 +94,6 @@ function whole(file, kind) {
     file.node.replaceChildren(larger);
   }
 }
-
-const bytesOf = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
 /** Takes a piece the hub sent. */
 export function arrived({ path, from, file: piece, why }) {

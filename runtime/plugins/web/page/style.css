@@ -400,6 +400,13 @@ ul.plan { list-style: none; margin: 0; padding: 0; }
 .said .when.problem { color: var(--failed); }
 .said .answers { margin: 0; padding-right: 30px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 15px; }
 .said .where { margin: 0; }
+.said .media { max-width: 480px; }
+.said .media .play .where { margin-left: auto; }
+.media audio { display: block; width: 100%; }
+.preview { display: grid; max-width: 480px; margin: 6px 0; padding-left: 12px; border-left: 3px solid var(--rule); overflow-wrap: anywhere; }
+.preview[hidden] { display: none; }
+.preview a { color: var(--accent); font-weight: 600; }
+.preview .says { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); font-size: 15px; }
 .poll { list-style: none; margin: 0; padding: 0; }
 .aside { margin-top: 12px; font-size: 14px; color: var(--muted); }
 .aside + .aside { margin-top: 0; }
