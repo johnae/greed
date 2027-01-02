@@ -61,8 +61,13 @@ greed.command({
 		end
 		-- A config's folder has no plugin.toml, so its name goes with it.
 		local manifest = greed.fs.stat(`{dir}/plugin.toml`) ~= nil
-		local ok, err = pcall(greed.plugin.load, dir, if manifest then nil else name)
-		greed.echo(if ok then `reloaded {name}` else `{name}: {err}`)
+		-- In a coroutine of its own, which never pauses to let the editor draw:
+		-- core's reload runs this plugin again too, and that drops what it has
+		-- paused, so it wouldn't get to say how it went.
+		coroutine.wrap(function()
+			local ok, err = pcall(greed.plugin.load, dir, if manifest then nil else name)
+			greed.echo(if ok then `reloaded {name}` else `{name}: {err}`)
+		end)()
 	end,
 })
 
