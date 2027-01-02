@@ -12,9 +12,10 @@ let openRoom = null;
 // What each hub said last of its rooms, by its id.
 const said = new Map();
 // What's open: `{ place, items, nodes, loaded, more, older, replying, chosen,
-// typing, problem }`, `place` being `{ hub, account, room, name, thread? }`,
-// `nodes` the elements drawn by item, and `chosen` the message whose
-// reactions and replies are offered.
+// typing, problem, seeks }`, `place` being
+// `{ hub, account, room, name, thread?, at? }`, `nodes` the elements drawn by
+// item, `chosen` the message whose reactions and replies are offered, and
+// `seeks` the one to go to once it's loaded, by its event.
 let room = null;
 // Whether what's open is scrolled to its end, where it then stays.
 let atEnd = true;
@@ -44,6 +45,17 @@ export const hub = () => room?.place.hub;
 const ask = (place, what, more) => call({
   type: "chat", hub: place.hub, what, account: place.account, room: place.room, thread: place.thread, ...more,
 }).then((answer) => answer.got);
+
+/**
+ * Where room `room` of `account` at `hub` opens, at message `event` if given:
+ * its place, or an error with why not.
+ */
+export async function locate(hub, account, room, event) {
+  if (!hubs.sees("chat", hub)) throw new Error("This device may not see your chat. Turn it on with :web-devices there.");
+  const place = { hub, account, room };
+  const { name, thread } = await ask(place, "find", { event });
+  return { ...place, name, thread, at: event };
+}
 
 // The list ----------------------------------------------------------------
 
@@ -398,8 +410,10 @@ async function load() {
     if (room !== mine) return;
     Object.assign(mine, { items, loaded: true, more: true });
     note(null);
+    if (mine.seeks) atEnd = false;
     render();
-    markRead();
+    if (mine.seeks) seek(mine.seeks);
+    else markRead();
   } catch (error) {
     if (room !== mine) return;
     note(`Can't open it: ${error.message}`);
@@ -420,6 +434,41 @@ async function earlier() {
   }
   mine.older = false;
   if (room === mine && mine.loaded) render();
+}
+
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+// How often it asks for older messages, looking for one.
+const SEEKS = 20;
+
+/** Goes to message `event` in the room that's open, back as far as it takes. */
+export async function seek(event) {
+  const mine = room;
+  if (!mine) return;
+  // Still loading, which goes there once it's done.
+  mine.seeks = mine.loaded ? null : event;
+  if (!mine.loaded) return;
+  atEnd = false;
+  const spot = () => {
+    const item = mine.items.find((one) => one.event === event);
+    return item && mine.nodes.get(item)?.node;
+  };
+  for (let tries = 0; !spot() && mine.more && tries < SEEKS; tries += 1) {
+    note("Looking for the message…");
+    if (mine.older) await pause(100);
+    else await earlier();
+    // The older messages come as changes, a moment after.
+    await pause(100);
+    if (room !== mine) return;
+  }
+  const node = spot();
+  if (!node) {
+    note("That message isn't in what the room has here.");
+    return;
+  }
+  note(null);
+  node.scrollIntoView({ block: "center" });
+  node.classList.add("sought");
+  setTimeout(() => node.classList.remove("sought"), 3000);
 }
 
 function putAway() {
@@ -443,7 +492,7 @@ export function open(place) {
   putAway();
   near.disconnect();
   pictures = new Map();
-  room = { place, items: [], nodes: new Map(), loaded: false, more: false, older: false, replying: null, chosen: null, typing: [], problem: null };
+  room = { place, items: [], nodes: new Map(), loaded: false, more: false, older: false, replying: null, chosen: null, typing: [], problem: null, seeks: place.at };
   atEnd = true;
   document.body.dataset.chat = "room";
   $("room").setAttribute("aria-label", visible(place.name));
@@ -458,7 +507,7 @@ export function open(place) {
   note(null);
   render();
   load();
-  if (matchMedia("(pointer: fine)").matches) $("room-text").focus();
+  if (matchMedia("(pointer: fine)").matches) $("room-text").focus({ preventScroll: true });
 }
 
 /** Leaves what's open. */

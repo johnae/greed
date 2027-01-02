@@ -389,6 +389,15 @@ to archive, a build to run again. You get told, and it's in the list of what nee
 Open it, and each step has a `Do it`. Or run them all at once, but for those
 that can't be undone, which you run one by one.
 
+Almost right? `Change it` opens what it would send or write in a box, and `Do it` then
+uses your words. `alt-enter` keeps what you wrote and `ctrl-c` leaves it as it was. If your
+change makes the step do something else than you read, like going to somebody else, it
+stops there and shows you the step again first.
+
+What it writes about is linked: the message somebody asked in, the mail, a page to read up
+on. `enter` or a click opens it, in the room at that message, say. The same goes for what your
+assistant answers you.
+
 Nothing in the plan happens before you press something. If a thing changed since the
 report was written, its step says so and doesn't run. `Not useful` puts the report away
 and leaves a note for the job's next runs.

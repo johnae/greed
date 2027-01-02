@@ -11,8 +11,21 @@ function made(tag, ...inside) {
   return node;
 }
 
-/** A link to `address` on the web, opened beside the page; anything else shows as code. */
+// The kinds of things a link can be to, which open in Greed (things.js).
+const THING = /^(chat-message|chat-room|mail|report|job):\S/;
+
+/**
+ * A link to `address` on the web, opened beside the page, or to something of
+ * yours, opened in it; anything else shows as code.
+ */
 export function link(label, address) {
+  if (THING.test(address)) {
+    const node = made("a", label);
+    node.dataset.thing = address;
+    node.setAttribute("role", "link");
+    node.tabIndex = 0;
+    return node;
+  }
   if (!/^https?:\/\//i.test(address)) return made("code", label);
   const node = made("a", label);
   node.href = address;

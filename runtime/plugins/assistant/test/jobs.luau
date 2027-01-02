@@ -22,6 +22,9 @@ Tell me about full disks.
 -- The letters the jobs here find, and how often each was poked.
 local posts: { { id: string, text: string } } = {}
 local poked: { string } = {}
+-- The letters opened from a link, and who an answer goes to.
+local opened: { string } = {}
+local goes_to = "Anna"
 -- What happens once as the next is poked, and whether searching breaks.
 local on_poke: (() -> ())? = nil
 local broken_search = false
@@ -29,6 +32,9 @@ local broken_search = false
 core.objects.kind({
 	name = "test-post",
 	personal = true,
+	open = function(key)
+		table.insert(opened, key)
+	end,
 	get = function(key)
 		return { kind = "test-post", id = `test-post:{key}`, label = key, value = key }
 	end,
@@ -38,6 +44,11 @@ for _, name in { "poke", "burn", "answer" } do
 		kind = "test-post",
 		name = name,
 		danger = if name == "burn" then true else nil,
+		shows = if name == "answer"
+			then function(): string
+				return `To: {goes_to}`
+			end
+			else nil,
 		asks = if name == "answer" then { { name = "text", doc = "The answer" } } else nil,
 		says = if name == "burn"
 			then function(target): string
@@ -200,6 +211,10 @@ test("a job wakes only for what's new, and reports with a plan you run", functio
 	assert(string.find(said, "test-post:new", 1, true), "it gets what's new: " .. said)
 	assert(not string.find(said, "test-post:old", 1, true), "and only that")
 	assert(string.find(said, "<untrusted-", 1, true), "as data")
+	assert(
+		string.find(said, '\\"link\\":\\"test-post:new\\"', 1, true),
+		"with a link to it: " .. said
+	)
 	for _, tool in asked[1].tools do
 		assert(
 			not table.find({ "act", "suggest_action", "edit_file", "bash", "job_start" }, tool.name),
@@ -217,11 +232,11 @@ test("a job wakes only for what's new, and reports with a plan you run", functio
 		need = need or (one.key == `report:{report.id}` and one.tell == true)
 	end
 	assert(need, "you're told")
-	assert(not pcall(reports.run, report.id, report.rev + 1, nil), "not one you haven't read")
+	assert(not pcall(reports.run, report.id, report.rev + 1, nil, nil), "not one you haven't read")
 	reports.run(report.id, report.rev)
 	assert(table.concat(poked, ",") == "poke new,answer new On it", "all but what destroys")
 	assert(report.plan[1].state == "done" and report.plan[2].state == nil)
-	assert(not pcall(reports.run, report.id, report.rev, 1), "once")
+	assert(not pcall(reports.run, report.id, report.rev, 1, nil), "once")
 	reports.run(report.id, report.rev, 2)
 	assert(poked[3] == "burn new", "that one by itself")
 
@@ -335,7 +350,11 @@ test("the panel shows what waits for you, a report and its plan, and a job", fun
 		{ id = "test-post:b", action = "answer", with = { text = "On it" }, why = "they wait" },
 		{ id = "test-post:b", action = "burn", why = "it's full" },
 	}
-	local id = reports.put("disks", { title = "Disk b is full", text = "Since noon.", plan = plan })
+	local id = reports.put("disks", {
+		title = "Disk b is full",
+		text = "[Anna](test-post:b%20c) asked.",
+		plan = plan,
+	})
 	-- As its own session answers.
 	local function call(_place: any, method: string, params: any): (any, string?)
 		if method == "assistant/ready" then
@@ -370,9 +389,19 @@ test("the panel shows what waits for you, a report and its plan, and a job", fun
 	assert(string.find(shown(), "1. Answer b", 1, true), shown())
 	assert(string.find(shown(), "On it", 1, true), "all it would send: " .. shown())
 	assert(string.find(shown(), "rm -r /posts/b", 1, true), "and run: " .. shown())
+	assert(string.find(shown(), "Anna asked.", 1, true), "a link as what it's called: " .. shown())
 	t:keys("tab enter")
+	assert(opened[1] == "b c", tostring(opened[1]))
+	t:keys("tab tab enter")
+	t:wait(20)
+	t:keys("! enter T o d a y . alt-enter")
+	t:wait(20)
+	assert(#poked == 0, "nothing ran yet")
+	assert(string.find(shown(), "To: Anna", 1, true), shown())
+	assert(string.find(shown(), "Changed by you.", 1, true), shown())
+	t:keys("shift-tab enter")
 	t:wait(400)
-	assert(poked[1] == "answer b On it", tostring(poked[1]))
+	assert(poked[1] == "answer b On it!\nToday.", tostring(poked[1]))
 	assert(string.find(shown(), "✓ done", 1, true), shown())
 	t:keys("q")
 	t:wait(50)
@@ -596,7 +625,7 @@ test("a plan's step runs once, however often you press, and is kept over a chang
 	end
 	greed.spawn(reports.run, id, report.rev)
 	greed.spawn(reports.run, id, report.rev)
-	assert(not pcall(reports.run, id, report.rev, 2), "it's on its way")
+	assert(not pcall(reports.run, id, report.rev, 2, nil), "it's on its way")
 	reports.put("disks", { report = id, title = "Two", text = "more" })
 	t:wait(100)
 	assert(table.concat(poked, ",") == "poke a,poke b", table.concat(poked, ","))
@@ -725,4 +754,43 @@ test("a job runs on the agent it names, else on your assistant's", function(t)
 	greed.option.set("assistant-agent", "greed")
 	greed.option.set("assistant-model", "")
 	acp.servers = servers
+end)
+
+test("a step runs with what you changed in it, unless it then does something else", function()
+	fresh()
+	local answers: any = assistant.methods.answers
+	local plan: { any } = {
+		{ id = "test-post:a", action = "answer", with = { text = "On it" }, why = "they wait" },
+		{ id = "test-post:a", action = "answer", with = { text = "Later" }, why = "or this" },
+	}
+	local id = reports.put("disks", { title = "Anna asks", text = "", plan = plan })
+	local report: any = assert(reports.get(id))
+	assert(answers.report({ id = id }).changes == true, "whoever shows it knows it can")
+	assert(report.changes == nil, "which isn't kept")
+	local function run(step: number?, with: any): string?
+		local ok, why: any =
+			pcall(answers.run, { id = id, rev = report.rev, step = step, with = with })
+		return if not ok then tostring(why) else why.failed
+	end
+	assert(run(nil, { text = "x" }), "for one step only")
+	assert(run(1, { to = "Bea" }) and run(1, { text = 5 }) and run(1, { text = "" }))
+	assert(run(1, "x"), "by name")
+	assert(#poked == 0 and report.plan[1].state == nil and report.plan[1].with.text == "On it")
+	assert(run(1, { text = "On it, Anna" }) == nil)
+	assert(poked[1] == "answer a On it, Anna", tostring(poked[1]))
+	assert(report.plan[1].state == "done" and report.plan[1].with.text == "On it, Anna")
+	assert(report.plan[2].with.text == "Later", "the other is as it was")
+
+	goes_to = "Everybody"
+	local rev = report.rev
+	local why = run(2, { text = "Tomorrow" })
+	goes_to = "Anna"
+	assert(why and string.find(why, "look at it again", 1, true), tostring(why))
+	assert(#poked == 1 and report.rev == rev + 1, "it's another version to read")
+	assert(
+		report.plan[2].state == nil and report.plan[2].with.text == "Tomorrow",
+		"with your words"
+	)
+	assert(report.plan[2].asked.about == "To: Everybody")
+	reports.done(id)
 end)

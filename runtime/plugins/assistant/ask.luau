@@ -45,7 +45,8 @@ Look up what you need: inspect and objects take the ids below and follow them on
 project's and the user's command-line tools, for logs, history, clusters and issues. You only look: to
 have something done or sent, suggest it with suggest_action, and the user decides. For a command that's
 the action run on editor:, with the command. Nobody but the
-user sees what you answer here. Keep it short, and say what you're unsure of.]]
+user sees what you answer here. Keep it short, and say what you're unsure of. Link to the messages, mail
+and pages you mean, as [Anna's question](LINK): what searches find has a `link`.]]
 
 --- `object` as what's asked about.
 function M.about(object: core.Object): About

@@ -1,9 +1,10 @@
 -- Reports: what a job found, for you to read when it suits you, with what
 -- it would do about it as a plan. Each step is an action on an object, as you
 -- could have run it yourself, asked about when the report was made; it runs
--- with your yes, if what it would do is still the same. A report stays
--- until you're done with it, in the assistant's session, which keeps it over a
--- restart.
+-- with your yes, if what it would do is still the same. What a step gives
+-- its action, like a reply's text, you may change before it runs. A report
+-- stays until you're done with it, in the assistant's session, which keeps it
+-- over a restart.
 
 local greed = require("@greed")
 local agent = require("@agent")
@@ -123,6 +124,11 @@ function M.brief(job: string): { any }
 	return out
 end
 
+-- What you're asked about `step`, by the session it runs in.
+local function asked_about(step: Step): any
+	return agent.suggestion(step, if step.session then reach.in_session(step.session) else nil)
+end
+
 -- The step `said` describes, with what you're asked about it; an error when
 -- it can't be.
 local function step_of(said: any): Step
@@ -138,8 +144,7 @@ local function step_of(said: any): Step
 		session = if said.session ~= greed.session.current() then said.session else nil,
 		asked = nil,
 	}
-	step.asked =
-		agent.suggestion(step, if step.session then reach.in_session(step.session) else nil)
+	step.asked = asked_about(step)
 	return step
 end
 
@@ -206,6 +211,35 @@ function M.put(job: string, said: any): (string, boolean)
 	return report.id, was ~= nil
 end
 
+-- Puts your words in `step` of `report`: `with`, by what its action calls
+-- them, in place of what its agent gave it. An error when it then does more
+-- than you read, which is for you to look at first.
+local function change(report: Report, step: Step, with: { [string]: any })
+	local given = table.clone(step.with or {})
+	local differs = false
+	for name, value in with do
+		if given[name] == nil or type(value) ~= "string" then
+			error(`there's no {name} to change in that step`, 0)
+		end
+		differs = differs or given[name] ~= value
+		given[name] = value
+	end
+	if not differs then
+		return
+	end
+	local now = table.clone(step)
+	now.with = given
+	local asked = asked_about(now)
+	local was = step.asked
+	step.with, step.asked = given, asked
+	for _, part in { "does", "says", "about", "warning", "danger", "started" } do
+		if asked[part] ~= was[part] then
+			report.rev += 1
+			error("with your change it does something else than you read: look at it again", 0)
+		end
+	end
+end
+
 -- Runs step `step` of `report`, which you said yes to.
 local function run_step(report: Report, step: Step)
 	local ok, why = pcall(function(): any
@@ -225,20 +259,25 @@ end
 
 --- Runs step `n` of the report `id`, or with no `n` each one not run yet but
 --- those that destroy something, which you run one by one. `rev` is the
---- version you read: another one by now isn't what you said yes to. Waits
---- until they're done.
-function M.run(id: string, rev: number, n: number?)
+--- version you read: another one by now isn't what you said yes to. `with` is
+--- what you changed in step `n`, like its text. Waits until they're done.
+function M.run(id: string, rev: number, n: number?, with: { [string]: any }?)
 	store.may_write()
+	if with and n == nil then
+		error("say which step your change is for", 0)
+	end
 	local report = find(id)
 	if report.rev ~= rev then
 		error("the report changed since you opened it: read it again", 0)
 	end
 	local steps: { Step } = {}
+	local before: string?, why_before: string? = nil, nil
 	if n then
 		local step = report.plan[n]
 		if step == nil or step.state == "done" or step.state == "running" then
 			error("that step ran already", 0)
 		end
+		before, why_before = step.state, step.why_not
 		table.insert(steps, step)
 	else
 		for _, step in report.plan do
@@ -253,6 +292,19 @@ function M.run(id: string, rev: number, n: number?)
 		step.state, step.why_not = "running", nil
 	end
 	changed(report)
+	if with then
+		-- It may ask another session, and the step mustn't run meanwhile.
+		local step = steps[1]
+		local ok, why = pcall(function(): any
+			change(report, step, with)
+			return nil
+		end)
+		if not ok then
+			step.state, step.why_not = before, why_before
+			changed(report)
+			error(why, 0)
+		end
+	end
 	for _, step in steps do
 		run_step(report, step)
 	end

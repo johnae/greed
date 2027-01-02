@@ -40,6 +40,9 @@ function M.offer(show: (kind: "job" | "report", key: string) -> ())
 			end
 			return out
 		end,
+		open = function(key: string)
+			show("job", key)
+		end,
 		get = function(key: string): core.Object?
 			return if jobs.read(key) then job_object(key) else nil
 		end,
@@ -77,6 +80,9 @@ function M.offer(show: (kind: "job" | "report", key: string) -> ())
 				table.insert(out, report_object(report))
 			end
 			return out
+		end,
+		open = function(key: string)
+			show("report", key)
 		end,
 		get = function(key: string): core.Object?
 			local report = reports.get(key)

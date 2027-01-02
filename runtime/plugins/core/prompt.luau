@@ -1,5 +1,7 @@
 -- A one-line prompt at the bottom of the screen, for search and other
--- commands that ask for a bit of text. Enter accepts, esc cancels.
+-- commands that ask for a bit of text. Enter accepts, esc cancels. With
+-- `lines` it's a box for several, like a message: alt-enter (or ctrl-enter)
+-- accepts, and out of typing enter does and q cancels.
 
 local greed = require("@greed")
 local floats = require("./floats")
@@ -19,6 +21,8 @@ export type Options = {
 	on_cancel: (() -> ())?,
 	--- Shows a dot for each character typed, for passwords and keys.
 	secret: boolean?,
+	--- A box to write several lines in.
+	lines: boolean?,
 	--- The kind of buffer it's typed in, for keys of its own, like the find
 	--- bar's; "prompt" by default.
 	kind: string?,
@@ -35,7 +39,10 @@ type Open = {
 local opened: { [number]: Open } = {}
 
 local function text(o: Open): string
-	return (string.gsub(o.float.buffer:text(), "\n", ""))
+	local typed = o.float.buffer:text()
+	return if o.options.lines
+		then (string.gsub(typed, "%s+$", ""))
+		else (string.gsub(typed, "\n", ""))
 end
 
 -- Closes the acting client's prompt, then calls `finish` with its options
@@ -96,10 +103,22 @@ greed.keymap.bind({ kind = "prompt" }, {
 	["ctrl-c"] = "prompt-cancel",
 })
 
+local LINES = "prompt-lines"
+style.typing_kind(LINES)
+style.label_kind(LINES, "prompt")
+greed.keymap.bind({ kind = LINES }, {
+	["alt-enter"] = "prompt-submit",
+	["ctrl-enter"] = "prompt-submit",
+	["ctrl-c"] = "prompt-cancel",
+})
+-- Its q is core.back's (init.luau).
+greed.keymap.bind({ role = "command", kind = LINES }, { enter = "prompt-submit" })
+
 local M = {}
 
---- Asks for a line of text at the bottom of the screen, of the acting
---- client alone. Returns its view, e.g. to put a label on its border.
+--- Asks for a line of text at the bottom of the screen, or with `lines`
+--- several, of the acting client alone. Returns its view, e.g. to put a
+--- label on its border.
 function M.open(options: Options): greed.View
 	local client = greed.client.id()
 	if opened[client] then
@@ -111,8 +130,13 @@ function M.open(options: Options): greed.View
 	local o: Open
 	o = {
 		float = floats.typing(
-			greed.create_buffer(options.kind or "prompt", start),
-			{ title = options.title, width = "100%", height = 3, anchor = "bottom" },
+			greed.create_buffer(options.kind or (if options.lines then LINES else "prompt"), start),
+			{
+				title = options.title,
+				width = "100%",
+				height = if options.lines then "40%" else 3,
+				anchor = "bottom",
+			},
 			{
 				on_change = function()
 					-- Typing at once after a selected start replaces it, in
@@ -169,13 +193,19 @@ end
 
 --- Like `open`, but waits for the answer and returns what was typed, or
 --- nil when the prompt is cancelled. Works in commands and handlers. With
---- `secret`, dots show instead of what's typed.
-function M.ask(title: string, text: string?, options: { secret: boolean? }?): string?
+--- `secret`, dots show instead of what's typed; with `lines`, it's a box
+--- for several.
+function M.ask(
+	title: string,
+	text: string?,
+	options: { secret: boolean?, lines: boolean? }?
+): string?
 	local done = greed.signal()
 	M.open({
 		title = title,
 		text = text,
 		secret = options and options.secret,
+		lines = options and options.lines,
 		on_submit = function(typed)
 			done:send(typed)
 		end,

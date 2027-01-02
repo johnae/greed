@@ -461,12 +461,14 @@ end
 
 --- What asks you about an agent's suggestion, and for showing it among
 --- others: what it `does` in a few words, what it says it will do (`says`, the
---- command it runs), all it would do (`detail`), and whether it destroys or
---- stops something (`danger`).
+--- command it runs), all it would do (`detail`), the part of that which isn't
+--- what it's given (`about`: who a mail goes to), and whether it destroys
+--- or stops something (`danger`).
 export type Suggestion = Question & {
 	does: string,
 	says: string?,
 	detail: string?,
+	about: string?,
 	danger: boolean?,
 }
 
@@ -484,6 +486,7 @@ function M.suggestion(action: Action, target: Target, given: Given?, why: string
 	local only = next(with)
 	local plain = (only == "text" or only == "command") and next(with, only) == nil
 	asks.detail = if all and plain then (string.gsub(all, "^%l+:\n", "")) else all
+	asks.about = asked(action.shows, target)
 	asks.danger = action.danger or asked(action.risky, target, with) ~= nil
 	return asks
 end

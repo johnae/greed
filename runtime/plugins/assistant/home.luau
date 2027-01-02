@@ -37,6 +37,8 @@ type Home = {
 	-- The report or the job shown, whole.
 	shown: { [string]: any }?,
 	trouble: string?,
+	-- What you wrote in place of what a report's steps say, by `edit_key`.
+	edits: { [string]: { [string]: string } },
 	-- Which fetch is the latest: an older one that comes later is dropped.
 	asked: number,
 }
@@ -240,6 +242,72 @@ local function went(step: any): core.UiSpan?
 	return nil
 end
 
+-- What you can change in `step`, by name, sorted.
+local function fields_of(step: any): { string }
+	local names: { string } = {}
+	local with: { [string]: string } = step.with or {}
+	for name in with do
+		table.insert(names, name)
+	end
+	table.sort(names)
+	return names
+end
+
+-- What `h` keeps your change of `step` under: a report written again keeps
+-- it on the step that stayed the same.
+local function edit_key(h: Home, step: any): string
+	local parts: { string } = { h.page.key or "", step.session or "", step.id, step.action }
+	for _, name in fields_of(step) do
+		table.insert(parts, name)
+		table.insert(parts, tostring(step.with[name]))
+	end
+	return greed.json.encode(parts)
+end
+
+-- Has you write over what `step` calls `name`.
+local function rewrite(h: Home, step: any, name: string)
+	local key = edit_key(h, step)
+	local was = h.edits[key]
+	local given: string = step.with[name]
+	local typed = core.prompt.ask(
+		`Change the {name}: alt-enter keeps it, ctrl-c doesn't`,
+		if was then was[name] or given else given,
+		{ lines = true }
+	)
+	if typed == nil or core.text.trim(typed) == "" then
+		return
+	end
+	local edit: { [string]: string } = if was then table.clone(was) else {}
+	if typed ~= given then
+		edit[name] = typed
+	else
+		edit[name] = nil
+	end
+	h.edits[key] = edit
+	if next(edit) == nil then
+		h.edits[key] = nil
+	end
+	h.view:redraw()
+end
+
+-- All that `step` would do, with what you `edited` of it.
+local function detail(step: any, edited: { [string]: string }?): string?
+	local asked = step.asked or {}
+	if edited == nil then
+		return asked.detail
+	end
+	local parts: { string } = {}
+	if asked.about then
+		table.insert(parts, asked.about)
+	end
+	local names = fields_of(step)
+	for _, name in names do
+		local text = edited[name] or step.with[name]
+		table.insert(parts, if #names > 1 then `{name}:\n{text}` else text)
+	end
+	return table.concat(parts, "\n\n")
+end
+
 -- Runs step `n` of the report shown, or all that's left with nil. One that
 -- can't be undone asks once more.
 local function run(h: Home, n: number?)
@@ -254,7 +322,8 @@ local function run(h: Home, n: number?)
 				return
 			end
 		end
-		act(h, "assistant/run", { id = report.id, rev = report.rev, step = n })
+		local with = if n then h.edits[edit_key(h, report.plan[n])] else nil
+		act(h, "assistant/run", { id = report.id, rev = report.rev, step = n, with = with })
 		greed.spawn(function()
 			greed.sleep(300)
 			fetch(h)
@@ -280,9 +349,10 @@ local function report_node(h: Home): core.UiNode
 		ui.text(core.text.visible(report.title), "markdown.heading.2"),
 		ui.text(`{report.job} · {ago(report.changed)}`, "ui.meta"),
 		ui.gap(),
-		ui.markdown(core.text.visible(report.text)),
+		ui.markdown(core.text.visible(report.text), core.file.open_link),
 	}
 	local left: { string } = {}
+	local edits = false
 	local plan: { any } = report.plan or {}
 	if #plan > 0 then
 		table.insert(parts, ui.gap())
@@ -302,30 +372,48 @@ local function report_node(h: Home): core.UiNode
 		if asked.warning then
 			table.insert(parts, ui.text(core.text.visible(asked.warning), "ui.state.trouble"))
 		end
-		if asked.detail then
-			table.insert(parts, ui.whole(core.text.visible(asked.detail), "markdown.code"))
+		local open = step.state == nil or step.state == "failed"
+		local edited = if open then h.edits[edit_key(h, step)] else nil
+		edits = edits or edited ~= nil
+		local all = detail(step, edited)
+		if all then
+			table.insert(parts, ui.whole(core.text.visible(all), "markdown.code"))
+		end
+		if edited then
+			table.insert(parts, ui.text("Changed by you.", "ui.meta"))
 		end
 		local said = went(step)
 		if said then
 			table.insert(parts, ui.line({ said }))
 		end
-		if step.state == nil or step.state == "failed" then
+		if open then
 			if asked.danger then
 				table.insert(parts, ui.text("This can't be undone.", "ui.state.trouble"))
 			elseif step.state == nil then
 				table.insert(left, tostring(n))
 			end
-			table.insert(
-				parts,
+			local buttons: { core.UiNode } = {
 				ui.button(if step.state then "Try again" else "Do it", function()
 					greed.spawn(run, h, n)
-				end)
-			)
+				end),
+			}
+			-- An older assistant's session would run it as it was.
+			local names: { string } = if report.changes then fields_of(step) else {}
+			for _, name in names do
+				table.insert(
+					buttons,
+					ui.button(if #names > 1 then `Change {name}` else "Change it", function()
+						greed.spawn(rewrite, h, step, name)
+					end)
+				)
+			end
+			table.insert(parts, ui.row(buttons, { fit = true, gap = 1 }))
 		end
 	end
 	table.insert(parts, ui.gap())
 	local buttons: { core.UiNode } = {}
-	if #left > 1 then
+	-- With your change in one, each is run by itself.
+	if #left > 1 and not edits then
 		table.insert(
 			buttons,
 			ui.button(
@@ -499,6 +587,7 @@ function M.open(page: Page?)
 		window = window,
 		view = nil :: any,
 		page = page or { at = "home" },
+		edits = {},
 		asked = 0,
 	}
 	h.view = ui.mount(

@@ -18,6 +18,11 @@ export function show(id) {
   if (!$(id).open) appear(id);
 }
 
+/** Closes what's over the page; one beside the chat stays. */
+export function clear() {
+  if (!beside.matches) for (const id of all.keys()) $(id).close();
+}
+
 /** Makes the dialog `id` such a sheet; `closed()` is called once it's gone. */
 export function setup(id, closed) {
   all.set(id, closed);

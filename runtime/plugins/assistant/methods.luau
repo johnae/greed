@@ -3,10 +3,13 @@
 --
 --   assistant/overview                 its name, jobs and reports, as its
 --                                      session's status has them too
---   assistant/report {id}              a report, whole
---   assistant/run {id, rev, step?}     runs a step of its plan, or all of it;
---                                      may take long (the agent plugin's
---                                      slow.luau)
+--   assistant/report {id}              a report, whole; `changes` says that
+--                                      `run` takes `with`
+--   assistant/run {id, rev, step?, with?}
+--                                      runs a step of its plan, or all of it;
+--                                      `with` is what you changed in the one,
+--                                      like its text. May take long (the agent
+--                                      plugin's slow.luau)
 --   assistant/done {id, rev, useless?} puts a report away; a useless one the
 --                                      job's agent hears of
 --   assistant/job {name}               a job: its text, log and notes
@@ -151,16 +154,26 @@ function M.offer(check: (request: greed.ControlRequest) -> (), name: () -> strin
 		return M.overview(name())
 	end)
 	method("report", function(params)
-		return reports.get(tostring(params.id)) or error("that report isn't there any more", 0)
+		local report = reports.get(tostring(params.id))
+		if report == nil then
+			error("that report isn't there any more", 0)
+		end
+		-- An older one would run a step as its agent wrote it, whatever you
+		-- made of it.
+		local out: any = table.clone(report)
+		out.changes = true
+		return out
 	end)
 	method("run", function(params)
 		local step = tonumber(params.step)
 		if params.step ~= nil and step == nil then
 			-- Without one, it's all of them.
 			error("step is a number", 0)
+		elseif params.with ~= nil and type(params.with) ~= "table" then
+			error("with is what you changed, by name", 0)
 		end
 		return agent.slow.run(function(): any
-			reports.run(tostring(params.id), tonumber(params.rev) or 0, step)
+			reports.run(tostring(params.id), tonumber(params.rev) or 0, step, params.with)
 			return reports.get(tostring(params.id))
 		end)
 	end)

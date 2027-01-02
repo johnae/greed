@@ -177,6 +177,9 @@ export type CompletionItem = {
 	snippet: boolean?,
 }
 
+-- Here, as back.luau needs what needs the prompt.
+require("@self/back").provide("prompt-lines", "prompt-cancel")
+
 -- Other plugins can use these with `require("@core")`.
 return {
 	text = text,

@@ -39,6 +39,14 @@ a `Do it`. `Do all` runs them together, but not those that can't be undone, whic
 take a second tap each. If a report was written again while you read, the page shows
 the new one, and the buttons wait a moment.
 
+`Change it` lets you rewrite a reply before it goes out, and `Do it` then sends what you
+wrote. If your change makes the step do something else than you read, it doesn't run and
+you get to look again. The button only shows when that machine's Greed is new enough.
+
+Links in a report or an answer go to what they're about. A chat message opens in its room,
+if this device may [see your chat](#your-chat), and back brings the report up again. Mail
+isn't on the page yet, so those you open in Greed.
+
 Tap a job to see what it did lately, pause it or have it look now. `Change it` starts
 a message for you to finish.
 

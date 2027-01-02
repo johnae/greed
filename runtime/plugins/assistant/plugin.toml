@@ -1,5 +1,5 @@
 name = "assistant"
-requires = ["core", "agent", "acp", "service", "hub", "picker"]
+requires = ["core", "agent", "acp", "service", "hub", "markdown", "picker"]
 # Reaches the other sessions on this machine through the hub, which runs
 # `greed ctl`, and starts its own (proc). Greed's agent, which it starts,
 # reads where it works and keeps its conversations (fs.read, fs.write); it

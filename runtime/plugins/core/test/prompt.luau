@@ -73,3 +73,29 @@ test("each client answers its own prompt", function(t)
 	assert(answers[second:id()] == "bob", `the second's: {answers[second:id()]}`)
 	assert(answers[1] == "ann", `the first's: {answers[1]}`)
 end)
+
+test(
+	"a prompt for several lines takes enter, and alt-enter or a command's enter accepts",
+	function(t)
+		t:buffer("|x")
+		local answers: { any } = {}
+		greed.command({
+			name = "test-write",
+			run = function()
+				local typed = core.prompt.ask("Reply", "one", { lines = true })
+				table.insert(answers, typed or false)
+			end,
+		})
+		t:run("test-write")
+		t:keys("enter t w o alt-enter")
+		assert(answers[1] == "one\ntwo", tostring(answers[1]))
+		t:run("test-write")
+		t:keys("! esc")
+		assert(#answers == 1, "esc only leaves typing")
+		t:keys("enter")
+		assert(answers[2] == "one!", tostring(answers[2]))
+		t:run("test-write")
+		t:keys("esc q")
+		assert(answers[3] == false, tostring(answers[3]))
+	end
+)

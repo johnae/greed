@@ -5,6 +5,7 @@
 local greed = require("@greed")
 local core = require("@core")
 local hub = require("@hub")
+local markdown = require("@markdown")
 local picker = require("@picker")
 
 local M = {}
@@ -253,9 +254,14 @@ end
 
 greed.command({
 	name = "assistant-more",
-	doc = "Ask more in the conversation with your assistant",
+	doc = "Ask more in the conversation with your assistant, or on a link, open it",
 	run = function()
 		local s = here()
+		local link = if s then markdown.link_at(s.buffer, greed.view():cursor()) else nil
+		if link then
+			core.file.open_link(link)
+			return
+		end
 		local text = if s and not s.ended then core.prompt.ask(`Ask {s.title}`) else nil
 		-- Once it ended, its id may be another conversation's.
 		if s and s.ended then

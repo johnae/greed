@@ -318,7 +318,8 @@ end
 
 --- Does what the page asks of the chat for `connection`: `{ type = "chat",
 --- n, what }`, `what` being `open` (with `account`, `room` and maybe
---- `thread`), `close`, or one of these in the room that's open: `back`,
+--- `thread`), `find` (the room's name, and the thread message `event` is in),
+--- `close`, or one of these in the room that's open: `back`,
 --- `read`, `send` (`text`, `reply_to`), `react` (`event`, `key`) and
 --- `picture` (`event`, `large`). It hears `{ type = "chat", n, got }` or
 --- `why` not. Each names the room, so one meant for another isn't done in
@@ -328,6 +329,12 @@ function M.asked(connection: number, asked: Asked)
 	local got: any, why: string? = nil, nil
 	if what == "open" then
 		got, why = enter(connection, asked)
+	elseif what == "find" then
+		got, why = chat.locate(
+			tostring(asked.account),
+			tostring(asked.room),
+			if type(asked.event) == "string" then asked.event else nil
+		)
 	elseif what == "close" then
 		close(connection)
 		got = true

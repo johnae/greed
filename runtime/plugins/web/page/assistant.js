@@ -20,6 +20,8 @@ let assistants = [];
 // timer }`: what was fetched last, how the list had it then and how many times
 // it was, whether something is being done about it, and why the last didn't go.
 let reading = null;
+// What you wrote in place of what a step says, `{ name: text }` by `editKey`.
+const edits = new Map();
 // The hub of the assistant picked last to ask.
 let picked = kept("greed.ask-of");
 
@@ -235,7 +237,11 @@ function lineOf({ hub, kind, key }) {
   return JSON.stringify(line ?? null);
 }
 
-function read(hub, kind, key) {
+/** What's on the sheet, to `read` again: `{ hub, kind, key }`, or null. */
+export const at = () => reading && { hub: reading.hub, kind: reading.kind, key: reading.key };
+
+/** Shows the report or job (`kind`) called `key` of the assistant of `hub`. */
+export function read(hub, kind, key) {
   reading = { hub, kind, key };
   $("sheet-title").textContent = kind === "report" ? "Report" : "Job";
   $("sheet-body").replaceChildren();
@@ -247,7 +253,7 @@ function read(hub, kind, key) {
   look();
 }
 
-const acts = () => [...$("sheet-of-assistant").querySelectorAll(".act")];
+const acts = () => [...$("sheet-of-assistant").querySelectorAll(".act, .rewrite")];
 
 // Takes no more taps on what's shown until it's drawn again.
 function hold() {
@@ -317,12 +323,19 @@ function render() {
   const at = body.scrollTop;
   const focused = document.activeElement;
   const inside = focused !== body && (body.contains(focused) || foot.contains(focused));
+  const writes = focused.dataset.field && { field: focused.dataset.field, from: focused.selectionStart, to: focused.selectionEnd };
   if (reading.kind === "report") showReport(reading.shown);
   else showJob(reading.shown);
+  for (const box of body.querySelectorAll(".rewrite")) fit(box);
   body.scrollTop = at;
-  if (inside) $("sheet-title").focus();
   // What's under your finger now may not be what you meant to tap.
-  settled(new Map(), "", acts());
+  settled(new Map(), "", acts().filter((one) => one.matches(".act")));
+  // You go on writing where you were.
+  const box = writes && body.querySelector(`[data-field="${CSS.escape(writes.field)}"]`);
+  if (box) {
+    box.focus({ preventScroll: true });
+    box.setSelectionRange(writes.from, writes.to);
+  } else if (inside) $("sheet-title").focus();
 }
 
 const firstUp = (text) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -348,7 +361,39 @@ function twice(className, text, run) {
   return node;
 }
 
-// Step `n` (from 1) of a report's plan: all it would do, and a button.
+// What your change of `step` is kept under: a report written again keeps it
+// on a step that stayed the same.
+const editKey = (report, step) => JSON.stringify([reading.hub, report.id, step.session, step.id, step.action,
+  Object.entries(step.with ?? {}).sort()]);
+
+// Your change of `step`, when it still waits for you.
+const editOf = (report, step) => (!step.state || step.state === "failed" ? edits.get(editKey(report, step)) : undefined);
+
+function fit(box) {
+  box.style.height = "auto";
+  box.style.height = `${box.scrollHeight}px`;
+}
+
+// What step `n` gives its action, to write over: `edit`, by name.
+function rewriting(step, n, edit) {
+  const names = Object.keys(edit).sort();
+  const boxes = names.map((name) => {
+    const box = el("textarea", "rewrite");
+    box.value = edit[name];
+    box.dataset.field = `${n}|${name}`;
+    box.rows = 1;
+    box.setAttribute("aria-label", `Change the ${name}`);
+    box.addEventListener("input", () => {
+      edit[name] = box.value;
+      fit(box);
+    });
+    return names.length > 1 ? [el("p", "why", name), box] : [box];
+  }).flat();
+  const about = step.asked?.about;
+  return about ? [el("pre", "whole", visible(about)), ...boxes] : boxes;
+}
+
+// Step `n` (from 1) of a report's plan: all it would do, and its buttons.
 function stepItem(report, step, n) {
   const item = el("li", "step");
   const about = step.asked ?? {};
@@ -360,9 +405,11 @@ function stepItem(report, step, n) {
   if (about.warning) item.append(el("p", "warning", visible(about.warning)));
   // As it's written: Markdown would show a link without where it goes.
   if (about.says) item.append(el("pre", "whole command", visible(about.says)));
-  if (about.detail) item.append(el("pre", "whole", visible(about.detail)));
+  const edit = editOf(report, step);
+  if (edit) item.append(...rewriting(step, n, edit));
+  else if (about.detail) item.append(el("pre", "whole", visible(about.detail)));
   const run = () => {
-    act("run", { id: report.id, rev: report.rev, step: n });
+    act("run", { id: report.id, rev: report.rev, step: n, with: edit });
     if (reading.busy) tap.replaceWith(went({ state: "running" }));
   };
   let tap = null;
@@ -375,7 +422,22 @@ function stepItem(report, step, n) {
     } else tap = button("option act", text, run);
     // Which of them it does, for who hears only the button.
     tap.setAttribute("aria-describedby", does.id);
-    item.append(tap);
+    const row = el("div", "options");
+    row.append(tap);
+    // An older assistant would run it as it was, whatever you wrote.
+    if (report.changes && Object.keys(step.with ?? {}).length > 0) {
+      const change = button("quiet-button act", edit ? "As it was" : "Change it", () => {
+        if (edit) edits.delete(editKey(report, step));
+        else edits.set(editKey(report, step), { ...step.with });
+        render();
+        const box = $("sheet-body").querySelector(`[data-field^="${n}|"]`);
+        box?.focus();
+        box?.setSelectionRange(box.value.length, box.value.length);
+      });
+      change.setAttribute("aria-describedby", does.id);
+      row.append(change);
+    }
+    item.append(row);
   }
   return item;
 }
@@ -403,7 +465,8 @@ function showReport(report) {
 
   const foot = [];
   const left = plan.flatMap((step, i) => (!step.state && !step.asked?.danger ? [i + 1] : []));
-  if (left.length > 1 && !report.done) {
+  // With your change in one, each is run by itself.
+  if (left.length > 1 && !report.done && !plan.some((step) => editOf(report, step))) {
     const text = left.length === plan.length ? `Do all ${left.length}` : `Do ${left.join(", ")}`;
     const all = button("button act", text, () => {
       act("run", { id: report.id, rev: report.rev });

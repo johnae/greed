@@ -10,10 +10,12 @@ import * as chat from "./chat.js";
 import { $, ago, basename, button, el, mark, onMachine, refill, tell, tilde } from "./dom.js";
 import { pairingOf } from "./connect.js";
 import * as hubs from "./hubs.js";
+import * as paper from "./paper.js";
 import * as push from "./push.js";
 import * as rooms from "./rooms.js";
 import * as start from "./start.js";
 import * as themes from "./themes.js";
+import * as things from "./things.js";
 import * as todos from "./todos.js";
 
 function deviceName() {
@@ -237,9 +239,11 @@ function enter(state) {
 const openAgent = (key, about) => go({ agent: key, about });
 const openRoom = (room) => go({ room });
 
-function go(state) {
+// `linked`: from a link in what's open, which one step back shows again.
+function go(state, linked) {
   if (keyIn(state) === opened()) {
     closeSheet();
+    if (state.room?.at) rooms.seek(state.room.at);
     return;
   }
   if (sheet) {
@@ -249,12 +253,29 @@ function go(state) {
     return;
   }
   // One step back is always the list, or from a thread its room.
-  if (opened() && !state.room?.thread) history.replaceState(state, "");
+  if (opened() && !linked && !state.room?.thread) history.replaceState(state, "");
   else history.pushState(state, "");
   if (!opened()) from = document.body.dataset.view;
   enter(state);
   // Its row is marked.
   render();
+}
+
+// Opens the message, or the room, a link names.
+async function openSaid(hub, key) {
+  const room = await rooms.locate(hub, ...key.split("|"));
+  // A report over the page comes back with one step back.
+  const reading = assistant.at();
+  if (reading && !sheet) history.replaceState({ ...history.state, reading }, "");
+  paper.clear();
+  go({ room }, true);
+}
+
+// The hub of the machine that said what `node` is in.
+function hubAt(node) {
+  if (node.closest("#sheet-of-assistant")) return assistant.at()?.hub;
+  if (node.closest("#room")) return rooms.hub();
+  return chat.current() && hubs.hubOf(chat.current());
 }
 
 // The sheet ---------------------------------------------------------------
@@ -356,8 +377,14 @@ function step(state) {
 window.addEventListener("popstate", ({ state }) => {
   if (picked) history.replaceState(picked, "");
   step(picked ?? state);
-  picked = null;
   render();
+  if (!picked && state?.reading) {
+    const { reading, ...rest } = state;
+    history.replaceState(rest, "");
+    const { hub, kind, key } = reading;
+    if (!assistant.at()) assistant.read(hub, kind, key);
+  }
+  picked = null;
 });
 
 const isShown = () => document.visibilityState === "visible";
@@ -435,6 +462,12 @@ chat.setup(hubs.send, openAgent);
 assistant.setup(hubs.send, openAgent, () => raise("assistant"));
 start.setup(hubs.send, hubs.sendAll, openAgent);
 rooms.setup(openRoom, render);
+things.setup({
+  "chat-message": openSaid,
+  "chat-room": openSaid,
+  report: (hub, key) => assistant.read(hub, "report", key),
+  job: (hub, key) => assistant.read(hub, "job", key),
+}, hubAt);
 hubs.start(deviceName(), heard, render);
 // Reloaded with an agent open: open it again; it's followed once connected.
 step(history.state);
