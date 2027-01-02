@@ -606,7 +606,16 @@ mod tests {
 
     /// Checks that a terminal running `script` is the same once taken up.
     fn stays(script: &str) -> Terminal {
-        let before = running(&format!("{script}; printf READY; sleep 100"), "READY");
+        same(running(&ready(script), "READY"), script)
+    }
+
+    /// `script`, which then says it's done and stays.
+    fn ready(script: &str) -> String {
+        format!("{script}; printf READY; sleep 100")
+    }
+
+    /// Checks that `before`, which ran `script`, is the same once taken up.
+    fn same(before: Terminal, script: &str) -> Terminal {
         let (was, marks, modes) = (shown(&before), before.marks(0), before.modes());
         let after = handed(before);
         assert_eq!(shown(&after), was, "{script}");
@@ -635,10 +644,18 @@ mod tests {
                 .iter()
                 .any(|m| m.kind == MarkKind::Done(Some(3)))
         );
-        // A full screen program over what was there.
-        stays(
-            "seq 12; printf '\\033[?1049h\\033[2J\\033[3;4Hfull\\033[?1h\\033[?1000h\\033[?2004h'",
-        );
+        // A full screen program over what was there. It starts once the lines
+        // above are in the scrollback: read in one go with it, they'd only
+        // move there when it ends, or is taken up.
+        let script = "stty -echo; seq 12; read go; printf '\\033[?1049h\\033[2J\\033[3;4Hfull\\033[?1h\\033[?1000h\\033[?2004h'";
+        let before = running(&ready(script), "12");
+        until("the lines above", || !before.scrollback(0).rows.is_empty());
+        before.write(b"\n".to_vec());
+        until("the full screen", || {
+            let rows = before.screen().rows;
+            rows.iter().any(|row| row.text.contains("READY"))
+        });
+        same(before, script);
     }
 
     #[test]
